@@ -270,14 +270,7 @@ impl Case for Programs {
             at: "programs".to_owned(),
             failure: Failure::named("AuthoredCaseNotRead", why),
         })?;
-        let text = (self.fixture().text(crate::fixture::RUNTIME_TEXT)).unwrap_or_default();
-        let mut bench = Bench {
-            atomics: text.contains("_explicit_texture_"),
-            read_write: read_write(&text),
-            constants: text.contains("air.function_constant"),
-            library: self.fixture().library(side, sites, "library")?,
-            pipelines: Vec::new(),
-        };
+        let mut bench = Bench::of(self.fixture(), side, sites)?;
         for (row, program) in &programs {
             match bench.run(side, program) {
                 Ok(answer) => sites.push(Node {
@@ -285,22 +278,28 @@ impl Case for Programs {
                     ..answer
                 }),
                 // The row's site is its refusal, and the rows after it still run.
-                Err(failure) => {
-                    let _ = call::<()>(sites, row.title, Err(failure), |()| Value::Absent);
-                }
+                Err(failure) => refused_row(sites, row.title, failure),
             }
         }
         Ok(())
     }
 }
 
+/// A row that failed: `failure` at the site `row`.
+pub(super) fn refused_row(sites: &mut Sites, row: &str, failure: Failure) {
+    let _ = call::<()>(sites, row, Err(failure), |()| Value::Absent);
+}
+
 /// What an authored kernel case states.
 #[derive(Debug, Deserialize)]
-struct Program {
+pub(super) struct Program {
     entry: String,
     stage: String,
     compare: BTreeMap<String, String>,
     output: Output,
+    /// More answers of the same run, which [`super::fixture_programs`]' rows state.
+    #[serde(default)]
+    also: Vec<Output>,
     dispatch: Option<Grid>,
     #[serde(default)]
     buffers: Vec<Bytes>,
@@ -421,6 +420,9 @@ struct Bytes {
     #[serde(flatten)]
     place: Place,
     role: Role,
+    /// Where in the buffer its bind starts, which [`super::fixture_programs`]' rows state.
+    #[serde(default)]
+    offset: u64,
     #[serde(flatten)]
     start: Start,
     #[serde(flatten)]
@@ -708,7 +710,7 @@ fn stated(why: String) -> Failure {
 
 impl Program {
     /// Why the family cannot run what the case states, if it cannot.
-    fn check(&self) -> Result<(), String> {
+    pub(super) fn check(&self) -> Result<(), String> {
         if self.stage != "kernel" || self.dispatch.is_none() {
             return Err(format!("a {} function", self.stage));
         }
@@ -778,7 +780,7 @@ impl Program {
 }
 
 /// What a case's rows share.
-struct Bench {
+pub(super) struct Bench {
     /// Whether the fixture updates a texture atomically, which a texture's usage states.
     atomics: bool,
     /// Where the fixture's functions take a texture they read and write.
@@ -799,6 +801,22 @@ struct Placed {
 }
 
 impl Bench {
+    /// The bench of `fixture`'s kernels, its library made at the site `library`.
+    pub(super) fn of(
+        fixture: Fixture,
+        side: &mut dyn Side,
+        sites: &mut Sites,
+    ) -> Result<Self, Abort> {
+        let text = (fixture.text(crate::fixture::RUNTIME_TEXT)).unwrap_or_default();
+        Ok(Self {
+            atomics: text.contains("_explicit_texture_"),
+            read_write: read_write(&text),
+            constants: text.contains("air.function_constant"),
+            library: fixture.library(side, sites, "library")?,
+            pipelines: Vec::new(),
+        })
+    }
+
     /// The pipeline of `program`. One with a stage input is its row's own.
     fn pipeline(
         &mut self,
@@ -830,7 +848,7 @@ impl Bench {
     }
 
     /// Dispatch `program`, and what it left: the command buffer's status and the answer's bytes.
-    fn run(&mut self, side: &mut dyn Side, program: &Program) -> Answer<Node> {
+    pub(super) fn run(&mut self, side: &mut dyn Side, program: &Program) -> Answer<Node> {
         let (input, binds) = program.stage_input(side)?;
         let pipeline = self.pipeline(side, program, input.as_ref())?;
         let mut steps = vec![ComputeStep::Pipeline(pipeline)];
@@ -904,7 +922,7 @@ impl Bench {
             };
             steps.push(ComputeStep::Buffer {
                 buffer: held,
-                offset: 0,
+                offset: buffer.offset,
                 index,
             });
             buffers.push((index, held));
@@ -957,8 +975,20 @@ impl Bench {
             return Err(Failure::named("CommandBufferError", format!("{error:?}")));
         }
         let status = Node::leaf("status", Observed::value(outcome.status));
-        let answer = answer(side, &program.output, &buffers, &textures)?;
-        Ok(Node::branch("", vec![status, Node::leaf("answer", answer)]))
+        let mut left = vec![status];
+        for (nth, output) in [&program.output]
+            .into_iter()
+            .chain(&program.also)
+            .enumerate()
+        {
+            let name = match nth {
+                0 => "answer".to_owned(),
+                _ => format!("answer {}", nth + 1),
+            };
+            let answer = answer(side, output, &buffers, &textures)?;
+            left.push(Node::leaf(name, answer));
+        }
+        Ok(Node::branch("", left))
     }
 }
 

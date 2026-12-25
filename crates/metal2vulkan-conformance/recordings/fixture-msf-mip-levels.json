@@ -1,0 +1,589 @@
+{
+  "format": 1,
+  "case": "fixture-msf-mip-levels",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "msf_mip_levels.ll",
+      "entry": "msf_lvl2d",
+      "source_sha256": "7ad32bb124f4c6fb372a36323c96ff286f4358e5e0115b9e90d11d847843639f"
+    },
+    {
+      "fixture": "msf_mip_levels.air.ll",
+      "entry": "msf_lvl2d",
+      "source_sha256": "05ba777ab69666ab44beb5b097255b8152885fc3012198ee1d90a15e00f6e058"
+    },
+    {
+      "fixture": "msf_mip_levels.ll",
+      "entry": "msf_bias2d",
+      "source_sha256": "7ad32bb124f4c6fb372a36323c96ff286f4358e5e0115b9e90d11d847843639f"
+    },
+    {
+      "fixture": "msf_mip_levels.air.ll",
+      "entry": "msf_bias2d",
+      "source_sha256": "05ba777ab69666ab44beb5b097255b8152885fc3012198ee1d90a15e00f6e058"
+    },
+    {
+      "fixture": "msf_mip_levels.ll",
+      "entry": "msf_lvl3d",
+      "source_sha256": "7ad32bb124f4c6fb372a36323c96ff286f4358e5e0115b9e90d11d847843639f"
+    },
+    {
+      "fixture": "msf_mip_levels.air.ll",
+      "entry": "msf_lvl3d",
+      "source_sha256": "05ba777ab69666ab44beb5b097255b8152885fc3012198ee1d90a15e00f6e058"
+    },
+    {
+      "fixture": "msf_mip_levels.ll",
+      "entry": "msf_lvlcube",
+      "source_sha256": "7ad32bb124f4c6fb372a36323c96ff286f4358e5e0115b9e90d11d847843639f"
+    },
+    {
+      "fixture": "msf_mip_levels.air.ll",
+      "entry": "msf_lvlcube",
+      "source_sha256": "05ba777ab69666ab44beb5b097255b8152885fc3012198ee1d90a15e00f6e058"
+    },
+    {
+      "fixture": "msf_mip_levels.ll",
+      "entry": "msf_lvlarray",
+      "source_sha256": "7ad32bb124f4c6fb372a36323c96ff286f4358e5e0115b9e90d11d847843639f"
+    },
+    {
+      "fixture": "msf_mip_levels.air.ll",
+      "entry": "msf_lvlarray",
+      "source_sha256": "05ba777ab69666ab44beb5b097255b8152885fc3012198ee1d90a15e00f6e058"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7ad32bb124f4c6fb372a36323c96ff286f4358e5e0115b9e90d11d847843639f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "05ba777ab69666ab44beb5b097255b8152885fc3012198ee1d90a15e00f6e058"
+                        }
+                      }
+                    },
+                    {
+                      "name": "explicit levels of a 2D texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "65e1a922c0d6e1235e46ec295eb8379a36812293c7b66e53999c33abec311f57"
+                        }
+                      }
+                    },
+                    {
+                      "name": "level 0 of a 2D texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "beff3ebe300d168e1d3743245cab364695182c3c699cf3ae193b7194e3db78ca"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a level below 0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "848096e706a095d97001a7e4d28126601eab7490fbb71245534e4b0974b80e3b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a level past the last",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "445795d30180ae691af20bf9e732a511e24f787dfb018f100d152ffca816a533"
+                        }
+                      }
+                    },
+                    {
+                      "name": "biases of a 2D texture in a kernel",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1617f7e6298b02d81c1c3141f0e5770779d2828693bae3f4138a5011cada89d7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "explicit levels of a 3D texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a1dbddf5d3950934344599ca8d7740f169a61b29af0071772922ebc611b881fa"
+                        }
+                      }
+                    },
+                    {
+                      "name": "explicit levels of a cube",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bff5f52b19787046a13f2d97a0d54bc50c89b8ea6e811a70f18d7445355e8eea"
+                        }
+                      }
+                    },
+                    {
+                      "name": "explicit levels of the second slice",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bbdda8f36eaf522a44ec7bdb68015b7e2621bb87f80cd43f16b5b44d7b697f31"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "explicit levels of a 2D texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACUQgAAlEIAAJRCAACUQgAAlEIAAJRCAACUQgAAlEIAAJRCAAC0QgAAlEIAALRCAAC0QgAAlEIAAJRCAAC0QgAACkMAAPRCAAAKQwAA9EIAAPRCAAAKQwAACkMAAPRCAAAKQwAACkMAAApDAAAKQwAACkMAAApDAAAKQwAACkMAAApDAAAaQwAACkMAABpDAAAaQwAACkMAAApDAAAaQw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 160
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 40,
+                            "row_pitch": 160,
+                            "rows": 1,
+                            "image_pitch": 160,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "level 0 of a 2D texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAgQQAAIEEAACBBAAAgQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a level below 0",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAgQQAAIEEAACBBAAAgQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a level past the last",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACFQwAAhUMAAIVDAACFQw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "biases of a 2D texture in a kernel",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAgQQAAIEEAACBBAAAgQQAAIEEAACBBAAAgQQAAIEEAACBBAADQQQAAIEEAANBBAACUQgAAaEIAAJRCAABoQgAAlEIAAJRCAACUQgAAlEIAAEpDAABaQwAASkMAAFpDAACFQwAAhUMAAIVDAACFQw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 112
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 28,
+                            "row_pitch": 112,
+                            "rows": 1,
+                            "image_pitch": 112,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "explicit levels of a 3D texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAgQQAAIEEAACBBAAAgQQAAIEEAACBBAAAgQQAAIEEAACBBAADQQQAAIEEAANBBAACUQgAAaEIAAJRCAABoQgAAlEIAAJRCAACUQgAAlEIAAApDAAAaQwAACkMAABpDAABKQwAASkMAAEpDAABKQw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 112
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 28,
+                            "row_pitch": 112,
+                            "rows": 1,
+                            "image_pitch": 112,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "explicit levels of a cube",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAgQQAAIEEAACBBAAAgQQAAIEEAACBBAAAgQQAAIEEAACBBAADQQQAAIEEAANBBAACUQgAAaEIAAJRCAABoQgAAlEIAAJRCAACUQgAAlEIAAEpDAABaQwAASkMAAFpDAACFQwAAhUMAAIVDAACFQw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 112
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 28,
+                            "row_pitch": 112,
+                            "rows": 1,
+                            "image_pitch": 112,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "explicit levels of the second slice",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAgQQAAIEEAACBBAAAgQQAAIEEAACBBAAAgQQAAIEEAACBBAADQQQAAIEEAANBBAACUQgAAaEIAAJRCAABoQgAAlEIAAJRCAACUQgAAlEIAAEpDAABaQwAASkMAAFpDAACFQwAAhUMAAIVDAACFQw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 112
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 28,
+                            "row_pitch": 112,
+                            "rows": 1,
+                            "image_pitch": 112,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

@@ -1,0 +1,684 @@
+{
+  "format": 1,
+  "case": "fixture-dispatch-builtins",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "dispatch_builtins.ll",
+      "entry": "thread_index_marker",
+      "source_sha256": "e95d4fd923abcd6e01e3a3826d5cf31dfe56289802273da35ca2255fc8dbce32"
+    },
+    {
+      "fixture": "dispatch_builtins.air.ll",
+      "entry": "thread_index_marker",
+      "source_sha256": "5a8fa5a56a6fdf1d775a8fff3a4ed68b097383cf92cd08164e85f36c5306f08e"
+    },
+    {
+      "fixture": "dispatch_builtins.ll",
+      "entry": "grid_position_marker",
+      "source_sha256": "e95d4fd923abcd6e01e3a3826d5cf31dfe56289802273da35ca2255fc8dbce32"
+    },
+    {
+      "fixture": "dispatch_builtins.air.ll",
+      "entry": "grid_position_marker",
+      "source_sha256": "5a8fa5a56a6fdf1d775a8fff3a4ed68b097383cf92cd08164e85f36c5306f08e"
+    },
+    {
+      "fixture": "dispatch_builtins.ll",
+      "entry": "group_position_marker",
+      "source_sha256": "e95d4fd923abcd6e01e3a3826d5cf31dfe56289802273da35ca2255fc8dbce32"
+    },
+    {
+      "fixture": "dispatch_builtins.air.ll",
+      "entry": "group_position_marker",
+      "source_sha256": "5a8fa5a56a6fdf1d775a8fff3a4ed68b097383cf92cd08164e85f36c5306f08e"
+    },
+    {
+      "fixture": "dispatch_builtins.ll",
+      "entry": "threads_per_grid_marker",
+      "source_sha256": "e95d4fd923abcd6e01e3a3826d5cf31dfe56289802273da35ca2255fc8dbce32"
+    },
+    {
+      "fixture": "dispatch_builtins.air.ll",
+      "entry": "threads_per_grid_marker",
+      "source_sha256": "5a8fa5a56a6fdf1d775a8fff3a4ed68b097383cf92cd08164e85f36c5306f08e"
+    },
+    {
+      "fixture": "dispatch_builtins.ll",
+      "entry": "groups_per_grid_marker",
+      "source_sha256": "e95d4fd923abcd6e01e3a3826d5cf31dfe56289802273da35ca2255fc8dbce32"
+    },
+    {
+      "fixture": "dispatch_builtins.air.ll",
+      "entry": "groups_per_grid_marker",
+      "source_sha256": "5a8fa5a56a6fdf1d775a8fff3a4ed68b097383cf92cd08164e85f36c5306f08e"
+    },
+    {
+      "fixture": "dispatch_builtins.ll",
+      "entry": "simdgroup_index_marker",
+      "source_sha256": "e95d4fd923abcd6e01e3a3826d5cf31dfe56289802273da35ca2255fc8dbce32"
+    },
+    {
+      "fixture": "dispatch_builtins.air.ll",
+      "entry": "simdgroup_index_marker",
+      "source_sha256": "5a8fa5a56a6fdf1d775a8fff3a4ed68b097383cf92cd08164e85f36c5306f08e"
+    },
+    {
+      "fixture": "dispatch_builtins.ll",
+      "entry": "threadgroup_barrier_store",
+      "source_sha256": "e95d4fd923abcd6e01e3a3826d5cf31dfe56289802273da35ca2255fc8dbce32"
+    },
+    {
+      "fixture": "dispatch_builtins.air.ll",
+      "entry": "threadgroup_barrier_store",
+      "source_sha256": "5a8fa5a56a6fdf1d775a8fff3a4ed68b097383cf92cd08164e85f36c5306f08e"
+    },
+    {
+      "fixture": "dispatch_builtins.ll",
+      "entry": "simdgroup_barrier_marker",
+      "source_sha256": "e95d4fd923abcd6e01e3a3826d5cf31dfe56289802273da35ca2255fc8dbce32"
+    },
+    {
+      "fixture": "dispatch_builtins.air.ll",
+      "entry": "simdgroup_barrier_marker",
+      "source_sha256": "5a8fa5a56a6fdf1d775a8fff3a4ed68b097383cf92cd08164e85f36c5306f08e"
+    },
+    {
+      "fixture": "dispatch_builtins.ll",
+      "entry": "device_fence_store",
+      "source_sha256": "e95d4fd923abcd6e01e3a3826d5cf31dfe56289802273da35ca2255fc8dbce32"
+    },
+    {
+      "fixture": "dispatch_builtins.air.ll",
+      "entry": "device_fence_store",
+      "source_sha256": "5a8fa5a56a6fdf1d775a8fff3a4ed68b097383cf92cd08164e85f36c5306f08e"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e95d4fd923abcd6e01e3a3826d5cf31dfe56289802273da35ca2255fc8dbce32"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5a8fa5a56a6fdf1d775a8fff3a4ed68b097383cf92cd08164e85f36c5306f08e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a thread index in its threadgroup",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c218b1e6ae406061a6488ac46b90c45782cfdf29caa7f6968759854648372c7f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a position in the grid",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b766e2429a2d44e4d5a8fc9a547d2cb88fc248a64f32a6c5abad8e42f87eb88f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a threadgroup position",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3b33d1b72ece92cbe3f43014b467cae337615acbfde15b8b359be42a4f3a8cda"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the threads of the grid",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9cf87372265b42377af9b55dfe5c3c6f04295886e0f55838a33825b4314a32da"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the threadgroups of the grid",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9465cbfbc806cad6f44b5c48c335f98c106a3a4a57d5d4467d07e83d3ee2ac33"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a simdgroup index",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "86be89a5e77371ab1cd45e05970c4f1e640ba34cf9c2f8186ffe1dc44cd64804"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a store after a threadgroup barrier",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "df9d52c85389c7bed7110a8d30f5de02c7d7152b55fc5cb90deea413eed3be8f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a thread index past a simdgroup barrier",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b9926b68c58a37e726f6438201080af0cd4b46dc65a21fa694386556831e5f47"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a store after a device fence",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "18d645c723e40e34dc8bcceb88663f2ccff0d73d76444bb67453a4329d9edff2"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a thread index in its threadgroup",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "aQAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 4
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 1,
+                            "image_pitch": 4,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a position in the grid",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "iQAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 4
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 1,
+                            "image_pitch": 4,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a threadgroup position",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ygAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 4
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 1,
+                            "image_pitch": 4,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the threads of the grid",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "jAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 4
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 1,
+                            "image_pitch": 4,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the threadgroups of the grid",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "LwEAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 4
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 1,
+                            "image_pitch": 4,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a simdgroup index",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "LQEAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 4
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 1,
+                            "image_pitch": 4,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a store after a threadgroup barrier",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "KgAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 4
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 1,
+                            "image_pitch": 4,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a thread index past a simdgroup barrier",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "iQAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 4
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 1,
+                            "image_pitch": 4,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a store after a device fence",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "KgAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 4
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 1,
+                            "image_pitch": 4,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

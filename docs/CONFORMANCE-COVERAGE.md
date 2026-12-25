@@ -41,8 +41,8 @@ Its limits, measured rather than asserted:
 | of those exercised, recorded and refused by our side in every such case | 6 |
 | of those exercised, no case reaching it loosens anything | 403 |
 | of those exercised, a case reaching it loosens some site | 310 |
-| case modules | 296 |
-| committed recordings | 2114 |
+| case modules | 297 |
+| committed recordings | 2157 |
 | of those, our side answers nothing of the case on any venue | 119 |
 | distinct SDK items the Metal leg reaches, of any status | 916 |
 | of those, reached only where this cannot name the family | 3 |
@@ -384,29 +384,29 @@ An implemented container no case's Metal leg touches. These are the families of 
 
 | | |
 |---|---|
-| case modules | 296 |
-| committed recordings | 2114 |
+| case modules | 297 |
+| committed recordings | 2157 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
 | cases whose recording holds more than one outcome | 0 |
-| cases running a committed shader fixture | 1599 |
-| cases whose Metal answer is `metal_run` | 2000 |
+| cases running a committed shader fixture | 1642 |
+| cases whose Metal answer is `metal_run` | 2043 |
 | cases whose Metal answer is `carried` | 110 |
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 28 |
 | tolerances in all | 33 |
-| modules declaring a notice (loosening no value) | 87 |
+| modules declaring a notice (loosening no value) | 88 |
 | loosenings used | `Unchecked`, `AnyOf`, `Nonzero`, `Absolute`, `Ulps` |
 | justifications named | `AcceptedDifference`, `Degradation`, `WithoutCompression`, `metal_validation` |
 | modules forbidding a re-record | 10 |
 | `Side` methods (the suite's whole device vocabulary) | 161 |
 | `Side` methods the Metal leg reaches an SDK item through | 153 |
-| SDK items a case's Metal leg reaches, median | 63 |
+| SDK items a case's Metal leg reaches, median | 62 |
 | the same, least and most | 0 and 216 |
 | Metal call sites in the leg | 2306 |
 | distinct selectors the leg sends | 758 |
 | of those, resolved to an item of the coverage map | 727 |
-| oracles the recordings name | `apple-m3-max` ×2114 |
+| oracles the recordings name | `apple-m3-max` ×2157 |
 
 ## By family
 
@@ -496,6 +496,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `fence_orders` | 6 | 6 | 0 | 1 tolerance(s): `AcceptedDifference` | 31 |
 | `fetch_commands` | 1 | 1 | 0 | every field | 142 |
 | `fetch_ordered` | 6 | 6 | 0 | every field | 129 |
+| `fixture_programs` | 43 | 43 | 0 | every field | 0 |
 | `format_copies` | 16 | 16 | 14 | every field | 40 |
 | `format_footprints` | 6 | 6 | 0 | 1 tolerance(s): `AcceptedDifference` | 19 |
 | `fragment_imageblock_reflection` | 1 | 1 | 0 | every field | 78 |

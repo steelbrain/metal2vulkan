@@ -1,0 +1,479 @@
+{
+  "format": 1,
+  "case": "fixture-unbound-handles",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "unbound_handles.ll",
+      "entry": "uh_sampler",
+      "source_sha256": "fe0d5ddf3fe400a6908901a9560bc75d58c5a6b616e6bbd3b378fea66b21d7b4"
+    },
+    {
+      "fixture": "unbound_handles.air.ll",
+      "entry": "uh_sampler",
+      "source_sha256": "751cf135f8942fb480659d038e840f79a01530d4fd6cb40454e860c4052183e6"
+    },
+    {
+      "fixture": "unbound_handles.ll",
+      "entry": "uh_query",
+      "source_sha256": "fe0d5ddf3fe400a6908901a9560bc75d58c5a6b616e6bbd3b378fea66b21d7b4"
+    },
+    {
+      "fixture": "unbound_handles.air.ll",
+      "entry": "uh_query",
+      "source_sha256": "751cf135f8942fb480659d038e840f79a01530d4fd6cb40454e860c4052183e6"
+    },
+    {
+      "fixture": "unbound_handles.ll",
+      "entry": "uh_null",
+      "source_sha256": "fe0d5ddf3fe400a6908901a9560bc75d58c5a6b616e6bbd3b378fea66b21d7b4"
+    },
+    {
+      "fixture": "unbound_handles.air.ll",
+      "entry": "uh_null",
+      "source_sha256": "751cf135f8942fb480659d038e840f79a01530d4fd6cb40454e860c4052183e6"
+    },
+    {
+      "fixture": "unbound_handles.ll",
+      "entry": "uh_null_merge",
+      "source_sha256": "fe0d5ddf3fe400a6908901a9560bc75d58c5a6b616e6bbd3b378fea66b21d7b4"
+    },
+    {
+      "fixture": "unbound_handles.air.ll",
+      "entry": "uh_null_merge",
+      "source_sha256": "751cf135f8942fb480659d038e840f79a01530d4fd6cb40454e860c4052183e6"
+    },
+    {
+      "fixture": "unbound_handles.ll",
+      "entry": "uh_fence",
+      "source_sha256": "fe0d5ddf3fe400a6908901a9560bc75d58c5a6b616e6bbd3b378fea66b21d7b4"
+    },
+    {
+      "fixture": "unbound_handles.air.ll",
+      "entry": "uh_fence",
+      "source_sha256": "751cf135f8942fb480659d038e840f79a01530d4fd6cb40454e860c4052183e6"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fe0d5ddf3fe400a6908901a9560bc75d58c5a6b616e6bbd3b378fea66b21d7b4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "751cf135f8942fb480659d038e840f79a01530d4fd6cb40454e860c4052183e6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a sampler in an argument buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d9e6e50c88df014b531bf77a7038d7bea7cc3afa8ba242ffdd084fb5e7ec5490"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the width of a texture in an argument buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2fa191cc769e11138ec2b00fa8c9bb1c3a0a14c4261b9665bdc2ed324948ace9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a texture is not null",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bc0ac0de140a49ffcf3aa2d34877e7a0898e0e5240638a8f7656eb11c71b93e0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a texture or the null texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9c8fe19c4e8fa6e2aef50c81a66bb1b6128f9da15bf6b7921b22e1322f5acb1d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a zero handle is null",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "377759c8535df25b97107cb0adae8d3171297c2eaacde4aa49f7674f9fc8a901"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a texture fence",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a74c63603a29349ae31af6d64f65df42176f354dced3456c72baa4ca35746986"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a sampler in an argument buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAgD8AAABAAABAQAAAoEEAAKhBAACwQQAAuEEAACBCAAAkQgAAKEIAACxCAABwQgAAdEIAAHhCAAB8QgAAAAAAAIA/AAAAQAAAQEAAAKBBAACoQQAAsEEAALhBAAAgQgAAJEIAAChCAAAsQgAAcEIAAHRCAAB4QgAAfEI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the width of a texture in an argument buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "BQAAAAUAAAAFAAAABQAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a texture is not null",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a texture or the null texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AQAAAAAAAAABAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a zero handle is null",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AQAAAAEAAAABAAAAAQAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a texture fence",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAACAAAAAwAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

@@ -117,6 +117,7 @@ pub mod extended_swizzles;
 pub mod fence_orders;
 pub mod fetch_commands;
 pub mod fetch_ordered;
+pub mod fixture_programs;
 pub mod format_copies;
 pub mod format_footprints;
 pub mod fragment_imageblock_reflection;
@@ -569,6 +570,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(shader_handles::all()),
         boxed(shader_words::all()),
         boxed(programs::all()),
+        boxed(fixture_programs::all()),
         boxed(shader_calls::all()),
         boxed(drawn_words::all()),
         boxed([drawn_words::PackedPipelines]),

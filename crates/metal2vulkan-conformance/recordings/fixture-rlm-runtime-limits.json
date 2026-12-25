@@ -1,0 +1,294 @@
+{
+  "format": 1,
+  "case": "fixture-rlm-runtime-limits",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "rlm_runtime_limits.ll",
+      "entry": "rlm_fence_acq_rel",
+      "source_sha256": "1ccf906336cfb15a227bdbd4878c6ca9a9296dd1d35eddf07746ab4c4218efe8"
+    },
+    {
+      "fixture": "rlm_runtime_limits.air.ll",
+      "entry": "rlm_fence_acq_rel",
+      "source_sha256": "143cb4897e73853bddd8fb9bd55af18653a4378b73d3faff80981fcacd8f51aa"
+    },
+    {
+      "fixture": "rlm_runtime_limits.ll",
+      "entry": "rlm_member_texture_buffer",
+      "source_sha256": "1ccf906336cfb15a227bdbd4878c6ca9a9296dd1d35eddf07746ab4c4218efe8"
+    },
+    {
+      "fixture": "rlm_runtime_limits.air.ll",
+      "entry": "rlm_member_texture_buffer",
+      "source_sha256": "143cb4897e73853bddd8fb9bd55af18653a4378b73d3faff80981fcacd8f51aa"
+    },
+    {
+      "fixture": "rlm_runtime_limits.ll",
+      "entry": "rlm_member_texture",
+      "source_sha256": "1ccf906336cfb15a227bdbd4878c6ca9a9296dd1d35eddf07746ab4c4218efe8"
+    },
+    {
+      "fixture": "rlm_runtime_limits.air.ll",
+      "entry": "rlm_member_texture",
+      "source_sha256": "143cb4897e73853bddd8fb9bd55af18653a4378b73d3faff80981fcacd8f51aa"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1ccf906336cfb15a227bdbd4878c6ca9a9296dd1d35eddf07746ab4c4218efe8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "143cb4897e73853bddd8fb9bd55af18653a4378b73d3faff80981fcacd8f51aa"
+                        }
+                      }
+                    },
+                    {
+                      "name": "two stores around a fence",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "54744ae3bf0d6d27e1de191f8bbb3c238c33395118d6b4fc8ee72ec5c079b3af"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a texture buffer in an argument buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "42a5f787088c7e40c40fb3916c29d985a2b6c89ae7ca93783985b3559a000a5c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a 2D texture in an argument buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e09e1b8f72726fd7db693945dbdac7b29c10ab90b3c3e0e8aca3da9e530c73a7"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "two stores around a fence",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "BAAAAAsAAAASAAAAGQAAACAAAAAnAAAALgAAADUAAAAGAAAAFAAAACIAAAAwAAAAPgAAAEwAAABaAAAAaAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a texture buffer in an argument buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAD8AAIA/AADAPwAAAEAAACBAAABAQAAAYEAAAIBAAACQQAAAoEAAALBAAADAQAAA0EAAAOBAAADwQA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a 2D texture in an argument buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAD8AAIA/AADAPwAAAEAAACBAAABAQAAAYEAAAIBAAACQQAAAoEAAALBAAADAQAAA0EAAAOBAAADwQA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

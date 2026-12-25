@@ -1,0 +1,219 @@
+{
+  "format": 1,
+  "case": "fixture-a27-a3-early-return-barrier",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "a27_a3_early_return_barrier.ll",
+      "entry": "a3_early_return_barrier",
+      "source_sha256": "edcb754e790ece45807ea9f4438bdc99d26647a55017774e424d56890d961064"
+    },
+    {
+      "fixture": "a27_a3_early_return_barrier.air.ll",
+      "entry": "a3_early_return_barrier",
+      "source_sha256": "3cce0fa9c97a086c561b9f3fbbd34b5308db218fb74c219853f6cad22506ae7e"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "edcb754e790ece45807ea9f4438bdc99d26647a55017774e424d56890d961064"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3cce0fa9c97a086c561b9f3fbbd34b5308db218fb74c219853f6cad22506ae7e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a simdgroup and a half return before the first barrier and more before the second",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1d0559bcc69bfe9411ace6dee1b253d5be876b1c797b4b74e25d6562538ab975"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three threads return before the first barrier and all but seven before the second",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1f51f1e5f03e60c1a501bcd2ecf7ab8cd52594411d604674943e1a08fbf090af"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a simdgroup and a half return before the first barrier and more before the second",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "+wMAAP4DAAABBAAABAQAAAcEAAAKBAAADQQAABAEAAATBAAAFgQAABkEAAAcBAAAHwQAACIEAAAlBAAA7AMAAO8DAADyAwAA9QMAAPgDAABAAADhQwAA4UYAAOFJAADhTAAA4U8AAOFSAADhVQAA4VgAAOFbAADhXgAA4WEAAOFkAADhZwAA4WoAAOFtAADhcAAA4XMAAOF2AADheQAA4XwAAOF/AADhggAA4YUAAOGIAADhiwAA4Y4AAOGRAADhlAAA4QEAAOEyAADgMwAA4DQAAOA1AADgNgAA4DcAAOA4AADgOQAA4DoAAOA7AADgPAAA4D0AAOA+AADgPwAA4EAAAOBBAADgQgAA4EMAAOBEAADgRQAA4EYAAOBHAADgSAAA4EkAAOBKAADgSwAA4EwAAOBNAADgTgAA4E8AAOBQAADgUQAA4FIAAOBTAADgVAAA4FUAAOBWAADgVwAA4FgAAOBZAADgWgAA4FsAAOBcAADgXQAA4F4AAOBfAADg"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 384
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 96,
+                            "row_pitch": 384,
+                            "rows": 1,
+                            "image_pitch": 384,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "three threads return before the first barrier and all but seven before the second",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "+wMAAP4DAADsAwAA7wMAAPIDAAD1AwAA+AMAABkAAOEcAADhHwAA4SIAAOElAADhKAAA4SsAAOEuAADhMQAA4TQAAOE3AADhOgAA4T0AAOFAAADhQwAA4UYAAOFJAADhTAAA4U8AAOFSAADhVQAA4VgAAOFbAADhXgAA4WEAAOFkAADhZwAA4WoAAOFtAADhcAAA4XMAAOF2AADheQAA4XwAAOF/AADhggAA4YUAAOGIAADhiwAA4Y4AAOGRAADhlAAA4ZcAAOGaAADhnQAA4aAAAOGjAADhpgAA4akAAOGsAADhrwAA4bIAAOG1AADhAQAA4T0AAOA+AADgPwAA4A=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

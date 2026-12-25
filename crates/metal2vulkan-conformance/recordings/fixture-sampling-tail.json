@@ -1,0 +1,229 @@
+{
+  "format": 1,
+  "case": "fixture-sampling-tail",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "sampling_tail.ll",
+      "entry": "read_across_blocks",
+      "source_sha256": "caa78716adbdc24f4ce8b66ef259d3c67038de815e7cc327036661eba12445c7"
+    },
+    {
+      "fixture": "sampling_tail.air.ll",
+      "entry": "read_across_blocks",
+      "source_sha256": "856fca486e792b425fee7eac85ca336ab86812a8437e60364e0459115e097736"
+    },
+    {
+      "fixture": "sampling_tail.ll",
+      "entry": "gather_dynamic_offset",
+      "source_sha256": "caa78716adbdc24f4ce8b66ef259d3c67038de815e7cc327036661eba12445c7"
+    },
+    {
+      "fixture": "sampling_tail.air.ll",
+      "entry": "gather_dynamic_offset",
+      "source_sha256": "856fca486e792b425fee7eac85ca336ab86812a8437e60364e0459115e097736"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "caa78716adbdc24f4ce8b66ef259d3c67038de815e7cc327036661eba12445c7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "856fca486e792b425fee7eac85ca336ab86812a8437e60364e0459115e097736"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a read in each of two blocks",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9a5da00da5ce46080f6568f399865fb6a6a53b1532609262645999a90446ea82"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a gather at an offset the thread states",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "92bc509b36c8fec12f93989f50c3c655e7b9d6057f4137805ba0996ca0fdab51"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a read in each of two blocks",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAQAAAwEAAAABBAAAgQQAAQEEAAGBBAACAQQAAkEEAAKBBAACwQQAAwEEAANBBAABAQQAAUEEAAGBBAABwQQAAEEIAABhCAAAgQgAAKEIAADBCAAA4QgAAQEIAAEhCAABQQgAAWEIAAGBCAABoQgAA4EEAAOhBAADwQQAA+EEAAIhCAACMQgAAkEIAAJRCAACYQgAAnEIAAKBCAACkQgAAqEIAAKxCAACwQgAAtEIAADBCAAA0QgAAOEIAADxCAADIQgAAzEIAANBCAADUQgAA2EIAANxCAADgQgAA5EIAAOhCAADsQgAA8EIAAPRCAABwQgAAdEIAAHhCAAB8Qg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a gather at an offset the thread states",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADgQQAAgEEAAAAAAABAQQAAEEIAACBCAADAQQAAoEEAAHBCAABAQgAAAEIAADBCAACAQAAAAEEAAGBCAABQQgAA4EEAAIBBAAAAAAAAQEEAABBCAAAgQgAAwEEAAKBBAABwQgAAQEIAAABCAAAwQgAAgEAAAABBAABgQgAAUEI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

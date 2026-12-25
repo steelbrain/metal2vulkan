@@ -1,0 +1,294 @@
+{
+  "format": 1,
+  "case": "fixture-device-level",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "device_level.ll",
+      "entry": "dl_gradients",
+      "source_sha256": "9dfd4598d318b3608d24d98e09dc4a02b9fd77c06e0896b54ca32cce83661cf9"
+    },
+    {
+      "fixture": "device_level.air.ll",
+      "entry": "dl_gradients",
+      "source_sha256": "1f2c30fdfc9bb5d3694b48184fccbae25692e5ebe4bc99e0a9800b6a95835cdd"
+    },
+    {
+      "fixture": "device_level.ll",
+      "entry": "dl_level",
+      "source_sha256": "9dfd4598d318b3608d24d98e09dc4a02b9fd77c06e0896b54ca32cce83661cf9"
+    },
+    {
+      "fixture": "device_level.air.ll",
+      "entry": "dl_level",
+      "source_sha256": "1f2c30fdfc9bb5d3694b48184fccbae25692e5ebe4bc99e0a9800b6a95835cdd"
+    },
+    {
+      "fixture": "device_level.ll",
+      "entry": "dl_uint_whole_level",
+      "source_sha256": "9dfd4598d318b3608d24d98e09dc4a02b9fd77c06e0896b54ca32cce83661cf9"
+    },
+    {
+      "fixture": "device_level.air.ll",
+      "entry": "dl_uint_whole_level",
+      "source_sha256": "1f2c30fdfc9bb5d3694b48184fccbae25692e5ebe4bc99e0a9800b6a95835cdd"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9dfd4598d318b3608d24d98e09dc4a02b9fd77c06e0896b54ca32cce83661cf9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1f2c30fdfc9bb5d3694b48184fccbae25692e5ebe4bc99e0a9800b6a95835cdd"
+                        }
+                      }
+                    },
+                    {
+                      "name": "gradients of eight texels read level 3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4ed4368c02b52a1785b155b37b50bde09ff204d3fa00f52b11c2fab085754cb0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "level 1.25 rounds to 1",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0639b31ac2ae3cfe21fb589f1291d9cf4de6a54d0397ff244eb738a2f7fba26c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "level 2 of whole numbers",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6c6d9ba952a537b6dfda171db1881e40266c1a1304b581364cb980daf4c7ec4d"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "gradients of eight texels read level 3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AIA7RQAAAEAAAEBAAACAQACAO0UAAABAAABAQAAAgEAAgDtFAAAAQAAAQEAAAIBAAIA7RQAAAEAAAEBAAACAQACwO0UAAABAAABAQAAAgEAAsDtFAAAAQAAAQEAAAIBAALA7RQAAAEAAAEBAAACAQACwO0UAAABAAABAQAAAgEA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "level 1.25 rounds to 1",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAB6RAAAAEAAAEBAAACAQABAfEQAAABAAABAQAAAgEAAgH5EAAAAQAAAQEAAAIBAAGCARAAAAEAAAEBAAACAQACAgUQAAABAAABAQAAAgEAAoIJEAAAAQAAAQEAAAIBAAMCDRAAAAEAAAEBAAACAQADghEQAAABAAABAQAAAgEA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "level 2 of whole numbers",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "0AcAAAIAAAADAAAABAAAANAHAAACAAAAAwAAAAQAAADVBwAAAgAAAAMAAAAEAAAA1QcAAAIAAAADAAAABAAAANoHAAACAAAAAwAAAAQAAADaBwAAAgAAAAMAAAAEAAAA3wcAAAIAAAADAAAABAAAAN8HAAACAAAAAwAAAAQAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

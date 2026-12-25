@@ -1,0 +1,359 @@
+{
+  "format": 1,
+  "case": "fixture-rows-attend",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "rows_attend.ll",
+      "entry": "fixed_loop_sum",
+      "source_sha256": "9a73e0618e329258315d1c4994e9788a06be5796d1c588989e6c31adc12c8f13"
+    },
+    {
+      "fixture": "rows_attend.air.ll",
+      "entry": "fixed_loop_sum",
+      "source_sha256": "ccc18fa337eb70ca68e53b5b6facff632a8a26ac834b2467e706924a97d806f1"
+    },
+    {
+      "fixture": "rows_attend.ll",
+      "entry": "lone_sum",
+      "source_sha256": "9a73e0618e329258315d1c4994e9788a06be5796d1c588989e6c31adc12c8f13"
+    },
+    {
+      "fixture": "rows_attend.air.ll",
+      "entry": "lone_sum",
+      "source_sha256": "ccc18fa337eb70ca68e53b5b6facff632a8a26ac834b2467e706924a97d806f1"
+    },
+    {
+      "fixture": "rows_attend.ll",
+      "entry": "rows_attend",
+      "source_sha256": "9a73e0618e329258315d1c4994e9788a06be5796d1c588989e6c31adc12c8f13"
+    },
+    {
+      "fixture": "rows_attend.air.ll",
+      "entry": "rows_attend",
+      "source_sha256": "ccc18fa337eb70ca68e53b5b6facff632a8a26ac834b2467e706924a97d806f1"
+    },
+    {
+      "fixture": "rows_attend.ll",
+      "entry": "rows_attend_max",
+      "source_sha256": "9a73e0618e329258315d1c4994e9788a06be5796d1c588989e6c31adc12c8f13"
+    },
+    {
+      "fixture": "rows_attend.air.ll",
+      "entry": "rows_attend_max",
+      "source_sha256": "ccc18fa337eb70ca68e53b5b6facff632a8a26ac834b2467e706924a97d806f1"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9a73e0618e329258315d1c4994e9788a06be5796d1c588989e6c31adc12c8f13"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ccc18fa337eb70ca68e53b5b6facff632a8a26ac834b2467e706924a97d806f1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a sum in a loop of eight",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f49879388945b282e314aececac922b486eea3b21d6c49d5f56accb23742bed4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a sum outside every loop",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "034b77b546f548d8be6d9a95f5672759125e504243024dc7e2ac90cca776c471"
+                        }
+                      }
+                    },
+                    {
+                      "name": "attention over rows of one score",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "29de77df929bf8d30fe1373c69b4750c673d6a5f28bed245b6be87fcc92aa4b3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "attention by the maximum",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5508f355e0f5aec1f6e416bc04b6d51670b2a90940fa0ee87b2694b54c2fab16"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a sum in a loop of eight",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AGCfRA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 4
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 1,
+                            "image_pitch": 4,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a sum outside every loop",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAbQw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 4
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 1,
+                            "image_pitch": 4,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "attention over rows of one score",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADgQQAA6EEAAPBBAAD4QQAAAEIAAARCAAAIQgAADEIAABBCAAAUQgAAGEIAABxCAAAgQgAAJEIAAChCAAAsQgAAMEIAADRCAAA4QgAAPEIAAEBCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "attention by the maximum",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADgQQAA6EEAAPBBAAD4QQAAAEIAAARCAAAIQgAADEIAABBCAAAUQgAAGEIAABxCAAAgQgAAJEIAAChCAAAsQgAAMEIAADRCAAA4QgAAPEIAAEBCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

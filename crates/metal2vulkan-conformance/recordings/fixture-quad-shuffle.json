@@ -1,0 +1,219 @@
+{
+  "format": 1,
+  "case": "fixture-quad-shuffle",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "quad_shuffle.ll",
+      "entry": "quad_shuffle_rotate",
+      "source_sha256": "f3a503d28be66f787064673ce787a81169d94348163e5b09b3fb3a58cb220882"
+    },
+    {
+      "fixture": "quad_shuffle.air.ll",
+      "entry": "quad_shuffle_rotate",
+      "source_sha256": "9fbe380dd247dd57dacb7cd5dd29a2e43b694f50f494f6949192b12392df897b"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f3a503d28be66f787064673ce787a81169d94348163e5b09b3fb3a58cb220882"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9fbe380dd247dd57dacb7cd5dd29a2e43b694f50f494f6949192b12392df897b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "each quad rotates by one",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "22e3b19da63ff40aaf86c471b96450387ff65d81db960f090fff1c3567c7e74d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quads of a group of two rows",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d897c7604dc450bd3dad7895bc63eb5dc3df571e4b250bb7ab9afa2e65c9d586"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "each quad rotates by one",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AQAAAAIAAAADAAAAAAAAAAUAAAAGAAAABwAAAAQAAAAJAAAACgAAAAsAAAAIAAAADQAAAA4AAAAPAAAADAAAABEAAAASAAAAEwAAABAAAAAVAAAAFgAAABcAAAAUAAAAGQAAABoAAAAbAAAAGAAAAB0AAAAeAAAAHwAAABwAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quads of a group of two rows",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AQAAAAIAAAADAAAAAAAAAAUAAAAGAAAABwAAAAQAAAAJAAAACgAAAAsAAAAIAAAADQAAAA4AAAAPAAAADAAAABEAAAASAAAAEwAAABAAAAAVAAAAFgAAABcAAAAUAAAAGQAAABoAAAAbAAAAGAAAAB0AAAAeAAAAHwAAABwAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

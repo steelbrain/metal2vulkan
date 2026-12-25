@@ -1,0 +1,408 @@
+//! Kernels of the committed fixtures that no authored case dispatches, over inputs written here.
+//!
+//! `fixture-kernels.jsonl` holds the rows, one JSON object a line: the case and the row by name,
+//! the fixture, and then what an authored case of `metal2vulkan-validation` states of a kernel, by
+//! the same names ([`super::programs`] runs both). Three things are written shorter:
+//!
+//! * a resource's bytes and a function constant's are values: `"u32": [1, 2]`. A list under a type
+//!   (`TYPES`) holds numbers, bit patterns (`"0x7e00"`), the words `"nan"`, `"inf"` and `"-inf"`,
+//!   progressions `[first, step, count]`, and `{"times": 3, "of": [..]}`; `"zeros": 64` is 64
+//!   bytes of 0;
+//! * `"answer": true` on a buffer or a texture has its bytes, or its level 0, compared, and
+//!   `"answer": [offset, length]` that part of a buffer. A resource without a `role` is an
+//!   input, and with an answer one the kernel writes;
+//! * `"grid"` and `"threads"` are the dispatch, a size's missing axes are 1, and the stage and the
+//!   exact comparison go without saying.
+//!
+//! `why` says what a row's inputs are there to show, where the fixture's own comment does not. A
+//! case is one fixture, so a crash or a refusal names the shader; **to rerun a row that differs**,
+//! run its case alone, `conformance replay fixture-NAME`. The shader's source is the fixture's
+//! `.metal` under `crates/metal2vulkan-validation/fixtures/public/`.
+//!
+//! Every answer compares exactly: the inputs are chosen so that each value a kernel computes from
+//! them is one the specifications give. Nothing here can fault a GPU: small dispatches, bounded
+//! loops, and every access inside a resource, or outside a texture, where Metal defines it.
+
+use super::programs::{refused_row, Bench, Program};
+use crate::allowance::Allowance;
+use crate::case::{Abort, Case, Failure, Input, MetalSource, Side};
+use crate::degradation::Degradation;
+use crate::fixture::Fixture;
+use crate::recording::ShaderRef;
+use crate::replay::notice_allowance;
+use crate::transcript::{Node, Sites};
+use base64::Engine as _;
+use serde::Deserialize;
+use serde_json::{json, Map, Value};
+
+/// The rows.
+const LIST: &str = include_str!("../../fixture-kernels.jsonl");
+
+/// The notices a case's pipelines or textures announce beside the device's own arithmetic
+/// ([`crate::replay::NATIVE_NOTES`]), by the cases that provoke them. None loosens an answer.
+const NOTICES: &[(Degradation, &[&str])] = &[];
+
+/// The types a list of values has, with the bytes of one.
+const TYPES: [(&str, usize); 10] = [
+    ("u8", 1),
+    ("i8", 1),
+    ("u16", 2),
+    ("i16", 2),
+    ("f16", 2),
+    ("u32", 4),
+    ("i32", 4),
+    ("f32", 4),
+    ("u64", 8),
+    ("i64", 8),
+];
+
+/// What names a row.
+#[derive(Clone, Copy, Debug, Deserialize)]
+struct Named {
+    case: &'static str,
+    fixture: &'static str,
+    entry: &'static str,
+    row: &'static str,
+}
+
+/// One line of the list.
+#[derive(Clone, Copy, Debug)]
+struct Row {
+    named: Named,
+    line: &'static str,
+}
+
+/// The kernels of one fixture, over the rows the list holds for it.
+pub struct FixturePrograms {
+    rows: Vec<Row>,
+}
+
+/// The family's cases, in the list's order.
+pub fn all() -> Vec<FixturePrograms> {
+    let mut cases: Vec<FixturePrograms> = Vec::new();
+    for line in LIST.lines() {
+        let named = serde_json::from_str::<Named>(line)
+            .unwrap_or_else(|error| panic!("fixture-kernels.jsonl: {error}: {line}"));
+        let row = Row { named, line };
+        match cases.last_mut() {
+            Some(case) if case.rows[0].named.case == named.case => case.rows.push(row),
+            _ => cases.push(FixturePrograms { rows: vec![row] }),
+        }
+    }
+    cases
+}
+
+impl Row {
+    /// What the line states, as an authored case would.
+    fn stated(&self) -> Result<Value, String> {
+        let mut row: Map<String, Value> =
+            serde_json::from_str(self.line).map_err(|error| error.to_string())?;
+        for name in ["case", "fixture", "row", "why"] {
+            row.remove(name);
+        }
+        let mut dispatch = Map::new();
+        for (name, field) in [("grid", "grid"), ("threads", "threads_per_threadgroup")] {
+            let size = row.remove(name).ok_or_else(|| format!("no {name}"))?;
+            dispatch.insert(field.to_owned(), three_axes(size));
+        }
+        row.insert("dispatch".to_owned(), dispatch.into());
+        row.insert("stage".to_owned(), "kernel".into());
+        row.insert("compare".to_owned(), json!({"kind": "exact"}));
+        let mut answers = Vec::new();
+        for kind in ["buffers", "textures"] {
+            for resource in (row.get_mut(kind).and_then(Value::as_array_mut))
+                .into_iter()
+                .flatten()
+            {
+                written_out(resource)?;
+                answers.extend(answered(kind, resource)?);
+            }
+        }
+        for (name, value) in &mut row {
+            let held = matches!(
+                name.as_str(),
+                "argument_buffer_buffers" | "argument_buffer_textures" | "function_constants"
+            );
+            for resource in value.as_array_mut().into_iter().flatten().filter(|_| held) {
+                written_out(resource)?;
+            }
+        }
+        if answers.is_empty() {
+            return Err("nothing is an answer".to_owned());
+        }
+        row.insert("output".to_owned(), answers.remove(0));
+        row.insert("also".to_owned(), answers.into());
+        Ok(row.into())
+    }
+
+    fn program(&self) -> Result<Program, String> {
+        let of = |why: String| format!("{}: {why}", self.named.row);
+        let program = serde_json::from_value::<Program>(self.stated().map_err(of)?)
+            .map_err(|error| of(error.to_string()))?;
+        program.check().map_err(of)?;
+        Ok(program)
+    }
+}
+
+/// `size` with the axes it leaves out, which are 1.
+fn three_axes(mut size: Value) -> Value {
+    if let Some(axes) = size.as_array_mut() {
+        axes.resize(axes.len().max(3), 1.into());
+    }
+    size
+}
+
+/// `resource` with its values as `bytes_b64`, and a function constant's type as `scalar_type`.
+fn written_out(resource: &mut Value) -> Result<(), String> {
+    let of = resource.as_object_mut().ok_or("a resource is an object")?;
+    if let Some(size) = of.remove("dimensions") {
+        of.insert("dimensions".to_owned(), three_axes(size));
+    }
+    if !of.contains_key("role") && !of.contains_key("index") {
+        let role = match (of.contains_key("answer"), of.contains_key("texture_type")) {
+            (false, _) => "input",
+            (true, true) => "output",
+            (true, false) => "in_out",
+        };
+        of.insert("role".to_owned(), role.into());
+    }
+    let mut bytes = None;
+    if let Some(count) = of.remove("zeros") {
+        let count = count.as_u64().ok_or("`zeros` is a count of bytes")?;
+        bytes = Some(vec![0; count as usize]);
+    }
+    for (name, size) in TYPES {
+        let Some(values) = of.remove(name) else {
+            continue;
+        };
+        if bytes.is_some() {
+            return Err("a resource's bytes are stated twice".to_owned());
+        }
+        let mut out = Vec::new();
+        for value in values.as_array().ok_or("values are a list")? {
+            append(&mut out, name, size, value)?;
+        }
+        if of.contains_key("index") && !of.contains_key("scalar_type") {
+            of.insert("scalar_type".to_owned(), name.into());
+        }
+        bytes = Some(out);
+    }
+    if let Some(bytes) = bytes {
+        let text = base64::engine::general_purpose::STANDARD.encode(bytes);
+        of.insert("bytes_b64".to_owned(), text.into());
+    }
+    Ok(())
+}
+
+/// The bytes of one item of a list of `name`s, `size` bytes each.
+fn append(out: &mut Vec<u8>, name: &str, size: usize, item: &Value) -> Result<(), String> {
+    let wrong = || format!("{item} is no {name}");
+    if let Some([first, step, count]) = item.as_array().map(Vec::as_slice) {
+        let count = count.as_u64().ok_or_else(wrong)?;
+        if let (Some(first), Some(step)) = (first.as_i64(), step.as_i64()) {
+            for at in 0..count as i64 {
+                append(out, name, size, &(first + step * at).into())?;
+            }
+            return Ok(());
+        }
+        let (first, step) = (first.as_f64(), step.as_f64());
+        let (first, step) = first.zip(step).ok_or_else(wrong)?;
+        for at in 0..count {
+            append(out, name, size, &(first + step * at as f64).into())?;
+        }
+        return Ok(());
+    }
+    if let Some(again) = item.as_object() {
+        let times = again.get("times").and_then(Value::as_u64);
+        let of = again.get("of").and_then(Value::as_array);
+        let (times, of) = times.zip(of).ok_or_else(wrong)?;
+        for item in (0..times).flat_map(|_| of) {
+            append(out, name, size, item)?;
+        }
+        return Ok(());
+    }
+    let bits = item.as_str().and_then(|text| text.strip_prefix("0x"));
+    let word = match (bits, name) {
+        (Some(bits), _) => u64::from_str_radix(bits, 16).map_err(|_| wrong())?,
+        (None, "f16" | "f32") => {
+            let value = match item.as_str() {
+                Some("nan") => f32::NAN,
+                Some("inf") => f32::INFINITY,
+                Some("-inf") => f32::NEG_INFINITY,
+                _ => item.as_f64().ok_or_else(wrong)? as f32,
+            };
+            match name {
+                "f16" => super::rgb10a2_srgb::half_bits(value).into(),
+                _ => value.to_bits().into(),
+            }
+        }
+        _ => (item.as_u64())
+            .or_else(|| item.as_i64().map(|value| value as u64))
+            .ok_or_else(wrong)?,
+    };
+    out.extend(&word.to_le_bytes()[..size]);
+    Ok(())
+}
+
+/// The output `resource`'s `answer` states, an authored case's of a `kind`, if it is one.
+fn answered(kind: &str, resource: &mut Value) -> Result<Option<Value>, String> {
+    let of = resource.as_object_mut().ok_or("a resource is an object")?;
+    let Some(answer) = of.remove("answer") else {
+        return Ok(None);
+    };
+    let binding = of.get("binding").cloned().unwrap_or(Value::Null);
+    if kind == "textures" {
+        let dimensions = of.get("dimensions").cloned().unwrap_or(Value::Null);
+        return Ok(Some(json!({
+            "kind": "texture", "binding": binding, "origin": [0, 0, 0], "dimensions": dimensions,
+        })));
+    }
+    let text = of.get("bytes_b64").and_then(Value::as_str).unwrap_or("");
+    let whole = (base64::engine::general_purpose::STANDARD.decode(text))
+        .map_err(|error| error.to_string())?
+        .len();
+    let (offset, length) = match answer.as_array().map(Vec::as_slice) {
+        Some([offset, length]) => (offset.clone(), length.clone()),
+        _ => (0.into(), whole.into()),
+    };
+    Ok(Some(json!({
+        "kind": "buffer", "binding": binding, "offset": offset, "length": length,
+    })))
+}
+
+impl FixturePrograms {
+    fn fixture(&self) -> Fixture {
+        Fixture {
+            name: self.rows[0].named.fixture,
+            entry: self.rows[0].named.entry,
+        }
+    }
+}
+
+impl Case for FixturePrograms {
+    fn name(&self) -> &'static str {
+        self.rows[0].named.case
+    }
+
+    fn metal_source(&self) -> MetalSource {
+        MetalSource::Run
+    }
+
+    fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
+        let mut entries: Vec<&str> = Vec::new();
+        for row in &self.rows {
+            if !entries.contains(&row.named.entry) {
+                entries.push(row.named.entry);
+            }
+        }
+        self.fixture().shaders(&entries)
+    }
+
+    fn inputs(&self) -> Result<Vec<Input>, String> {
+        let mut inputs = self.fixture().inputs()?;
+        for row in &self.rows {
+            let stated = row.stated()?.to_string();
+            inputs.push(Input::bytes(row.named.row, stated.as_bytes()));
+        }
+        Ok(inputs)
+    }
+
+    fn allowances(&self) -> Vec<Allowance> {
+        (NOTICES.iter())
+            .filter(|(_, cases)| cases.contains(&self.name()))
+            .map(|(kind, _)| notice_allowance(kind.code()))
+            .collect()
+    }
+
+    fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
+        let mut bench = Bench::of(self.fixture(), side, sites)?;
+        for row in &self.rows {
+            let program = row.program().map_err(|why| Abort {
+                at: row.named.row.to_owned(),
+                failure: Failure::named("RowNotRead", why),
+            })?;
+            match bench.run(side, &program) {
+                Ok(answer) => sites.push(Node {
+                    name: row.named.row.to_owned(),
+                    ..answer
+                }),
+                Err(failure) => refused_row(sites, row.named.row, failure),
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    /// Every line states a program the family runs, of a fixture that holds its entry point, and
+    /// no two rows of a case or two cases share a name.
+    #[test]
+    fn every_line_states_a_program_the_family_runs() {
+        let mut names = BTreeSet::new();
+        for case in all() {
+            assert!(
+                names.insert(case.name()),
+                "{} is in two places",
+                case.name()
+            );
+            assert!(case.name().starts_with("fixture-"), "{}", case.name());
+            let texts = [crate::fixture::RUNTIME_TEXT, crate::fixture::METAL_TEXT]
+                .map(|text| case.fixture().text(text).expect("a committed fixture"));
+            let mut rows = BTreeSet::new();
+            for row in &case.rows {
+                let Named { fixture, entry, .. } = row.named;
+                assert!(
+                    rows.insert(row.named.row),
+                    "{}: {:?}",
+                    case.name(),
+                    row.named
+                );
+                assert_eq!(fixture, case.fixture().name, "{}", case.name());
+                for text in &texts {
+                    assert!(text.contains(&format!("@{entry}(")), "{:?}", row.named);
+                }
+                row.program()
+                    .unwrap_or_else(|why| panic!("{}: {why}", case.name()));
+            }
+        }
+        for (kind, cases) in NOTICES {
+            for case in *cases {
+                assert!(names.contains(case), "{}: {case} is no case", kind.code());
+            }
+        }
+    }
+
+    /// The bytes of a list are its values', in order.
+    #[test]
+    fn a_list_of_values_is_their_bytes() {
+        let bytes = |text: &str| {
+            let mut resource: Value = serde_json::from_str(text).unwrap();
+            written_out(&mut resource).map(|()| {
+                let text = resource["bytes_b64"].as_str().unwrap().to_owned();
+                (base64::engine::general_purpose::STANDARD.decode(text)).unwrap()
+            })
+        };
+        assert_eq!(
+            bytes(r#"{"u8": [1, [2, 3, 3], "0xff"]}"#),
+            Ok(vec![1, 2, 5, 8, 255])
+        );
+        let again = r#"{"u8": [{"times": 2, "of": [1, [2, 0, 2]]}]}"#;
+        assert_eq!(bytes(again), Ok(vec![1, 2, 2, 1, 2, 2]));
+        assert_eq!(bytes(r#"{"i16": [-2]}"#), Ok(vec![254, 255]));
+        assert_eq!(
+            bytes(r#"{"f16": [1.5, "inf"]}"#),
+            Ok(vec![0, 0x3e, 0, 0x7c])
+        );
+        assert_eq!(
+            bytes(r#"{"f32": [[0.5, 0.5, 2]]}"#),
+            Ok([0.5f32, 1.0].map(f32::to_le_bytes).concat())
+        );
+        assert_eq!(bytes(r#"{"zeros": 3}"#), Ok(vec![0; 3]));
+        assert!(bytes(r#"{"u32": [0.5]}"#).is_err());
+        assert!(bytes(r#"{"u32": [1], "zeros": 4}"#).is_err());
+    }
+}

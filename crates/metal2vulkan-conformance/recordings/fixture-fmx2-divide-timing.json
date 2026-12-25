@@ -1,0 +1,219 @@
+{
+  "format": 1,
+  "case": "fixture-fmx2-divide-timing",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "fmx2_divide_timing.ll",
+      "entry": "fmx2_divide_timing",
+      "source_sha256": "2d52306b08620d67d9687a13aa319514750bcb416c48d8eee3b78a11f077b55f"
+    },
+    {
+      "fixture": "fmx2_divide_timing.air.ll",
+      "entry": "fmx2_divide_timing",
+      "source_sha256": "62fe344ba4ff3344713e7a3a3638d377fadc80842a31c9ead26f65b170955c80"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2d52306b08620d67d9687a13aa319514750bcb416c48d8eee3b78a11f077b55f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "62fe344ba4ff3344713e7a3a3638d377fadc80842a31c9ead26f65b170955c80"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one quotient a thread",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "22bfea7a1bcf8243aa8d8c52b0364aa98ff3512de6b7a5a86d4e71aef555206e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "twelve quotients in a chain",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1f4ab0d1cac100fb367bcbe5afe73ea4264b07c9b426849a1ce52ddd41b399b6"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "one quotient a thread",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "HZPwQD8PIEFUYUo/hJOfPxy9ZUDOHFdBZlWNQWnSk0Evu01BxWiNQSE2q0Bh0KZB2blPQeGM6kFYMj1AMdZ5QfLelEKNNAxC2PIEQPRBVkGi0AVAM4eIQd/1HkEeUD5CjmriQAcKSEInVV1CSlWhQNoEXEHFK/9AhFHPPx8RL0C45bxBal5YQVH2gkC7dcI/KdUlQpRA9UBTGfRAKdVrQI4sDUH4aNxBkCpbQfDIo0G0MHBAkTWAQovb7z//SyJBpcKmQoKVPEBQT7RBMj72QQdCIEGyP5ZBTz+EQC7SKkEAyktAE2J2Qg6kjEBSsyFCVjiFQXGIT0GiD7BCPbXzQA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "twelve quotients in a chain",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "EFsdP6KmGD/M/hY//mYTP7y2GD9f0xM/JGWcQKdFJz84YhM/JS0cPxJMFD924JQ/vPsmPxhHSj/VoCE/KNwfP1wLAEJAtlQ/6G1BP370Ez9Y4Rc/WKVzP1/wFj/sS4U/Yp0dPzD3jT/r61VC8/sUPzt2Vz8Q71Q/6JwSP8b1FD9bPD8/sgQTP0bpIT8R+ho/n+FZP8ZuEz/2eRo/E+sSP7F1FD8wOj0/JKEyPwg5bz9+z30/XVwmQLmtPD+uUR4/JbiKQgP5Gj8LIDY/lAQ7PwxXFj9gCSY/DOg5P8D/JT8K8xk/WIRPQK/AEj+S+yxBO2MYP5ikFT9wCNhBgzYXPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

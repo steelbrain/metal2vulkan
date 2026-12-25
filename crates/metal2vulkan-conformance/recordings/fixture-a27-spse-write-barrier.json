@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "fixture-a27-spse-write-barrier",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "a27_spse_write_barrier.ll",
+      "entry": "spse_write_barrier",
+      "source_sha256": "05f8a5be4e4b6db92e8e05c08ce79aa84fa6ebe58d9c89893afc7fceee28cf7b"
+    },
+    {
+      "fixture": "a27_spse_write_barrier.air.ll",
+      "entry": "spse_write_barrier",
+      "source_sha256": "a764c068abb8f148da6ac21bfffc56ba26371665de8e55de5dafe6251c126fbb"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "05f8a5be4e4b6db92e8e05c08ce79aa84fa6ebe58d9c89893afc7fceee28cf7b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a764c068abb8f148da6ac21bfffc56ba26371665de8e55de5dafe6251c126fbb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a thread reads its own write after a texture barrier without sparseness",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bf4228fd4eb4d99742b35b7d936868f21f5b04aa6cf405eaee3bbecb8e985430"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a thread reads its own write after a texture barrier without sparseness",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "APDaRQAAAAAAAAAAAACAPwEAAAABAAAAAAAAAKUFAAAAACpCAAAAAAAAAAAAAIA/AQAAAAAAAAABAAAApQUAAAAALkIAAAAAAAAAAAAAgD8BAAAAAAAAAAIAAAClBQAAABDhRQAAAAAAAAAAAACAPwEAAAABAAAAAwAAAKUFAAAAAAAAAAAAAAAAAAAAAIA/AQAAAAAAAAAEAAAApQUAAAAANkIAAAAAAAAAAAAAgD8BAAAAAAAAAAUAAAClBQAAAAA6QgAAAAAAAAAAAACAPwEAAAAAAAAABgAAAKUFAAAAAAAAAAAAAAAAAAAAAIA/AQAAAAAAAAAHAAAApQUAAABN+EcAAAAAAAAAAAAAgD8BAAAAAQAAAAgAAAClBQAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 288
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 72,
+                            "row_pitch": 288,
+                            "rows": 1,
+                            "image_pitch": 288,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

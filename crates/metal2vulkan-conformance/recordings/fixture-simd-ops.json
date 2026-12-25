@@ -1,0 +1,1464 @@
+{
+  "format": 1,
+  "case": "fixture-simd-ops",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "simd_ops.ll",
+      "entry": "simd_shuffle_k",
+      "source_sha256": "407b20931f33c750fcfc2dc04f0442be3f4c218854e3805027adeb89008d28d3"
+    },
+    {
+      "fixture": "simd_ops.air.ll",
+      "entry": "simd_shuffle_k",
+      "source_sha256": "a9b243b97d6e995a30b07b6866a312208e8431d9ed47bcad30a460f4792c6566"
+    },
+    {
+      "fixture": "simd_ops.ll",
+      "entry": "simd_broadcast_k",
+      "source_sha256": "407b20931f33c750fcfc2dc04f0442be3f4c218854e3805027adeb89008d28d3"
+    },
+    {
+      "fixture": "simd_ops.air.ll",
+      "entry": "simd_broadcast_k",
+      "source_sha256": "a9b243b97d6e995a30b07b6866a312208e8431d9ed47bcad30a460f4792c6566"
+    },
+    {
+      "fixture": "simd_ops.ll",
+      "entry": "simd_shuffle_xor_k",
+      "source_sha256": "407b20931f33c750fcfc2dc04f0442be3f4c218854e3805027adeb89008d28d3"
+    },
+    {
+      "fixture": "simd_ops.air.ll",
+      "entry": "simd_shuffle_xor_k",
+      "source_sha256": "a9b243b97d6e995a30b07b6866a312208e8431d9ed47bcad30a460f4792c6566"
+    },
+    {
+      "fixture": "simd_ops.ll",
+      "entry": "simd_rotate_k",
+      "source_sha256": "407b20931f33c750fcfc2dc04f0442be3f4c218854e3805027adeb89008d28d3"
+    },
+    {
+      "fixture": "simd_ops.air.ll",
+      "entry": "simd_rotate_k",
+      "source_sha256": "a9b243b97d6e995a30b07b6866a312208e8431d9ed47bcad30a460f4792c6566"
+    },
+    {
+      "fixture": "simd_ops.ll",
+      "entry": "simd_sum_k",
+      "source_sha256": "407b20931f33c750fcfc2dc04f0442be3f4c218854e3805027adeb89008d28d3"
+    },
+    {
+      "fixture": "simd_ops.air.ll",
+      "entry": "simd_sum_k",
+      "source_sha256": "a9b243b97d6e995a30b07b6866a312208e8431d9ed47bcad30a460f4792c6566"
+    },
+    {
+      "fixture": "simd_ops.ll",
+      "entry": "simd_half_sum_k",
+      "source_sha256": "407b20931f33c750fcfc2dc04f0442be3f4c218854e3805027adeb89008d28d3"
+    },
+    {
+      "fixture": "simd_ops.air.ll",
+      "entry": "simd_half_sum_k",
+      "source_sha256": "a9b243b97d6e995a30b07b6866a312208e8431d9ed47bcad30a460f4792c6566"
+    },
+    {
+      "fixture": "simd_ops.ll",
+      "entry": "simd_minmax_k",
+      "source_sha256": "407b20931f33c750fcfc2dc04f0442be3f4c218854e3805027adeb89008d28d3"
+    },
+    {
+      "fixture": "simd_ops.air.ll",
+      "entry": "simd_minmax_k",
+      "source_sha256": "a9b243b97d6e995a30b07b6866a312208e8431d9ed47bcad30a460f4792c6566"
+    },
+    {
+      "fixture": "simd_ops.ll",
+      "entry": "simd_bits_k",
+      "source_sha256": "407b20931f33c750fcfc2dc04f0442be3f4c218854e3805027adeb89008d28d3"
+    },
+    {
+      "fixture": "simd_ops.air.ll",
+      "entry": "simd_bits_k",
+      "source_sha256": "a9b243b97d6e995a30b07b6866a312208e8431d9ed47bcad30a460f4792c6566"
+    },
+    {
+      "fixture": "simd_ops.ll",
+      "entry": "simd_xor_k",
+      "source_sha256": "407b20931f33c750fcfc2dc04f0442be3f4c218854e3805027adeb89008d28d3"
+    },
+    {
+      "fixture": "simd_ops.air.ll",
+      "entry": "simd_xor_k",
+      "source_sha256": "a9b243b97d6e995a30b07b6866a312208e8431d9ed47bcad30a460f4792c6566"
+    },
+    {
+      "fixture": "simd_ops.ll",
+      "entry": "simd_prefix_k",
+      "source_sha256": "407b20931f33c750fcfc2dc04f0442be3f4c218854e3805027adeb89008d28d3"
+    },
+    {
+      "fixture": "simd_ops.air.ll",
+      "entry": "simd_prefix_k",
+      "source_sha256": "a9b243b97d6e995a30b07b6866a312208e8431d9ed47bcad30a460f4792c6566"
+    },
+    {
+      "fixture": "simd_ops.ll",
+      "entry": "simd_float_prefix_k",
+      "source_sha256": "407b20931f33c750fcfc2dc04f0442be3f4c218854e3805027adeb89008d28d3"
+    },
+    {
+      "fixture": "simd_ops.air.ll",
+      "entry": "simd_float_prefix_k",
+      "source_sha256": "a9b243b97d6e995a30b07b6866a312208e8431d9ed47bcad30a460f4792c6566"
+    },
+    {
+      "fixture": "simd_ops.ll",
+      "entry": "simd_vote_k",
+      "source_sha256": "407b20931f33c750fcfc2dc04f0442be3f4c218854e3805027adeb89008d28d3"
+    },
+    {
+      "fixture": "simd_ops.air.ll",
+      "entry": "simd_vote_k",
+      "source_sha256": "a9b243b97d6e995a30b07b6866a312208e8431d9ed47bcad30a460f4792c6566"
+    },
+    {
+      "fixture": "simd_ops.ll",
+      "entry": "simd_ballot_k",
+      "source_sha256": "407b20931f33c750fcfc2dc04f0442be3f4c218854e3805027adeb89008d28d3"
+    },
+    {
+      "fixture": "simd_ops.air.ll",
+      "entry": "simd_ballot_k",
+      "source_sha256": "a9b243b97d6e995a30b07b6866a312208e8431d9ed47bcad30a460f4792c6566"
+    },
+    {
+      "fixture": "simd_ops.ll",
+      "entry": "simd_first_k",
+      "source_sha256": "407b20931f33c750fcfc2dc04f0442be3f4c218854e3805027adeb89008d28d3"
+    },
+    {
+      "fixture": "simd_ops.air.ll",
+      "entry": "simd_first_k",
+      "source_sha256": "a9b243b97d6e995a30b07b6866a312208e8431d9ed47bcad30a460f4792c6566"
+    },
+    {
+      "fixture": "simd_ops.ll",
+      "entry": "quad_ops_k",
+      "source_sha256": "407b20931f33c750fcfc2dc04f0442be3f4c218854e3805027adeb89008d28d3"
+    },
+    {
+      "fixture": "simd_ops.air.ll",
+      "entry": "quad_ops_k",
+      "source_sha256": "a9b243b97d6e995a30b07b6866a312208e8431d9ed47bcad30a460f4792c6566"
+    },
+    {
+      "fixture": "simd_ops.ll",
+      "entry": "quad_dynamic_k",
+      "source_sha256": "407b20931f33c750fcfc2dc04f0442be3f4c218854e3805027adeb89008d28d3"
+    },
+    {
+      "fixture": "simd_ops.air.ll",
+      "entry": "quad_dynamic_k",
+      "source_sha256": "a9b243b97d6e995a30b07b6866a312208e8431d9ed47bcad30a460f4792c6566"
+    },
+    {
+      "fixture": "simd_ops.ll",
+      "entry": "simd_fill_down_k",
+      "source_sha256": "407b20931f33c750fcfc2dc04f0442be3f4c218854e3805027adeb89008d28d3"
+    },
+    {
+      "fixture": "simd_ops.air.ll",
+      "entry": "simd_fill_down_k",
+      "source_sha256": "a9b243b97d6e995a30b07b6866a312208e8431d9ed47bcad30a460f4792c6566"
+    },
+    {
+      "fixture": "simd_ops.ll",
+      "entry": "simd_fill_up_k",
+      "source_sha256": "407b20931f33c750fcfc2dc04f0442be3f4c218854e3805027adeb89008d28d3"
+    },
+    {
+      "fixture": "simd_ops.air.ll",
+      "entry": "simd_fill_up_k",
+      "source_sha256": "a9b243b97d6e995a30b07b6866a312208e8431d9ed47bcad30a460f4792c6566"
+    },
+    {
+      "fixture": "simd_ops.ll",
+      "entry": "simd_shuffle_up_k",
+      "source_sha256": "407b20931f33c750fcfc2dc04f0442be3f4c218854e3805027adeb89008d28d3"
+    },
+    {
+      "fixture": "simd_ops.air.ll",
+      "entry": "simd_shuffle_up_k",
+      "source_sha256": "a9b243b97d6e995a30b07b6866a312208e8431d9ed47bcad30a460f4792c6566"
+    },
+    {
+      "fixture": "simd_ops.ll",
+      "entry": "simd_shuffle_down_k",
+      "source_sha256": "407b20931f33c750fcfc2dc04f0442be3f4c218854e3805027adeb89008d28d3"
+    },
+    {
+      "fixture": "simd_ops.air.ll",
+      "entry": "simd_shuffle_down_k",
+      "source_sha256": "a9b243b97d6e995a30b07b6866a312208e8431d9ed47bcad30a460f4792c6566"
+    },
+    {
+      "fixture": "simd_ops.ll",
+      "entry": "quad_relative_k",
+      "source_sha256": "407b20931f33c750fcfc2dc04f0442be3f4c218854e3805027adeb89008d28d3"
+    },
+    {
+      "fixture": "simd_ops.air.ll",
+      "entry": "quad_relative_k",
+      "source_sha256": "a9b243b97d6e995a30b07b6866a312208e8431d9ed47bcad30a460f4792c6566"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "407b20931f33c750fcfc2dc04f0442be3f4c218854e3805027adeb89008d28d3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a9b243b97d6e995a30b07b6866a312208e8431d9ed47bcad30a460f4792c6566"
+                        }
+                      }
+                    },
+                    {
+                      "name": "simd shuffle",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5486f7b07efc2ee3fa89d798f37e5c2f180c8b47c8e258e613faec982be24b5e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "simd broadcast",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "288bb29a280ac033f4b60617a2aaad54e72fc4b84b91d250848111f3a0dc8ccb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "simd shuffle xor",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5ec669863eaec45a1e0f567e985ccdd03c66cd9cf85876dbb9b7c95e28b672ee"
+                        }
+                      }
+                    },
+                    {
+                      "name": "simd rotate",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "51305625bcda09a4091ede3125b559063327663357e57644f847cd69dd877de3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "simd sum",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "20eb97ce3a97e1aa4d17d36108bc4dbb407577f7a80cac29575ebcaaa5c4435e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "simd half sum",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d3f06e071719e1645e6299de84dbf862b045efb734602941a03f10ca6b1a504d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "simd minmax",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "109f7d837b858c90471c5b7f547562d430de1dda5762507f51d8b8c82e297a81"
+                        }
+                      }
+                    },
+                    {
+                      "name": "simd bits",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "13598a727d09f333d12bf125e6f9b5d4912eda8d78384ecc0245ef36e7fb100d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "simd xor",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e605c005ae99387b828616e816d87585c93780dec6f84a56b5151cec4ce2f30b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "simd prefix",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "463e14f34e4c36b7f235866eaa8098ecb6c3ee891a5171ac401c7332ef1bfd97"
+                        }
+                      }
+                    },
+                    {
+                      "name": "simd float prefix",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "df984154af86fa2da245837af113e3ef2d97310687242b8de37a7a0509fd99a5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "simd vote",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e96ac000329a5fb8981cbc4ba443b592a96ed142b4382c6d2e88988f18b127b5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "simd ballot",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7380a4223a355cb58c68d78e745d833d2466656db26f2d552ba4f720d0fd9f72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "simd first",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a64ad49eb76b205228d776ce29e76c907b7d624926df6f7b1adda33ffe11154c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quad ops",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6d94714010867a25746b772e0e2511817886e6a1052cbaa680d989c09315922c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quad dynamic",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b1729e839430aa6e092f16b90e25f11aafc02b75a7aac25755374861dc48a74d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "simd fill down",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "79c1ceade3067133f58a6f9b36f4d1af07b130d47affeddfcc61581f6828f48f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "simd fill up",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d7d3c765adfb32570b7913312511c981186ad1fde53c666bf8eec000e90d52a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "simd shuffle up",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0379583e02d041333457f15e9a8d045ef5c6788f5f9c0331478c1e92eebdc72f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "simd shuffle down",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9f4b335038dd460431f1fb7b865550851cebbf4b6a9513b118a1c153749d70e5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quad shuffles by a distance",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a0973f16e8efc75ca05e904e2082743e0210fe5c38739bd4224e9ffe501cb169"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "simd shuffle",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AwAAAAoAAAARAAAAGAAAAB8AAAAGAAAADQAAABQAAAAbAAAAAgAAAAkAAAAQAAAAFwAAAB4AAAAFAAAADAAAABMAAAAaAAAAAQAAAAgAAAAPAAAAFgAAAB0AAAAEAAAACwAAABIAAAAZAAAAAAAAAAcAAAAOAAAAFQAAABwAAAAjAAAAKgAAADEAAAA4AAAAPwAAACYAAAAtAAAANAAAADsAAAAiAAAAKQAAADAAAAA3AAAAPgAAACUAAAAsAAAAMwAAADoAAAAhAAAAKAAAAC8AAAA2AAAAPQAAACQAAAArAAAAMgAAADkAAAAgAAAAJwAAAC4AAAA1AAAAPAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "simd broadcast",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "CQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAApAAAAKQAAACkAAAApAAAAKQAAACkAAAApAAAAKQAAACkAAAApAAAAKQAAACkAAAApAAAAKQAAACkAAAApAAAAKQAAACkAAAApAAAAKQAAACkAAAApAAAAKQAAACkAAAApAAAAKQAAACkAAAApAAAAKQAAACkAAAApAAAAKQAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "simd shuffle xor",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "DQAAAAwAAAAPAAAADgAAAAkAAAAIAAAACwAAAAoAAAAFAAAABAAAAAcAAAAGAAAAAQAAAAAAAAADAAAAAgAAAB0AAAAcAAAAHwAAAB4AAAAZAAAAGAAAABsAAAAaAAAAFQAAABQAAAAXAAAAFgAAABEAAAAQAAAAEwAAABIAAAAtAAAALAAAAC8AAAAuAAAAKQAAACgAAAArAAAAKgAAACUAAAAkAAAAJwAAACYAAAAhAAAAIAAAACMAAAAiAAAAPQAAADwAAAA/AAAAPgAAADkAAAA4AAAAOwAAADoAAAA1AAAANAAAADcAAAA2AAAAMQAAADAAAAAzAAAAMgAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "simd rotate",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "BwAAAAgAAAAJAAAACgAAAAsAAAAMAAAADQAAAA4AAAAPAAAAEAAAABEAAAASAAAAEwAAABQAAAAVAAAAFgAAABcAAAAYAAAAGQAAABoAAAAbAAAAHAAAAB0AAAAeAAAAHwAAAAAAAAABAAAAAgAAAAMAAAAEAAAABQAAAAYAAAAnAAAAKAAAACkAAAAqAAAAKwAAACwAAAAtAAAALgAAAC8AAAAwAAAAMQAAADIAAAAzAAAANAAAADUAAAA2AAAANwAAADgAAAA5AAAAOgAAADsAAAA8AAAAPQAAAD4AAAA/AAAAIAAAACEAAAAiAAAAIwAAACQAAAAlAAAAJgAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "simd sum",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "8OeqAPDnqgDw56oA8OeqAPDnqgDw56oA8OeqAPDnqgDw56oA8OeqAPDnqgDw56oA8OeqAPDnqgDw56oA8OeqAPDnqgDw56oA8OeqAPDnqgDw56oA8OeqAPDnqgDw56oA8OeqAPDnqgDw56oA8OeqAPDnqgDw56oA8OeqAPDnqgDw66oA8OuqAPDrqgDw66oA8OuqAPDrqgDw66oA8OuqAPDrqgDw66oA8OuqAPDrqgDw66oA8OuqAPDrqgDw66oA8OuqAPDrqgDw66oA8OuqAPDrqgDw66oA8OuqAPDrqgDw66oA8OuqAPDrqgDw66oA8OuqAPDrqgDw66oA8OuqAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "simd half sum",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "8AEAAPABAADwAQAA8AEAAPABAADwAQAA8AEAAPABAADwAQAA8AEAAPABAADwAQAA8AEAAPABAADwAQAA8AEAAPABAADwAQAA8AEAAPABAADwAQAA8AEAAPABAADwAQAA8AEAAPABAADwAQAA8AEAAPABAADwAQAA8AEAAPABAADwAQAA8AEAAPABAADwAQAA8AEAAPABAADwAQAA8AEAAPABAADwAQAA8AEAAPABAADwAQAA8AEAAPABAADwAQAA8AEAAPABAADwAQAA8AEAAPABAADwAQAA8AEAAPABAADwAQAA8AEAAPABAADwAQAA8AEAAPABAADwAQAA8AEAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "simd minmax",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "BEiaAARImgAESJoABEiaAARImgAESJoABEiaAARImgAESJoABEiaAARImgAESJoABEiaAARImgAESJoABEiaAARImgAESJoABEiaAARImgAESJoABEiaAARImgAESJoABEiaAARImgAESJoABEiaAARImgAESJoABEiaAARImgAESJoABEiaAARImgAESJoABEiaAARImgAESJoABEiaAARImgAESJoABEiaAARImgAESJoABEiaAARImgAESJoABEiaAARImgAESJoABEiaAARImgAESJoABEiaAARImgAESJoABEiaAARImgAESJoABEiaAARImgAESJoABEiaAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "simd bits",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "///wAP//8AD///AA///wAP//8AD///AA///wAP//8AD///AA///wAP//8AD///AA///wAP//8AD///AA///wAP//8AD///AA///wAP//8AD///AA///wAP//8AD///AA///wAP//8AD///AA///wAP//8AD///AA///wAP//8AD///AA///wAP//8AD///AA///wAP//8AD///AA///wAP//8AD///AA///wAP//8AD///AA///wAP//8AD///AA///wAP//8AD///AA///wAP//8AD///AA///wAP//8AD///AA///wAP//8AD///AA///wAP//8AD///AA///wAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "simd xor",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "gAMAAIADAACAAwAAgAMAAIADAACAAwAAgAMAAIADAACAAwAAgAMAAIADAACAAwAAgAMAAIADAACAAwAAgAMAAIADAACAAwAAgAMAAIADAACAAwAAgAMAAIADAACAAwAAgAMAAIADAACAAwAAgAMAAIADAACAAwAAgAMAAIADAACAAgAAgAIAAIACAACAAgAAgAIAAIACAACAAgAAgAIAAIACAACAAgAAgAIAAIACAACAAgAAgAIAAIACAACAAgAAgAIAAIACAACAAgAAgAIAAIACAACAAgAAgAIAAIACAACAAgAAgAIAAIACAACAAgAAgAIAAIACAACAAgAAgAIAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "simd prefix",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "BwAAAAIAAACmhgEABwAAAO6TBAB4rgoABwAAAKZPEgAW/hwABwAAACozKQCAdTgABwAAAHo+SQC2FF0ABwAAAJZxcgC424oABwAAAH7MpACGysEABwAAADJP4AAg4QEBBwAAALL5JAGGH0sBBwAAAP7LcgG4hZ0BBwAAABbGyQEHAAAAQgAAACaHAQAHAAAArpQEAHivCgAHAAAA5lASAJb/HAAHAAAA6jQpAIB3OAAHAAAAukBJADYXXQAHAAAAVnRyALjeigAHAAAAvs+kAAbOwQAHAAAA8lLgACDlAQEHAAAA8v0kAQYkSwEHAAAAvtByAbiKnQEHAAAAVsvJAQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "simd float prefix",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "BwAAAAcAAAAHAAAABwAAAAAAAAAEAAAACQAAAA8AAAAWAAAAHgAAACcAAAAxAAAAPAAAAEgAAABVAAAAYwAAAHIAAACCAAAAkwAAAKUAAAC4AAAAzAAAAOEAAAD3AAAADgEAACYBAAA/AQAAWQEAAHQBAACQAQAArQEAAMsBAAAHAAAABwAAAAcAAAAHAAAAAAAAAAQAAAAJAAAADwAAABYAAAAeAAAAJwAAADEAAAA8AAAASAAAAFUAAABjAAAAcgAAAIIAAACTAAAApQAAALgAAADMAAAA4QAAAPcAAAAOAQAAJgEAAD8BAABZAQAAdAEAAJABAACtAQAAywEAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "simd vote",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "BQAAAAUAAAAFAAAABQAAAAUAAAAFAAAAAAAAAAUAAAAFAAAABQAAAAUAAAAFAAAABQAAAAUAAAAFAAAABQAAAAUAAAAFAAAABQAAAAUAAAAFAAAABQAAAAUAAAAFAAAABQAAAAUAAAAFAAAABQAAAAUAAAAFAAAABQAAAAUAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAAAAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "simd ballot",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AQAAAAEAAABIkiRJSJIkSUiSJElIkiRJSJIkSUiSJElIkiRJSJIkSUiSJElIkiRJSJIkSUiSJElIkiRJSJIkSUiSJElIkiRJSJIkSUiSJElIkiRJSJIkSUiSJElIkiRJSJIkSUiSJElIkiRJSJIkSUiSJElIkiRJSJIkSUiSJEkBAAAAAQAAAJAkSZKQJEmSkCRJkpAkSZKQJEmSkCRJkpAkSZKQJEmSkCRJkpAkSZKQJEmSkCRJkpAkSZKQJEmSkCRJkpAkSZKQJEmSkCRJkpAkSZKQJEmSkCRJkpAkSZKQJEmSkCRJkpAkSZKQJEmSkCRJkpAkSZKQJEmSkCRJkg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "simd first",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AwAAAAMAAAADAAAAAwAAAAMAAAAzAAAAMgAAADIAAAAyAAAAMgAAADIAAAAyAAAAMgAAADIAAAAyAAAAMgAAADIAAAAyAAAAMgAAADIAAAAyAAAAMgAAADIAAAAyAAAAMgAAADIAAAAyAAAAMgAAADIAAAAyAAAAMgAAADIAAAADAAAAAwAAAAMAAAADAAAAAwAAAHMBAAByAQAAcgEAAHIBAAByAQAAcgEAAHIBAAByAQAAcgEAAHIBAAByAQAAcgEAAHIBAAByAQAAcgEAAHIBAAByAQAAcgEAAHIBAAByAQAAcgEAAHIBAAByAQAAcgEAAHIBAAByAQAAcgEAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad ops",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "UZVbAFCVWwBTlVsAUpVbAPXITwH0yE8B98hPAfbITwGZ/EMCmPxDApv8QwKa/EMCPTA4AzwwOAM/MDgDPjA4A+FjLATgYywE42MsBOJjLASFlyAFhJcgBYeXIAWGlyAFKcsUBijLFAYryxQGKssUBs3+CAfM/ggHz/4IB87+CAdxMv0HcDL9B3My/QdyMv0HFWbxCBRm8QgXZvEIFmbxCLmZ5Qm4meUJu5nlCbqZ5QldzdkKXM3ZCl/N2QpezdkKAQHOCwABzgsDAc4LAgHOC6U0wgykNMIMpzTCDKY0wgxJaLYNSGi2DUtotg1KaLYN7ZuqDuybqg7vm6oO7puqDg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad dynamic",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "uAsAALkLAAC6CwAAuwsAAF0bAABcGwAAXxsAAF4bAAACKwAAAysAAAArAAABKwAApzoAAKY6AAClOgAApDoAAEhKAABJSgAASkoAAEtKAADtWQAA7FkAAO9ZAADuWQAAkmkAAJNpAACQaQAAkWkAADd5AAA2eQAANXkAADR5AADYiAAA2YgAANqIAADbiAAAfZgAAHyYAAB/mAAAfpgAACKoAAAjqAAAIKgAACGoAADHtwAAxrcAAMW3AADEtwAAaMcAAGnHAABqxwAAa8cAAA3XAAAM1wAAD9cAAA7XAACy5gAAs+YAALDmAACx5gAAV/YAAFb2AABV9gAAVPYAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "simd fill down",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AwAAAAQAAAAFAAAABgAAAAcAAADoAwAA6QMAAOoDAAALAAAADAAAAA0AAAAOAAAADwAAAPADAADxAwAA8gMAABMAAAAUAAAAFQAAABYAAAAXAAAA+AMAAPkDAAD6AwAAGwAAABwAAAAdAAAAHgAAAB8AAAAABAAAAQQAAAIEAAAjAAAAJAAAACUAAAAmAAAAJwAAAAgEAAAJBAAACgQAACsAAAAsAAAALQAAAC4AAAAvAAAAEAQAABEEAAASBAAAMwAAADQAAAA1AAAANgAAADcAAAAYBAAAGQQAABoEAAA7AAAAPAAAAD0AAAA+AAAAPwAAACAEAAAhBAAAIgQAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "simd fill up",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "BgQAAAcEAAAAAAAAAQAAAAIAAAADAAAABAAAAAUAAAAGAAAABwAAAAgAAAAJAAAACgAAAAsAAAAMAAAADQAAAA4AAAAPAAAAEAAAABEAAAASAAAAEwAAABQAAAAVAAAAFgAAABcAAAAYAAAAGQAAABoAAAAbAAAAHAAAAB0AAAAmBAAAJwQAACAAAAAhAAAAIgAAACMAAAAkAAAAJQAAACYAAAAnAAAAKAAAACkAAAAqAAAAKwAAACwAAAAtAAAALgAAAC8AAAAwAAAAMQAAADIAAAAzAAAANAAAADUAAAA2AAAANwAAADgAAAA5AAAAOgAAADsAAAA8AAAAPQAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "simd shuffle up",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAACAAAAAwAAAAQAAAAFAAAABgAAAAcAAAAIAAAACQAAAAoAAAALAAAADAAAAA0AAAAOAAAADwAAABAAAAARAAAAEgAAABMAAAAUAAAAFQAAABYAAAAXAAAAGAAAABkAAAAaAAAAGwAAABwAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 12,
+                                "length": 116
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 29,
+                            "row_pitch": 116,
+                            "rows": 1,
+                            "image_pitch": 116,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "simd shuffle down",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "BQAAAAYAAAAHAAAACAAAAAkAAAAKAAAACwAAAAwAAAANAAAADgAAAA8AAAAQAAAAEQAAABIAAAATAAAAFAAAABUAAAAWAAAAFwAAABgAAAAZAAAAGgAAABsAAAAcAAAAHQAAAB4AAAAfAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 108
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 27,
+                            "row_pitch": 108,
+                            "rows": 1,
+                            "image_pitch": 108,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad shuffles by a distance",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "uAsAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 4,
+                                "length": 4
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 1,
+                            "image_pitch": 4,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

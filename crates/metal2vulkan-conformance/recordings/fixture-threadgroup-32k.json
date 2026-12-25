@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "fixture-threadgroup-32k",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "threadgroup_32k.ll",
+      "entry": "threadgroup_32k",
+      "source_sha256": "046bb845d7395020d7febc5402e824b3ad63bab46adcd94dc8b41c98e519cdc0"
+    },
+    {
+      "fixture": "threadgroup_32k.air.ll",
+      "entry": "threadgroup_32k",
+      "source_sha256": "2f1a564f1b7fbdf6f743d25ecade5d0b4cc4b7e9392fc556c567964b6baef727"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "046bb845d7395020d7febc5402e824b3ad63bab46adcd94dc8b41c98e519cdc0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2f1a564f1b7fbdf6f743d25ecade5d0b4cc4b7e9392fc556c567964b6baef727"
+                        }
+                      }
+                    },
+                    {
+                      "name": "32768 bytes of threadgroup memory",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4aa625e16b30fba2bff85f46082531f4b86f60ecea99ad4fd9d802631b1cc1df"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "32768 bytes of threadgroup memory",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "/V8AAPpfAAD3XwAA9F8AAPFfAADuXwAA618AAOhfAADlXwAA4l8AAN9fAADcXwAA2V8AANZfAADTXwAA0F8AAM1fAADKXwAAx18AAMRfAADBXwAAvl8AALtfAAC4XwAAtV8AALJfAACvXwAArF8AAKlfAACmXwAAo18AAKBfAACdXwAAml8AAJdfAACUXwAAkV8AAI5fAACLXwAAiF8AAIVfAACCXwAAf18AAHxfAAB5XwAAdl8AAHNfAABwXwAAbV8AAGpfAABnXwAAZF8AAGFfAABeXwAAW18AAFhfAABVXwAAUl8AAE9fAABMXwAASV8AAEZfAABDXwAAQF8AAD1fAAA6XwAAN18AADRfAAAxXwAALl8AACtfAAAoXwAAJV8AACJfAAAfXwAAHF8AABlfAAAWXwAAE18AABBfAAANXwAACl8AAAdfAAAEXwAAAV8AAP5eAAD7XgAA+F4AAPVeAADyXgAA714AAOxeAADpXgAA5l4AAONeAADgXgAA3V4AANpeAADXXgAA1F4AANFeAADOXgAAy14AAMheAADFXgAAwl4AAL9eAAC8XgAAuV4AALZeAACzXgAAsF4AAK1eAACqXgAAp14AAKReAAChXgAAnl4AAJteAACYXgAAlV4AAJJeAACPXgAAjF4AAIleAACGXgAAg14AAIBeAAB9XgAAel4AAHdeAAB0XgAAcV4AAG5eAABrXgAAaF4AAGVeAABiXgAAX14AAFxeAABZXgAAVl4AAFNeAABQXgAATV4AAEpeAABHXgAARF4AAEFeAAA+XgAAO14AADheAAA1XgAAMl4AAC9eAAAsXgAAKV4AACZeAAAjXgAAIF4AAB1eAAAaXgAAF14AABReAAARXgAADl4AAAteAAAIXgAABV4AAAJeAAD/XQAA/F0AAPldAAD2XQAA810AAPBdAADtXQAA6l0AAOddAADkXQAA4V0AAN5dAADbXQAA2F0AANVdAADSXQAAz10AAMxdAADJXQAAxl0AAMNdAADAXQAAvV0AALpdAAC3XQAAtF0AALFdAACuXQAAq10AAKhdAAClXQAAol0AAJ9dAACcXQAAmV0AAJZdAACTXQAAkF0AAI1dAACKXQAAh10AAIRdAACBXQAAfl0AAHtdAAB4XQAAdV0AAHJdAABvXQAAbF0AAGldAABmXQAAY10AAGBdAABdXQAAWl0AAFddAABUXQAAUV0AAE5dAABLXQAASF0AAEVdAABCXQAAP10AADxdAAA5XQAANl0AADNdAAAwXQAALV0AACpdAAAnXQAAJF0AACFdAAAeXQAAG10AABhdAAAVXQAAEl0AAA9dAAAMXQAACV0AAAZdAAADXQAAAF0AAP1cAAD6XAAA91wAAPRcAADxXAAA7lwAAOtcAADoXAAA5VwAAOJcAADfXAAA3FwAANlcAADWXAAA01wAANBcAADNXAAAylwAAMdcAADEXAAAwVwAAL5cAAC7XAAAuFwAALVcAACyXAAAr1wAAKxcAACpXAAAplwAAKNcAACgXAAAnVwAAJpcAACXXAAAlFwAAJFcAACOXAAAi1wAAIhcAACFXAAAglwAAH9cAAB8XAAAeVwAAHZcAABzXAAAcFwAAG1cAABqXAAAZ1wAAGRcAABhXAAAXlwAAFtcAABYXAAAVVwAAFJcAABPXAAATFwAAElcAABGXAAAQ1wAAEBcAAA9XAAAOlwAADdcAAA0XAAAMVwAAC5cAAArXAAAKFwAACVcAAAiXAAAH1wAABxcAAAZXAAAFlwAABNcAAAQXAAADVwAAApcAAAHXAAABFwAAAFcAAD+WwAA+1sAAPhbAAD1WwAA8lsAAO9bAADsWwAA6VsAAOZbAADjWwAA4FsAAN1bAADaWwAA11sAANRbAADRWwAAzlsAAMtbAADIWwAAxVsAAMJbAAC/WwAAvFsAALlbAAC2WwAAs1sAALBbAACtWwAAqlsAAKdbAACkWwAAoVsAAJ5bAACbWwAAmFsAAJVbAACSWwAAj1sAAIxbAACJWwAAhlsAAINbAACAWwAAfVsAAHpbAAB3WwAAdFsAAHFbAABuWwAAa1sAAGhbAABlWwAAYlsAAF9bAABcWwAAWVsAAFZbAABTWwAAUFsAAE1bAABKWwAAR1sAAERbAABBWwAAPlsAADtbAAA4WwAANVsAADJbAAAvWwAALFsAAClbAAAmWwAAI1sAACBbAAAdWwAAGlsAABdbAAAUWwAAEVsAAA5bAAALWwAACFsAAAVbAAACWwAA/1oAAPxaAAD5WgAA9loAAPNaAADwWgAA7VoAAOpaAADnWgAA5FoAAOFaAADeWgAA21oAANhaAADVWgAA0loAAM9aAADMWgAAyVoAAMZaAADDWgAAwFoAAL1aAAC6WgAAt1oAALRaAACxWgAArloAAKtaAACoWgAApVoAAKJaAACfWgAAnFoAAJlaAACWWgAAk1oAAJBaAACNWgAAiloAAIdaAACEWgAAgVoAAH5aAAB7WgAAeFoAAHVaAAByWgAAb1oAAGxaAABpWgAAZloAAGNaAABgWgAAXVoAAFpaAABXWgAAVFoAAFFaAABOWgAAS1oAAEhaAABFWgAAQloAAD9aAAA8WgAAOVoAADZaAAAzWgAAMFoAAC1aAAAqWgAAJ1oAACRaAAAhWgAAHloAABtaAAAYWgAAFVoAABJaAAAPWgAADFoAAAlaAAAGWgAAA1oAAABaAAD9WQAA+lkAAPdZAAD0WQAA8VkAAO5ZAADrWQAA6FkAAOVZAADiWQAA31kAANxZAADZWQAA1lkAANNZAADQWQAAzVkAAMpZAADHWQAAxFkAAMFZAAC+WQAAu1kAALhZAAC1WQAAslkAAK9ZAACsWQAAqVkAAKZZAACjWQAAoFkAAJ1ZAACaWQAAl1kAAJRZAACRWQAAjlkAAItZAACIWQAAhVkAAIJZAAB/WQAAfFkAAHlZAAB2WQAAc1kAAHBZAABtWQAAalkAAGdZAABkWQAAYVkAAF5ZAABbWQAAWFkAAFVZAABSWQAAT1kAAExZAABJWQAARlkAAENZAABAWQAAPVkAADpZAAA3WQAANFkAADFZAAAuWQAAK1kAAChZAAAlWQAAIlkAAB9ZAAAcWQAAGVkAABZZAAATWQAAEFkAAA1ZAAAKWQAAB1kAAARZAAABWQAA/lgAAPtYAAD4WAAA9VgAAPJYAADvWAAA7FgAAOlYAADmWAAA41gAAOBYAADdWAAA2lgAANdYAADUWAAA0VgAAM5YAADLWAAAyFgAAMVYAADCWAAAv1gAALxYAAC5WAAAtlgAALNYAACwWAAArVgAAKpYAACnWAAApFgAAKFYAACeWAAAm1gAAJhYAACVWAAAklgAAI9YAACMWAAAiVgAAIZYAACDWAAAgFgAAH1YAAB6WAAAd1gAAHRYAABxWAAAblgAAGtYAABoWAAAZVgAAGJYAABfWAAAXFgAAFlYAABWWAAAU1gAAFBYAABNWAAASlgAAEdYAABEWAAAQVgAAD5YAAA7WAAAOFgAADVYAAAyWAAAL1gAACxYAAApWAAAJlgAACNYAAAgWAAAHVgAABpYAAAXWAAAFFgAABFYAAAOWAAAC1gAAAhYAAAFWAAAAlgAAP9XAAD8VwAA+VcAAPZXAADzVwAA8FcAAO1XAADqVwAA51cAAORXAADhVwAA3lcAANtXAADYVwAA1VcAANJXAADPVwAAzFcAAMlXAADGVwAAw1cAAMBXAAC9VwAAulcAALdXAAC0VwAAsVcAAK5XAACrVwAAqFcAAKVXAACiVwAAn1cAAJxXAACZVwAAllcAAJNXAACQVwAAjVcAAIpXAACHVwAAhFcAAIFXAAB+VwAAe1cAAHhXAAB1VwAAclcAAG9XAABsVwAAaVcAAGZXAABjVwAAYFcAAF1XAABaVwAAV1cAAFRXAABRVwAATlcAAEtXAABIVwAARVcAAEJXAAA/VwAAPFcAADlXAAA2VwAAM1cAADBXAAAtVwAAKlcAACdXAAAkVwAAIVcAAB5XAAAbVwAAGFcAABVXAAASVwAAD1cAAAxXAAAJVwAABlcAAANXAAAAVwAA/VYAAPpWAAD3VgAA9FYAAPFWAADuVgAA61YAAOhWAADlVgAA4lYAAN9WAADcVgAA2VYAANZWAADTVgAA0FYAAM1WAADKVgAAx1YAAMRWAADBVgAAvlYAALtWAAC4VgAAtVYAALJWAACvVgAArFYAAKlWAACmVgAAo1YAAKBWAACdVgAAmlYAAJdWAACUVgAAkVYAAI5WAACLVgAAiFYAAIVWAACCVgAAf1YAAHxWAAB5VgAAdlYAAHNWAABwVgAAbVYAAGpWAABnVgAAZFYAAGFWAABeVgAAW1YAAFhWAABVVgAAUlYAAE9WAABMVgAASVYAAEZWAABDVgAAQFYAAD1WAAA6VgAAN1YAADRWAAAxVgAALlYAACtWAAAoVgAAJVYAACJWAAAfVgAAHFYAABlWAAAWVgAAE1YAABBWAAANVgAAClYAAAdWAAAEVgAAAVYAAP5VAAD7VQAA+FUAAPVVAADyVQAA71UAAOxVAADpVQAA5lUAAONVAADgVQAA3VUAANpVAADXVQAA1FUAANFVAADOVQAAy1UAAMhVAADFVQAAwlUAAL9VAAC8VQAAuVUAALZVAACzVQAAsFUAAK1VAACqVQAAp1UAAKRVAAChVQAAnlUAAJtVAACYVQAAlVUAAJJVAACPVQAAjFUAAIlVAACGVQAAg1UAAIBVAAB9VQAAelUAAHdVAAB0VQAAcVUAAG5VAABrVQAAaFUAAGVVAABiVQAAX1UAAFxVAABZVQAAVlUAAFNVAABQVQAATVUAAEpVAABHVQAARFUAAEFVAAA+VQAAO1UAADhVAAA1VQAAMlUAAC9VAAAsVQAAKVUAACZVAAAjVQAAIFUAAB1VAAAaVQAAF1UAABRVAAARVQAADlUAAAtVAAAIVQAABVUAAAJVAAD/VAAA/FQAAPlUAAD2VAAA81QAAPBUAADtVAAA6lQAAOdUAADkVAAA4VQAAN5UAADbVAAA2FQAANVUAADSVAAAz1QAAMxUAADJVAAAxlQAAMNUAADAVAAAvVQAALpUAAC3VAAAtFQAALFUAACuVAAAq1QAAKhUAAClVAAAolQAAJ9UAACcVAAAmVQAAJZUAACTVAAAkFQAAI1UAACKVAAAh1QAAIRUAACBVAAAflQAAHtUAAB4VAAAdVQAAHJUAABvVAAAbFQAAGlUAABmVAAAY1QAAGBUAABdVAAAWlQAAFdUAABUVAAAUVQAAE5UAABLVAAASFQAAEVUAABCVAAAP1QAADxUAAA5VAAANlQAADNUAAAwVAAALVQAACpUAAAnVAAAJFQAACFUAAAeVAAAG1QAABhUAAAVVAAAElQAAA9UAAAMVAAACVQAAAZUAAADVAAAAFQAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 4096
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1024,
+                            "row_pitch": 4096,
+                            "rows": 1,
+                            "image_pitch": 4096,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

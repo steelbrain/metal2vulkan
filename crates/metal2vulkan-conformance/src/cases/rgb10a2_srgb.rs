@@ -178,7 +178,7 @@ const STORE_SPECIALS: [f32; 20] = [
 ///
 /// `the_half_bits_are_pinned` pins it against fixed values, so the `half` case's inputs cannot
 /// drift.
-fn half_bits(value: f32) -> u16 {
+pub(super) fn half_bits(value: f32) -> u16 {
     if value.is_nan() {
         return 0x7e00;
     }
