@@ -243,6 +243,7 @@ pub mod opencl_functions;
 pub mod opencl_kernels;
 pub mod opencl_types;
 pub mod order_probes;
+pub mod own_color_types;
 pub mod padded_blends;
 pub mod padded_plane_handles;
 pub mod pass_attachment_pairs;
@@ -858,6 +859,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(nil_layers::all()),
         boxed(argument_slices::all()),
         boxed(extended_range_offsets::all()),
+        boxed(own_color_types::all()),
         viewport_cuts::all(),
         viewport_maps::all(),
     ];
