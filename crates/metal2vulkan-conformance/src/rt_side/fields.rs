@@ -99,13 +99,30 @@ pub(crate) fn pipeline_fields(spec: &RenderPipelineSpec<'_>) -> Answer<PipelineF
 fn private_state(state: &PrivateState) -> PrivateRenderState {
     let PrivateState {
         sample_mask,
+        sample_coverage,
+        sample_coverage_invert,
         alpha_test,
         logic_operation,
         open_gl_mode,
+        depth_stencil_write_disabled,
+        clip_distance_enable_mask,
+        point_coord_lower_left,
+        point_size_output_vs,
+        two_side,
+        fragment_depth_compare_clamp_mask,
     } = *state;
     let mut made = PrivateRenderState::new();
     if let Some(mask) = sample_mask {
         made.sample_mask = mask;
+    }
+    if let Some(bits) = sample_coverage {
+        made.sample_coverage = f32::from_bits(bits);
+    }
+    if let Some(mask) = clip_distance_enable_mask {
+        made.clip_distance_enable_mask = mask;
+    }
+    if let Some(mask) = fragment_depth_compare_clamp_mask {
+        made.fragment_depth_compare_clamp_mask = mask;
     }
     if let Some(function) = alpha_test {
         made.alpha_test_enabled = true;
@@ -116,6 +133,11 @@ fn private_state(state: &PrivateState) -> PrivateRenderState {
         made.logic_operation = operation;
     }
     made.open_gl_mode_enabled = open_gl_mode;
+    made.sample_coverage_invert = sample_coverage_invert;
+    made.depth_stencil_write_disabled = depth_stencil_write_disabled;
+    made.point_coord_lower_left = point_coord_lower_left;
+    made.point_size_output_vs = point_size_output_vs;
+    made.two_side_enabled = two_side;
     made
 }
 

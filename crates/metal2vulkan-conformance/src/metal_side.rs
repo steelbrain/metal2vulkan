@@ -9221,11 +9221,47 @@ fn set_private_state(
 ) -> Answer<()> {
     let crate::render::PrivateState {
         sample_mask,
+        sample_coverage,
+        sample_coverage_invert,
         alpha_test,
         logic_operation,
         open_gl_mode,
+        depth_stencil_write_disabled,
+        clip_distance_enable_mask,
+        point_coord_lower_left,
+        point_size_output_vs,
+        two_side,
+        fragment_depth_compare_clamp_mask,
     } = *state;
     let on = objc2::runtime::Bool::YES;
+    if let Some(bits) = sample_coverage {
+        require_selector(
+            descriptor,
+            objc2::sel!(setSampleCoverage:),
+            "setSampleCoverage:",
+        )?;
+        let coverage = f32::from_bits(bits);
+        // SAFETY: the descriptor answers the selector, whose one argument is a `float`.
+        let () = unsafe { objc2::msg_send![descriptor, setSampleCoverage: coverage] };
+    }
+    if let Some(mask) = clip_distance_enable_mask {
+        require_selector(
+            descriptor,
+            objc2::sel!(setClipDistanceEnableMask:),
+            "setClipDistanceEnableMask:",
+        )?;
+        // SAFETY: the descriptor answers the selector, whose one argument is a `uint8_t`.
+        let () = unsafe { objc2::msg_send![descriptor, setClipDistanceEnableMask: mask] };
+    }
+    if let Some(mask) = fragment_depth_compare_clamp_mask {
+        require_selector(
+            descriptor,
+            objc2::sel!(setFragmentDepthCompareClampMask:),
+            "setFragmentDepthCompareClampMask:",
+        )?;
+        // SAFETY: the descriptor answers the selector, whose one argument is a `uint32_t`.
+        let () = unsafe { objc2::msg_send![descriptor, setFragmentDepthCompareClampMask: mask] };
+    }
     if let Some(mask) = sample_mask {
         require_selector(descriptor, objc2::sel!(setSampleMask:), "setSampleMask:")?;
         // SAFETY: the descriptor answers the selector, whose one argument is an `NSUInteger`.
@@ -9253,6 +9289,51 @@ fn set_private_state(
         let () = unsafe { objc2::msg_send![descriptor, setLogicOperationEnabled: on] };
         // SAFETY: as above.
         let () = unsafe { objc2::msg_send![descriptor, setLogicOperation: operation as usize] };
+    }
+    if sample_coverage_invert {
+        require_selector(
+            descriptor,
+            objc2::sel!(setSampleCoverageInvert:),
+            "setSampleCoverageInvert:",
+        )?;
+        // SAFETY: the descriptor answers the selector, whose one argument is a `BOOL`.
+        let () = unsafe { objc2::msg_send![descriptor, setSampleCoverageInvert: on] };
+    }
+    if depth_stencil_write_disabled {
+        require_selector(
+            descriptor,
+            objc2::sel!(setDepthStencilWriteDisabled:),
+            "setDepthStencilWriteDisabled:",
+        )?;
+        // SAFETY: the descriptor answers the selector, whose one argument is a `BOOL`.
+        let () = unsafe { objc2::msg_send![descriptor, setDepthStencilWriteDisabled: on] };
+    }
+    if point_coord_lower_left {
+        require_selector(
+            descriptor,
+            objc2::sel!(setPointCoordLowerLeft:),
+            "setPointCoordLowerLeft:",
+        )?;
+        // SAFETY: the descriptor answers the selector, whose one argument is a `BOOL`.
+        let () = unsafe { objc2::msg_send![descriptor, setPointCoordLowerLeft: on] };
+    }
+    if point_size_output_vs {
+        require_selector(
+            descriptor,
+            objc2::sel!(setPointSizeOutputVS:),
+            "setPointSizeOutputVS:",
+        )?;
+        // SAFETY: the descriptor answers the selector, whose one argument is a `BOOL`.
+        let () = unsafe { objc2::msg_send![descriptor, setPointSizeOutputVS: on] };
+    }
+    if two_side {
+        require_selector(
+            descriptor,
+            objc2::sel!(setTwoSideEnabled:),
+            "setTwoSideEnabled:",
+        )?;
+        // SAFETY: the descriptor answers the selector, whose one argument is a `BOOL`.
+        let () = unsafe { objc2::msg_send![descriptor, setTwoSideEnabled: on] };
     }
     if open_gl_mode {
         require_selector(

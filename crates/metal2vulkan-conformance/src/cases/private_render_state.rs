@@ -30,6 +30,19 @@
 //! - `private-render-state-sample-mask`: the samples of a 4-sample target a mask keeps, beside a
 //!   mask the fragment function writes, over a depth target with no fragment function, and at one
 //!   sample.
+//! - `private-render-state-sample-coverage`: which samples of each pixel of a 2x2 quad
+//!   `setSampleCoverage:` keeps, at one, two and four samples: shares of the quad's samples, values at
+//!   and past the ends of `[0, 1]` and a NaN, the same with `setSampleCoverageInvert:`, beside a sample
+//!   mask, beside the mask the fragment function writes, and over a depth target with no fragment
+//!   function, which ignores it.
+//! - `private-render-state-depth-compare-clamp`: which of a fragment function's depth comparisons
+//!   `setFragmentDepthCompareClampMask:` holds the reference of to `[0, 1]`: a bit of the mask is a
+//!   sampler's slot, and bit 31 every constexpr sampler; a NaN becomes 0.
+//! - `private-render-state-without-effect`: that a draw is what it was after each setter that changes
+//!   nothing Metal draws, in OpenGL mode and out of it: `setDepthStencilWriteDisabled:` over a depth
+//!   and a stencil target, `setClipDistanceEnableMask:` of 0 under a clip distance,
+//!   `setPointCoordLowerLeft:` and `setPointSizeOutputVS:` over points, and `setTwoSideEnabled:` over a
+//!   triangle of each winding.
 //! - `private-render-state-alpha-test`: each compare function over eight alphas, against the
 //!   reference an encoder sets and the one it starts at, with a later draw of a new reference, in a
 //!   second encoder, and what a failing fragment leaves in the depth attachment.
@@ -55,19 +68,22 @@
 //! `opengl_mode.m`). Nothing here can fault a GPU: small targets, no loop, every fetch inside its
 //! buffer.
 
-use crate::case::{Abort, Case, Handle, MeshFunctions, STAGE_VERTEX};
+use crate::case::{Abort, Case, Handle, MeshFunctions, SamplerSpec, STAGE_VERTEX};
+use crate::cases::draw_facts::shows_vertices;
 use crate::degradation::Degradation;
 use crate::indirect_commands::{EncodedCommand, IcbDescriptor, RenderCommandStep};
 use crate::render::{
-    Blend, ColorState, PassColor, PassDepth, PrivateState, RenderPass, RenderPipelineSpec,
-    RenderStep, RenderWork, ScissorBox, StageFunction, TargetSpec, ViewportRect,
+    Blend, ColorState, PassColor, PassDepth, PassStencil, Plane, PrivateState, ReadAt, RenderPass,
+    RenderPipelineSpec, RenderStep, RenderWork, ScissorBox, StageFunction, TargetSpec,
+    ViewportRect,
 };
 use crate::scene::{draw, Bench, Scene};
-use crate::transcript::Element;
+use crate::transcript::{Element, Value};
 use metal2vulkan::metal::state::DepthStencilDescriptor;
 use metal2vulkan::metal::{
     BlendFactor, ColorWriteMask, CompareFunction, CullMode, IndexType, IndirectCommandType,
-    PixelFormat, PrimitiveTopologyClass, PrimitiveType, TriangleFillMode, Winding,
+    PixelFormat, PrimitiveTopologyClass, PrimitiveType, StencilOperation, TriangleFillMode,
+    Winding,
 };
 
 /// Every case of the family.
@@ -87,6 +103,24 @@ pub fn all() -> Vec<Box<dyn Case>> {
             opengl_pass_draws,
         )),
         Box::new(Scene::new("private-render-state-sample-mask", sample_mask)),
+        Box::new(Scene::new(
+            "private-render-state-sample-coverage",
+            sample_coverage,
+        )),
+        Box::new(
+            Scene::new(
+                "private-render-state-depth-compare-clamp",
+                depth_compare_clamp,
+            )
+            .announcing(&[
+                Degradation::PixelSamplerScaling,
+                Degradation::RestrictedDepthRange,
+            ]),
+        ),
+        Box::new(
+            Scene::new("private-render-state-without-effect", without_effect)
+                .announcing(&[Degradation::DevicePointSize]),
+        ),
         Box::new(Scene::new("private-render-state-alpha-test", alpha_test)),
         Box::new(Scene::new(
             "private-render-state-logic-operation",
@@ -989,6 +1023,362 @@ fn sample_mask(b: &mut Bench<'_>) {
             let words = b.read_by(read, depth, SIZE, 1024)?;
             b.shows("samples", corners(words), Element::U32, 4);
             Ok(())
+        });
+    }
+}
+
+// ---- The sample coverage -------------------------------------------------------------------------
+
+/// The fixture of a fullscreen triangle and of the kernels that read which samples it wrote.
+const SAMPLES: &str = "psc_sample_coverage";
+/// The sides of the target those kernels read.
+const SAMPLED: [u32; 2] = [16, 16];
+
+/// A private state of `setSampleCoverage:` of `coverage`.
+const fn covering(coverage: f32) -> PrivateState {
+    PrivateState {
+        sample_coverage: Some(coverage.to_bits()),
+        ..PrivateState::NONE
+    }
+}
+
+/// Emit the mask of samples `kernel` finds written in each pixel of a quad of `texture`, and that
+/// every other quad's are the same.
+fn shows_quad(
+    b: &mut Bench<'_>,
+    (kernel, texture): (&str, Handle),
+    written: &str,
+) -> Result<(), Abort> {
+    let words = b.read_by((SAMPLES, kernel), texture, SAMPLED, 1024)?;
+    let word = |x: usize, y: usize| words.get((16 * y + x) * 4..(16 * y + x) * 4 + 4);
+    let quad = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(x, y)| word(x, y));
+    let alike = (0..256).all(|at| {
+        let (x, y) = (at % 16, at / 16);
+        word(x, y) == quad[2 * (y % 2) + x % 2]
+    });
+    let shown = quad.iter().flat_map(|word| word.unwrap_or_default());
+    b.shows(written, shown.copied().collect(), Element::U32, 2);
+    b.shows_value("every-quad-alike", Value::Bool(alike));
+    Ok(())
+}
+
+fn sample_coverage(b: &mut Bench<'_>) {
+    const FORMAT: PixelFormat = PixelFormat::RGBA8Unorm;
+    let inverted = |state| PrivateState {
+        sample_coverage_invert: true,
+        ..state
+    };
+    let masked = |state| PrivateState {
+        sample_mask: Some(0b0110),
+        ..state
+    };
+    let rows = [
+        ("four-0", 4, covering(0.0)),
+        ("four-a-sixteenth", 4, covering(1.0 / 16.0)),
+        ("four-an-eighth", 4, covering(0.125)),
+        ("four-a-quarter", 4, covering(0.25)),
+        ("four-a-half", 4, covering(0.5)),
+        ("four-eleven-sixteenths", 4, covering(11.0 / 16.0)),
+        ("four-three-quarters", 4, covering(0.75)),
+        ("four-1", 4, covering(1.0)),
+        ("four-below-0", 4, covering(-1.0)),
+        ("four-past-1", 4, covering(2.0)),
+        ("four-nan", 4, covering(f32::NAN)),
+        ("four-a-half-inverted", 4, inverted(covering(0.5))),
+        ("four-a-quarter-inverted", 4, inverted(covering(0.25))),
+        ("four-unset-inverted", 4, inverted(PrivateState::NONE)),
+        ("four-a-half-masked", 4, masked(covering(0.5))),
+        ("two-a-quarter", 2, covering(0.25)),
+        ("two-a-half", 2, covering(0.5)),
+        ("two-five-eighths", 2, covering(0.625)),
+        ("one-a-half", 1, covering(0.5)),
+        ("one-past-a-half", 1, covering(0.625)),
+        ("one-a-quarter-inverted", 1, inverted(covering(0.25))),
+    ];
+    for (name, samples, private) in rows {
+        b.row(name, |b| {
+            let colors = [Some(ColorState::new(FORMAT))];
+            let spec = RenderPipelineSpec::new("psc_vertex", "psc_white", &colors)
+                .multisampled(samples)
+                .with_private(private);
+            let pipeline = b.pipeline(SAMPLES, &spec)?;
+            let target = b.target(&TargetSpec::read(FORMAT, SAMPLED).multisampled(samples))?;
+            b.render(&[RenderWork::Pass(
+                RenderPass::clearing(vec![PassColor::cleared(target, [0.0; 4])])
+                    .drawing(vec![RenderStep::Pipeline(pipeline), RenderStep::triangle()]),
+            )])?;
+            let kernel = match samples {
+                1 => "psc_read",
+                _ => "psc_read_samples",
+            };
+            shows_quad(b, (kernel, target), "samples")
+        });
+    }
+    b.row("beside-the-functions-mask", |b| {
+        let colors = [Some(ColorState::new(FORMAT))];
+        let spec = RenderPipelineSpec::new("rt6_resolve_full", "rt6_resolve_masked", &colors)
+            .multisampled(4)
+            .with_private(covering(0.75));
+        let pipeline = b.pipeline("rt6_resolves", &spec)?;
+        let target = b.target(&TargetSpec::read(FORMAT, SAMPLED).multisampled(4))?;
+        let z = b.floats(&[0.5])?;
+        let written = b.words(&[0b0111])?;
+        b.render(&[RenderWork::Pass(
+            RenderPass::clearing(vec![PassColor::cleared(target, [0.0; 4])]).drawing(vec![
+                RenderStep::Pipeline(pipeline),
+                RenderStep::vertex_buffer(z, 0),
+                RenderStep::fragment_buffer(written, 0),
+                RenderStep::triangle(),
+            ]),
+        )])?;
+        shows_quad(b, ("psc_read_samples", target), "samples")
+    });
+    for (name, fragment) in [
+        ("depth-alone", None),
+        ("depth-under-a-function", Some("psc_white")),
+    ] {
+        b.row(name, |b| {
+            let format = PixelFormat::Depth32Float;
+            let colors = [Some(ColorState::new(FORMAT))];
+            let held: &[Option<ColorState>] = match fragment {
+                Some(_) => &colors,
+                None => &[],
+            };
+            let stage = fragment.map(StageFunction::named);
+            let spec = RenderPipelineSpec::of(StageFunction::named("psc_vertex"), stage, held)
+                .multisampled(4)
+                .depth_stencil(Some(format), None)
+                .with_private(covering(0.5));
+            let pipeline = b.pipeline(SAMPLES, &spec)?;
+            let mut state = DepthStencilDescriptor::default();
+            state.depth_write_enabled = true;
+            let state = b.depth_state(&state)?;
+            let depth = b.target(&TargetSpec::read(format, SAMPLED).multisampled(4))?;
+            let color = match fragment {
+                Some(_) => {
+                    let target = TargetSpec::plain(FORMAT, SAMPLED).multisampled(4);
+                    vec![PassColor::cleared(b.target(&target)?, [0.0; 4])]
+                }
+                None => Vec::new(),
+            };
+            b.render(&[RenderWork::Pass(
+                RenderPass::clearing(color)
+                    .with_depth(PassDepth::cleared(depth, 1.0))
+                    .drawing(vec![
+                        RenderStep::Pipeline(pipeline),
+                        RenderStep::DepthStencilState(state),
+                        RenderStep::triangle(),
+                    ]),
+            )])?;
+            shows_quad(b, ("psc_read_depth_samples", depth), "samples")
+        });
+    }
+}
+
+// ---- The depth comparisons' clamp ----------------------------------------------------------------
+
+fn depth_compare_clamp(b: &mut Bench<'_>) {
+    const FIXTURE: &str = "pdc_compare_clamp";
+    /// The slot of `pdc_slot`'s sampler, and the bit of every constexpr one.
+    const SLOT: u32 = 1 << 2;
+    const CONSTEXPR: u32 = 1 << 31;
+    const SIZE: [u32; 2] = [4, 4];
+    use CompareFunction::{GreaterEqual, LessEqual};
+    // A sampler of the case's compares through the slot; `None` is the function's own, `Less`.
+    let above = (Some(LessEqual), 1.0, 2.0);
+    let below = (Some(GreaterEqual), 0.0, -1.0);
+    let not_a_number = (Some(LessEqual), 0.5, f32::NAN);
+    let rows = [
+        ("slot-above-1-unmasked", 0, above),
+        ("slot-above-1", SLOT, above),
+        ("slot-above-1-by-other-bits", !SLOT, above),
+        ("slot-below-0-unmasked", 0, below),
+        ("slot-below-0", SLOT, below),
+        ("slot-below-0-by-every-bit", u32::MAX, below),
+        ("slot-nan", SLOT, not_a_number),
+        ("constexpr-below-0-unmasked", 0, (None, 0.0, -1.0)),
+        ("constexpr-below-0", CONSTEXPR, (None, 0.0, -1.0)),
+        (
+            "constexpr-below-0-by-other-bits",
+            !CONSTEXPR,
+            (None, 0.0, -1.0),
+        ),
+        ("constexpr-nan", CONSTEXPR, (None, 0.5, f32::NAN)),
+    ];
+    for (name, mask, (function, held, reference)) in rows {
+        b.row(name, |b| {
+            let colors = [Some(ColorState::new(PixelFormat::RGBA8Unorm))];
+            let (fragment, slot) = match function {
+                Some(_) => ("pdc_slot", 1),
+                None => ("pdc_constexpr", 0),
+            };
+            let spec = RenderPipelineSpec::new("pdc_vertex", fragment, &colors).with_private(
+                PrivateState {
+                    fragment_depth_compare_clamp_mask: Some(mask),
+                    ..PrivateState::NONE
+                },
+            );
+            let pipeline = b.pipeline(FIXTURE, &spec)?;
+            let depth = b.target(&TargetSpec::read(PixelFormat::Depth32Float, SIZE))?;
+            let target = b.target(&TargetSpec::plain(PixelFormat::RGBA8Unorm, SIZE))?;
+            let references = b.floats(&[reference, reference, 0.0, 0.0])?;
+            let mut steps = vec![
+                RenderStep::Pipeline(pipeline),
+                RenderStep::FragmentTexture {
+                    texture: depth,
+                    index: slot,
+                },
+                RenderStep::fragment_buffer(references, 0),
+            ];
+            if let Some(function) = function {
+                let mut spec = SamplerSpec::new();
+                spec.compare_function = function;
+                let sampler = b.sampler(&spec)?;
+                steps.push(RenderStep::FragmentSampler { sampler, index: 2 });
+            }
+            steps.push(RenderStep::triangle());
+            let cleared =
+                RenderPass::clearing(Vec::new()).with_depth(PassDepth::cleared(depth, held));
+            let compared = RenderPass::clearing(vec![PassColor::cleared(target, [0.0; 4])]);
+            b.render(&[
+                RenderWork::Pass(cleared),
+                RenderWork::Pass(compared.drawing(steps)),
+            ])?;
+            b.shows_texels("passed", target, SIZE, Element::U8, 4)
+        });
+    }
+}
+
+// ---- The setters that change nothing -------------------------------------------------------------
+
+fn without_effect(b: &mut Bench<'_>) {
+    let ids = [Some(ColorState::new(PixelFormat::RGBA32Uint))];
+    for (mode, open_gl_mode) in [("plain", false), ("in-the-mode", true)] {
+        let set = PrivateState {
+            open_gl_mode,
+            ..PrivateState::NONE
+        };
+        // The depth 0.5 and one more than the clear's 4 stand after the draw.
+        b.row(&format!("depth-stencil-write-disabled-{mode}"), |b| {
+            const SIZE: [u32; 2] = [4, 4];
+            const FORMAT: PixelFormat = PixelFormat::Depth32FloatStencil8;
+            let colors = [Some(ColorState::new(PixelFormat::RGBA8Unorm))];
+            let spec = RenderPipelineSpec::new("psc_vertex", "psc_white", &colors)
+                .depth_stencil(Some(FORMAT), Some(FORMAT))
+                .with_private(PrivateState {
+                    depth_stencil_write_disabled: true,
+                    ..set
+                });
+            let pipeline = b.pipeline(SAMPLES, &spec)?;
+            let mut state = DepthStencilDescriptor::default();
+            state.depth_write_enabled = true;
+            for face in [&mut state.front_face_stencil, &mut state.back_face_stencil] {
+                face.depth_stencil_pass_operation = StencilOperation::IncrementClamp;
+            }
+            let state = b.depth_state(&state)?;
+            let color = b.target(&TargetSpec::plain(PixelFormat::RGBA8Unorm, SIZE))?;
+            let held = b.target(&TargetSpec::plain(FORMAT, SIZE))?;
+            b.render(&[RenderWork::Pass(
+                RenderPass::clearing(vec![PassColor::cleared(color, [0.0; 4])])
+                    .with_depth(PassDepth::cleared(held, 1.0))
+                    .with_stencil(PassStencil::cleared(held, 4))
+                    .drawing(vec![
+                        RenderStep::Pipeline(pipeline),
+                        RenderStep::DepthStencilState(state),
+                        RenderStep::triangle(),
+                    ]),
+            )])?;
+            for (name, plane, element) in [
+                ("depth", Plane::Depth, Element::F32),
+                ("stencil", Plane::Stencil, Element::U8),
+            ] {
+                let texels = b.texels_at(held, (ReadAt::BASE, plane), SIZE, element, 1)?;
+                b.shows(name, texels, element, SIZE[0]);
+            }
+            Ok(())
+        });
+        // A triangle over the whole field, cut at its column 11 by the first distance.
+        b.row(&format!("clip-distance-enable-mask-0-{mode}"), |b| {
+            let spec = RenderPipelineSpec::new("di_clipped", "di_vertex", &ids).with_private(
+                PrivateState {
+                    clip_distance_enable_mask: Some(0),
+                    ..set
+                },
+            );
+            let vertices = [
+                [0.0, 0.0, -11.0, 1.0],
+                [64.0, 0.0, 53.0, 1.0],
+                [0.0, 32.0, -11.0, 1.0],
+            ];
+            let steps = [draw(PrimitiveType::Triangle, 3)];
+            shows_vertices(b, "vertex", &spec, &vertices, &steps)
+        });
+        for (name, vertex, private) in [
+            (
+                "point-coord-lower-left",
+                "di_point",
+                PrivateState {
+                    point_coord_lower_left: true,
+                    ..set
+                },
+            ),
+            (
+                "point-size-output-vs",
+                "di_point",
+                PrivateState {
+                    point_size_output_vs: true,
+                    ..set
+                },
+            ),
+            (
+                "point-size-output-vs-of-no-size",
+                "di_pixel",
+                PrivateState {
+                    point_size_output_vs: true,
+                    ..set
+                },
+            ),
+        ] {
+            b.row(&format!("{name}-{mode}"), |b| {
+                let spec = RenderPipelineSpec::new(vertex, "di_point_coordinate", &ids)
+                    .topology_class(PrimitiveTopologyClass::Point)
+                    .with_private(private);
+                let vertices = [[6.5, 6.5, 5.0, 0.0], [20.5, 8.5, 3.0, 0.0]];
+                let steps = [draw(PrimitiveType::Point, 2)];
+                shows_vertices(b, "half-pixels", &spec, &vertices, &steps)
+            });
+        }
+        // The same triangle in either order: 1 where it is front-facing, the code 51 where not.
+        b.row(&format!("two-side-enabled-{mode}"), |b| {
+            const SIZE: [u32; 2] = [16, 8];
+            let format = PixelFormat::R8Unorm;
+            let colors = [Some(ColorState::new(format))];
+            let of = b.library("a2_front_facing")?;
+            let fragment = StageFunction::of(of, "a2_front_facing");
+            let spec =
+                RenderPipelineSpec::of(StageFunction::named("pi_place"), Some(fragment), &colors)
+                    .with_private(PrivateState {
+                        two_side: true,
+                        ..set
+                    });
+            let pipeline = b.pipeline(LINES, &spec)?;
+            let target = b.target(&TargetSpec::plain(format, SIZE))?;
+            let points = b.floats(&[
+                0.25, 0.25, 7.25, 0.25, 0.25, 7.25, //
+                8.25, 0.25, 8.25, 7.25, 15.25, 0.25,
+            ])?;
+            let frame = b.floats(&[SIZE[0] as f32, SIZE[1] as f32, 0.0, 0.0])?;
+            let faces = b.floats(&[1.0, 0.0, 0.0, 1.0, 0.2, 0.0, 0.0, 1.0])?;
+            b.render(&[RenderWork::Pass(
+                RenderPass::clearing(vec![PassColor::cleared(target, [0.0; 4])]).drawing(vec![
+                    RenderStep::Pipeline(pipeline),
+                    RenderStep::vertex_buffer(points, 0),
+                    RenderStep::vertex_buffer(frame, 1),
+                    RenderStep::fragment_buffer(faces, 0),
+                    draw(PrimitiveType::Triangle, 6),
+                ]),
+            )])?;
+            b.shows_texels("front", target, SIZE, Element::U8, 1)
         });
     }
 }

@@ -141,7 +141,7 @@ const LABEL: &str = "conformance-handler-state";
 /// be built inside `run` and borrowed from a temporary. It is held here, built once when the case
 /// set is built.
 enum Described {
-    Render(RenderPipelineSpec<'static>, Option<u64>),
+    Render(Box<RenderPipelineSpec<'static>>, Option<u64>),
     ComputeFunction(&'static str, Option<u64>),
     ComputeDescriptor(ComputeStateSpec<'static>, u64),
     Tile(TilePipelineSpec<'static>, u64),
@@ -298,13 +298,13 @@ pub fn all() -> Vec<PipelineHandlerCase> {
             name: "pipeline-handler-render",
             fixture: RENDER_FIXTURE,
             entry: VERTEX,
-            described: Described::Render(drawing(), None),
+            described: Described::Render(Box::new(drawing()), None),
         },
         PipelineHandlerCase {
             name: "pipeline-handler-render-refused",
             fixture: ATTRIBUTE_FIXTURE,
             entry: ATTRIBUTE_VERTEX,
-            described: Described::Render(drawing_refused(), None),
+            described: Described::Render(Box::new(drawing_refused()), None),
         },
         // `newComputePipelineStateWithFunction:completionHandler:`: the other option-less form.
         PipelineHandlerCase {
@@ -329,7 +329,7 @@ pub fn all() -> Vec<PipelineHandlerCase> {
             name: names.render,
             fixture: RENDER_FIXTURE,
             entry: VERTEX,
-            described: Described::Render(drawing(), Some(options)),
+            described: Described::Render(Box::new(drawing()), Some(options)),
         });
         cases.push(PipelineHandlerCase {
             name: names.compute_descriptor,
@@ -374,7 +374,7 @@ pub fn all() -> Vec<PipelineHandlerCase> {
             name: "pipeline-handler-render-options-refused",
             fixture: ATTRIBUTE_FIXTURE,
             entry: ATTRIBUTE_VERTEX,
-            described: Described::Render(drawing_refused(), Some(BINDING_INFO)),
+            described: Described::Render(Box::new(drawing_refused()), Some(BINDING_INFO)),
         },
         PipelineHandlerCase {
             name: "pipeline-handler-compute-function-options-refused",

@@ -5248,6 +5248,14 @@ fn the_runtime_side_states_each_field_as_itself() {
         alpha_test: Some(4),
         logic_operation: Some(10),
         open_gl_mode: true,
+        sample_coverage: Some(0.25_f32.to_bits()),
+        sample_coverage_invert: true,
+        depth_stencil_write_disabled: true,
+        clip_distance_enable_mask: Some(3),
+        point_coord_lower_left: true,
+        point_size_output_vs: true,
+        two_side: true,
+        fragment_depth_compare_clamp_mask: Some(5),
     };
 
     let made = pipeline_fields(&spec).expect("three attachments of eight");
@@ -5322,6 +5330,14 @@ fn the_runtime_side_states_each_field_as_itself() {
         (true, 10)
     );
     assert!(private.open_gl_mode_enabled);
+    assert_eq!(private.sample_coverage.to_bits(), 0.25_f32.to_bits());
+    assert_eq!(private.clip_distance_enable_mask, 3);
+    assert!(private.sample_coverage_invert);
+    assert!(private.depth_stencil_write_disabled);
+    assert!(private.point_coord_lower_left);
+    assert!(private.point_size_output_vs);
+    assert!(private.two_side_enabled);
+    assert_eq!(private.fragment_depth_compare_clamp_mask, 5);
 
     // A ninth colour attachment is refused rather than dropped.
     let nine = [Some(masked); 9];

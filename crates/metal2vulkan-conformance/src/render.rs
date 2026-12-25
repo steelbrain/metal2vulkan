@@ -1114,6 +1114,10 @@ pub struct RenderPipelineSpec<'a> {
 pub struct PrivateState {
     /// `setSampleMask:`.
     pub sample_mask: Option<u64>,
+    /// `setSampleCoverage:` of the `f32` of these bits.
+    pub sample_coverage: Option<u32>,
+    /// `setSampleCoverageInvert:`.
+    pub sample_coverage_invert: bool,
     /// `setAlphaTestEnabled:` with `setAlphaTestFunction:` of this raw `MTLCompareFunction`. The
     /// reference is the encoder's ([`RenderStep::AlphaTestReference`]).
     pub alpha_test: Option<u64>,
@@ -1121,31 +1125,77 @@ pub struct PrivateState {
     pub logic_operation: Option<u64>,
     /// `setOpenGLModeEnabled:`.
     pub open_gl_mode: bool,
+    /// `setDepthStencilWriteDisabled:`.
+    pub depth_stencil_write_disabled: bool,
+    /// `setClipDistanceEnableMask:`.
+    pub clip_distance_enable_mask: Option<u8>,
+    /// `setPointCoordLowerLeft:`.
+    pub point_coord_lower_left: bool,
+    /// `setPointSizeOutputVS:`.
+    pub point_size_output_vs: bool,
+    /// `setTwoSideEnabled:`.
+    pub two_side: bool,
+    /// `setFragmentDepthCompareClampMask:`.
+    pub fragment_depth_compare_clamp_mask: Option<u32>,
 }
 
 impl PrivateState {
     /// The descriptor's defaults.
     pub const NONE: Self = Self {
         sample_mask: None,
+        sample_coverage: None,
+        sample_coverage_invert: false,
         alpha_test: None,
         logic_operation: None,
         open_gl_mode: false,
+        depth_stencil_write_disabled: false,
+        clip_distance_enable_mask: None,
+        point_coord_lower_left: false,
+        point_size_output_vs: false,
+        two_side: false,
+        fragment_depth_compare_clamp_mask: None,
     };
 
     /// The words a case's input fingerprint covers: the name of each setter sent, and its value.
     fn words(&self) -> Vec<u8> {
         let Self {
             sample_mask,
+            sample_coverage,
+            sample_coverage_invert,
             alpha_test,
             logic_operation,
             open_gl_mode,
+            depth_stencil_write_disabled,
+            clip_distance_enable_mask,
+            point_coord_lower_left,
+            point_size_output_vs,
+            two_side,
+            fragment_depth_compare_clamp_mask,
         } = *self;
+        let set = |flag: bool| flag.then_some(1);
         let mut bytes = Vec::new();
         for (name, value) in [
             ("setSampleMask:", sample_mask),
             ("setAlphaTestFunction:", alpha_test),
             ("setLogicOperation:", logic_operation),
-            ("setOpenGLModeEnabled:", open_gl_mode.then_some(1)),
+            ("setOpenGLModeEnabled:", set(open_gl_mode)),
+            ("setSampleCoverage:", sample_coverage.map(u64::from)),
+            ("setSampleCoverageInvert:", set(sample_coverage_invert)),
+            (
+                "setDepthStencilWriteDisabled:",
+                set(depth_stencil_write_disabled),
+            ),
+            (
+                "setClipDistanceEnableMask:",
+                clip_distance_enable_mask.map(u64::from),
+            ),
+            ("setPointCoordLowerLeft:", set(point_coord_lower_left)),
+            ("setPointSizeOutputVS:", set(point_size_output_vs)),
+            ("setTwoSideEnabled:", set(two_side)),
+            (
+                "setFragmentDepthCompareClampMask:",
+                fragment_depth_compare_clamp_mask.map(u64::from),
+            ),
         ] {
             if let Some(value) = value {
                 bytes.extend(name.as_bytes());

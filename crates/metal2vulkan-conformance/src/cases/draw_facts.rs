@@ -252,7 +252,7 @@ const VERTICES: &str = "draw_inputs";
 const FIELD: [u32; 2] = [32, 16];
 
 /// Emit the four words a texel holds after `steps` draw `vertices` through `vertex` and `fragment`.
-fn shows_vertices(
+pub(super) fn shows_vertices(
     b: &mut Bench<'_>,
     name: &str,
     spec: &RenderPipelineSpec<'_>,
