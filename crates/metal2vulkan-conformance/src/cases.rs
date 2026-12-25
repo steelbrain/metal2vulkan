@@ -329,6 +329,7 @@ pub mod split_passes;
 pub mod srgb_fetch;
 pub mod srgb_storage_fragment_writes;
 pub mod srgb_storage_writes;
+pub mod stage_frames;
 pub mod stage_in_regions;
 pub mod stage_in_unread;
 pub mod stage_words;
@@ -693,6 +694,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(screen_memory::all()),
         boxed(decoder_outputs::all()),
         boxed(host_rings::all()),
+        boxed(stage_frames::all()),
         boxed(drawn_shapes::all()),
         boxed(frame_queues::all()),
         boxed(frame_rounds::all()),
