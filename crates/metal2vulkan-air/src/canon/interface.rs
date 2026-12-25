@@ -81,6 +81,8 @@ pub(super) struct Values<'a> {
     pub consts: &'a ConstTable,
     /// Function constants and the globals derived from them.
     pub fcs: &'a HashMap<GlobalId, FcState>,
+    /// What the static initializers left unknown.
+    pub evaluated: &'a static_init::Evaluated,
     /// The entries of the buffer table: [`Table::Buffer`]'s, or a kernel's of OpenCL mode
     /// (`canon::opencl::MAX_ARGUMENTS`).
     pub buffers: u64,
@@ -98,6 +100,7 @@ impl Values<'_> {
         if self.fcs.get(&g).is_some_and(FcState::undefined) {
             return Ok(0);
         }
+        self.evaluated.known(|unknown| unknown == g)?;
         let init = self
             .globals
             .get(g)
@@ -143,6 +146,7 @@ impl Values<'_> {
         if self.fcs.get(&g).is_some_and(FcState::undefined) {
             return Ok(false);
         }
+        self.evaluated.known(|unknown| unknown == g)?;
         let init = global.init.and_then(|c| self.consts.get(c));
         match init.map(|c| &c.value) {
             Some(Const::Float(bits)) => Ok(*bits != 0),

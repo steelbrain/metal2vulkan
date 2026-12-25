@@ -39,6 +39,7 @@ mod private_memory;
 mod private_reach;
 mod sampler_tables;
 mod shared_calls;
+mod static_computed;
 mod static_divisions;
 mod static_vectors;
 mod table_copies;
@@ -1647,22 +1648,22 @@ fn an_unevaluated_float_operation_leaves_only_the_globals_it_reaches_unknown() {
     // The predicate is a pure function of the constant; the float result taints only `bits`.
     assert_eq!(values[0], Ok(1));
     assert!(static_init_unsupported(&values[1]), "{values:?}");
-    // Specialization still refuses the module: it must bake every stored global.
-    let err = specialize(module, &abi, &request(&[(0, boolean(1))]), &mut meter()).unwrap_err();
-    assert!(
-        matches!(&err, Error::Unsupported(u) if u.feature == Feature::StaticInitializer),
-        "{err:?}"
-    );
-    // A branch on the float result leaves the path unknown: the whole evaluation refuses.
+    // An entry that reads neither the float result nor what it taints is made.
+    let on = request(&[(0, boolean(1))]);
+    specialize(module, &abi, &on, &mut meter()).unwrap();
+    // A branch on the float result leaves the path unknown, so every global the initializer
+    // stores to is, and the entry `pred` gates is refused.
     let (module, abi, pred, _) = float_beside_flag(true);
-    let err = static_values(
-        module,
+    let values = static_values(
+        module.clone(),
         &abi,
         &[(0, boolean(1))].into(),
         &[pred],
         &mut meter(),
     )
-    .unwrap_err();
+    .unwrap();
+    assert!(static_init_unsupported(&values[0]), "{values:?}");
+    let err = specialize(module, &abi, &on, &mut meter()).unwrap_err();
     assert!(
         matches!(&err, Error::Unsupported(u) if u.feature == Feature::StaticInitializer),
         "{err:?}"
@@ -2133,12 +2134,9 @@ fn static_initializer_float_arithmetic_folds_as_ieee_754_answers_it() {
         fold(Type::Float, BinOp::FMul, 0x7f00_0000, false, 4),
         "store float 0x7F800000, %a0, align 4"
     );
-    // `frem` has no evaluation here.
-    let err = float_static_init(Type::Float, BinOp::FRem, minus_one, false, 4).unwrap_err();
-    assert!(
-        matches!(&err, Error::Unsupported(u) if u.feature == Feature::StaticInitializer),
-        "{err:?}"
-    );
+    // `frem` has no evaluation here: the kernel computes it.
+    let computed = float_static_init(Type::Float, BinOp::FRem, minus_one, false, 4).unwrap();
+    assert!(computed.starts_with("store %"), "{computed}");
 }
 
 /// A zero operand beside a zero or a normal one has one IEEE 754 answer: the other operand, its

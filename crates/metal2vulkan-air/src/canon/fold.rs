@@ -1012,6 +1012,30 @@ impl Folder<'_> {
         self.mk(to, Const::Float(bits), m).map(Some)
     }
 
+    /// Float `x` as an integer of type `to`, toward zero; `None` for a value the type does not
+    /// hold, a NaN, or a type of one bit.
+    pub fn float_to_int(
+        &mut self,
+        x: ConstId,
+        signed: bool,
+        to: TypeId,
+        m: &mut Meter,
+    ) -> Result<Option<ConstId>, Error> {
+        let (Some(x), Some(bits @ 2..)) = (self.float(x), self.int_bits(to)) else {
+            return Ok(None);
+        };
+        let x = x.trunc();
+        let end = 2f64.powi(i32::from(bits) - i32::from(signed));
+        let (low, word) = match signed {
+            true => (-end, x as i64 as u64),
+            false => (0.0, x as u64),
+        };
+        if !(low..end).contains(&x) {
+            return Ok(None);
+        }
+        self.mk_int(to, word, m)
+    }
+
     /// `air.convert` of the integer or `bool` constant `x` (a scalar, or a vector converted lane by
     /// lane) to type `to`: to `bool`, C++'s `x != 0`; to another integer, zero- or sign-extended by
     /// the source's signedness (`signed`; a `bool` is zero-extended) or truncated, as C++ converts

@@ -16,7 +16,9 @@
 //!    constants stay undefined.
 //! 4. **Static-initializer evaluation**: the `air.static_init` functions run over constants and
 //!    their stores become constant initializers; a global computed from an unsupplied constant is
-//!    as undefined as the constant.
+//!    as undefined as the constant. Each function that reads a global they compute by arithmetic
+//!    no constant is folded for (a maths function) computes it itself (`computed`); an entry left
+//!    reading one it cannot compute is `Unsupported{StaticInitializer}`, and no other is.
 //! 5. **Pointer erasure**: casts between identical erased pointer types disappear, so typed- and
 //!    opaque-pointer bitcode of one program canonicalize identically. Each function the
 //!    entry reaches is erased in place before inlining, so the inlined body is built erased. Before
@@ -119,6 +121,7 @@ mod aggregates;
 mod async_copy;
 mod block_read;
 mod byval;
+mod computed;
 mod const_hoist;
 mod const_loads;
 mod const_tables;
@@ -514,8 +517,7 @@ pub fn specialize_dynamic(
 
     // Static initializers: their stores become constant initializers; a global computed from an
     // unsupplied constant is tainted like the constant itself.
-    let mut evaluated =
-        static_init::evaluate(&mut parts, &fcs, static_init::Unevaluable::Refuse, m)?;
+    let mut evaluated = static_init::evaluate(&mut parts, &fcs, m)?;
     evaluated.derive(&mut fcs, m)?;
 
     // Recursion through visible functions: each recursive part of the call graph becomes an
@@ -836,6 +838,7 @@ pub fn specialize_dynamic(
         globals: &parts.globals,
         consts: &parts.consts,
         fcs: &fcs,
+        evaluated: &evaluated,
         // The kernel's own indices, before OpenCL mode moves them past its hidden buffers.
         buffers: match hidden {
             Some(_) => u64::from(opencl::MAX_ARGUMENTS),
@@ -883,6 +886,8 @@ pub fn specialize_dynamic(
     // What nothing observes goes before pruning, so nothing it alone reaches is kept.
     interface::unobserved_code(&mut parts, func, &ep, m)?;
     let pruned = prune::prune(parts, func, m)?;
+    // A program-scope constant whose value is not known is refused where the entry reads it.
+    evaluated.known(|g| pruned.gmap.get(g.index()).copied().flatten().is_some())?;
     // A program-scope binding whose global the entry still reaches was read other than as a
     // parameter.
     global_binding::left(&ep.name, &abi.global_bindings, |g| {
@@ -1253,11 +1258,11 @@ fn recursion(body: &Body, parts: &ModuleParts, name: &DiagName) -> Error {
 ///
 /// Each entry of the result answers the global at the same position: `NeedsInput
 /// (FunctionConstant)` when it is computed from an unsupplied constant, and
-/// `Unsupported{StaticInitializer}` when it holds neither an integer nor such a predicate or is computed through a
-/// pure operation the interpreter does not evaluate (float arithmetic outside the operations it
-/// models). Such an operation taints only the globals it reaches: a global computed without it
-/// still resolves. A branch on its result, an address computed from it, or any other construct the
-/// interpreter refuses still fails the whole call.
+/// `Unsupported{StaticInitializer}` when it holds neither an integer nor such a predicate or is
+/// computed through arithmetic the interpreter does not evaluate (a maths function). Such an
+/// operation leaves unknown only the globals it reaches, and an initializer the interpreter cannot
+/// follow (a branch on its result) those it stores to: a global computed without either still
+/// resolves.
 pub fn static_values(
     module: Module,
     abi: &AirAbi,
@@ -1277,23 +1282,17 @@ pub fn static_values(
         &pending,
         m,
     )?;
-    let mut evaluated =
-        static_init::evaluate(&mut parts, &fcs, static_init::Unevaluable::Opaque, m)?;
+    let mut evaluated = static_init::evaluate(&mut parts, &fcs, m)?;
     evaluated.derive(&mut fcs, m)?;
     let values = interface::Values {
         types: &parts.types,
         globals: &parts.globals,
         consts: &parts.consts,
         fcs: &fcs,
+        evaluated: &evaluated,
         buffers: interface::BUFFERS,
     };
-    Ok(globals
-        .iter()
-        .map(|&g| match evaluated.opaque.contains(&g) {
-            true => Err(static_init::not_evaluable(Location::module())),
-            false => values.static_value(g),
-        })
-        .collect())
+    Ok(globals.iter().map(|&g| values.static_value(g)).collect())
 }
 
 /// A post-tessellation entry's control-point inputs: each one's parameter and control-point

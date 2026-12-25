@@ -4216,7 +4216,7 @@ named states the rule in full.
   on an M3 Max under macOS 27.0.1 and stores nothing of the quotient, nor of a value chosen by it;
   where a loop's trip count is computed from it, the kernel stores nothing at all (the probe
   `static_init_division.m`). A vector division with a zero lane is still
-  `Unsupported{StaticInitializer}`. A scalar float division by zero has its IEEE 754 value, as in
+  `Unsupported{StaticInitializer}`, for the functions that read the constant and no other. A scalar float division by zero has its IEEE 754 value, as in
   Metal, in every math mode: `0 / 0` is the canonical NaN, where Metal's fast math, which leaves a
   NaN undefined, answers 0 (the probe `static_init_float_division.m`).
 

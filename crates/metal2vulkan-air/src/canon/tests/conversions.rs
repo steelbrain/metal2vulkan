@@ -1,6 +1,6 @@
 //! The static initializers' integer conversions: `air.convert` of an integer or `bool`, a scalar or
 //! each lane of a vector, to an integer; and of a scalar to a float. A vector converted to floats
-//! is the device's to compute, and its initializer is refused as before.
+//! is the device's to compute, in the kernel that reads it.
 
 use super::*;
 
@@ -129,7 +129,29 @@ fn a_static_initializer_converts_integers_lane_by_lane() {
 }
 
 #[test]
-fn a_vector_converted_to_floats_is_not_evaluated() {
+fn a_static_initializer_converts_floats_an_integer_type_holds() {
+    let int = |name, x: f32, bits| {
+        let e = specialized(name, (0, 1), (bits, 1), DataType::Float, &x.to_le_bytes());
+        let e = e.unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        let text = body_text(&e);
+        (!text.contains("air.convert")).then(|| stored_lanes(&e))
+    };
+    let (signed, unsigned) = ("air.convert.s.i32.f.f32", "air.convert.u.i32.f.f32");
+    // Toward zero.
+    assert_eq!(int(signed, 3.75, 32), Some(vec![3]));
+    assert_eq!(int(signed, -3.75, 32), Some(vec![0xffff_fffd]));
+    assert_eq!(int(unsigned, -0.75, 32), Some(vec![0]));
+    // The ends of the ranges.
+    assert_eq!(int(signed, -2_147_483_648.0, 32), Some(vec![0x8000_0000]));
+    assert_eq!(int(unsigned, 4_294_967_040.0, 32), Some(vec![0xffff_ff00]));
+    // A value the type does not hold is converted in the kernel.
+    assert_eq!(int(signed, 2_147_483_648.0, 32), None);
+    assert_eq!(int(unsigned, -1.0, 32), None);
+    assert_eq!(int(signed, f32::NAN, 32), None);
+}
+
+#[test]
+fn a_vector_converted_to_floats_is_converted_in_the_kernel() {
     let e = specialized(
         "air.convert.f.v2f32.s.v2i8",
         (8, 2),
@@ -137,8 +159,9 @@ fn a_vector_converted_to_floats_is_not_evaluated() {
         DataType::Char2,
         &[0xc8, 3],
     );
+    let text = body_text(&e.unwrap());
     assert!(
-        matches!(&e, Err(Error::Unsupported(u)) if u.feature == Feature::StaticInitializer),
-        "{e:?}"
+        text.contains("Convert(Convert { dst: NumTy { elem: F32, lanes: 2 }"),
+        "{text}"
     );
 }

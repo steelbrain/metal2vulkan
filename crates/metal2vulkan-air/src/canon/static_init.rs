@@ -21,29 +21,29 @@
 //! shuffles, `air.convert` of an integer or `bool`, a scalar or each lane of a vector, to another
 //! integer (as C++ converts it) or to `bool` (`x != 0`), and of a scalar one to a float (rounded
 //! to nearest even, as `sitofp` and `uitofp` are), unless it names `.sat` or a rounding to a float
-//! other than `rte` (a compute pipeline of OpenCL mode honors those), scalar `fadd`, `fsub`, `fmul`,
-//! `fdiv`, and `fneg` as IEEE 754 answers them, an infinity, a NaN and a subnormal included
-//! ([`Folder::static_float_binop`]), as Metal does in safe maths (an Apple M3 Max under macOS
-//! 27.0.1, `static_init_float_division.m`), GEPs with constant indices,
+//! other than `rte` (a compute pipeline of OpenCL mode honors those), and of a float or each lane of a
+//! vector of floats to an integer whose range holds it, `fadd`, `fsub`, `fmul`, `fdiv`, and `fneg`,
+//! of scalars and of each lane of a vector, as IEEE 754 answers them, an infinity, a NaN and a
+//! subnormal included ([`Folder::static_float_binop`]), as Metal does in safe maths (an Apple M3 Max
+//! under macOS 27.0.1, `static_init_float_division.m`), GEPs with constant indices,
 //! non-volatile loads and stores of globals, `llvm.{s,u}{max,min}` and `llvm.ctpop`, and the two
 //! function-constant intrinsics (`air.normalize_function_constant_predicate` maps an undefined
-//! operand to 0). Anything else (a loop, a load of an externally initialized global, a store
-//! outside the constant address space, an overlapping access of another type, an alloca, other
-//! float arithmetic, a call to a declaration) is `Unsupported{StaticInitializer}`. A branch on an
+//! operand to 0). Any other arithmetic (`frem`, a maths function, a conversion of a value out of its
+//! range) has an **opaque** result, which taints what it flows into like an undefined value and
+//! leaves the globals it reaches unknown. So does an initializer the interpreter cannot follow (a
+//! loop, recursion, a branch on an opaque value, an access of bytes no leaf holds) leave unknown
+//! every global it stores to, where its instructions state which ones those are
+//! ([`Code::stored`]). The functions that read an unknown global compute it themselves
+//! ([`super::computed`]) or are refused; the others are as they were. An initializer that does
+//! anything else (a store outside the constant address space, an alloca, a call to a declaration)
+//! refuses the module (`Unsupported{StaticInitializer}`). A branch on an
 //! unsupplied constant takes its false way, a `select` on one is its false arm, and an `and` with
 //! zero, an `or` with all ones and a `mul` by zero are that constant whatever the other operand
-//! holds, as SCCP's are; a branch on `undef` is `UndefCondition`, and a call cycle is
-//! `Unsupported{Recursion}`. A scalar integer division or remainder by zero, whose result the IR
+//! holds, as SCCP's are, and a branch on `undef` is `UndefCondition`. A scalar integer division or remainder by zero, whose result the IR
 //! leaves undefined, is undefined the same way ([`Undefined::Ir`]), naming no constant. Metal makes
 //! the pipeline and drops its kernel's stores of the quotient and of a value computed from it,
 //! and every store of a kernel whose loop a quotient computed from it bounds (an Apple M3 Max
 //! under macOS 27.0.1, `static_init_division.m`).
-//!
-//! [`super::static_values`] evaluates under [`Unevaluable::Opaque`]: a pure operation the
-//! interpreter does not evaluate (`frem`, float arithmetic of vectors, a conversion from a
-//! float or of a vector to floats) yields an opaque value instead of refusing, which taints what it flows into
-//! like an undefined value and leaves the globals it reaches unknown. Everything else still
-//! refuses, as does a branch on, an address from, or a store through an opaque value.
 //!
 //! Memory is modeled per global as its **leaves** (scalars, pointers, and vectors at byte
 //! offsets, flattened from the value type), materialized from the initializer when the
@@ -78,6 +78,7 @@ use crate::ir::{AddrSpace, Arena, BinOp, BlockId, Body, Callee, CastOp, Const, C
 use crate::ir::{Constant, FuncId, Function, Global, GlobalId, Idx, InstId, InstKind};
 use crate::ir::{Linkage, ModuleParts, Section, Type, TypeId, TypeLayouts, TypeTable, Value};
 
+use super::computed::{self, Code};
 use super::fold::{Folder, Parts};
 use super::rewrite::invariant;
 use super::sccp::{FcState, Undefined};
@@ -105,8 +106,8 @@ enum SVal {
     Part(ConstId, Undefined),
     /// The address `global + offset` (bytes).
     Ptr(GlobalId, u64),
-    /// Not evaluated: computed by a pure operation the interpreter does not evaluate (float
-    /// arithmetic outside the agreement). Only [`Unevaluable::Opaque`] evaluation produces it.
+    /// Not evaluated: computed by arithmetic the interpreter does not evaluate, or stored by an
+    /// initializer it cannot follow.
     Opaque,
 }
 
@@ -146,25 +147,12 @@ enum Together {
     Each(Vec<SVal>, Option<Undefined>),
 }
 
-/// What evaluation does with a pure operation it does not evaluate.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Unevaluable {
-    /// Refuse the module (`Unsupported{StaticInitializer}`): specialization bakes every stored global.
-    Refuse,
-    /// Carry the result as an opaque value. A global it reaches is reported opaque, and globals
-    /// computed without it still resolve. A branch on it, an address computed from it, or a
-    /// store through it still refuses: the path, or what memory it changes, is then unknown.
-    /// Only [`super::static_values`] (validation's case checker) evaluates this way.
-    Opaque,
-}
-
 /// The outcome of evaluating the static initializers.
 pub(super) struct Evaluated {
     /// Globals whose value is now undefined, whole or in part.
     derived: Derived,
-    /// Globals holding an opaque value: stored from an operation the interpreter does not
-    /// evaluate. Their initializers are left as they were. Always empty under
-    /// [`Unevaluable::Refuse`].
+    /// Globals holding an opaque value, in ascending order. Their initializers are left as they
+    /// were, which is not what they hold: a reader of one is refused ([`Self::known`]).
     pub opaque: Vec<GlobalId>,
 }
 
@@ -181,6 +169,14 @@ impl Evaluated {
             fcs.insert(g, state);
         }
         Ok(())
+    }
+
+    /// Refuse what reaches a global whose value is not known.
+    pub(super) fn known(&self, reached: impl Fn(GlobalId) -> bool) -> Result<(), Error> {
+        match self.opaque.iter().any(|&g| reached(g)) {
+            true => Err(not_evaluable(Location::module())),
+            false => Ok(()),
+        }
     }
 }
 
@@ -202,13 +198,19 @@ pub(super) fn not_evaluable(at: Location) -> Error {
         .into()
 }
 
-/// Evaluate the static initializers of `parts` and fold their stores into initializers.
+/// Whether `e` says that an initializer cannot be followed, and not that the module is broken.
+fn unfollowed(e: &Error) -> bool {
+    matches!(e, Error::Unsupported(u)
+        if matches!(u.feature, Feature::StaticInitializer | Feature::Recursion))
+}
+
+/// Evaluate the static initializers of `parts`, fold their stores into initializers, and have the
+/// functions that read a global left opaque compute it where they can ([`super::computed`]).
 /// `fcs` states every declared function constant. Returns the globals derived from an unsupplied
-/// constant, and those left opaque (only under [`Unevaluable::Opaque`]).
+/// constant, and those left opaque.
 pub(super) fn evaluate(
     parts: &mut ModuleParts,
     fcs: &HashMap<GlobalId, FcState>,
-    unevaluable: Unevaluable,
     m: &mut Meter,
 ) -> Result<Evaluated, Error> {
     let (order, listed) = initializers(parts)?;
@@ -228,7 +230,6 @@ pub(super) fn evaluate(
         funcs: &parts.funcs,
         symbols: &parts.symbols,
         fcs,
-        unevaluable,
         little: parts.data_layout.endian == Endian::Little,
         mem: BTreeMap::new(),
         current: 0,
@@ -240,7 +241,10 @@ pub(super) fn evaluate(
         .enumerate()
         .try_for_each(|(i, &f)| {
             ev.current = i;
-            ev.run(f, m)
+            match ev.run(f, m) {
+                Err(e) if unfollowed(&e) => ev.unfollowed((f, listed), e, m),
+                ran => ran,
+            }
         })
         .and_then(|()| {
             if listed || ev.commute() {
@@ -260,6 +264,9 @@ pub(super) fn evaluate(
         global.init = Some(init);
         global.constant = true;
         global.externally_initialized = false;
+    }
+    if !evaluated.opaque.is_empty() {
+        computed::expand(parts, &order, &evaluated.opaque, m)?;
     }
     Ok(evaluated)
 }
@@ -350,7 +357,6 @@ struct Eval<'a> {
     funcs: &'a Arena<FuncId, Function>,
     symbols: &'a crate::ir::Symbols,
     fcs: &'a HashMap<GlobalId, FcState>,
-    unevaluable: Unevaluable,
     /// Whether the module's data layout is little-endian (`e`), the byte order an access of
     /// another type than its leaves reads and writes them in (`read_bytes`, `write_bytes`).
     little: bool,
@@ -402,13 +408,49 @@ impl<'a> Eval<'a> {
         Ok(())
     }
 
-    /// The value of a pure operation the interpreter does not evaluate at `at`: undefined where an
-    /// operand is in part, whose zero another reading of it need not be.
-    fn unevaluated(&self, at: &Location) -> Result<SVal, Error> {
-        match (self.part, self.unevaluable) {
-            (Some(by), _) => Ok(SVal::Fc(by)),
-            (None, Unevaluable::Refuse) => Err(not_evaluable(at.clone())),
-            (None, Unevaluable::Opaque) => Ok(SVal::Opaque),
+    /// The value of a pure operation the interpreter does not evaluate: undefined where an operand
+    /// is in part, whose zero another reading of it need not be.
+    fn unevaluated(&self) -> SVal {
+        self.part.map_or(SVal::Opaque, SVal::Fc)
+    }
+
+    /// Leave every global that initializer `f` stores to opaque, whose run ended in `refusal`: one
+    /// of `listed`'s order, so what ran before it stands and what runs after it reads them so.
+    /// `refusal` again where `f` does more than store to them, or stores nothing.
+    fn unfollowed(
+        &mut self,
+        (f, listed): (FuncId, bool),
+        refusal: Error,
+        m: &mut Meter,
+    ) -> Result<(), Error> {
+        let stored = match listed {
+            true => self.code().stored(f, m)?.filter(|s| !s.is_empty()),
+            false => None,
+        };
+        let Some(stored) = stored else {
+            return Err(refusal);
+        };
+        for g in stored {
+            let space = self.globals.get(g).map(|g| g.space);
+            if space != Some(AddrSpace::Constant) || self.fcs.get(&g).is_some_and(|s| s.decl) {
+                return Err(refusal);
+            }
+            self.cells(g, &Location::module(), m)?;
+            if let Some(touched) = self.mem.get_mut(&g) {
+                touched.written = true;
+                (touched.cells.values_mut()).for_each(|cell| cell.1 = SVal::Opaque);
+            }
+        }
+        Ok(())
+    }
+
+    /// The module's functions, as [`computed`] reads them.
+    fn code(&self) -> Code<'_> {
+        Code {
+            types: self.types,
+            consts: &*self.folder.consts,
+            globals: self.globals,
+            funcs: self.funcs,
         }
     }
 
@@ -646,17 +688,39 @@ impl<'a> Eval<'a> {
                     };
                     self.pure2(x, x, &at, m, |f, x, _, m| f.convert_int(x, signed, ty, m))?
                 }
-                // Any other conversion is a pure function of its operand.
+                // A float to an integer whose range holds it, toward zero as C++ converts it.
                 Callee::Air {
-                    op: AirIntrinsic::Convert(_),
+                    op: AirIntrinsic::Convert(c),
                     ..
-                } => self.unevaluated(&at)?,
+                } if c.src_kind == NumKind::Float
+                    && c.src_fp8.is_none()
+                    && matches!(c.dst_kind, NumKind::Signed | NumKind::Unsigned)
+                    && matches!(c.rounding, None | Some(Rounding::Zero))
+                    && !c.saturate =>
+                {
+                    let signed = c.dst_kind == NumKind::Signed;
+                    let x = match call.args.first() {
+                        Some(&x) => val(x)?,
+                        None => return Err(not_evaluable(at)),
+                    };
+                    self.pure2(x, x, &at, m, |f, x, _, m| {
+                        f.lanewise(ty, x, x, m, |f, t, x, _, m| f.float_to_int(x, signed, t, m))
+                    })?
+                }
+                // Any other arithmetic is a pure function of its operands.
+                _ if self.code().arithmetic(func, call) => {
+                    let args = call.args.iter().map(|&a| val(a));
+                    let args = args.collect::<Result<Vec<_>, _>>()?;
+                    taint(&args).unwrap_or_else(|| self.unevaluated())
+                }
                 _ => return Err(not_evaluable(at)),
             },
             InstKind::BinOp { op, a, b, .. } if op.is_float() => {
                 let (op, a, b) = (*op, val(*a)?, val(*b)?);
                 self.pure2(a, b, &at, m, |f, x, y, m| {
-                    f.static_float_binop(op, ty, x, y, m)
+                    f.lanewise(ty, x, y, m, |f, t, x, y, m| {
+                        f.static_float_binop(op, t, x, y, m)
+                    })
                 })?
             }
             InstKind::BinOp { op, a, b, .. } => {
@@ -680,7 +744,9 @@ impl<'a> Eval<'a> {
             }
             InstKind::FNeg { v, .. } => {
                 let x = val(*v)?;
-                self.pure2(x, x, &at, m, |f, x, _, m| f.static_float_neg(ty, x, m))?
+                self.pure2(x, x, &at, m, |f, x, _, m| {
+                    f.lanewise(ty, x, x, m, |f, t, x, _, m| f.static_float_neg(t, x, m))
+                })?
             }
             InstKind::ICmp { pred, a, b } => {
                 let (p, a, b) = (*pred, val(*a)?, val(*b)?);
@@ -714,7 +780,7 @@ impl<'a> Eval<'a> {
                             .lanewise(ty, c, c, m, |f, t, x, _, m| f.cast(op, x, t, m))?
                         {
                             Some(c) => SVal::C(c),
-                            None => self.unevaluated(&at)?,
+                            None => self.unevaluated(),
                         },
                     },
                     SVal::Part(..) | SVal::Ptr(..) => return Err(not_evaluable(at)),
@@ -723,7 +789,7 @@ impl<'a> Eval<'a> {
             InstKind::Freeze(v) => match val(*v)? {
                 SVal::C(c) => match self.folder.freeze(c, m)? {
                     Some(c) => SVal::C(c),
-                    None => self.unevaluated(&at)?,
+                    None => self.unevaluated(),
                 },
                 other => other,
             },
@@ -758,7 +824,7 @@ impl<'a> Eval<'a> {
             InstKind::ExtractValue { agg, indices } => match val(*agg)? {
                 SVal::C(c) => match self.folder.extract_value(c, indices, m)? {
                     Some(c) => SVal::C(c),
-                    None => self.unevaluated(&at)?,
+                    None => self.unevaluated(),
                 },
                 SVal::Fc(i) => SVal::Fc(i),
                 SVal::Opaque => SVal::Opaque,
@@ -904,7 +970,7 @@ impl<'a> Eval<'a> {
         match (a, b) {
             (SVal::C(x), SVal::C(y)) => match fold(&mut self.folder, x, y, m)? {
                 Some(c) => Ok(SVal::C(c)),
-                None => self.unevaluated(at),
+                None => Ok(self.unevaluated()),
             },
             _ => Err(not_evaluable(at.clone())),
         }
@@ -947,7 +1013,7 @@ impl<'a> Eval<'a> {
                 let consts: Vec<ConstId> = parts.into_iter().flatten().collect();
                 match fold(&mut self.folder, &consts, m)? {
                     Some(c) => Ok(SVal::C(c)),
-                    None => self.unevaluated(at),
+                    None => Ok(self.unevaluated()),
                 }
             }
         }

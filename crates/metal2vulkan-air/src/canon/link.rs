@@ -76,7 +76,7 @@ use super::fold::Folder;
 use super::renumber::{bodies, isomorphism, reached, Bodies, Renumber, Syms};
 use super::rewrite::{copied, filled, hold, invariant, retarget, scoped};
 use super::sccp::{self, FcState, Undefined};
-use super::static_init::{self, Unevaluable};
+use super::static_init;
 use super::ConstValue;
 
 /// One module the pipeline links functions from, as canonicalization takes it: the functions
@@ -924,7 +924,7 @@ fn specialized_copy(
     ) {
         return refusal(e);
     }
-    let mut evaluated = match static_init::evaluate(&mut parts, fcs, Unevaluable::Refuse, m) {
+    let mut evaluated = match static_init::evaluate(&mut parts, fcs, m) {
         Ok(evaluated) => evaluated,
         Err(e) => return refusal(e),
     };
@@ -992,6 +992,10 @@ fn specialized_copy(
         }
         plan
     };
+    let kept = |g: GlobalId| plan.keep_g.get(g.index()).copied().unwrap_or(false);
+    if let Err(e) = evaluated.known(kept) {
+        return refusal(e);
+    }
     let module = match Module::new(parts, m) {
         Ok(module) => module,
         Err(e) => return refusal(e),
