@@ -43,7 +43,9 @@ use crate::pipeline::artifact::{
     ComputePipeline, ComputePipelineMetalInfo, PrecisionNote, RenderPipeline, RuntimeDependency,
     StageModule,
 };
-use crate::pipeline::compile::key::{function_key, pipeline_key, queried_render_descriptor_key};
+use crate::pipeline::compile::key::{
+    function_key, pipeline_key, queried_render_descriptor_key, InputsKey,
+};
 use crate::pipeline::compile::{
     compile_stage, compile_stage_from, dynamic_order, guarded, kept_buffer_addresses,
     kernel_observes_partition, linked_keys, primitive_id_varying_on, reads_primitive_id,
@@ -190,17 +192,22 @@ impl Device {
         f: &FunctionDescriptor,
         inp: &LoweringInputs,
     ) -> FunctionCompileKey {
-        let info = f.function.info();
         // What the compile settles by the stage alone (`given_inputs`).
         let mut given = inp.clone();
-        given.open_cl_mode &= info.stage == FunctionStage::Kernel;
+        given.open_cl_mode &= f.function.info().stage == FunctionStage::Kernel;
+        self.function_key_under(f, &InputsKey::of(&given))
+    }
+
+    /// [`Device::function_compile_key`] of `f` under the inputs `inputs` records.
+    fn function_key_under(&self, f: &FunctionDescriptor, inputs: &InputsKey) -> FunctionCompileKey {
+        let info = f.function.info();
         let dynamic = dynamic_order(&f.function, &f.linked, &f.libraries);
         function_key(
             &info.air_hash,
             info.name,
             &f.constants,
             &self.profile_fingerprint(),
-            &given,
+            inputs,
             (&linked_keys(&f.linked), &dynamic.key()),
         )
     }
@@ -211,7 +218,8 @@ impl Device {
     /// name, constants, linked functions and dynamic libraries), each `Compiled` stage by its key,
     /// with this device's profile fingerprint and
     /// [`SEMANTICS_VERSION`](crate::cache::SEMANTICS_VERSION), the fields written as fixed-width
-    /// words rather than in their `Debug` form, so a seen descriptor's key costs no formatting.
+    /// words rather than in their `Debug` form and the default inputs' text kept from the first
+    /// key, so a seen descriptor's key costs no formatting.
     /// Everything a creation asks of `d` before its compile on this device
     /// ([`Device::render_variant_key`] under one variant, the descriptor's linked-use answers, its
     /// reflection) is a function of this key: a consumer may keep those answers under it. The
@@ -224,7 +232,7 @@ impl Device {
             StageSource::Function(f) => (
                 0,
                 *self
-                    .function_compile_key(f, &LoweringInputs::default())
+                    .function_key_under(f, InputsKey::default_inputs())
                     .digest(),
             ),
             StageSource::Compiled(c) => (1, *c.key().digest()),

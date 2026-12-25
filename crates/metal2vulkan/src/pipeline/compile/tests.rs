@@ -1447,9 +1447,10 @@ fn a_render_pipelines_stage_inputs_are_its_keys_without_a_plan_of_the_vertex_fun
     }
 }
 
-/// The key on `Device::from_queries`' path is the same for an equal descriptor and on another
-/// device of the same profile, and differs from the descriptor's where one field group of it
-/// changes: the stages, the vertex descriptor, a colour attachment's every field, the depth and
+/// The key on `Device::from_queries`' path is the same for an equal descriptor, whose key writes no
+/// lowering inputs again, and on another device of the same profile, and differs from the
+/// descriptor's where one field group of it changes: the stages, the vertex descriptor,
+/// a colour attachment's every field, the depth and
 /// stencil formats, the sample and rasterization state, the topology class and amplification,
 /// tessellation, indirect command buffers, the call-stack depths, binary functions, buffer
 /// mutability, the rounding mode, each private field group, and the profile.
@@ -1472,7 +1473,10 @@ fn a_queried_render_descriptor_key_covers_each_field_group() {
         metal::PixelFormat::RGBA8Unorm,
     ));
     let key = dev.queried_render_descriptor_key(&d);
+    let written = || crate::pipeline::compile::key::WRITTEN.with(std::cell::Cell::get);
+    let before = written();
     assert_eq!(dev.queried_render_descriptor_key(&d.clone()), key);
+    assert_eq!(written(), before, "a later key writes no inputs");
     assert_eq!(device("moltenvk-m3").queried_render_descriptor_key(&d), key);
     assert_ne!(
         device("runtime-floor").queried_render_descriptor_key(&d),

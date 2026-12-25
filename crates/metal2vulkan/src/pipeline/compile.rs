@@ -3125,7 +3125,7 @@ fn analyze_one(r: &Request<'_>, p: &DeviceProfile, m: &mut Meter) -> Result<Anal
         &ordered.entry,
         r.consts,
         &p.fingerprint(),
-        &inputs,
+        &key::InputsKey::of(&inputs),
         (&linked, &r.dynamic.key()),
     );
     let analysis = match cache {
