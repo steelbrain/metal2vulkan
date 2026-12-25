@@ -16,6 +16,7 @@ use crate::case::{
 };
 use crate::degradation::Degradation;
 use crate::fixture::{Fixture, OPENCL_C_TEXT, RUNTIME_TEXT};
+use crate::function_facts::ConstantValue;
 use crate::indirect_commands::{EncodedCommand, IcbDescriptor};
 use crate::opencl_arguments::{OpenClArgument, OpenClDispatch, OpenClRange};
 use crate::recording::ShaderRef;
@@ -486,6 +487,26 @@ impl Bench<'_> {
         self.runs(fixture, entry.to_owned());
         self.make("compute-pipeline", entry.as_bytes(), Handle(0), |side| {
             side.compute_pipeline(library, entry)
+        })
+    }
+
+    /// [`Bench::kernel`] of `entry` made with `constants`, as Metal asks of a function whose library
+    /// declares any it reaches.
+    pub fn kernel_with(
+        &mut self,
+        fixture: &'static str,
+        entry: &str,
+        constants: &[ConstantValue],
+    ) -> Result<Handle, Abort> {
+        let library = self.library(fixture)?;
+        self.runs(fixture, entry.to_owned());
+        let mut words = entry.as_bytes().to_vec();
+        for value in constants {
+            words.extend(value.words());
+        }
+        let what = "compute-pipeline-with-constants";
+        self.make(what, &words, Handle(0), |side| {
+            side.compute_pipeline_with_constants(library, entry, constants)
         })
     }
 
