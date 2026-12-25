@@ -10,15 +10,11 @@
 //! Every field here is a number, an enumeration or a name, so the whole tree compares exactly and
 //! nothing in it is the host's own.
 //!
-//! # `MTLArgument` is not what this reads, and cannot be
+//! # `MTLArgument`
 //!
-//! `MTLArgument` states the same seventeen facts in the spelling Apple deprecated in favour of
-//! `MTLBinding`, and the coverage map's own counterpart for every one of them is this crate's
-//! `Binding`. Reaching them would mean calling `arguments` and `MTLArgument`'s getters, every one
-//! of which `objc2-metal` marks `#[deprecated]`: under this tree's warnings-are-errors rule that
-//! does not build, and the only way to make it build is the `#[allow]` the repository forbids. So
-//! the facts are compared here through the type Apple replaced it with, and the `MTLArgument` rows
-//! of the coverage document stay unexercised with this as the reason.
+//! `MTLArgument` states the same facts in the spelling Apple deprecated in favour of `MTLBinding`,
+//! and the coverage map's counterpart for each of its properties is this crate's `Binding`. The
+//! case `deprecated-arguments` reads it by selector ([`crate::api_probes`]).
 //!
 //! # The depth bound
 //!

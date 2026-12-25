@@ -10,8 +10,9 @@ use super::reflection::all;
 use super::{RtSide, QUEUE_COMMAND_BUFFERS};
 use crate::api_probes::{
     chain_words, listened, ramp, ApiProbe, Encoders, Facts, ADDED, ASKED_OF_THE_GPU, ASKED_REACHED,
-    ASKED_TOGETHER, BOUND, CHANGED, DRAWING, FRAMES, HELD_AT, HOST_SETS, KERNEL, MANAGED_BYTES,
-    NEVER_REACHED, QUEUE_MAX, SAMPLE_COUNTS, SETTLING, SIDE, STEPS, TEXEL_WORDS, WORDS,
+    ASKED_TOGETHER, BOUND, CHANGED, DRAWING, FRAMES, GPU_SIGNALS, HELD_AT, HOST_SETS, KERNEL,
+    MANAGED_BYTES, NEVER_REACHED, QUEUE_MAX, SAMPLE_COUNTS, SETTLING, SIDE, STEPS, TEXEL_WORDS,
+    WORDS,
 };
 use crate::case::{Answer, Failure, Handle, Side};
 use crate::event_orders::{Status, COMPLETION};
@@ -82,8 +83,8 @@ impl RtSide<'_> {
     /// [`crate::case::Side::api_probe`].
     pub(super) fn answer_probe(&mut self, probe: ApiProbe, library: Handle) -> Answer<Facts> {
         match probe {
-            ApiProbe::Fences(encoders) => self.chain(library, encoders, true),
-            ApiProbe::StageBarriers(encoders) => self.chain(library, encoders, false),
+            ApiProbe::Fences(encoders) => self.encoder_chain(library, encoders, true),
+            ApiProbe::StageBarriers(encoders) => self.encoder_chain(library, encoders, false),
             ApiProbe::ComputePasses => self.compute_passes(library),
             ApiProbe::QueueForms => self.queue_forms(library),
             ApiProbe::Listeners => self.listeners(),
@@ -120,7 +121,7 @@ impl RtSide<'_> {
     }
 
     /// The chain of [`ApiProbe::Fences`] and [`ApiProbe::StageBarriers`].
-    fn chain(&self, library: Handle, encoders: Encoders, by_fence: bool) -> Answer<Facts> {
+    fn encoder_chain(&self, library: Handle, encoders: Encoders, by_fence: bool) -> Answer<Facts> {
         let on = self.on;
         let queue = self.own_queue()?;
         let words = self.state_named(library, "apr_words")?;
@@ -316,7 +317,7 @@ impl RtSide<'_> {
         let reached = handed.recv_timeout(BOUND).ok();
         listen(ASKED_OF_THE_GPU)?;
         let command_buffer = queue.command_buffer().map_err(of_rt)?;
-        (command_buffer.encode_signal_event(event.as_event(), ASKED_OF_THE_GPU)).map_err(of_rt)?;
+        (command_buffer.encode_signal_event(event.as_event(), GPU_SIGNALS)).map_err(of_rt)?;
         let status = run(&command_buffer)?;
         let of_the_gpu = handed.recv_timeout(BOUND).ok();
         for asked in ASKED_TOGETHER {

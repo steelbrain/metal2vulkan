@@ -7,7 +7,7 @@
 //! | [`STAGE_BARRIERS`], [`STAGE_BARRIERS_ACROSS`] | the same chain ordered by `barrierAfterQueueStages:beforeStages:` alone, each step waiting for the stage of the one before |
 //! | [`COMPUTE_PASSES`] | `computeCommandEncoderWithDescriptor:` with the descriptor as made, with each `dispatchType`: three dispatches that read each other's words, with a barrier between them where they are concurrent |
 //! | [`QUEUE_FORMS`] | `newCommandQueueWithDescriptor:`, whose `maxCommandBufferCount` the queue holds to; `commandBufferWithUnretainedReferences`; a command buffer encoded and dropped uncommitted, which writes nothing |
-//! | [`LISTENERS`] | `notifyListener:atValue:block:` for a value the event has passed, one the GPU signals, three a single host set passes, two of them the same, and one it never reaches: which blocks run, and the value each is handed |
+//! | [`LISTENERS`] | `notifyListener:atValue:block:` for a value the event has passed, one a GPU signal passes, three a single host set passes, two of them the same, and one it never reaches: which blocks run, and the value each is handed, which is the one it asked for and not the event's |
 //! | [`ARGUMENTS`] | a compute and a render pipeline's `arguments`, `vertexArguments`, `fragmentArguments` and `tileArguments`: every property of each `MTLArgument` |
 //! | [`LIBRARY_REFLECTION`] | `reflectionForFunctionWithName:` of a kernel, a vertex and a fragment function, and of a name the library has none of |
 //! | [`EXECUTION_WIDTH`] | `threadExecutionWidth` is the `threads_per_simdgroup` a kernel reads, and a threadgroup of twice that width is two whole SIMD groups |
@@ -22,8 +22,8 @@
 
 use crate::api_probes::{
     chain_words, ApiProbe, Encoders, ADDED, ASKED_OF_THE_GPU, ASKED_REACHED, ASKED_TOGETHER,
-    CHANGED, FRAMES, HELD_AT, HOST_SETS, MANAGED_BYTES, NEVER_REACHED, QUEUE_MAX, SAMPLE_COUNTS,
-    SIDE, STEPS, WORDS,
+    CHANGED, FRAMES, GPU_SIGNALS, HELD_AT, HOST_SETS, MANAGED_BYTES, NEVER_REACHED, QUEUE_MAX,
+    SAMPLE_COUNTS, SIDE, STEPS, WORDS,
 };
 use crate::case::{Abort, Case, Input, MetalSource, Side};
 use crate::fixture::Fixture;
@@ -117,7 +117,7 @@ impl ApiProbes {
             }
             ApiProbe::ComputePasses => STEPS.as_flattened().iter().map(|&n| n.into()).collect(),
             ApiProbe::QueueForms => vec![QUEUE_MAX.into(), WORDS as u64],
-            ApiProbe::Listeners => [HELD_AT, ASKED_REACHED, ASKED_OF_THE_GPU]
+            ApiProbe::Listeners => [HELD_AT, ASKED_REACHED, ASKED_OF_THE_GPU, GPU_SIGNALS]
                 .into_iter()
                 .chain(ASKED_TOGETHER)
                 .chain([HOST_SETS, NEVER_REACHED])

@@ -101,6 +101,7 @@ pub const QUEUE_MAX: u32 = 2;
 pub const HELD_AT: u64 = 3;
 pub const ASKED_REACHED: u64 = 2;
 pub const ASKED_OF_THE_GPU: u64 = 5;
+pub const GPU_SIGNALS: u64 = 6;
 pub const ASKED_TOGETHER: [u64; 3] = [7, 8, 8];
 pub const HOST_SETS: u64 = 9;
 pub const NEVER_REACHED: u64 = 100;

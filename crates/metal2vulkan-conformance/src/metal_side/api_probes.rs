@@ -7,8 +7,9 @@ use super::{
 };
 use crate::api_probes::{
     chain_words, listened, ramp, ApiProbe, Encoders, Facts, ADDED, ASKED_OF_THE_GPU, ASKED_REACHED,
-    ASKED_TOGETHER, BOUND, CHANGED, DRAWING, FRAMES, HELD_AT, HOST_SETS, KERNEL, MANAGED_BYTES,
-    NEVER_REACHED, QUEUE_MAX, SAMPLE_COUNTS, SETTLING, SIDE, STEPS, TEXEL_WORDS, WORDS,
+    ASKED_TOGETHER, BOUND, CHANGED, DRAWING, FRAMES, GPU_SIGNALS, HELD_AT, HOST_SETS, KERNEL,
+    MANAGED_BYTES, NEVER_REACHED, QUEUE_MAX, SAMPLE_COUNTS, SETTLING, SIDE, STEPS, TEXEL_WORDS,
+    WORDS,
 };
 use crate::case::{Answer, Failure, Handle};
 use crate::event_orders::Status;
@@ -61,7 +62,7 @@ fn untracked() -> MTLResourceOptions {
 
 /// The steps of a chain, in order.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Step {
+enum ChainStep {
     Write,
     Draw,
     Read,
@@ -69,12 +70,12 @@ enum Step {
 }
 
 /// The stages each step waits for and works in.
-fn stages(step: Step) -> Option<(MTLStages, MTLStages)> {
+fn stages(step: ChainStep) -> Option<(MTLStages, MTLStages)> {
     match step {
-        Step::Write => None,
-        Step::Draw => Some((MTLStages::Dispatch, MTLStages::Vertex | MTLStages::Fragment)),
-        Step::Read => Some((MTLStages::Fragment, MTLStages::Dispatch)),
-        Step::Copy => Some((MTLStages::Dispatch, MTLStages::Blit)),
+        ChainStep::Write => None,
+        ChainStep::Draw => Some((MTLStages::Dispatch, MTLStages::Vertex | MTLStages::Fragment)),
+        ChainStep::Read => Some((MTLStages::Fragment, MTLStages::Dispatch)),
+        ChainStep::Copy => Some((MTLStages::Dispatch, MTLStages::Blit)),
     }
 }
 
@@ -182,6 +183,106 @@ fn words_dispatch(
     );
 }
 
+/// The command buffer a step of a chain goes into, and what orders it.
+struct Ordered<'a> {
+    command_buffer: &'a ProtocolObject<dyn MTLCommandBuffer>,
+    /// The fence the step's encoder waits for, and the one it updates.
+    wait: Option<&'a ProtocolObject<dyn MTLFence>>,
+    update: Option<&'a ProtocolObject<dyn MTLFence>>,
+    /// The stages of the queue's earlier work it waits for, and its own that wait.
+    barrier: Option<(MTLStages, MTLStages)>,
+}
+
+/// A chain's compute step: `dispatch` with `state` set.
+fn encode_compute(
+    ordered: &Ordered<'_>,
+    state: &ProtocolObject<dyn MTLComputePipelineState>,
+    dispatch: impl FnOnce(&ProtocolObject<dyn MTLComputeCommandEncoder>),
+) -> Answer<()> {
+    let encoder: Retained<ProtocolObject<dyn MTLComputeCommandEncoder>> =
+        compute_encoder(ordered.command_buffer)?;
+    if let Some(fence) = ordered.wait {
+        encoder.waitForFence(fence);
+    }
+    if let Some((after, before)) = ordered.barrier {
+        encoder.barrierAfterQueueStages_beforeStages(after, before);
+    }
+    encoder.setComputePipelineState(state);
+    dispatch(&encoder);
+    if let Some(fence) = ordered.update {
+        encoder.updateFence(fence);
+    }
+    encoder.endEncoding();
+    Ok(())
+}
+
+/// A chain's pass: the rectangle and the colour `params` holds, over a cleared `target`.
+fn encode_draw(
+    ordered: &Ordered<'_>,
+    state: &ProtocolObject<dyn MTLRenderPipelineState>,
+    target: &ProtocolObject<dyn MTLTexture>,
+    params: &Buffer,
+) -> Answer<()> {
+    let pass = MTLRenderPassDescriptor::renderPassDescriptor();
+    // SAFETY: attachment 0 is inside the fixed-size array every descriptor holds.
+    let colour = unsafe { pass.colorAttachments().objectAtIndexedSubscript(0) };
+    colour.setTexture(Some(target));
+    colour.setLoadAction(MTLLoadAction::Clear);
+    colour.setClearColor(MTLClearColor {
+        red: 0.0,
+        green: 0.0,
+        blue: 0.0,
+        alpha: 0.0,
+    });
+    colour.setStoreAction(MTLStoreAction::Store);
+    let encoder: Retained<ProtocolObject<dyn MTLRenderCommandEncoder>> = (ordered.command_buffer)
+        .renderCommandEncoderWithDescriptor(&pass)
+        .ok_or_else(|| Failure::named("RenderCommandEncoder", "returned nil"))?;
+    if let Some(fence) = ordered.wait {
+        encoder.waitForFence_beforeStages(fence, MTLRenderStages::Vertex);
+    }
+    if let Some((after, before)) = ordered.barrier {
+        encoder.barrierAfterQueueStages_beforeStages(after, before);
+    }
+    encoder.setRenderPipelineState(state);
+    // SAFETY: the vertex function reads 16 bytes at 0, the fragment function 16 at 16, of a buffer
+    // of 32; the rectangle is six vertices.
+    unsafe {
+        encoder.setVertexBuffer_offset_atIndex(Some(params), 0, 0);
+        encoder.setFragmentBuffer_offset_atIndex(Some(params), 16, 0);
+        encoder.drawPrimitives_vertexStart_vertexCount(MTLPrimitiveType::Triangle, 0, 6);
+    }
+    if let Some(fence) = ordered.update {
+        encoder.updateFence_afterStages(fence, MTLRenderStages::Fragment);
+    }
+    encoder.endEncoding();
+    Ok(())
+}
+
+/// A chain's blit: a word a texel from `read` to `out`.
+fn encode_copy(ordered: &Ordered<'_>, read: &Buffer, out: &Buffer) -> Answer<()> {
+    let encoder: Retained<ProtocolObject<dyn MTLBlitCommandEncoder>> =
+        blit_encoder(ordered.command_buffer)?;
+    if let Some(fence) = ordered.wait {
+        encoder.waitForFence(fence);
+    }
+    if let Some((after, before)) = ordered.barrier {
+        encoder.barrierAfterQueueStages_beforeStages(after, before);
+    }
+    // SAFETY: both buffers hold a word a texel.
+    unsafe {
+        encoder.copyFromBuffer_sourceOffset_toBuffer_destinationOffset_size(
+            read,
+            0,
+            out,
+            0,
+            4 * TEXEL_WORDS,
+        );
+    }
+    encoder.endEncoding();
+    Ok(())
+}
+
 /// The bytes of a Shared buffer as words.
 fn words_of(buffer: &Buffer, words: usize) -> Vec<u32> {
     let bytes = shared_bytes(buffer, 4 * words as u64);
@@ -212,8 +313,8 @@ impl MetalSide {
     /// [`crate::case::Side::api_probe`].
     pub(super) fn answer_probe(&mut self, probe: ApiProbe, library: Handle) -> Answer<Facts> {
         objc2::rc::autoreleasepool(|_| match probe {
-            ApiProbe::Fences(encoders) => self.chain(library, encoders, true),
-            ApiProbe::StageBarriers(encoders) => self.chain(library, encoders, false),
+            ApiProbe::Fences(encoders) => self.encoder_chain(library, encoders, true),
+            ApiProbe::StageBarriers(encoders) => self.encoder_chain(library, encoders, false),
             ApiProbe::ComputePasses => self.compute_passes(library),
             ApiProbe::QueueForms => self.queue_forms(library),
             ApiProbe::Listeners => self.listeners(),
@@ -247,7 +348,7 @@ impl MetalSide {
     }
 
     /// The chain of [`ApiProbe::Fences`] and [`ApiProbe::StageBarriers`].
-    fn chain(&self, library: Handle, encoders: Encoders, by_fence: bool) -> Answer<Facts> {
+    fn encoder_chain(&self, library: Handle, encoders: Encoders, by_fence: bool) -> Answer<Facts> {
         let queue = new_queue(&self.device)?;
         let words = self.state_named(library, "apr_words")?;
         let texels = self.state_named(library, "apr_texels")?;
@@ -289,106 +390,40 @@ impl MetalSide {
             let given = self.shared_words(&chain_words(frame), 8)?;
             let out = self.shared_words(&[], TEXEL_WORDS)?;
             let mut made: Vec<CommandBuffer> = vec![command_buffer_of(&queue)?];
-            for (at, step) in [Step::Write, Step::Draw, Step::Read, Step::Copy]
-                .into_iter()
-                .enumerate()
+            for (at, step) in [
+                ChainStep::Write,
+                ChainStep::Draw,
+                ChainStep::Read,
+                ChainStep::Copy,
+            ]
+            .into_iter()
+            .enumerate()
             {
                 if at > 0 && encoders == Encoders::OfTheirOwn {
                     made.push(command_buffer_of(&queue)?);
                 }
-                let command_buffer = made.last().expect("one was made above");
-                let after = (at > 0).then(|| &*fences[at - 1]);
-                let barrier = stages(step).filter(|_| !by_fence);
+                let ordered = Ordered {
+                    command_buffer: made.last().expect("one was made above"),
+                    wait: (at > 0 && by_fence).then(|| &*fences[at - 1]),
+                    barrier: stages(step).filter(|_| !by_fence),
+                    update: (by_fence && at < fences.len()).then(|| &*fences[at]),
+                };
                 match step {
-                    Step::Write | Step::Read => {
-                        let encoder: Retained<ProtocolObject<dyn MTLComputeCommandEncoder>> =
-                            compute_encoder(command_buffer)?;
-                        if let Some(fence) = after.filter(|_| by_fence) {
-                            encoder.waitForFence(fence);
-                        }
-                        if let Some((after, before)) = barrier {
-                            encoder.barrierAfterQueueStages_beforeStages(after, before);
-                        }
-                        if step == Step::Write {
-                            encoder.setComputePipelineState(&words);
-                            words_dispatch(&encoder, (&params, 0), (&given, 0), [1, 0], 8);
-                        } else {
-                            encoder.setComputePipelineState(&texels);
-                            // SAFETY: the kernel reads the target's texels and writes a word for
-                            // each into a buffer of that many.
-                            unsafe {
-                                encoder.setTexture_atIndex(Some(&target), 0);
-                                encoder.setBuffer_offset_atIndex(Some(&read), 0, 0);
-                            }
-                            let side = size([SIDE, SIDE, 1]);
-                            encoder.dispatchThreads_threadsPerThreadgroup(side, side);
-                        }
-                        if by_fence {
-                            encoder.updateFence(&fences[at]);
-                        }
-                        encoder.endEncoding();
-                    }
-                    Step::Draw => {
-                        let pass = MTLRenderPassDescriptor::renderPassDescriptor();
-                        // SAFETY: as the pipeline's attachment 0.
-                        let colour = unsafe { pass.colorAttachments().objectAtIndexedSubscript(0) };
-                        colour.setTexture(Some(&target));
-                        colour.setLoadAction(MTLLoadAction::Clear);
-                        colour.setClearColor(MTLClearColor {
-                            red: 0.0,
-                            green: 0.0,
-                            blue: 0.0,
-                            alpha: 0.0,
-                        });
-                        colour.setStoreAction(MTLStoreAction::Store);
-                        let encoder: Retained<ProtocolObject<dyn MTLRenderCommandEncoder>> =
-                            (command_buffer.renderCommandEncoderWithDescriptor(&pass)).ok_or_else(
-                                || Failure::named("RenderCommandEncoder", "returned nil"),
-                            )?;
-                        if let Some(fence) = after.filter(|_| by_fence) {
-                            encoder.waitForFence_beforeStages(fence, MTLRenderStages::Vertex);
-                        }
-                        if let Some((after, before)) = barrier {
-                            encoder.barrierAfterQueueStages_beforeStages(after, before);
-                        }
-                        encoder.setRenderPipelineState(&drawing);
-                        // SAFETY: the vertex function reads 16 bytes at 0, the fragment function
-                        // 16 at 16, of a buffer of 32; the rectangle is six vertices.
+                    ChainStep::Write => encode_compute(&ordered, &words, |encoder| {
+                        words_dispatch(encoder, (&params, 0), (&given, 0), [1, 0], 8);
+                    })?,
+                    ChainStep::Draw => encode_draw(&ordered, &drawing, &target, &params)?,
+                    ChainStep::Read => encode_compute(&ordered, &texels, |encoder| {
+                        // SAFETY: the kernel reads the target's texels and writes a word for each
+                        // into a buffer of that many.
                         unsafe {
-                            encoder.setVertexBuffer_offset_atIndex(Some(&params), 0, 0);
-                            encoder.setFragmentBuffer_offset_atIndex(Some(&params), 16, 0);
-                            encoder.drawPrimitives_vertexStart_vertexCount(
-                                MTLPrimitiveType::Triangle,
-                                0,
-                                6,
-                            );
+                            encoder.setTexture_atIndex(Some(&target), 0);
+                            encoder.setBuffer_offset_atIndex(Some(&read), 0, 0);
                         }
-                        if by_fence {
-                            encoder.updateFence_afterStages(&fences[at], MTLRenderStages::Fragment);
-                        }
-                        encoder.endEncoding();
-                    }
-                    Step::Copy => {
-                        let encoder: Retained<ProtocolObject<dyn MTLBlitCommandEncoder>> =
-                            blit_encoder(command_buffer)?;
-                        if let Some(fence) = after.filter(|_| by_fence) {
-                            encoder.waitForFence(fence);
-                        }
-                        if let Some((after, before)) = barrier {
-                            encoder.barrierAfterQueueStages_beforeStages(after, before);
-                        }
-                        // SAFETY: both buffers hold a word a texel.
-                        unsafe {
-                            encoder.copyFromBuffer_sourceOffset_toBuffer_destinationOffset_size(
-                                &read,
-                                0,
-                                &out,
-                                0,
-                                4 * TEXEL_WORDS,
-                            );
-                        }
-                        encoder.endEncoding();
-                    }
+                        let side = size([SIDE, SIDE, 1]);
+                        encoder.dispatchThreads_threadsPerThreadgroup(side, side);
+                    })?,
+                    ChainStep::Copy => encode_copy(&ordered, &read, &out)?,
                 }
             }
             let (last, ahead) = made.split_last().expect("one was made above");
@@ -534,7 +569,7 @@ impl MetalSide {
         let reached = handed.recv_timeout(BOUND).ok();
         listen(ASKED_OF_THE_GPU);
         let command_buffer: CommandBuffer = command_buffer_of(&queue)?;
-        command_buffer.encodeSignalEvent_value(ProtocolObject::from_ref(&*event), ASKED_OF_THE_GPU);
+        command_buffer.encodeSignalEvent_value(ProtocolObject::from_ref(&*event), GPU_SIGNALS);
         let status = run(&command_buffer);
         let of_the_gpu = handed.recv_timeout(BOUND).ok();
         for asked in ASKED_TOGETHER {
