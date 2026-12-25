@@ -51,6 +51,7 @@ pub mod authored_names;
 pub mod buffer_texture;
 pub mod case;
 pub mod cases;
+pub mod chain_probes;
 pub mod command_buffer_facts;
 pub mod compare;
 pub mod compute_descriptors;

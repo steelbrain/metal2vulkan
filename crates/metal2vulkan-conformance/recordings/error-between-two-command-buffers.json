@@ -1,0 +1,250 @@
+{
+  "format": 1,
+  "case": "error-between-two-command-buffers",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "api_probes.ll",
+      "entry": "apr_words",
+      "source_sha256": "59dae91e8bca87d43df36ce8d6551c98bc3daf0e43bbf144ea07a8da765e784e"
+    },
+    {
+      "fixture": "api_probes.air.ll",
+      "entry": "apr_words",
+      "source_sha256": "e948d9516d4f2d49e32a6a643a4f9a3ce5069fb62ad936c377903301403fb2a3"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "59dae91e8bca87d43df36ce8d6551c98bc3daf0e43bbf144ea07a8da765e784e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e948d9516d4f2d49e32a6a643a4f9a3ce5069fb62ad936c377903301403fb2a3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "words",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5c0dc34bfddcd5bcf0eb2b68cbcf5dfc303e36af3bdb6245db46a2d1bb85fe98"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "probe",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "0/status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "0/error",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "other-queue/status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "1/status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Error",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "1/error",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "2/status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "2/error",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "handlers/0/in-order",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "handlers/1/in-order",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "handlers/2/in-order",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "words",
+                      "observed": {
+                        "value": {
+                          "bytes": "BAAAABkAAAAuAAAAQwAAAFgAAABtAAAAggAAAJcAAACsAAAAwQAAANYAAADrAAAAAAEAABUBAAAqAQAAPwEAAFQBAABpAQAAfgEAAJMBAACoAQAAvQEAANIBAADnAQAA/AEAABECAAAmAgAAOwIAAFACAABlAgAAegIAAI8CAACkAgAAuQIAAM4CAADjAgAA+AIAAA0DAAAiAwAANwMAAEwDAABhAwAAdgMAAIsDAACgAwAAtQMAAMoDAADfAwAA9AMAAAkEAAAeBAAAMwQAAEgEAABdBAAAcgQAAIcEAACcBAAAsQQAAMYEAADbBAAA8AQAAAUFAAAaBQAALwUAAAcAAAAqAAAATQAAAHAAAACTAAAAtgAAANkAAAD8AAAAHwEAAEIBAABlAQAAiAEAAKsBAADOAQAA8QEAABQCAAA3AgAAWgIAAH0CAACgAgAAwwIAAOYCAAAJAwAALAMAAE8DAAByAwAAlQMAALgDAADbAwAA/gMAACEEAABEBAAAZwQAAIoEAACtBAAA0AQAAPMEAAAWBQAAOQUAAFwFAAB/BQAAogUAAMUFAADoBQAACwYAAC4GAABRBgAAdAYAAJcGAAC6BgAA3QYAAAAHAAAjBwAARgcAAGkHAACMBwAArwcAANIHAAD1BwAAGAgAADsIAABeCAAAgQgAAKQIAAAKAAAAOwAAAGwAAACdAAAAzgAAAP8AAAAwAQAAYQEAAJIBAADDAQAA9AEAACUCAABWAgAAhwIAALgCAADpAgAAGgMAAEsDAAB8AwAArQMAAN4DAAAPBAAAQAQAAHEEAACiBAAA0wQAAAQFAAA1BQAAZgUAAJcFAADIBQAA+QUAACoGAABbBgAAjAYAAL0GAADuBgAAHwcAAFAHAACBBwAAsgcAAOMHAAAUCAAARQgAAHYIAACnCAAA2AgAAAkJAAA6CQAAawkAAJwJAADNCQAA/gkAAC8KAABgCgAAkQoAAMIKAADzCgAAJAsAAFULAACGCwAAtwsAAOgLAAAZDAAADwAAAFwAAACpAAAA9gAAAEMBAACQAQAA3QEAACoCAAB3AgAAxAIAABEDAABeAwAAqwMAAPgDAABFBAAAkgQAAN8EAAAsBQAAeQUAAMYFAAATBgAAYAYAAK0GAAD6BgAARwcAAJQHAADhBwAALggAAHsIAADICAAAFQkAAGIJAACvCQAA/AkAAEkKAACWCgAA4woAADALAAB9CwAAygsAABcMAABkDAAAsQwAAP4MAABLDQAAmA0AAOUNAAAyDgAAfw4AAMwOAAAZDwAAZg8AALMPAAAAEAAATRAAAJoQAADnEAAANBEAAIERAADOEQAAGxIAAGgSAAC1EgAAAhMAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 256,
+                            "row_pitch": 1024,
+                            "rows": 1,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "chain_probe",
+          "message": "Encoder Copy From Texture Validation\nsourceTexture is Memoryless and cannot be used for copy operations!\nExecution of the command buffer was aborted due to an error during execution. Invalid Resource (00000009:kIOGPUCommandBufferCallbackErrorInvalidResource)"
+        }
+      }
+    }
+  ]
+}

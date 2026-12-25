@@ -2633,6 +2633,13 @@ side! { pub trait Side {
         library: Handle,
     ) -> Answer<crate::api_probes::Facts>;
 
+    /// One of [`crate::chain_probes`]' programs, its functions of `library`.
+    fn chain_probe(
+        &mut self,
+        probe: crate::chain_probes::ChainProbe,
+        library: Handle,
+    ) -> Answer<crate::api_probes::Facts>;
+
     /// `newHeapWithDescriptor:` of the automatic or placement heap `spec` names
     /// ([`crate::heap_query::HeapSpec`]).
     ///

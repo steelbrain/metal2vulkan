@@ -63,6 +63,7 @@ pub mod buffer_tails;
 pub mod buffer_target_clears;
 pub mod buffer_texture_blits;
 pub mod buffer_textures;
+pub mod chain_probes;
 pub mod chroma_pairs;
 pub mod color_attachment_maps;
 pub mod color_hand_overs;
@@ -598,6 +599,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(resource_probes::all()),
         boxed(order_probes::all()),
         boxed(program_probes::all()),
+        boxed(chain_probes::all()),
         attribute_strides::all(),
         vertex_attribute_strides::all(),
         vertex_stride_binds::all(),

@@ -5493,6 +5493,14 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   1,255 of 1,840 that shared no resource, by up to 3.4 ms (probe `command_buffer_time_order.m` in
   the conformance crate); it ran a queue's later command buffer, which shared nothing with the 64
   before it, ahead of 34 of them (probe `cross_queue_burst_turns.m`, `same-queue`).
+- Metal skips what a queue has already committed behind a command buffer that fails. On an Apple M3
+  Max (macOS 27.0.1, probe `error_then_next.m` in the conformance crate), behind a command buffer
+  that copied out of a `Memoryless` texture, those committed before the failure came through ended
+  with its error, `MTLCommandBufferErrorInvalidResource`: nothing of theirs ran, their event signals
+  were not made, and their completed handlers ran before those of the work ahead of them. Here they
+  run and complete, and their handlers run in commit order. Apple documents no such skip, and how
+  many are skipped depends on when the failure comes through. One committed once the failure is
+  known, and another queue's, run on both.
 - A command buffer that ends with `CommandBufferError::InvalidResource` and has nothing for the
   GPU (its commands are those the runtime records nothing for, with no event wait and no event
   signal) reports the GPU times of a command buffer that does no work: its start and end one time,
@@ -9228,6 +9236,11 @@ cache is answered compile-required on both.
 
 ### Known gaps of render encoders
 
+- There is no parallel render command encoder (`MTLParallelRenderCommandEncoder`). A consumer writes
+  its children's calls one after another into one render encoder, in the order the children were
+  made, each from an encoder's default state. What a guest sees is the same (the conformance cases
+  `parallel-render-encoders-draw-as-made` and `parallel-render-encoder-store-actions` compare that
+  join with Metal), but encoding on several threads is no faster for it.
 - Render encoders in a row, on one set of attachments, share a rendering only as said above (One
   rendering for render encoders in a row). Each ends in a store, and the next begins with a barrier
   and a load, where a copy between them writes bytes an earlier draw of the segment reads, as a

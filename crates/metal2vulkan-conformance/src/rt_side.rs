@@ -45,6 +45,7 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 mod api_probes;
+mod chain_probes;
 mod compute;
 mod descriptors;
 mod events;
@@ -2195,6 +2196,14 @@ impl Side for RtSide<'_> {
         library: Handle,
     ) -> Answer<crate::api_probes::Facts> {
         self.answer_program_probe(probe, library)
+    }
+
+    fn chain_probe(
+        &mut self,
+        probe: crate::chain_probes::ChainProbe,
+        library: Handle,
+    ) -> Answer<crate::api_probes::Facts> {
+        self.answer_chain_probe(probe, library)
     }
 
     fn argument_buffer(&mut self, slots: &[ArgumentSlot]) -> Answer<Handle> {
