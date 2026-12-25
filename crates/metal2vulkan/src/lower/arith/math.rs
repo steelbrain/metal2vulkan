@@ -1659,8 +1659,8 @@ fn has_bits(fb: &mut FunctionBuilder<'_>, f: Form, x: Value, bits: u64) -> BResu
 /// 32-bit container) that its special cases read, each told once and shared by every rule that
 /// reads it: `y`'s bits and each operand's magnitude's, whether it is a zero by the device's comparison
 /// ([`is_zero`]: an `f32` denormal is one where the device reads it so), whether it is an infinity
-/// of either sign and whether `x` is one, the last two by integer comparisons of the bits, which
-/// no float mode folds.
+/// of either sign (or a NaN too, where the rule asks for that: [`PowrOperands::of`]) and whether
+/// `x` is one, the last two by integer comparisons of the bits, which no float mode folds.
 struct PowrOperands {
     x_magnitude: Value,
     x_zero: Value,
@@ -1673,7 +1673,14 @@ struct PowrOperands {
 }
 
 impl PowrOperands {
-    fn of(fb: &mut FunctionBuilder<'_>, f: Form, x: Value, y: Value) -> BResult<Self> {
+    /// The classes of `x` and `y`, an infinity told by comparing its magnitude's bits with an
+    /// infinity's by `infinite`: `IEqual`, or `UGreaterThanEqual`, which a NaN passes too.
+    fn of(
+        fb: &mut FunctionBuilder<'_>,
+        f: Form,
+        [x, y]: [Value; 2],
+        infinite: BinOp,
+    ) -> BResult<Self> {
         let u = u32_form(f);
         let ut = ty(fb, u)?;
         let magnitude = splat(fb, u, 0x7FFF_FFFF)?;
@@ -1682,7 +1689,7 @@ impl PowrOperands {
             let b = fb.convert(ConvOp::Bitcast, v, ut)?;
             let m = bin(fb, BinOp::BitwiseAnd, b, magnitude)?;
             let zero = is_zero(fb, f, v)?;
-            let is_inf = bin(fb, BinOp::IEqual, m, inf)?;
+            let is_inf = bin(fb, infinite, m, inf)?;
             Ok([b, m, zero, is_inf])
         };
         let [x_bits, x_magnitude, x_zero, x_inf] = class(fb, x)?;
@@ -1713,7 +1720,7 @@ impl PowrOperands {
         bin(fb, BinOp::ULessThanEqual, larger, inf)
     }
 
-    /// Metal's NaN where `exp2(y · log2(x))` is one for operands that are not NaNs ([`powr_nan`]),
+    /// Metal's NaN where `exp2(y · log2(x))` is one whatever the instruction answers ([`powr_nan`]),
     /// `negative` where `x` is below zero as the mode reads it: `0 · inf` (`y` a zero, `log2(x)`
     /// infinite) and `inf · 0` (`y` infinite, `x` one).
     fn nan(
@@ -1742,14 +1749,15 @@ impl PowrOperands {
 }
 
 /// `powr(x, y)`'s result `r` (floats of form `f`) with a quiet NaN where MSL's `powr`, `exp2(y *
-/// log2(x))` for `x >= 0`, is a NaN for operands that are not NaNs: `x` below zero (`-inf`
-/// included), `y` zero with `x` a zero or an infinity (`0 * inf`), and `y` infinite with `x` one
-/// (`inf * 0`). Devices answer `0` or `1` there (`GLSL.std.450 Pow` leaves `x < 0` and `x = 0,
-/// y <= 0` undefined), so the NaN is a capability the device lacks, not an answer it gives
-/// otherwise. The operands are classed once ([`PowrOperands`]), by the device's comparisons: an
-/// `f32` denormal is a zero, or below zero, as the device reads it (`PrecisionNote::DeviceDenormals`,
-/// the call's static note). `float` and `half`; `bfloat` keeps `r`
-/// (not measured).
+/// log2(x))` for `x >= 0`, is a NaN whatever the device's `Pow` answers: `x` below zero (`-inf`
+/// included), `y` zero with `x` a zero or an infinity (`0 * inf`), `y` infinite with `x` one
+/// (`inf * 0`), and those two with a NaN in the infinity's place, which C's `pow` answers `1` and
+/// RADV's `Pow` with it (Metal's `powr(1, NaN)` is a NaN, `float` and `half`). Devices answer `0` or `1`
+/// there (`GLSL.std.450 Pow` leaves `x < 0` and `x = 0, y <= 0` undefined), so the NaN is a
+/// capability the device lacks, not an answer it gives otherwise. The operands are classed once
+/// ([`PowrOperands`]), by the device's comparisons: an `f32` denormal is a zero, or below zero, as
+/// the device reads it (`PrecisionNote::DeviceDenormals`, the call's static note). `float` and
+/// `half`; `bfloat` keeps `r` (not measured).
 pub(super) fn powr_nan(
     fb: &mut FunctionBuilder<'_>,
     f: Form,
@@ -1760,7 +1768,7 @@ pub(super) fn powr_nan(
     if !matches!(f.float_fmt(), Some(FloatFmt::F32 | FloatFmt::Half)) {
         return Ok(r);
     }
-    let c = PowrOperands::of(fb, f, x, y)?;
+    let c = PowrOperands::of(fb, f, [x, y], BinOp::UGreaterThanEqual)?;
     let negative = below_zero(fb, f, x)?;
     let log_infinite = c.log_infinite(fb)?;
     let nan = c.nan(fb, negative, log_infinite)?;
@@ -1790,7 +1798,7 @@ pub(super) fn fast_powr_special(
     if !matches!(f.float_fmt(), Some(FloatFmt::F32 | FloatFmt::Half)) {
         return Ok(r);
     }
-    let c = PowrOperands::of(fb, f, x, y)?;
+    let c = PowrOperands::of(fb, f, [x, y], BinOp::IEqual)?;
     let negative = below_zero(fb, f, x)?;
     let log_infinite = c.log_infinite(fb)?;
     let nan = c.nan(fb, negative, log_infinite)?;
@@ -2040,7 +2048,7 @@ pub(super) fn infinite_product(
     if !matches!(f.float_fmt(), Some(FloatFmt::F32 | FloatFmt::Half)) {
         return Ok(r);
     }
-    let c = PowrOperands::of(fb, f, x, y)?;
+    let c = PowrOperands::of(fb, f, [x, y], BinOp::IEqual)?;
     // `log2(x)` infinite; then a nonzero `y` makes the product infinite.
     let log_infinite = c.log_infinite(fb)?;
     let y_nonzero = fb.unary(UnOp::LogicalNot, c.y_zero)?;

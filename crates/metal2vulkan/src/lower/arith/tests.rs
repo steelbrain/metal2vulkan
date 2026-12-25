@@ -3250,8 +3250,9 @@ fn nan_answers_follow_the_measured_flag_states() {
 }
 
 /// `powr(x, y)` is a NaN where MSL's `exp2(y * log2(x))` is a NaN for operands that are not: `x <
-/// 0` (`-0` is not), `y = ±0` with `x = ±0` or `+inf`, and `y = ±inf` with `x = 1`, each by the
-/// device's comparisons (the interpreter reads an `f32` denormal as a value, where Metal reads a
+/// 0` (`-0` is not), `y = ±0` with `x = ±0` or `+inf`, and `y = ±inf` with `x = 1`; precise `powr`
+/// also at `x = 1` with a NaN `y` and at a NaN `x` with `y = ±0`, which C's `pow` answers 1; each by
+/// the device's comparisons (the interpreter reads an `f32` denormal as a value, where Metal reads a
 /// zero); every other lane keeps the device's result, which the kernel's third input stands for,
 /// except that `fast::powr` answers IEEE's value where `y · log2(x)` is infinite
 /// (`math::infinite_product`'s rule, on the same classification of the operands). `half`'s NaN
@@ -3301,7 +3302,8 @@ fn powr_answers_c99_nan_at_its_special_operands() {
                 let (x, y) = (f16_to_f64(arg(c, 0) as u16), f16_to_f64(arg(c, 1) as u16));
                 let nan = x < 0.0
                     || (y == 0.0 && (x == 0.0 || x == f64::INFINITY))
-                    || (y.is_infinite() && x == 1.0);
+                    || (y.is_infinite() && x == 1.0)
+                    || (!fast && ((x == 1.0 && y.is_nan()) || (x.is_nan() && y == 0.0)));
                 if nan {
                     return Some(vec![0x7E00]);
                 }
@@ -3367,7 +3369,8 @@ fn powr_answers_c99_nan_at_its_special_operands() {
                 let (x, y) = (f32v(arg(c, 0)), f32v(arg(c, 1)));
                 let nan = x < 0.0
                     || (y == 0.0 && (x == 0.0 || x == f32::INFINITY))
-                    || (y.is_infinite() && x == 1.0);
+                    || (y.is_infinite() && x == 1.0)
+                    || (!fast && ((x == 1.0 && y.is_nan()) || (x.is_nan() && y == 0.0)));
                 if nan {
                     return Some(vec![0x7FC0_0000]);
                 }
