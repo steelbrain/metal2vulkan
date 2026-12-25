@@ -10,7 +10,7 @@
 //! waits on the GPU (a listener a host value reaches, a scheduled handler, a command buffer that
 //! ends with nothing in flight, a loss) is a standby's ([`stand_by`]): it sleeps until one comes,
 //! runs the rounds it asks for, and sleeps again. The completion thread ([`run`]) begins as the
-//! one that leads and the host thread ([`run_host`]) as the standby.
+//! one that leads and the host thread ([`run_standby`]) as the standby.
 //!
 //! **A round, and the lines.** A round takes what is due under [`Done::rounds`], in order: scheduled
 //! handlers as the submit thread handed them over, command buffers as the GPU completed them, in
@@ -957,7 +957,9 @@ impl Done {
         }
     }
 
-    /// Counts one more thread of the completion side; false where there are [`COMPLETION_THREADS`].
+    /// Counts one more thread of the completion side, from the thread about to start it, so that the
+    /// count is not late by the time the system takes to run it; false where there are
+    /// [`COMPLETION_THREADS`].
     pub(crate) fn one_more(&self, counters: &Counters) -> bool {
         (self.threads)
             .try_update(Ordering::SeqCst, Ordering::SeqCst, |threads| {
@@ -2006,18 +2008,12 @@ impl Drop for Over<'_> {
 
 /// The completion thread, until it is stopped: it leads first.
 pub(crate) fn run(core: Arc<Core>) {
-    core.done.one_more(&core.counters);
     lock(&core.done.rounds).calibration = Calibration::read(&core);
     serve(&core, true);
 }
 
-/// The host thread, until the completion side is stopped: it stands by first.
-pub(crate) fn run_host(core: Arc<Core>) {
-    core.done.one_more(&core.counters);
-    serve(&core, false);
-}
-
-/// A standby started for a handler that may stay (`crate::device::stand_by`, which counted it).
+/// The host thread, or a standby started for a handler that may stay, until the completion side is
+/// stopped or it is not needed: it stands by first.
 pub(crate) fn run_standby(core: Arc<Core>) {
     serve(&core, false);
 }

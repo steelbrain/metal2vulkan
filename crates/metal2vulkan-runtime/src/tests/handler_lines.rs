@@ -16,10 +16,11 @@ use crate::tests::command::on_device::{
     each_device, fill, finished, shared_event, within, word, Arena, PATIENCE,
 };
 use crate::tests::completion_threads::done;
+use crate::tests::devices_of_the_cfgs_kind;
 use crate::tests::surface::on_device::exports;
 use crate::{
-    CommandBuffer, CommandBufferStatus, CommandQueue, Device, ExportHandle, Gauges, HostBytes,
-    IndexClass, PixelFormat, Region, TextureDescriptor, TextureType,
+    CommandBuffer, CommandBufferStatus, CommandQueue, Device, DeviceOptions, ExportHandle, Gauges,
+    HostBytes, IndexClass, PixelFormat, Region, TextureDescriptor, TextureType,
 };
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::{mpsc, Arc, Mutex};
@@ -222,7 +223,7 @@ fn as_many_handlers_stay_as_there_are_threads_but_one() {
     each_device(|name, _, device| {
         let mut arena = Arena::new(&device);
         let (target, work) = (arena.buffer(), queue(&device));
-        within("the two threads", || threads(&device) == 2);
+        assert_eq!(threads(&device), 2, "{name}: as it is made");
         let commits = |queue: &CommandQueue| {
             let command_buffer = queue.command_buffer().expect("a command buffer");
             fill(&command_buffer, &target, 1);
@@ -271,6 +272,21 @@ fn as_many_handlers_stay_as_there_are_threads_but_one() {
             listed()
         );
     });
+}
+
+/// A new device has its two threads of the completion side counted as it is given to the program,
+/// whether or not the system has run either yet, so gauges read then and later are equal while
+/// nothing is asked of the device.
+#[test]
+fn a_new_device_counts_its_two_completion_threads_at_once() {
+    let instance = crate::tests::validation::instance(&[]);
+    for (name, physical) in &devices_of_the_cfgs_kind(&instance) {
+        for _ in 0..8 {
+            let device = Device::new(physical, DeviceOptions::default())
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert_eq!(threads(&device), 2, "{name}");
+        }
+    }
 }
 
 /// The threads of the completion side of `device`.

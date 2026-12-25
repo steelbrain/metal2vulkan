@@ -1142,9 +1142,13 @@ impl Device {
         lock(&device.shared.threads).blocks = Some(blocks);
         let submit = spawn("m2v-submit", core, Role::Submit, submit::run)?;
         lock(&device.shared.threads).submit = Some(submit);
-        let complete = spawn("m2v-complete", core, Role::Complete, complete::run)?;
+        let counted = |name, role, body| {
+            core.done.one_more(&core.counters);
+            spawn(name, core, role, body).inspect_err(|_| core.done.one_less(&core.counters))
+        };
+        let complete = counted("m2v-complete", Role::Complete, complete::run)?;
         lock(&device.shared.threads).complete = Some(complete);
-        let host = spawn("m2v-host", core, Role::Host, complete::run_host)?;
+        let host = counted("m2v-host", Role::Host, complete::run_standby)?;
         lock(&device.shared.threads).host = Some(host);
         Ok(device)
     }

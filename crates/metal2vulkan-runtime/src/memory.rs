@@ -1293,7 +1293,7 @@ pub(crate) enum GateAt {
     /// pools' memory ([`crate::record::Recorders::release_idle`]), the recorder out of the idle
     /// ones, before the driver's calls.
     Cut,
-    /// The host thread ([`crate::complete::run_host`]) that found the completion thread waiting on
+    /// The host thread ([`crate::complete::run_standby`]) that found the completion thread waiting on
     /// the GPU, before its round reads the completion side's state.
     HostRound,
     /// A thread of the completion side that let the rounds go to read from the driver what completed
