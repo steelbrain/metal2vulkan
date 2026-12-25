@@ -286,7 +286,9 @@ def sdk_keyed(leg: metal_leg.Leg, index, api: metal_leg.Api):
             continue
         found = sdk_item(index, api, call.receiver or call.item[0], call.item[1])
         if found is None:
-            unlisted.append(call.item)
+            # A selector the crate binds nowhere and the map does not list is an SPI.
+            if api.receivers(call.rust):
+                unlisted.append(call.item)
         else:
             keyed[id(call)] = found
     return keyed, sorted(set(unlisted))
@@ -651,7 +653,10 @@ def inventory():
             "bug in metal_leg.py rather than a Metal call:\n"
             + "\n".join(f"  {f}::{fn} sent {rust} to {ty}" for f, fn, rust, ty in sorted(set(leg.mistyped)))
         )
+    keyed, unlisted = sdk_keyed(leg, index, api)
     listed = {row["name"] for row in rows if row["status"] == "I"}
+    credited = {(call.file, call.function, call.rust) for call in leg.calls if id(call) in keyed}
+    leg.private = [site for site in leg.private if site[:3] not in credited]
     hidden = sorted({sel for _, _, _, sel in leg.private if sel in listed})
     if hidden:
         raise SystemExit(
@@ -660,7 +665,6 @@ def inventory():
             "Give the receiver a type the crate binds, or the map's row a container this can "
             "resolve:\n" + "\n".join(f"  {sel}" for sel in hidden)
         )
-    keyed, unlisted = sdk_keyed(leg, index, api)
     selves = self_named(rows)
     frees = free_functions(rows)
     messaged = messaged_rows(leg, api, selves)
@@ -710,7 +714,8 @@ def inventory():
         "selves": selves,
         "frees": frees,
         "messaged": messaged,
-        "unbound": unbound(rows, index, api),
+        # One the suite sends by hand all the same is reached.
+        "unbound": [key for key in unbound(rows, index, api) if key not in called],
         "unlisted": unlisted,
         "field_facts": field_facts(families),
         # The second axis. A module no answer of which Metal ran puts no value to Metal, which is the

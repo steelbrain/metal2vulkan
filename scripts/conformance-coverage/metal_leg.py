@@ -1349,8 +1349,12 @@ def read_leg(api: Api, src: Path, files: list[str], enums: set[str]) -> Leg:
                     # pile rather than `foreign`: `alloc` and `class` are `NSObject`'s and belong
                     # to no Metal container at all, while this is a Metal selector the crate has no
                     # name for, and the caller checks the coverage map for a row of it.
+                    # A receiver that types names the selector's container all the same, so the
+                    # call carries the item it would be, which the caller keeps where the map has it.
                     leg.private.append((name, fn.name, rust, selector))
-                    leg.calls.append(Call(name, fn.name, here, rust, "", None))
+                    ty = typing.typed(recv, at) or ""
+                    item = (ty, selector) if ty else None
+                    leg.calls.append(Call(name, fn.name, here, rust, ty, item))
                     continue
                 ty = typing.typed(recv, at)
                 item = api.binds(ty, rust) if ty else None

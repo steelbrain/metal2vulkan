@@ -279,7 +279,11 @@ class HandSentSelectors(unittest.TestCase):
         self.assertIn(("MTLThing", "makeIt:"), [call.item for call in leg.calls])
 
     def test_a_selector_objc2_binds_nowhere_is_its_own_pile(self):
-        """An Apple SPI the crate has no name for: no container, so no item to credit."""
+        """An Apple SPI, or a selector the crate has no name for yet.
+
+        The call carries the item its receiver's type makes of it, which the caller credits where
+        the map lists it and leaves in this pile where it does not.
+        """
         leg = leg_of(
             """
             fn send(thing: &ProtocolObject<dyn MTLThing>) {
@@ -288,6 +292,7 @@ class HandSentSelectors(unittest.TestCase):
             """
         )
         self.assertEqual([(f[2], f[3]) for f in leg.private], [("detachBacking", "detachBacking")])
+        self.assertEqual([call.item for call in leg.calls], [("MTLThing", "detachBacking")])
         self.assertEqual(leg.unresolved, [])
         self.assertEqual(leg.foreign, [])
 

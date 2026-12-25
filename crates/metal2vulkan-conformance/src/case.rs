@@ -1202,6 +1202,23 @@ side! { pub trait Side {
         entry: &str,
     ) -> Answer<Vec<crate::function_bindings::BindingFacts>>;
 
+    /// `reflectionForFunctionWithName:` of each of `entries`, on the library as Metal's compiler
+    /// driver links it, since its linker writes the reflection a library answers from; `None` is
+    /// Metal's nil.
+    fn library_function_reflections(
+        &mut self,
+        library: Handle,
+        entries: &[&str],
+    ) -> Answer<Vec<Option<crate::reflected_programs::LibraryReflection>>>;
+
+    /// The reflection of the pipeline `program` describes, asked for at its creation with
+    /// `MTLPipelineOptionBindingInfo` ([`crate::reflected_programs`]).
+    fn program_reflection(
+        &mut self,
+        library: Handle,
+        program: &crate::reflected_programs::ReflectedProgram,
+    ) -> Answer<crate::reflected_programs::ProgramReflection>;
+
     /// Run an archive-and-dynamic-library program ([`crate::archives::Program`]), answering one
     /// observation a step in the step order.
     ///

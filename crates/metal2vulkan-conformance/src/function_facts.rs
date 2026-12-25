@@ -196,7 +196,28 @@ fn optional(value: Option<u32>) -> Value {
 impl FunctionFacts {
     /// The facts as the sites a case emits under one node, so both sides emit one shape.
     pub fn node(&self, name: impl Into<NodeName>) -> Node {
-        let mut node = Node::branch(name, Vec::new())
+        self.described(
+            self.identity(name)
+                .with(Node::leaf(
+                    "options",
+                    field(&self.options, |held| options(*held)),
+                ))
+                .with(Node::leaf(
+                    "device",
+                    field(&self.device_is_the_cases, |held| Value::Bool(*held)),
+                )),
+        )
+    }
+
+    /// The facts a function's AIR states, alone: [`FunctionFacts::node`] without the options it
+    /// was made with and its device, which the runtime's consumer keeps.
+    pub fn stated_node(&self, name: impl Into<NodeName>) -> Node {
+        self.described(self.identity(name))
+    }
+
+    /// The function's name, its kind and the patch it evaluates, under a node of `name`.
+    fn identity(&self, name: impl Into<NodeName>) -> Node {
+        Node::branch(name, Vec::new())
             .with(Node::leaf(
                 "name",
                 Observed::value(Value::Lines(vec![self.name.clone()])),
@@ -216,15 +237,11 @@ impl FunctionFacts {
                 "patch_control_point_count",
                 Observed::value(optional(self.patch_control_point_count)),
             ))
-            .with(Node::leaf(
-                "options",
-                field(&self.options, |held| options(*held)),
-            ))
-            .with(Node::leaf(
-                "device",
-                field(&self.device_is_the_cases, |held| Value::Bool(*held)),
-            ));
-        node = node.with(attributes("vertex_attributes", &self.vertex_attributes));
+    }
+
+    /// `node` with the two attribute lists and the constants under it.
+    fn described(&self, node: Node) -> Node {
+        let mut node = node.with(attributes("vertex_attributes", &self.vertex_attributes));
         node = node.with(attributes(
             "stage_input_attributes",
             &self.stage_input_attributes,

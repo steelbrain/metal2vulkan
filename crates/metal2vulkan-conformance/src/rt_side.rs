@@ -1181,6 +1181,22 @@ impl Side for RtSide<'_> {
         self.kernel_bindings(library, entry)
     }
 
+    fn library_function_reflections(
+        &mut self,
+        library: Handle,
+        entries: &[&str],
+    ) -> Answer<Vec<Option<crate::reflected_programs::LibraryReflection>>> {
+        self.library_reflections(library, entries)
+    }
+
+    fn program_reflection(
+        &mut self,
+        library: Handle,
+        program: &crate::reflected_programs::ReflectedProgram,
+    ) -> Answer<crate::reflected_programs::ProgramReflection> {
+        self.reflected_program(library, program)
+    }
+
     fn compute_pipeline_under_options(
         &mut self,
         library: Handle,

@@ -650,10 +650,12 @@ impl MetalSide {
             .bindings("tile", &all_arguments(tile.as_deref())?))
     }
 
-    /// [`ApiProbe::LibraryReflection`]. The library is linked anew by the compiler driver, whose
-    /// linker writes the reflection a library answers from: `metallib` alone writes none, and such
-    /// a library answers nil for every name.
-    fn library_reflection(&self, library: Handle) -> Answer<Facts> {
+    /// `library` linked anew by the compiler driver, whose linker writes the reflection a library
+    /// answers from: `metallib` alone writes none, and such a library answers nil for every name.
+    pub(super) fn reflecting_library(
+        &self,
+        library: Handle,
+    ) -> Answer<Retained<ProtocolObject<dyn MTLLibrary>>> {
         let air = self.scratch.dir().join(format!("{}.air", library.0));
         let linked = (self.scratch.dir()).join(format!("{}-reflected.metallib", library.0));
         xcrun(
@@ -661,9 +663,14 @@ impl MetalSide {
             &[air.as_os_str(), "-o".as_ref(), linked.as_os_str()],
         )
         .map_err(|why| Failure::named("MetalToolFailed", why))?;
-        let library: Retained<ProtocolObject<dyn MTLLibrary>> = (self.device)
+        (self.device)
             .newLibraryWithURL_error(&*file_url(&linked)?)
-            .map_err(|error| Failure::named("NewLibraryWithURL", error.to_string()))?;
+            .map_err(|error| Failure::named("NewLibraryWithURL", error.to_string()))
+    }
+
+    /// [`ApiProbe::LibraryReflection`].
+    fn library_reflection(&self, library: Handle) -> Answer<Facts> {
+        let library: Retained<ProtocolObject<dyn MTLLibrary>> = self.reflecting_library(library)?;
         let [vertex, fragment] = DRAWING;
         let mut facts = Facts::new();
         for (name, entry) in [

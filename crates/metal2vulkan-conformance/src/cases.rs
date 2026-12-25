@@ -221,6 +221,7 @@ pub mod rate_maps;
 pub mod read_through;
 pub mod read_write_tiers;
 pub mod reconvergence;
+pub mod reflection_answers;
 pub mod render_chains;
 pub mod render_depth_stencil_state;
 pub mod render_draw_forms;
@@ -365,6 +366,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(opencl_kernels::all()),
         boxed(opencl_types::all()),
         boxed(function_facts::all()),
+        boxed(reflection_answers::all()),
         boxed(library_facts::all()),
         boxed(pipeline_facts::all()),
         boxed(pipeline_options::all()),

@@ -8,16 +8,22 @@
 //! consumer's to decide, and a refused field here. `MTLPipelineOptionNone`, which asks for none, is
 //! refused whole.
 
+use super::fields::{stage_input_descriptor, tessellation_descriptor, vertex_descriptor};
 use super::RtSide;
 use crate::case::{Answer, Failure, Field, Handle, MeshReflectionSpec};
 use crate::function_bindings::{
     ArrayFacts, BindingFacts, BufferFacts, MemberFacts, PayloadFacts, PointerFacts, ReferenceFacts,
     StageBindings, StageReflection, StructFacts, TextureFacts, ThreadgroupFacts, TypeFacts, DEPTH,
 };
+use crate::function_facts::{constant_values, ConstantValue};
 use crate::pipeline_option_reflection::UnderOptions;
 use crate::pipeline_options::{OptionOutcome, FRAGMENT_STAGE, KERNEL_STAGE, VERTEX_STAGE};
+use crate::reflected_programs::{
+    LibraryReflection, ProgramReflection, ReflectedProgram, ATTACHMENT,
+};
 use crate::values::PipelineOption;
 use metal2vulkan::metal::{BindingAccess, PixelFormat, RenderStages};
+use metal2vulkan::pipeline::TileRenderPipelineDescriptor;
 use metal2vulkan::{reflection, Budget};
 use metal2vulkan_runtime as rt;
 
@@ -68,6 +74,89 @@ impl RtSide<'_> {
         descriptor.fragment = Some(self.kernel(library, fragment)?);
         descriptor.color_attachments[0] = Some(rt::ColorAttachmentDescriptor::new(attachment));
         Ok(descriptor)
+    }
+
+    /// [`crate::case::Side::library_function_reflections`]: the translator's function of the
+    /// library, as a consumer asks it.
+    pub(super) fn library_reflections(
+        &self,
+        library: Handle,
+        entries: &[&str],
+    ) -> Answer<Vec<Option<LibraryReflection>>> {
+        let library = self.held_library(library)?;
+        (entries.iter())
+            .map(|entry| {
+                let held = (library.function(entry))
+                    .and_then(|function| function.reflection(&Budget::standard()))
+                    .map_err(|error| self.on.translation_failure(&error))?;
+                Ok(held.map(|held| LibraryReflection {
+                    user_annotation: held.user_annotation().map(str::to_owned),
+                    bindings: all(held.bindings()),
+                }))
+            })
+            .collect()
+    }
+
+    /// [`crate::case::Side::program_reflection`]: the reflection of the pipeline descriptor the
+    /// program states. A tile pipeline's descriptor is the translator's: the runtime makes no
+    /// state of one, and its consumer reads the reflection there.
+    pub(super) fn reflected_program(
+        &self,
+        library: Handle,
+        program: &ReflectedProgram,
+    ) -> Answer<ProgramReflection> {
+        let made = |entry: &str, constants: &[ConstantValue]| -> Answer<rt::StageSource> {
+            let mut stage = self.kernel(library, entry)?;
+            if let rt::StageSource::Function(function) = &mut stage {
+                function.constants = constant_values(constants);
+            }
+            Ok(stage)
+        };
+        let budget = Budget::standard();
+        let failed = |error: metal2vulkan::error::Error| self.on.translation_failure(&error);
+        match program {
+            ReflectedProgram::Kernel {
+                entry,
+                constants,
+                stage_input,
+            } => {
+                let mut descriptor = rt::ComputePipelineDescriptor::new(made(entry, constants)?);
+                descriptor.stage_input = stage_input.as_ref().map(stage_input_descriptor);
+                let held = descriptor.reflection(&budget).map_err(failed)?;
+                Ok(ProgramReflection::Kernel(all(held.bindings())))
+            }
+            ReflectedProgram::Drawing {
+                vertex,
+                fragment,
+                constants,
+                inputs,
+                tessellation,
+            } => {
+                let mut descriptor = rt::RenderPipelineDescriptor::new(made(vertex, constants)?);
+                descriptor.fragment = fragment
+                    .map(|fragment| self.kernel(library, fragment))
+                    .transpose()?;
+                descriptor.vertex_descriptor = inputs.as_ref().map(vertex_descriptor);
+                descriptor.tessellation = tessellation.as_ref().map(tessellation_descriptor);
+                descriptor.color_attachments[0] =
+                    Some(rt::ColorAttachmentDescriptor::new(ATTACHMENT));
+                let held = descriptor.reflection(&budget).map_err(failed)?;
+                Ok(ProgramReflection::Stages(stage_bindings(&held)))
+            }
+            ReflectedProgram::Tile(spec) => {
+                let mut descriptor =
+                    TileRenderPipelineDescriptor::new(self.kernel(library, spec.entry)?);
+                for (slot, &format) in
+                    (descriptor.color_attachment_formats.iter_mut()).zip(spec.attachments)
+                {
+                    *slot = Some(format);
+                }
+                descriptor.threadgroup_size_matches_tile_size =
+                    spec.threadgroup_size_matches_tile_size;
+                let held = descriptor.reflection(&budget).map_err(failed)?;
+                Ok(ProgramReflection::Stages(stage_bindings(&held)))
+            }
+        }
     }
 
     /// [`crate::case::Side::compute_pipeline_bindings`].

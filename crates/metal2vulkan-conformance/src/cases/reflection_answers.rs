@@ -1,0 +1,760 @@
+//! What Metal reflects of the functions and pipelines of the reflection fixtures, whole.
+//!
+//! The translator derives a function's reflection from its AIR alone, by rules read off Metal's
+//! answers over the fixtures of `fixtures/public/reflection/`. [`crate::cases::function_bindings`],
+//! [`crate::cases::function_facts`] and the other reflecting families each take one call and a
+//! few functions through it. This family takes the rest of those fixtures, one case a fixture,
+//! through every call that answers of them:
+//!
+//! - `function/NAME`: `newFunctionWithName:` and the function's kind, its patch, its attribute
+//!   lists and the function constants it reads ([`FunctionFacts::stated_node`]);
+//! - `specialized/SITE`: the same of the function made with constant values, whose attributes a
+//!   false constant leaves unread are inactive, and gone where it gates them;
+//! - `library/NAME`: `reflectionForFunctionWithName:`, the annotation and the bindings;
+//! - `pipeline/SITE`: the reflection of a pipeline of the functions, by the vertex or stage input
+//!   descriptor and the constant values the site's row states.
+//!
+//! [`FunctionFacts::stated_node`]: crate::function_facts::FunctionFacts::stated_node
+//!
+//! # The cases
+//!
+//! | case | what its fixture is for |
+//! |---|---|
+//! | `reflection-annotations` | `[[user_annotation]]`, with and without |
+//! | `reflection-buffers` | struct, matrix, atomic, packed and unused buffers; a gated one; bindings declared out of index order; threadgroup memory |
+//! | `reflection-constant-branches`, `-initializers`, `-loops`, `-pointers` | which functions list a constant that a module's initializer reads: by a branch, a definedness query, a loop, a stored pointer |
+//! | `reflection-encoders`, `reflection-encoder-reads` | buffers of each plain struct, argument buffers of a texture and each constant type, and argument buffers whose every member is read |
+//! | `reflection-function-addresses` | a kernel lists no constant of a visible function it calls or takes the address of, and lists those of a plain function it calls |
+//! | `reflection-function-kinds` | required and optional constants, and the attributes and patch of triangle and quad patches of 3, 16 and 32 points |
+//! | `reflection-leftovers` | explicit imageblocks of a tile function and a kernel, a fragment function's imageblock, pipeline states in an argument buffer, and indices a constant shifts or computes |
+//! | `reflection-render` | a vertex descriptor's buffers beside the functions' own: undeclared attributes, shared buffers, buffer order, a dynamic stride, an instance step |
+//! | `reflection-specialized-inputs`, `-reads` | what a false constant leaves unread: a stage input, a patch's fields, control points, and a binding of each kind |
+//! | `reflection-stage-in` | a stage input descriptor's buffers, its orders and strides |
+//! | `reflection-tables` | a visible function table, and the visible function itself |
+//! | `reflection-tessellation` | a patch's vertex descriptor, in a pipeline of no fragment function |
+//! | `reflection-vertex-inputs` | an attribute no instruction reads, and one a constant gates |
+//!
+//! Two answers of these fixtures are left out. `reflection_computed_indices`' library reflection
+//! gives indices no value of its constant makes (28, 4294967236 and 18), so there is no answer to
+//! hold; the case compares its pipelines. And a vertex or stage input attribute of a buffer the
+//! descriptor lays out nowhere ends Metal's process, so no row states one.
+//!
+//! # Exactness
+//!
+//! Every site is a number, a name, a bool or an enumerator, compared whole. Each case makes
+//! pipeline states and reads them; nothing is dispatched or drawn.
+
+use crate::case::{
+    Abort, Case, Input, MetalSource, Side, StageInAttribute, StageInLayout, StageInput,
+    TilePipelineSpec, METAL_TILE_THREADS,
+};
+use crate::fixture::Fixture;
+use crate::function_facts::{ConstantAt, ConstantValue};
+use crate::recording::ShaderRef;
+use crate::reflected_programs::{LibraryReflection, ReflectedProgram, ATTACHMENT};
+use crate::render::{
+    TessellationState, VertexAttribute, VertexBufferLayout, VertexLayout, VertexStride,
+};
+use crate::transcript::{Node, NodeName, Observed, Sites};
+use metal2vulkan::metal::{
+    AttributeFormat, DataType, StepFunction, VertexFormat, VertexStepFunction,
+};
+
+/// The site the library's make sits at.
+const LIBRARY: &str = "library";
+
+/// A function made with constant values: its site, its name and the values.
+type Specialized = (&'static str, &'static str, Vec<ConstantValue>);
+
+/// A pipeline of a case: its site and what makes it.
+type Pipeline = (&'static str, ReflectedProgram);
+
+/// Every answer one fixture is asked for.
+pub struct ReflectionAnswersCase {
+    name: &'static str,
+    fixture: &'static str,
+    /// The functions whose own facts the case reads.
+    functions: &'static [&'static str],
+    /// The functions the library's own reflection is asked of.
+    reflected: &'static [&'static str],
+    specialized: fn() -> Vec<Specialized>,
+    pipelines: fn() -> Vec<Pipeline>,
+}
+
+/// The `bool` constant at index 0, which every gated fixture reads.
+fn gate(value: bool) -> Vec<ConstantValue> {
+    vec![ConstantValue::bool_at(0, value)]
+}
+
+/// An `int` constant at `index`.
+fn int_at(index: u32, value: i32) -> ConstantValue {
+    ConstantValue {
+        at: ConstantAt::Index(index),
+        data_type: DataType::Int,
+        bytes: value.to_le_bytes().to_vec(),
+    }
+}
+
+/// The kernels `entries`, each a pipeline of its own name.
+fn kernels(entries: &[&'static str]) -> Vec<Pipeline> {
+    entries
+        .iter()
+        .map(|entry| (*entry, ReflectedProgram::kernel(entry)))
+        .collect()
+}
+
+/// `program` made with the gate false and with it true.
+fn gated(sites: [&'static str; 2], program: &ReflectedProgram) -> [Pipeline; 2] {
+    let [off, on] = sites;
+    [
+        (off, program.clone().with(gate(false))),
+        (on, program.clone().with(gate(true))),
+    ]
+}
+
+/// The kernel `entry` fetching `attributes` (index, format, buffer) by `layouts` (buffer, stride).
+fn stage_in(
+    entry: &'static str,
+    attributes: &[(u32, AttributeFormat, u32)],
+    layouts: &[(u32, Option<u32>)],
+) -> ReflectedProgram {
+    ReflectedProgram::Kernel {
+        entry,
+        constants: Vec::new(),
+        stage_input: Some(StageInput::new(
+            attributes
+                .iter()
+                .map(|&(index, format, buffer_index)| StageInAttribute {
+                    index,
+                    format,
+                    offset: 0,
+                    buffer_index,
+                })
+                .collect(),
+            layouts
+                .iter()
+                .map(|&(buffer_index, stride)| StageInLayout {
+                    buffer_index,
+                    stride,
+                    step_function: StepFunction::ThreadPositionInGridX,
+                    step_rate: 1,
+                })
+                .collect(),
+            0,
+        )),
+    }
+}
+
+/// A buffer layout of `stride` bytes stepped by `step`.
+const fn stepped(index: u32, stride: u32, step: VertexStepFunction) -> VertexBufferLayout {
+    VertexBufferLayout {
+        index,
+        stride: VertexStride::Bytes(stride),
+        step,
+        rate: 1,
+    }
+}
+
+/// The three attributes `reflection_vertex` reads: two in buffer 0, one in buffer 2.
+const POSITION: VertexAttribute = VertexAttribute::new(0, VertexFormat::Float4, 0, 0);
+const UV: VertexAttribute = VertexAttribute::new(1, VertexFormat::Float2, 16, 0);
+const COLOR: VertexAttribute = VertexAttribute::new(2, VertexFormat::Half4, 0, 2);
+const DRAWN: &[VertexAttribute] = &[POSITION, UV, COLOR];
+
+/// Buffer 0 of 24 bytes and buffer 2 of 8.
+const DRAWN_LAYOUTS: &[VertexBufferLayout] = &[
+    VertexBufferLayout::per_vertex(0, 24),
+    VertexBufferLayout::per_vertex(2, 8),
+];
+
+/// A position in buffer 0 and a coordinate in buffer 1.
+const TWO: VertexLayout<'static> = VertexLayout::new(
+    &[
+        POSITION,
+        VertexAttribute::new(1, VertexFormat::Float2, 0, 1),
+    ],
+    &[
+        VertexBufferLayout::per_vertex(0, 16),
+        VertexBufferLayout::per_vertex(1, 8),
+    ],
+);
+
+/// A patch's control points in buffer 0 and its own attribute in buffer 1.
+const PATCH: VertexLayout<'static> = VertexLayout::new(
+    &[
+        POSITION,
+        VertexAttribute::new(3, VertexFormat::Float4, 0, 1),
+    ],
+    &[
+        stepped(0, 16, VertexStepFunction::PerPatchControlPoint),
+        stepped(1, 16, VertexStepFunction::PerPatch),
+    ],
+);
+
+/// Two attributes a control point in buffer 0 and two a patch in buffer 1.
+const GATED_PATCH: VertexLayout<'static> = VertexLayout::new(
+    &[
+        POSITION,
+        VertexAttribute::new(1, VertexFormat::Float4, 16, 0),
+        VertexAttribute::new(3, VertexFormat::Float4, 0, 1),
+        VertexAttribute::new(4, VertexFormat::Float4, 16, 1),
+    ],
+    &[
+        stepped(0, 32, VertexStepFunction::PerPatchControlPoint),
+        stepped(1, 32, VertexStepFunction::PerPatch),
+    ],
+);
+
+/// The vertex descriptors of the render fixture's pipeline, each its site, its attributes and its
+/// layouts: the function's own; one with an attribute it does not declare, alone in its buffer and
+/// in one the function reads; one whose buffers are out of index order; and one of a dynamic
+/// stride and one of an instance step.
+const RENDERED: &[(&str, &[VertexAttribute], &[VertexBufferLayout])] = &[
+    ("vertex-descriptor", DRAWN, DRAWN_LAYOUTS),
+    (
+        "undeclared-attribute",
+        &[
+            POSITION,
+            UV,
+            COLOR,
+            VertexAttribute::new(5, VertexFormat::Float, 0, 4),
+        ],
+        &[
+            VertexBufferLayout::per_vertex(0, 24),
+            VertexBufferLayout::per_vertex(2, 8),
+            VertexBufferLayout::per_vertex(4, 4),
+        ],
+    ),
+    (
+        "undeclared-attribute-in-a-read-buffer",
+        &[
+            POSITION,
+            UV,
+            COLOR,
+            VertexAttribute::new(5, VertexFormat::Float, 20, 0),
+        ],
+        DRAWN_LAYOUTS,
+    ),
+    (
+        "buffer-order",
+        &[
+            VertexAttribute::new(0, VertexFormat::Float4, 0, 6),
+            VertexAttribute::new(1, VertexFormat::Float2, 0, 3),
+            VertexAttribute::new(2, VertexFormat::Half4, 8, 3),
+        ],
+        &[
+            VertexBufferLayout::per_vertex(6, 16),
+            VertexBufferLayout::per_vertex(3, 16),
+        ],
+    ),
+    (
+        "dynamic-stride",
+        DRAWN,
+        &[
+            VertexBufferLayout::dynamic_stride(0),
+            VertexBufferLayout::per_vertex(2, 8),
+        ],
+    ),
+    (
+        "instance-step",
+        DRAWN,
+        &[
+            VertexBufferLayout::per_vertex(0, 24),
+            stepped(2, 8, VertexStepFunction::PerInstance),
+        ],
+    ),
+];
+
+/// The post-tessellation function `vertex` with `fragment`, over `layout`.
+fn patches(
+    vertex: &'static str,
+    fragment: Option<&'static str>,
+    layout: VertexLayout<'static>,
+) -> ReflectedProgram {
+    ReflectedProgram::Drawing {
+        vertex,
+        fragment,
+        constants: Vec::new(),
+        inputs: Some(layout),
+        tessellation: Some(TessellationState::new()),
+    }
+}
+
+fn no_functions() -> Vec<Specialized> {
+    Vec::new()
+}
+
+fn no_pipelines() -> Vec<Pipeline> {
+    Vec::new()
+}
+
+/// A case of functions alone, each asked of itself and of its library.
+fn of_functions(
+    name: &'static str,
+    fixture: &'static str,
+    functions: &'static [&'static str],
+) -> ReflectionAnswersCase {
+    ReflectionAnswersCase {
+        name,
+        fixture,
+        functions,
+        reflected: functions,
+        specialized: no_functions,
+        pipelines: no_pipelines,
+    }
+}
+
+/// Every case of the family.
+pub fn all() -> Vec<ReflectionAnswersCase> {
+    vec![
+        ReflectionAnswersCase {
+            pipelines: || kernels(&["reflection_annotated", "reflection_unannotated"]),
+            ..of_functions(
+                "reflection-annotations",
+                "reflection/annotations",
+                &["reflection_annotated", "reflection_unannotated"],
+            )
+        },
+        ReflectionAnswersCase {
+            pipelines: || {
+                // `reflection_scale` is set too, and `reflection_offset` is asked about alone.
+                let extra = |value| {
+                    ReflectedProgram::specialized(
+                        "reflection_buffers",
+                        vec![ConstantValue::bool_at(0, value), int_at(1, 3)],
+                    )
+                };
+                let mut held = kernels(&["reflection_order", "reflection_threadgroup"]);
+                held.extend([("extra-false", extra(false)), ("extra-true", extra(true))]);
+                held
+            },
+            ..of_functions(
+                "reflection-buffers",
+                "reflection/buffers",
+                &[
+                    "reflection_buffers",
+                    "reflection_order",
+                    "reflection_threadgroup",
+                ],
+            )
+        },
+        of_functions(
+            "reflection-constant-branches",
+            "reflection/constant_branches",
+            &["cb_read_div", "cb_read_called", "cb_none"],
+        ),
+        of_functions(
+            "reflection-constant-initializers",
+            "reflection/constant_initializers",
+            &[
+                "ci_defined_global",
+                "ci_defined_and_read",
+                "ci_branch",
+                "ci_choice",
+                "ci_none",
+            ],
+        ),
+        of_functions(
+            "reflection-constant-loops",
+            "reflection/constant_loops",
+            &["cl_read_after", "cl_read_plain", "cl_read_fixed", "cl_none"],
+        ),
+        of_functions(
+            "reflection-constant-pointers",
+            "reflection/constant_pointers",
+            &["cp_pointer", "cp_value"],
+        ),
+        ReflectionAnswersCase {
+            pipelines: || kernels(&["encoder_reads"]),
+            ..of_functions(
+                "reflection-encoder-reads",
+                "reflection/encoder_reads",
+                &["encoder_reads"],
+            )
+        },
+        ReflectionAnswersCase {
+            pipelines: || kernels(&["encoders_plain", "encoders_args"]),
+            ..of_functions(
+                "reflection-encoders",
+                "reflection/encoders",
+                &["encoders_plain", "encoders_args"],
+            )
+        },
+        of_functions(
+            "reflection-function-addresses",
+            "reflection/function_addresses",
+            &["fa_pointers", "fa_direct", "fa_plain"],
+        ),
+        ReflectionAnswersCase {
+            specialized: || {
+                vec![
+                    (
+                        "constants-gate-false",
+                        "kinds_constants",
+                        vec![
+                            ConstantValue::bool_at(1, false),
+                            ConstantValue::bool_at(0, true),
+                        ],
+                    ),
+                    (
+                        "constants-undefined",
+                        "kinds_constants",
+                        vec![ConstantValue::bool_at(1, true)],
+                    ),
+                    ("values", "kinds_values", vec![int_at(2, 5)]),
+                ]
+            },
+            ..of_functions(
+                "reflection-function-kinds",
+                "reflection/function_kinds",
+                &[
+                    "kinds_constants",
+                    "kinds_values",
+                    "kinds_none",
+                    "kinds_triangle",
+                    "kinds_quad16",
+                    "kinds_triangle32",
+                    "kinds_order",
+                    "kinds_stage_in",
+                ],
+            )
+        },
+        ReflectionAnswersCase {
+            name: "reflection-leftovers",
+            fixture: "reflection/leftovers",
+            functions: &[
+                "reflection_tile_explicit",
+                "reflection_kernel_explicit",
+                "reflection_cover",
+                "reflection_fragment_data",
+                "reflection_pipeline_states",
+                "reflection_gated_indices",
+                "reflection_computed_indices",
+            ],
+            reflected: &[
+                "reflection_tile_explicit",
+                "reflection_kernel_explicit",
+                "reflection_cover",
+                "reflection_fragment_data",
+                "reflection_pipeline_states",
+                "reflection_gated_indices",
+            ],
+            specialized: no_functions,
+            pipelines: || {
+                let computed = |base| {
+                    ReflectedProgram::specialized(
+                        "reflection_computed_indices",
+                        vec![int_at(1, base)],
+                    )
+                };
+                let mut held =
+                    kernels(&["reflection_kernel_explicit", "reflection_pipeline_states"]);
+                held.extend([
+                    (
+                        "tile-explicit",
+                        ReflectedProgram::Tile(
+                            TilePipelineSpec::new(
+                                "reflection_tile_explicit",
+                                &[ATTACHMENT],
+                                METAL_TILE_THREADS,
+                            )
+                            .tile_sized(),
+                        ),
+                    ),
+                    (
+                        "fragment-data",
+                        ReflectedProgram::drawing(
+                            ["reflection_cover", "reflection_fragment_data"],
+                            None,
+                        ),
+                    ),
+                    ("computed-indices-0", computed(0)),
+                    ("computed-indices-3", computed(3)),
+                ]);
+                held.extend(gated(
+                    ["gated-indices-false", "gated-indices-true"],
+                    &ReflectedProgram::kernel("reflection_gated_indices"),
+                ));
+                held
+            },
+        },
+        ReflectionAnswersCase {
+            pipelines: || {
+                let plain = ["reflection_vertex_plain", "reflection_fragment_solid"];
+                let mut held = vec![("plain", ReflectedProgram::drawing(plain, None))];
+                held.extend((RENDERED.iter()).map(|(site, attributes, layouts)| {
+                    let layout = VertexLayout::new(attributes, layouts);
+                    let drawn = ["reflection_vertex", "reflection_fragment"];
+                    (*site, ReflectedProgram::drawing(drawn, Some(layout)))
+                }));
+                held
+            },
+            ..of_functions(
+                "reflection-render",
+                "reflection/render",
+                &[
+                    "reflection_vertex",
+                    "reflection_fragment",
+                    "reflection_vertex_plain",
+                    "reflection_fragment_solid",
+                ],
+            )
+        },
+        ReflectionAnswersCase {
+            specialized: || {
+                let mut held = Vec::new();
+                for (sites, entry) in [
+                    (
+                        ["stage-in-false", "stage-in-true"],
+                        "reflection_gated_stage_in",
+                    ),
+                    (
+                        ["tessellation-false", "tessellation-true"],
+                        "reflection_gated_tessellation",
+                    ),
+                    (
+                        ["control-points-false", "control-points-true"],
+                        "reflection_gated_control_points",
+                    ),
+                ] {
+                    let [off, on] = sites;
+                    held.extend([(off, entry, gate(false)), (on, entry, gate(true))]);
+                }
+                held
+            },
+            pipelines: || {
+                [
+                    gated(
+                        ["stage-in-false", "stage-in-true"],
+                        &stage_in(
+                            "reflection_gated_stage_in",
+                            &[
+                                (0, AttributeFormat::Float4, 1),
+                                (1, AttributeFormat::UInt, 2),
+                            ],
+                            &[(1, Some(16)), (2, Some(4))],
+                        ),
+                    ),
+                    gated(
+                        ["tessellation-false", "tessellation-true"],
+                        &patches(
+                            "reflection_gated_tessellation",
+                            Some("reflection_gated_solid"),
+                            GATED_PATCH,
+                        ),
+                    ),
+                    gated(
+                        ["resources-false", "resources-true"],
+                        &ReflectedProgram::kernel("reflection_gated_resources"),
+                    ),
+                ]
+                .concat()
+            },
+            ..of_functions(
+                "reflection-specialized-inputs",
+                "reflection/specialized_inputs",
+                &[
+                    "reflection_gated_stage_in",
+                    "reflection_gated_tessellation",
+                    "reflection_gated_control_points",
+                    "reflection_gated_resources",
+                    "reflection_gated_solid",
+                ],
+            )
+        },
+        ReflectionAnswersCase {
+            specialized: || {
+                vec![
+                    ("branch-false", "reflection_branch_read", gate(false)),
+                    ("branch-true", "reflection_branch_read", gate(true)),
+                ]
+            },
+            pipelines: || {
+                gated(
+                    ["branch-false", "branch-true"],
+                    &ReflectedProgram::drawing(
+                        ["reflection_branch_read", "reflection_branch_solid"],
+                        Some(TWO),
+                    ),
+                )
+                .to_vec()
+            },
+            ..of_functions(
+                "reflection-specialized-reads",
+                "reflection/specialized_reads",
+                &["reflection_branch_read", "reflection_branch_solid"],
+            )
+        },
+        ReflectionAnswersCase {
+            pipelines: || {
+                let of = |attributes: &[(u32, AttributeFormat, u32)], layouts: &[_]| {
+                    stage_in("reflection_stage_in", attributes, layouts)
+                };
+                let two = [
+                    (0, AttributeFormat::Float4, 1),
+                    (1, AttributeFormat::UInt, 2),
+                ];
+                vec![
+                    ("descriptor", of(&two, &[(1, Some(16)), (2, Some(4))])),
+                    (
+                        "undeclared-attribute",
+                        of(
+                            &[two[0], two[1], (4, AttributeFormat::Float, 5)],
+                            &[(1, Some(16)), (2, Some(4)), (5, Some(4))],
+                        ),
+                    ),
+                    (
+                        "buffer-order",
+                        of(
+                            &[
+                                (0, AttributeFormat::Float4, 7),
+                                (1, AttributeFormat::UInt, 3),
+                            ],
+                            &[(7, Some(16)), (3, Some(4))],
+                        ),
+                    ),
+                    ("dynamic-stride", of(&two, &[(1, None), (2, Some(4))])),
+                ]
+            },
+            ..of_functions(
+                "reflection-stage-in",
+                "reflection/stage_in",
+                &["reflection_stage_in"],
+            )
+        },
+        ReflectionAnswersCase {
+            pipelines: || kernels(&["reflection_tables"]),
+            ..of_functions(
+                "reflection-tables",
+                "reflection/tables",
+                &["reflection_visible", "reflection_tables"],
+            )
+        },
+        ReflectionAnswersCase {
+            pipelines: || vec![("patch", patches("reflection_tessellation", None, PATCH))],
+            ..of_functions(
+                "reflection-tessellation",
+                "reflection/tessellation",
+                &["reflection_tessellation"],
+            )
+        },
+        ReflectionAnswersCase {
+            specialized: || {
+                vec![
+                    ("gated-false", "reflection_gated", gate(false)),
+                    ("gated-true", "reflection_gated", gate(true)),
+                ]
+            },
+            pipelines: || {
+                let of =
+                    |vertex| ReflectedProgram::drawing([vertex, "reflection_solid"], Some(TWO));
+                let mut held = vec![("unread", of("reflection_unread"))];
+                held.extend(gated(
+                    ["gated-false", "gated-true"],
+                    &of("reflection_gated"),
+                ));
+                held
+            },
+            ..of_functions(
+                "reflection-vertex-inputs",
+                "reflection/vertex_inputs",
+                &["reflection_unread", "reflection_gated", "reflection_solid"],
+            )
+        },
+    ]
+}
+
+impl ReflectionAnswersCase {
+    fn loaded(&self) -> Fixture {
+        Fixture {
+            name: self.fixture,
+            entry: self.functions[0],
+        }
+    }
+}
+
+/// `answer` at `at`, or its refusal there; the case goes on either way, since no answer decides
+/// what the next call is.
+fn answered(
+    sites: &mut Sites,
+    at: impl Into<NodeName>,
+    answer: crate::case::Answer<impl FnOnce(NodeName) -> Node>,
+) {
+    let at = at.into();
+    sites.push(match answer {
+        Ok(node) => node(at),
+        Err(failure) => Node::leaf(at, Observed::value(failure.recorded())),
+    });
+}
+
+impl Case for ReflectionAnswersCase {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+
+    fn metal_source(&self) -> MetalSource {
+        MetalSource::Run
+    }
+
+    fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
+        self.loaded().shaders(self.functions)
+    }
+
+    fn inputs(&self) -> Result<Vec<Input>, String> {
+        let mut inputs = self.loaded().inputs()?;
+        // Every fact the case reads is one of these functions', made with these values, or of a
+        // pipeline these rows state whole.
+        let asked = format!(
+            "{:?}\n{:?}\n{:?}\n{:?}",
+            self.functions,
+            self.reflected,
+            (self.specialized)(),
+            (self.pipelines)()
+        );
+        inputs.push(Input::bytes("asked", asked.as_bytes()));
+        Ok(inputs)
+    }
+
+    fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
+        let library = self.loaded().library(side, sites, LIBRARY)?;
+        for entry in self.functions {
+            let facts = side.function_facts(library, entry, &[]);
+            answered(
+                sites,
+                format!("function/{entry}"),
+                facts.map(|facts| move |at| facts.stated_node(at)),
+            );
+        }
+        for (site, entry, constants) in (self.specialized)() {
+            let facts = side.function_facts(library, entry, &constants);
+            answered(
+                sites,
+                format!("specialized/{site}"),
+                facts.map(|facts| move |at| facts.stated_node(at)),
+            );
+        }
+        match side.library_function_reflections(library, self.reflected) {
+            Ok(held) => {
+                for (entry, reflection) in self.reflected.iter().zip(&held) {
+                    sites.push(LibraryReflection::node(
+                        reflection,
+                        format!("library/{entry}"),
+                    ));
+                }
+            }
+            Err(failure) => sites.push(Node::leaf(
+                "library-reflection",
+                Observed::value(failure.recorded()),
+            )),
+        }
+        for (site, program) in (self.pipelines)() {
+            let held = side.program_reflection(library, &program);
+            answered(
+                sites,
+                format!("pipeline/{site}"),
+                held.map(|held| move |at| held.node(at)),
+            );
+        }
+        Ok(())
+    }
+}

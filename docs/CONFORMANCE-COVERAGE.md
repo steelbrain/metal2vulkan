@@ -14,16 +14,15 @@ The suite reaches Metal through `objc2-metal`, whose Rust name for a binding is 
 
 Its limits, measured rather than asserted:
 
-- **2195 of 2318 call sites** in the Metal leg resolve to an item of the SDK. 28 of those resolve because only one type in `objc2-metal` binds the name at all, so no typing was needed.
+- **2210 of 2335 call sites** in the Metal leg resolve to an item of the SDK. 28 of those resolve because only one type in `objc2-metal` binds the name at all, so no typing was needed.
 - **3 call sites send a selector `objc2-metal` binds on no Metal type at all**, so they are an item of no Metal container and there is no count for them to cost: `alloc`, `class`, which are `NSObject`'s.
 - **28 call sites send a selector by hand that `objc2-metal` binds no name for**, which is why they are sent with `msg_send!` rather than called. The crate names no container for such a selector, so no receiver typing can reach one and no item here is credited: `detachBacking`, `fillTexture:level:slice:region:bytes:length:`, `newFunctionWithPluginData:bitcodeType:`, `setAdditionalCompilerArguments:`, `setAlphaTestEnabled:`, `setAlphaTestFunction:`, `setAlphaTestReferenceValue:`, `setClipDistanceEnableMask:`, `setDepthStencilWriteDisabled:`, `setFragmentDepthCompareClampMask:`, `setFramebufferOnly:`, `setLineWidth:`, `setLogicOperation:`, `setLogicOperationEnabled:`, `setOpenCLModeEnabled:`, `setOpenGLModeEnabled:`, `setPointCoordLowerLeft:`, `setPointSizeOutputVS:`, `setPrimitiveRestartEnabled:`, `setPrimitiveRestartEnabled:index:`, `setProvokingVertexMode:`, `setRotation:`, `setSampleCoverage:`, `setSampleCoverageInvert:`, `setSampleMask:`, `setSourceLanguage:`, `setTwoSideEnabled:`. None of them is an implemented row of the coverage map — the generator fails rather than writing this document if one is, because that would be an item the suite exercises and nothing counts.
 - **31 call sites resolve to no item although some Metal type binds the selector**: an instance send whose receiver this could not type, a message to a class that does not bind the name sent to it, or a selector sent by hand to a receiver whose Rust type is a **supertype** of the one that binds it — which is often why it is sent by hand, since `objc2` casts between two protocol objects nowhere. Each sent its selector to exactly one receiver, so each exercised one item; which one is what the typing could not say. **Every one of their selectors is bound by at least one item some other call site credits**, so none of these sites proves an item is missing from the count. That is not a proof that the count is complete: such a site may have sent its selector to a type other than the credited one, and this cannot tell. To rule it out, spell the receiver's type at the call site — a `let` with a type, rather than a `let` with none — and this re-derives with the item credited to the case that calls it. A pattern binding is not one of the shapes that costs a site: a tuple, a `for`, a `match` arm and a closure parameter are each typed from what made them.
 - **0 call sites typed to a receiver that does not bind the selector sent to it.** The generator fails rather than writing this document if any does, which is what keeps the typing from quietly counting the wrong item.
 - **87 of the map's implemented rows are a container's own**: the `class`, `protocol` and `category` rows, whose name is the container's and not a selector's. No call site can resolve to one, because `objc2-metal` binds no selector by that name, so these are credited by the suite **messaging** the type instead — a call whose receiver is the container or a subtype of it — under the same gate and the same family attribution as the selector it sends.
 - **5 are the header's free functions**, which no container declares. `objc2-metal` binds these as Rust functions, so the receiver typing never sees one; the leg calls such a function by its own C name and the walk reads it as an edge of the call graph.
-- **2 implemented items `objc2-metal` binds no name for at all**, so no case can call them whatever it is authored to do. They are counted apart from the gap below rather than folded into it, because a gap is work and these are not:
+- **1 implemented items `objc2-metal` binds no name for at all**, so no case can call them whatever it is authored to do. They are counted apart from the gap below rather than folded into it, because a gap is work and these are not:
   - `MTLDevice`'s `programmableSamplePositionsSupported`
-  - `MTLFunctionReflection`'s `userAnnotation`
 - The unit a call is attributed to is the **case module**, not the case: a module's cases share one `run`, so which of them encodes which step is not a property of the text. Where a module holds one case the two are the same.
 - **No verdict is recorded here.** A verdict is what a replay on one venue measured, and a number like that in a generated document is a journal entry that rots. What is durable, and is here, is whether a case compares **exactly**: the allowances a module declares, and the rows of the suite's ledger.
 
@@ -32,19 +31,19 @@ Its limits, measured rather than asserted:
 | | |
 |---|---|
 | implemented Metal items | 729 |
-| of those, unreachable: `objc2-metal` binds no name for them | 2 |
-| so reachable by some case | 727 |
-| of the reachable, exercised by the suite's Metal leg | 713 |
+| of those, unreachable: `objc2-metal` binds no name for them | 1 |
+| so reachable by some case | 728 |
+| of the reachable, exercised by the suite's Metal leg | 714 |
 | of the reachable, not exercised | 14 |
 | share of the reachable exercised | 98% |
-| of those exercised, compared: our side answers some case of a family that reaches it | 707 |
+| of those exercised, compared: our side answers some case of a family that reaches it | 708 |
 | of those exercised, recorded and refused by our side in every such case | 6 |
-| of those exercised, no case reaching it loosens anything | 403 |
+| of those exercised, no case reaching it loosens anything | 404 |
 | of those exercised, a case reaching it loosens some site | 310 |
-| case modules | 297 |
-| committed recordings | 2156 |
+| case modules | 298 |
+| committed recordings | 2174 |
 | of those, our side answers nothing of the case on any venue | 119 |
-| distinct SDK items the Metal leg reaches, of any status | 916 |
+| distinct SDK items the Metal leg reaches, of any status | 917 |
 | of those, reached only where this cannot name the family | 3 |
 
 A tolerance names a **site of a transcript**, not an item, so the two rows of cases that loosen nothing and something are read as written: a case that loosens one site of its own transcript may compare every other field of it exactly, and this derivation cannot tell which of a case's fields came from which Metal call. Where the distinction matters, read the case.
@@ -73,7 +72,7 @@ The denominator is generated, never written here: `crates/metal2vulkan/src/metal
 A value is **compared** where either of two things holds, which are different claims:
 
 - **answered** — the enumerator's name is in what a site of a committed recording **observed**, in an answer Metal **ran**. Metal named the value back at a site the comparison reads, so the value is in the compared text itself.
-- **at a site** — the enumerator's name is a committed recording's site **name**, and in nothing that site observed: 293 of them. The comparison pairs sites by name, so the value is in the compared text and the case did put it to Metal — but the name is the **case's** label for the site, so it is no evidence that Metal said the value. It is its own column for that reason: read together with *answered* it reads as Metal having named back values that a case spelled itself, which for `MTLPixelFormat` is most of them.
+- **at a site** — the enumerator's name is a committed recording's site **name**, and in nothing that site observed: 292 of them. The comparison pairs sites by name, so the value is in the compared text and the case did put it to Metal — but the name is the **case's** label for the site, so it is no evidence that Metal said the value. It is its own column for that reason: read together with *answered* it reads as Metal having named back values that a case spelled itself, which for `MTLPixelFormat` is most of them.
 - **in effect** — a case module's own text names the value, and that module has at least one case whose recording is a Metal run. Metal's recorded answer was taken with the value in effect, so what is compared is Metal's behaviour **under** it, even where no site reads it back. A blend factor is this and not the first: what the recording holds is the texels Metal blended with it.
 
 What this axis cannot see, measured rather than asserted:
@@ -124,7 +123,7 @@ Deepest gap first, which is the order the work list reads in. *answered*, *at a 
 | `MTLHeapType` | 3 | 2 | 0 | 0 | 2 | 1 | 0 | 0 |
 | `MTLIndirectCommandType` | 8 | 7 | 0 | 0 | 7 | 1 | 0 | 0 |
 | `MTLPipelineOption` | 4 | 3 | 0 | 0 | 3 | 1 | 0 | 0 |
-| `MTLAttributeFormat` | 54 | 54 | 0 | 53 | 13 | 0 | 0 | 0 |
+| `MTLAttributeFormat` | 54 | 54 | 0 | 53 | 14 | 0 | 0 | 0 |
 | `MTLBarrierScope` | 3 | 3 | 0 | 0 | 3 | 0 | 0 | 0 |
 | `MTLBindingAccess` | 3 | 3 | 3 | 0 | 0 | 0 | 0 | 0 |
 | `MTLBlendFactor` | 20 | 20 | 10 | 0 | 20 | 0 | 0 | 0 |
@@ -142,7 +141,7 @@ Deepest gap first, which is the order the work list reads in. *answered*, *at a 
 | `MTLMultisampleDepthResolveFilter` | 3 | 3 | 0 | 3 | 3 | 0 | 0 | 0 |
 | `MTLMultisampleStencilResolveFilter` | 2 | 2 | 0 | 2 | 2 | 0 | 0 | 0 |
 | `MTLMutability` | 3 | 3 | 3 | 0 | 0 | 0 | 0 | 0 |
-| `MTLPatchType` | 3 | 3 | 2 | 1 | 2 | 0 | 0 | 0 |
+| `MTLPatchType` | 3 | 3 | 3 | 0 | 2 | 0 | 0 | 0 |
 | `MTLPrimitiveTopologyClass` | 4 | 4 | 2 | 0 | 4 | 0 | 0 | 0 |
 | `MTLPrimitiveType` | 5 | 5 | 0 | 5 | 5 | 0 | 0 | 0 |
 | `MTLRenderStages` | 5 | 5 | 0 | 0 | 5 | 0 | 0 | 0 |
@@ -165,7 +164,7 @@ Deepest gap first, which is the order the work list reads in. *answered*, *at a 
 | `MTLTextureType` | 10 | 10 | 7 | 0 | 10 | 0 | 0 | 0 |
 | `MTLTextureUsage` | 9 | 9 | 0 | 0 | 9 | 0 | 0 | 0 |
 | `MTLTriangleFillMode` | 3 | 3 | 0 | 0 | 3 | 0 | 0 | 0 |
-| `MTLVertexFormat` | 54 | 54 | 2 | 52 | 24 | 0 | 0 | 0 |
+| `MTLVertexFormat` | 54 | 54 | 2 | 52 | 26 | 0 | 0 | 0 |
 | `MTLVertexStepFunction` | 5 | 5 | 2 | 2 | 5 | 0 | 0 | 0 |
 | `MTLVisibilityResultMode` | 3 | 3 | 0 | 0 | 3 | 0 | 0 | 0 |
 | `MTLVisibilityResultType` | 2 | 2 | 0 | 0 | 2 | 0 | 0 | 0 |
@@ -243,17 +242,17 @@ Every container with an implemented item, by how much of it the suite reaches. *
 | `MTLFunctionConstantValues` | 5 | 0 | 4 | 1 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `attached_depth_reads`… |
 | `MTLPipelineBufferDescriptorArray` | 3 | 0 | 2 | 1 | `compute_pipeline_descriptors`, `pipeline_descriptors`, `tile_pipeline_descriptors` |
 | `MTLStageInputOutputDescriptor` | 7 | 0 | 6 | 1 | `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`… |
-| `MTLType` | 2 | 0 | 1 | 1 | `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… |
+| `MTLType` | 2 | 0 | 1 | 1 | `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… |
 | `MTLAllocation` | 1 | 0 | 1 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… |
 | `MTLArgument` | 17 | 0 | 17 | 0 | `api_probes` |
 | `MTLArgumentDescriptor` | 8 | 0 | 8 | 0 | `argument_encoder_crossings`, `argument_encoders` |
-| `MTLArrayType` | 9 | 0 | 9 | 0 | `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… |
-| `MTLAttribute` | 7 | 0 | 7 | 0 | `function_facts`, `library_facts` |
+| `MTLArrayType` | 9 | 0 | 9 | 0 | `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… |
+| `MTLAttribute` | 7 | 0 | 7 | 0 | `function_facts`, `library_facts`, `reflection_answers` |
 | `MTLAttributeDescriptor` | 4 | 0 | 4 | 0 | `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`… |
-| `MTLBinding` | 7 | 0 | 7 | 0 | `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… |
+| `MTLBinding` | 7 | 0 | 7 | 0 | `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… |
 | `MTLBlitCommandEncoder` | 17 | 0 | 17 | 0 | `alpha_to_one_formats`, `api_probes`, `attached_depth_reads`, `blend_interactions`… |
 | `MTLBuffer` | 6 | 0 | 6 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… |
-| `MTLBufferBinding` | 6 | 0 | 6 | 0 | `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… |
+| `MTLBufferBinding` | 6 | 0 | 6 | 0 | `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… |
 | `MTLBufferLayoutDescriptor` | 4 | 0 | 4 | 0 | `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`… |
 | `MTLCommandBuffer` | 20 | 0 | 20 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoders`… |
 | `MTLCommandEncoder` | 3 | 0 | 3 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoders`… |
@@ -268,10 +267,10 @@ Every container with an implemented item, by how much of it the suite reaches. *
 | `MTLDynamicLibrary` | 2 | 0 | 2 | 0 | `dynamic_libraries` |
 | `MTLEvent` | 2 | 0 | 2 | 0 | `api_probes`, `command_buffer_errors`, `event_orders`, `fence_orders`… |
 | `MTLFunction` | 8 | 0 | 8 | 0 | `argument_encoder_crossings`, `argument_encoders`, `compute_pipeline_descriptors`, `function_facts`… |
-| `MTLFunctionConstant` | 5 | 0 | 5 | 0 | `function_facts`, `library_facts` |
+| `MTLFunctionConstant` | 5 | 0 | 5 | 0 | `function_facts`, `library_facts`, `reflection_answers` |
 | `MTLFunctionDescriptor` | 4 | 0 | 4 | 0 | `api_probes`, `library_facts`, `linked_functions` |
 | `MTLFunctionHandle` | 1 | 0 | 1 | 0 | `visible_tables` |
-| `MTLFunctionReflection` | 3 | 1 | 2 | 0 | `api_probes` |
+| `MTLFunctionReflection` | 3 | 0 | 3 | 0 | `api_probes`, `reflection_answers` |
 | `MTLHeap` | 2 | 0 | 2 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… |
 | `MTLIndirectCommandBuffer` | 5 | 0 | 5 | 0 | `blit_draw_commands`, `blit_indirect_commands`, `fetch_commands`, `host_writes`… |
 | `MTLIndirectCommandBufferDescriptor` | 8 | 0 | 8 | 0 | `blit_draw_commands`, `blit_indirect_commands`, `fetch_commands`, `host_writes`… |
@@ -279,9 +278,9 @@ Every container with an implemented item, by how much of it the suite reaches. *
 | `MTLLibrary` | 10 | 0 | 10 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… |
 | `MTLLinkedFunctions` | 6 | 0 | 6 | 0 | `linked_functions`, `mesh_pipeline_descriptors`, `pipeline_descriptors`, `tile_pipeline_descriptors`… |
 | `MTLMeshRenderPipelineDescriptor` | 25 | 0 | 25 | 0 | `binary_archives`, `indirect_commands`, `mesh_barriers`, `mesh_clip_distances`… |
-| `MTLObjectPayloadBinding` | 3 | 0 | 3 | 0 | `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… |
+| `MTLObjectPayloadBinding` | 3 | 0 | 3 | 0 | `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… |
 | `MTLPipelineBufferDescriptor` | 2 | 0 | 2 | 0 | `compute_pipeline_descriptors`, `pipeline_descriptors`, `tile_pipeline_descriptors` |
-| `MTLPointerType` | 8 | 0 | 8 | 0 | `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… |
+| `MTLPointerType` | 8 | 0 | 8 | 0 | `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… |
 | `MTLRasterizationRateLayerArray` | 3 | 0 | 3 | 0 | `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` |
 | `MTLRasterizationRateLayerDescriptor` | 9 | 0 | 9 | 0 | `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` |
 | `MTLRasterizationRateMap` | 6 | 0 | 6 | 0 | `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` |
@@ -304,18 +303,18 @@ Every container with an implemented item, by how much of it the suite reaches. *
 | `MTLSamplerState` | 2 | 0 | 2 | 0 | `padded_plane_handles`, `pixel_downscales`, `pixel_samplers`, `programs`… |
 | `MTLSharedEvent` | 4 | 0 | 4 | 0 | `api_probes`, `command_buffer_errors`, `event_orders`, `fence_orders`… |
 | `MTLStencilDescriptor` | 7 | 0 | 7 | 0 | `attached_depth_reads`, `depth_past_range`, `depth_qualifiers`, `depth_resolve_pairs`… |
-| `MTLStructMember` | 9 | 0 | 9 | 0 | `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… |
-| `MTLStructType` | 3 | 0 | 3 | 0 | `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… |
+| `MTLStructMember` | 9 | 0 | 9 | 0 | `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… |
+| `MTLStructType` | 3 | 0 | 3 | 0 | `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… |
 | `MTLTexture` | 20 | 0 | 20 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… |
-| `MTLTextureBinding` | 5 | 0 | 5 | 0 | `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… |
+| `MTLTextureBinding` | 5 | 0 | 5 | 0 | `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… |
 | `MTLTextureDescriptor` | 12 | 0 | 12 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… |
-| `MTLTextureReferenceType` | 5 | 0 | 5 | 0 | `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… |
+| `MTLTextureReferenceType` | 5 | 0 | 5 | 0 | `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… |
 | `MTLTextureViewDescriptor` | 6 | 0 | 6 | 0 | `texture_uses`, `texture_views` |
-| `MTLThreadgroupBinding` | 3 | 0 | 3 | 0 | `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… |
-| `MTLTileRenderPipelineColorAttachmentDescriptor` | 2 | 0 | 2 | 0 | `binary_archives`, `pipeline_handlers`, `tile_pipeline_descriptors`, `tile_pipeline_reflection`… |
-| `MTLTileRenderPipelineColorAttachmentDescriptorArray` | 3 | 0 | 3 | 0 | `binary_archives`, `pipeline_handlers`, `tile_pipeline_descriptors`, `tile_pipeline_reflection`… |
-| `MTLTileRenderPipelineDescriptor` | 13 | 0 | 13 | 0 | `binary_archives`, `pipeline_handlers`, `tile_pipeline_descriptors`, `tile_pipeline_reflection`… |
-| `MTLVertexAttribute` | 7 | 0 | 7 | 0 | `function_facts`, `library_facts` |
+| `MTLThreadgroupBinding` | 3 | 0 | 3 | 0 | `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… |
+| `MTLTileRenderPipelineColorAttachmentDescriptor` | 2 | 0 | 2 | 0 | `binary_archives`, `pipeline_handlers`, `reflection_answers`, `tile_pipeline_descriptors`… |
+| `MTLTileRenderPipelineColorAttachmentDescriptorArray` | 3 | 0 | 3 | 0 | `binary_archives`, `pipeline_handlers`, `reflection_answers`, `tile_pipeline_descriptors`… |
+| `MTLTileRenderPipelineDescriptor` | 13 | 0 | 13 | 0 | `binary_archives`, `pipeline_handlers`, `reflection_answers`, `tile_pipeline_descriptors`… |
+| `MTLVertexAttribute` | 7 | 0 | 7 | 0 | `function_facts`, `library_facts`, `reflection_answers` |
 | `MTLVertexAttributeDescriptor` | 4 | 0 | 4 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… |
 | `MTLVertexAttributeDescriptorArray` | 3 | 0 | 3 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… |
 | `MTLVertexBufferLayoutDescriptor` | 4 | 0 | 4 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… |
@@ -384,13 +383,13 @@ An implemented container no case's Metal leg touches. These are the families of 
 
 | | |
 |---|---|
-| case modules | 297 |
-| committed recordings | 2156 |
+| case modules | 298 |
+| committed recordings | 2174 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
 | cases whose recording holds more than one outcome | 0 |
-| cases running a committed shader fixture | 1640 |
-| cases whose Metal answer is `metal_run` | 2042 |
+| cases running a committed shader fixture | 1658 |
+| cases whose Metal answer is `metal_run` | 2060 |
 | cases whose Metal answer is `carried` | 110 |
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 28 |
@@ -399,14 +398,14 @@ An implemented container no case's Metal leg touches. These are the families of 
 | loosenings used | `Unchecked`, `AnyOf`, `Nonzero`, `Absolute`, `Ulps` |
 | justifications named | `AcceptedDifference`, `Degradation`, `WithoutCompression`, `metal_validation` |
 | modules forbidding a re-record | 10 |
-| `Side` methods (the suite's whole device vocabulary) | 162 |
-| `Side` methods the Metal leg reaches an SDK item through | 154 |
-| SDK items a case's Metal leg reaches, median | 62 |
+| `Side` methods (the suite's whole device vocabulary) | 164 |
+| `Side` methods the Metal leg reaches an SDK item through | 157 |
+| SDK items a case's Metal leg reaches, median | 63 |
 | the same, least and most | 0 and 216 |
-| Metal call sites in the leg | 2318 |
-| distinct selectors the leg sends | 758 |
-| of those, resolved to an item of the coverage map | 727 |
-| oracles the recordings name | `apple-m3-max` ×2156 |
+| Metal call sites in the leg | 2335 |
+| distinct selectors the leg sends | 759 |
+| of those, resolved to an item of the coverage map | 728 |
+| oracles the recordings name | `apple-m3-max` ×2174 |
 
 ## By family
 
@@ -425,7 +424,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `attribute_strides` | 4 | 4 | 0 | every field | 52 |
 | `bicubic_samples` | 2 | 2 | 0 | every field | 0 |
 | `bicubic_texel_classes` | 1 | 1 | 0 | every field | 33 |
-| `binary_archives` | 6 | 6 | 6 | nothing | 31 |
+| `binary_archives` | 6 | 6 | 6 | nothing | 90 |
 | `blend_interactions` | 4 | 4 | 0 | every field | 130 |
 | `blend_sweeps` | 12 | 12 | 0 | every field | 130 |
 | `blit_draw_commands` | 1 | 1 | 0 | every field | 147 |
@@ -477,7 +476,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `draw_state_changes` | 1 | 1 | 0 | every field | 150 |
 | `drawn_textures` | 5 | 5 | 0 | every field | 0 |
 | `drawn_words` | 4 | 4 | 0 | every field | 131 |
-| `dynamic_libraries` | 3 | 3 | 3 | nothing | 13 |
+| `dynamic_libraries` | 3 | 3 | 3 | nothing | 72 |
 | `edge_functions` | 5 | 5 | 0 | every field | 28 |
 | `empty_command_buffers` | 1 | 1 | 0 | every field | 21 |
 | `encoder_defaults` | 1 | 1 | 0 | every field | 0 |
@@ -518,7 +517,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `heap_plane_targets` | 1 | 1 | 0 | every field | 128 |
 | `host_detach` | 1 | 1 | 0 | every field | 20 |
 | `host_page_writes` | 4 | 4 | 2 | every field | 136 |
-| `host_writes` | 1 | 1 | 0 | every field | 120 |
+| `host_writes` | 1 | 1 | 0 | every field | 179 |
 | `imageblock_cells` | 1 | 1 | 0 | every field | 27 |
 | `imageblock_sizes` | 1 | 1 | 0 | every field | 26 |
 | `imageblock_slice_past_grid` | 1 | 1 | 0 | every field | 27 |
@@ -541,7 +540,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `managed_first_bytes` | 1 | 1 | 0 | every field | 20 |
 | `managed_naming` | 6 | 0 | 0 | every field | 0 |
 | `math_routines` | 2 | 2 | 0 | every field | 28 |
-| `memory_probes` | 9 | 9 | 0 | every field | 76 |
+| `memory_probes` | 9 | 9 | 0 | every field | 135 |
 | `mesh_barriers` | 2 | 2 | 0 | every field | 62 |
 | `mesh_clip_distances` | 1 | 1 | 0 | every field | 60 |
 | `mesh_commands` | 2 | 2 | 0 | every field | 67 |
@@ -562,10 +561,10 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `nil_texture_slots` | 1 | 1 | 0 | every field | 155 |
 | `norm_storage_writes` | 7 | 7 | 0 | every field | 42 |
 | `one_level_filters` | 2 | 2 | 0 | every field | 58 |
-| `opencl_arguments` | 8 | 8 | 0 | every field | 90 |
-| `opencl_functions` | 24 | 24 | 0 | 1 tolerance(s): `AcceptedDifference` | 90 |
+| `opencl_arguments` | 8 | 8 | 0 | every field | 91 |
+| `opencl_functions` | 24 | 24 | 0 | 1 tolerance(s): `AcceptedDifference` | 91 |
 | `opencl_kernels` | 3 | 3 | 0 | every field | 0 |
-| `opencl_types` | 3 | 3 | 0 | every field | 71 |
+| `opencl_types` | 3 | 3 | 0 | every field | 72 |
 | `padded_blends` | 17 | 17 | 0 | every field | 129 |
 | `padded_plane_handles` | 3 | 3 | 0 | every field | 163 |
 | `pass_attachment_pairs` | 2 | 2 | 0 | every field | 129 |
@@ -595,11 +594,12 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `queue_orders` | 5 | 5 | 0 | every field | 33 |
 | `rate_map_decoders` | 1 | 1 | 0 | every field | 28 |
 | `rate_map_degenerate_forms` | 3 | 3 | 3 | nothing | 30 |
-| `rate_map_sweeps` | 10 | 10 | 3 | every field | 41 |
+| `rate_map_sweeps` | 10 | 10 | 3 | every field | 100 |
 | `rate_maps` | 2 | 2 | 2 | nothing | 27 |
 | `read_through` | 13 | 13 | 0 | every field | 61 |
 | `read_write_tiers` | 7 | 7 | 0 | every field | 47 |
 | `reconvergence` | 2 | 2 | 0 | every field | 134 |
+| `reflection_answers` | 18 | 18 | 0 | every field | 172 |
 | `render_chains` | 3 | 3 | 0 | every field | 148 |
 | `render_depth_stencil_state` | 3 | 3 | 0 | every field | 148 |
 | `render_draw_forms` | 4 | 4 | 0 | every field | 135 |
@@ -612,7 +612,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `resolve_then_load` | 2 | 2 | 0 | every field | 137 |
 | `resource_facts` | 4 | 4 | 1 | every field | 22 |
 | `rgb10a2_srgb` | 8 | 8 | 0 | every field | 77 |
-| `rotated_planes` | 20 | 20 | 0 | every field | 127 |
+| `rotated_planes` | 20 | 20 | 0 | every field | 186 |
 | `rotated_targets` | 14 | 14 | 0 | every field | 130 |
 | `sample_fills` | 17 | 0 | 0 | every field | 0 |
 | `sample_interpolants` | 1 | 1 | 0 | every field | 130 |
@@ -704,11 +704,11 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `wide_points` | 1 | 1 | 0 | every field | 129 |
 | `write_after_read` | 6 | 6 | 0 | every field | 131 |
 | `xr10_surface_planes` | 3 | 3 | 0 | every field | 59 |
-| `ycbcr_converted_targets` | 33 | 33 | 0 | 1 tolerance(s): `AcceptedDifference` | 135 |
+| `ycbcr_converted_targets` | 33 | 33 | 0 | 1 tolerance(s): `AcceptedDifference` | 194 |
 | `ycbcr_gathers` | 4 | 4 | 0 | every field | 53 |
 | `ycbcr_minify` | 2 | 2 | 0 | every field | 53 |
 | `ycbcr_plane_samples` | 86 | 86 | 0 | every field | 58 |
-| `ycbcr_plane_targets` | 13 | 13 | 0 | every field | 130 |
+| `ycbcr_plane_targets` | 13 | 13 | 0 | every field | 189 |
 | `ycbcr_ten_bit_codes` | 2 | 2 | 0 | every field | 53 |
 | `ycbcr_textures` | 2 | 2 | 1 | 1 tolerance(s): `AcceptedDifference` | 42 |
 
@@ -730,7 +730,7 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLAllocation` | yes | 267: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… | 1894 |
+| `MTLAllocation` | yes | 268: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… | 1912 |
 
 ### `MTLArgument`
 
@@ -771,56 +771,56 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLArrayType` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `elementType` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `arrayLength` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `stride` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `argumentIndexStride` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `elementStructType` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `elementArrayType` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `elementTextureReferenceType` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `elementPointerType` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
+| `MTLArrayType` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `elementType` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `arrayLength` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `stride` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `argumentIndexStride` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `elementStructType` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `elementArrayType` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `elementTextureReferenceType` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `elementPointerType` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
 
 ### `MTLAttribute`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLAttribute` | yes | `function_facts`, `library_facts` | 24 |
-| `name` | yes | `function_facts`, `library_facts` | 24 |
-| `attributeIndex` | yes | `function_facts`, `library_facts` | 24 |
-| `attributeType` | yes | `function_facts`, `library_facts` | 24 |
-| `active` | yes | `function_facts`, `library_facts` | 24 |
-| `patchData` | yes | `function_facts`, `library_facts` | 24 |
-| `patchControlPointData` | yes | `function_facts`, `library_facts` | 24 |
+| `MTLAttribute` | yes | `function_facts`, `library_facts`, `reflection_answers` | 42 |
+| `name` | yes | `function_facts`, `library_facts`, `reflection_answers` | 42 |
+| `attributeIndex` | yes | `function_facts`, `library_facts`, `reflection_answers` | 42 |
+| `attributeType` | yes | `function_facts`, `library_facts`, `reflection_answers` | 42 |
+| `active` | yes | `function_facts`, `library_facts`, `reflection_answers` | 42 |
+| `patchData` | yes | `function_facts`, `library_facts`, `reflection_answers` | 42 |
+| `patchControlPointData` | yes | `function_facts`, `library_facts`, `reflection_answers` | 42 |
 
 ### `MTLAttributeDescriptor`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLAttributeDescriptor` | yes | `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands`, `programs`, `stage_in_regions`, `stage_in_unread` | 165 |
-| `format` | yes | `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands`, `programs`, `stage_in_regions`, `stage_in_unread` | 165 |
-| `offset` | yes | `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands`, `programs`, `stage_in_regions`, `stage_in_unread` | 165 |
-| `bufferIndex` | yes | `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands`, `programs`, `stage_in_regions`, `stage_in_unread` | 165 |
+| `MTLAttributeDescriptor` | yes | 9: `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`… | 183 |
+| `format` | yes | 9: `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`… | 183 |
+| `offset` | yes | 9: `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`… | 183 |
+| `bufferIndex` | yes | 9: `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`… | 183 |
 
 ### `MTLAttributeDescriptorArray`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLAttributeDescriptorArray` | yes | `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands`, `programs`, `stage_in_regions`, `stage_in_unread` | 165 |
-| `objectAtIndexedSubscript:` | yes | `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands`, `programs`, `stage_in_regions`, `stage_in_unread` | 165 |
+| `MTLAttributeDescriptorArray` | yes | 9: `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`… | 183 |
+| `objectAtIndexedSubscript:` | yes | 9: `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`… | 183 |
 | `setObject:atIndexedSubscript:` | no | — | — |
 
 ### `MTLBinding`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLBinding` | yes | 11: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 97 |
-| `name` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `type` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `access` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `index` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `used` | yes | 11: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 97 |
-| `argument` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
+| `MTLBinding` | yes | 20: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 210 |
+| `name` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `type` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `access` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `index` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `used` | yes | 20: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 210 |
+| `argument` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
 
 ### `MTLBlitCommandEncoder`
 
@@ -859,28 +859,28 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLBufferBinding` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `bufferAlignment` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `bufferDataSize` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `bufferDataType` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `bufferStructType` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `bufferPointerType` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
+| `MTLBufferBinding` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `bufferAlignment` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `bufferDataSize` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `bufferDataType` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `bufferStructType` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `bufferPointerType` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
 
 ### `MTLBufferLayoutDescriptor`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLBufferLayoutDescriptor` | yes | `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands`, `programs`, `stage_in_regions`, `stage_in_unread` | 165 |
-| `stride` | yes | `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands`, `programs`, `stage_in_regions`, `stage_in_unread` | 165 |
-| `stepFunction` | yes | `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands`, `programs`, `stage_in_regions`, `stage_in_unread` | 165 |
-| `stepRate` | yes | `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands`, `programs`, `stage_in_regions`, `stage_in_unread` | 165 |
+| `MTLBufferLayoutDescriptor` | yes | 9: `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`… | 183 |
+| `stride` | yes | 9: `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`… | 183 |
+| `stepFunction` | yes | 9: `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`… | 183 |
+| `stepRate` | yes | 9: `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`… | 183 |
 
 ### `MTLBufferLayoutDescriptorArray`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLBufferLayoutDescriptorArray` | yes | `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands`, `programs`, `stage_in_regions`, `stage_in_unread` | 165 |
-| `objectAtIndexedSubscript:` | yes | `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands`, `programs`, `stage_in_regions`, `stage_in_unread` | 165 |
+| `MTLBufferLayoutDescriptorArray` | yes | 9: `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`… | 183 |
+| `objectAtIndexedSubscript:` | yes | 9: `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`… | 183 |
 | `setObject:atIndexedSubscript:` | no | — | — |
 
 ### `MTLCommandBuffer`
@@ -982,11 +982,11 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLComputePipelineDescriptor` | yes | 18: `attribute_formats`, `attribute_strides`, `binary_archives`, `blit_indirect_commands`… | 306 |
-| `computeFunction` | yes | 18: `attribute_formats`, `attribute_strides`, `binary_archives`, `blit_indirect_commands`… | 306 |
+| `MTLComputePipelineDescriptor` | yes | 19: `attribute_formats`, `attribute_strides`, `binary_archives`, `blit_indirect_commands`… | 324 |
+| `computeFunction` | yes | 19: `attribute_formats`, `attribute_strides`, `binary_archives`, `blit_indirect_commands`… | 324 |
 | `threadGroupSizeIsMultipleOfThreadExecutionWidth` | yes | `compute_pipeline_descriptors` | 3 |
 | `maxTotalThreadsPerThreadgroup` | yes | `compute_pipeline_descriptors`, `pipeline_limits` | 30 |
-| `stageInputDescriptor` | yes | `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands`, `programs`, `stage_in_regions`, `stage_in_unread` | 165 |
+| `stageInputDescriptor` | yes | 9: `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`… | 183 |
 | `buffers` | yes | `compute_pipeline_descriptors` | 3 |
 | `supportIndirectCommandBuffers` | yes | `blit_indirect_commands`, `compute_pipeline_descriptors`, `indirect_command_depth`, `indirect_commands`, `pipeline_facts`, `pipeline_handlers` | 54 |
 | `insertLibraries` | yes | `compute_pipeline_descriptors` | 3 |
@@ -1001,8 +1001,8 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLComputePipelineReflection` | yes | `api_probes`, `function_bindings`, `opencl_arguments`, `opencl_functions`, `opencl_types`, `pipeline_option_reflection`, `pipeline_options` | 92 |
-| `bindings` | yes | `function_bindings`, `opencl_arguments`, `opencl_functions`, `opencl_types`, `pipeline_option_reflection`, `pipeline_options` | 78 |
+| `MTLComputePipelineReflection` | yes | `api_probes`, `function_bindings`, `opencl_arguments`, `opencl_functions`, `opencl_types`, `pipeline_option_reflection`, `pipeline_options`, `reflection_answers` | 110 |
+| `bindings` | yes | `function_bindings`, `opencl_arguments`, `opencl_functions`, `opencl_types`, `pipeline_option_reflection`, `pipeline_options`, `reflection_answers` | 96 |
 | `arguments` | yes | `api_probes` | 14 |
 
 ### `MTLComputePipelineState`
@@ -1039,7 +1039,7 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLDevice` | yes | 269: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… | 1896 |
+| `MTLDevice` | yes | 270: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… | 1914 |
 | `hasUnifiedMemory` | no | — | — |
 | `readWriteTextureSupport` | yes | `read_write_tiers` | 7 |
 | `argumentBuffersSupport` | yes | `read_write_tiers` | 7 |
@@ -1055,9 +1055,9 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 | `newSamplerStateWithDescriptor:` | yes | 39: `argument_encoder_crossings`, `argument_encoders`, `border_swizzles`, `chroma_pairs`… | 426 |
 | `newLibraryWithData:error:` | yes | `dynamic_libraries` | 3 |
 | `newRenderPipelineStateWithDescriptor:error:` | yes | 112: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `attached_depth_reads`… | 695 |
-| `newRenderPipelineStateWithDescriptor:options:reflection:error:` | yes | `api_probes`, `binary_archives`, `fragment_imageblock_reflection`, `pipeline_handlers`, `pipeline_options`, `texture_accesses` | 67 |
+| `newRenderPipelineStateWithDescriptor:options:reflection:error:` | yes | `api_probes`, `binary_archives`, `fragment_imageblock_reflection`, `pipeline_handlers`, `pipeline_options`, `reflection_answers`, `texture_accesses` | 85 |
 | `newRenderPipelineStateWithDescriptor:completionHandler:` | yes | `pipeline_handlers` | 24 |
-| `newComputePipelineStateWithDescriptor:options:reflection:error:` | yes | 17: `attribute_formats`, `attribute_strides`, `binary_archives`, `blit_indirect_commands`… | 303 |
+| `newComputePipelineStateWithDescriptor:options:reflection:error:` | yes | 18: `attribute_formats`, `attribute_strides`, `binary_archives`, `blit_indirect_commands`… | 321 |
 | `newFence` | yes | `api_probes`, `blit_encoder_commands`, `fence_orders`, `sparse_mappings`, `texture_programs` | 63 |
 | `supportsTextureSampleCount:` | yes | `api_probes` | 14 |
 | `minimumLinearTextureAlignmentForPixelFormat:` | yes | `device_queries` | 6 |
@@ -1098,31 +1098,31 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLFunction` | yes | 10: `argument_encoder_crossings`, `argument_encoders`, `compute_pipeline_descriptors`, `function_facts`… | 81 |
-| `functionType` | yes | `function_facts`, `library_facts`, `visible_tables` | 51 |
-| `patchType` | yes | `function_facts`, `library_facts` | 24 |
-| `patchControlPointCount` | yes | `function_facts`, `library_facts` | 24 |
-| `vertexAttributes` | yes | `function_facts`, `library_facts` | 24 |
-| `stageInputAttributes` | yes | `function_facts`, `library_facts` | 24 |
-| `name` | yes | `compute_pipeline_descriptors`, `function_facts`, `library_facts`, `mesh_pipeline_descriptors`, `pipeline_descriptors`, `pipeline_functions`, `tile_pipeline_descriptors` | 45 |
-| `functionConstantsDictionary` | yes | `function_facts`, `library_facts` | 24 |
+| `MTLFunction` | yes | 14: `argument_encoder_crossings`, `argument_encoders`, `compute_pipeline_descriptors`, `function_facts`… | 134 |
+| `functionType` | yes | `function_facts`, `library_facts`, `reflection_answers`, `visible_tables` | 69 |
+| `patchType` | yes | `function_facts`, `library_facts`, `reflection_answers` | 42 |
+| `patchControlPointCount` | yes | `function_facts`, `library_facts`, `reflection_answers` | 42 |
+| `vertexAttributes` | yes | `function_facts`, `library_facts`, `reflection_answers` | 42 |
+| `stageInputAttributes` | yes | `function_facts`, `library_facts`, `reflection_answers` | 42 |
+| `name` | yes | `compute_pipeline_descriptors`, `function_facts`, `library_facts`, `mesh_pipeline_descriptors`, `pipeline_descriptors`, `pipeline_functions`, `reflection_answers`, `tile_pipeline_descriptors` | 63 |
+| `functionConstantsDictionary` | yes | `function_facts`, `library_facts`, `reflection_answers` | 42 |
 
 ### `MTLFunctionConstant`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLFunctionConstant` | yes | `function_facts`, `library_facts` | 24 |
-| `name` | yes | `function_facts`, `library_facts` | 24 |
-| `type` | yes | `function_facts`, `library_facts` | 24 |
-| `index` | yes | `function_facts`, `library_facts` | 24 |
-| `required` | yes | `function_facts`, `library_facts` | 24 |
+| `MTLFunctionConstant` | yes | `function_facts`, `library_facts`, `reflection_answers` | 42 |
+| `name` | yes | `function_facts`, `library_facts`, `reflection_answers` | 42 |
+| `type` | yes | `function_facts`, `library_facts`, `reflection_answers` | 42 |
+| `index` | yes | `function_facts`, `library_facts`, `reflection_answers` | 42 |
+| `required` | yes | `function_facts`, `library_facts`, `reflection_answers` | 42 |
 
 ### `MTLFunctionConstantValues`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLFunctionConstantValues` | yes | 126: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `attached_depth_reads`… | 841 |
-| `setConstantValue:type:atIndex:` | yes | `function_constant_setters`, `function_constants_half3`, `kernel_words`, `linked_functions`, `programs` | 172 |
+| `MTLFunctionConstantValues` | yes | 127: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `attached_depth_reads`… | 859 |
+| `setConstantValue:type:atIndex:` | yes | `function_constant_setters`, `function_constants_half3`, `kernel_words`, `linked_functions`, `programs`, `reflection_answers` | 190 |
 | `setConstantValues:type:withRange:` | yes | `function_constant_setters` | 4 |
 | `setConstantValue:type:withName:` | yes | `function_constant_setters` | 4 |
 | `reset` | no | — | — |
@@ -1146,9 +1146,9 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLFunctionReflection` | yes | `api_probes` | 14 |
-| `bindings` | yes | `api_probes` | 14 |
-| `userAnnotation` | no | — | — |
+| `MTLFunctionReflection` | yes | `api_probes`, `reflection_answers` | 32 |
+| `bindings` | yes | `api_probes`, `reflection_answers` | 32 |
+| `userAnnotation` | yes | `reflection_answers` | 18 |
 
 ### `MTLHeap`
 
@@ -1201,11 +1201,11 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLLibrary` | yes | 245: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… | 1719 |
-| `newFunctionWithName:` | yes | 241: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… | 1702 |
-| `newFunctionWithName:constantValues:error:` | yes | 124: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 818 |
+| `MTLLibrary` | yes | 246: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… | 1737 |
+| `newFunctionWithName:` | yes | 242: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… | 1720 |
+| `newFunctionWithName:constantValues:error:` | yes | 125: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 836 |
 | `newFunctionWithName:constantValues:completionHandler:` | yes | `api_probes` | 14 |
-| `reflectionForFunctionWithName:` | yes | `api_probes` | 14 |
+| `reflectionForFunctionWithName:` | yes | `api_probes`, `reflection_answers` | 32 |
 | `newFunctionWithDescriptor:completionHandler:` | yes | `api_probes` | 14 |
 | `newFunctionWithDescriptor:error:` | yes | `library_facts`, `linked_functions` | 19 |
 | `functionNames` | yes | `dynamic_libraries`, `library_facts` | 12 |
@@ -1257,9 +1257,9 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLObjectPayloadBinding` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `objectPayloadAlignment` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `objectPayloadDataSize` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
+| `MTLObjectPayloadBinding` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `objectPayloadAlignment` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `objectPayloadDataSize` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
 
 ### `MTLPipelineBufferDescriptor`
 
@@ -1280,14 +1280,14 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLPointerType` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `elementType` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `access` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `alignment` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `dataSize` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `elementIsArgumentBuffer` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `elementStructType` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `elementArrayType` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
+| `MTLPointerType` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `elementType` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `access` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `alignment` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `dataSize` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `elementIsArgumentBuffer` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `elementStructType` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `elementArrayType` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
 
 ### `MTLRasterizationRateLayerArray`
 
@@ -1517,8 +1517,8 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLRenderPipelineColorAttachmentDescriptor` | yes | 131: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `attached_depth_reads`… | 755 |
-| `pixelFormat` | yes | 131: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `attached_depth_reads`… | 755 |
+| `MTLRenderPipelineColorAttachmentDescriptor` | yes | 132: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `attached_depth_reads`… | 773 |
+| `pixelFormat` | yes | 132: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `attached_depth_reads`… | 773 |
 | `blendingEnabled` | yes | 108: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 614 |
 | `sourceRGBBlendFactor` | yes | 108: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 614 |
 | `destinationRGBBlendFactor` | yes | 108: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 614 |
@@ -1532,35 +1532,35 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLRenderPipelineColorAttachmentDescriptorArray` | yes | 131: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `attached_depth_reads`… | 755 |
-| `objectAtIndexedSubscript:` | yes | 131: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `attached_depth_reads`… | 755 |
+| `MTLRenderPipelineColorAttachmentDescriptorArray` | yes | 132: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `attached_depth_reads`… | 773 |
+| `objectAtIndexedSubscript:` | yes | 132: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `attached_depth_reads`… | 773 |
 | `setObject:atIndexedSubscript:` | yes | 106: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 608 |
 
 ### `MTLRenderPipelineDescriptor`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLRenderPipelineDescriptor` | yes | 117: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `attached_depth_reads`… | 727 |
-| `vertexFunction` | yes | 117: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `attached_depth_reads`… | 727 |
-| `fragmentFunction` | yes | 117: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `attached_depth_reads`… | 727 |
-| `vertexDescriptor` | yes | 108: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 639 |
+| `MTLRenderPipelineDescriptor` | yes | 118: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `attached_depth_reads`… | 745 |
+| `vertexFunction` | yes | 118: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `attached_depth_reads`… | 745 |
+| `fragmentFunction` | yes | 118: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `attached_depth_reads`… | 745 |
+| `vertexDescriptor` | yes | 109: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 657 |
 | `sampleCount` | yes | `pipeline_descriptors` | 3 |
 | `rasterSampleCount` | yes | 107: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 611 |
 | `alphaToCoverageEnabled` | yes | 107: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 611 |
 | `alphaToOneEnabled` | yes | 107: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 611 |
 | `rasterizationEnabled` | yes | 109: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 666 |
 | `maxVertexAmplificationCount` | yes | `pipeline_descriptors` | 3 |
-| `colorAttachments` | yes | 117: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `attached_depth_reads`… | 727 |
+| `colorAttachments` | yes | 118: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `attached_depth_reads`… | 745 |
 | `depthAttachmentPixelFormat` | yes | 107: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 611 |
 | `stencilAttachmentPixelFormat` | yes | 107: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 611 |
 | `inputPrimitiveTopology` | yes | 107: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 611 |
-| `tessellationPartitionMode` | yes | 108: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 639 |
-| `maxTessellationFactor` | yes | 108: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 639 |
-| `tessellationFactorScaleEnabled` | yes | 108: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 639 |
-| `tessellationFactorFormat` | yes | 108: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 639 |
-| `tessellationControlPointIndexType` | yes | 108: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 639 |
-| `tessellationFactorStepFunction` | yes | 108: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 639 |
-| `tessellationOutputWindingOrder` | yes | 108: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 639 |
+| `tessellationPartitionMode` | yes | 109: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 657 |
+| `maxTessellationFactor` | yes | 109: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 657 |
+| `tessellationFactorScaleEnabled` | yes | 109: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 657 |
+| `tessellationFactorFormat` | yes | 109: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 657 |
+| `tessellationControlPointIndexType` | yes | 109: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 657 |
+| `tessellationFactorStepFunction` | yes | 109: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 657 |
+| `tessellationOutputWindingOrder` | yes | 109: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 657 |
 | `vertexBuffers` | yes | `pipeline_descriptors` | 3 |
 | `fragmentBuffers` | yes | `pipeline_descriptors` | 3 |
 | `supportIndirectCommandBuffers` | yes | 108: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 639 |
@@ -1578,12 +1578,12 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLRenderPipelineReflection` | yes | `api_probes`, `fragment_imageblock_reflection`, `mesh_pipeline_reflection`, `pipeline_options`, `texture_accesses`, `tile_pipeline_reflection` | 40 |
-| `vertexBindings` | yes | `fragment_imageblock_reflection`, `mesh_pipeline_reflection`, `pipeline_options`, `texture_accesses`, `tile_pipeline_reflection` | 26 |
-| `fragmentBindings` | yes | `fragment_imageblock_reflection`, `mesh_pipeline_reflection`, `pipeline_options`, `texture_accesses`, `tile_pipeline_reflection` | 26 |
-| `tileBindings` | yes | `mesh_pipeline_reflection`, `texture_accesses`, `tile_pipeline_reflection` | 4 |
-| `objectBindings` | yes | `mesh_pipeline_reflection`, `texture_accesses`, `tile_pipeline_reflection` | 4 |
-| `meshBindings` | yes | `mesh_pipeline_reflection`, `texture_accesses`, `tile_pipeline_reflection` | 4 |
+| `MTLRenderPipelineReflection` | yes | `api_probes`, `fragment_imageblock_reflection`, `mesh_pipeline_reflection`, `pipeline_options`, `reflection_answers`, `texture_accesses`, `tile_pipeline_reflection` | 58 |
+| `vertexBindings` | yes | `fragment_imageblock_reflection`, `mesh_pipeline_reflection`, `pipeline_options`, `reflection_answers`, `texture_accesses`, `tile_pipeline_reflection` | 44 |
+| `fragmentBindings` | yes | `fragment_imageblock_reflection`, `mesh_pipeline_reflection`, `pipeline_options`, `reflection_answers`, `texture_accesses`, `tile_pipeline_reflection` | 44 |
+| `tileBindings` | yes | `mesh_pipeline_reflection`, `reflection_answers`, `texture_accesses`, `tile_pipeline_reflection` | 22 |
+| `objectBindings` | yes | `mesh_pipeline_reflection`, `reflection_answers`, `texture_accesses`, `tile_pipeline_reflection` | 22 |
+| `meshBindings` | yes | `mesh_pipeline_reflection`, `reflection_answers`, `texture_accesses`, `tile_pipeline_reflection` | 22 |
 | `vertexArguments` | yes | `api_probes` | 14 |
 | `fragmentArguments` | yes | `api_probes` | 14 |
 | `tileArguments` | yes | `api_probes` | 14 |
@@ -1610,7 +1610,7 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLResource` | yes | 267: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… | 1894 |
+| `MTLResource` | yes | 268: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… | 1912 |
 | `storageMode` | yes | `buffer_textures`, `compressed_render_targets`, `heap_facts`, `read_write_tiers`, `resource_facts`, `shared_creator_formats`, `texture_descriptor_pairs`, `texture_uses` | 36 |
 
 ### `MTLSamplerDescriptor`
@@ -1654,12 +1654,12 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLStageInputOutputDescriptor` | yes | `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands`, `programs`, `stage_in_regions`, `stage_in_unread` | 165 |
-| `stageInputOutputDescriptor` | yes | `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands`, `programs`, `stage_in_regions`, `stage_in_unread` | 165 |
-| `layouts` | yes | `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands`, `programs`, `stage_in_regions`, `stage_in_unread` | 165 |
-| `attributes` | yes | `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands`, `programs`, `stage_in_regions`, `stage_in_unread` | 165 |
-| `indexType` | yes | `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands`, `programs`, `stage_in_regions`, `stage_in_unread` | 165 |
-| `indexBufferIndex` | yes | `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands`, `programs`, `stage_in_regions`, `stage_in_unread` | 165 |
+| `MTLStageInputOutputDescriptor` | yes | 9: `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`… | 183 |
+| `stageInputOutputDescriptor` | yes | 9: `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`… | 183 |
+| `layouts` | yes | 9: `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`… | 183 |
+| `attributes` | yes | 9: `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`… | 183 |
+| `indexType` | yes | 9: `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`… | 183 |
+| `indexBufferIndex` | yes | 9: `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`… | 183 |
 | `reset` | no | — | — |
 
 ### `MTLStencilDescriptor`
@@ -1678,29 +1678,29 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLStructMember` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `name` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `offset` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `dataType` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `structType` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `arrayType` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `textureReferenceType` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `pointerType` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `argumentIndex` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
+| `MTLStructMember` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `name` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `offset` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `dataType` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `structType` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `arrayType` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `textureReferenceType` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `pointerType` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `argumentIndex` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
 
 ### `MTLStructType`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLStructType` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `members` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `memberByName:` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
+| `MTLStructType` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `members` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `memberByName:` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
 
 ### `MTLTexture`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLTexture` | yes | 265: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… | 1884 |
+| `MTLTexture` | yes | 266: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… | 1902 |
 | `textureType` | yes | 14: `blit_encoder_commands`, `buffer_depth_samples`, `buffer_textures`, `compressed_moves`… | 188 |
 | `pixelFormat` | yes | `buffer_textures`, `compressed_render_targets`, `shared_creator_formats`, `texture_descriptor_pairs`, `texture_view_casts`, `texture_views` | 19 |
 | `width` | yes | `buffer_textures`, `compressed_render_targets`, `shared_creator_formats`, `texture_descriptor_pairs`, `texture_views` | 14 |
@@ -1713,7 +1713,7 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 | `gpuResourceID` | yes | 16: `half_storage_writes`, `host_writes`, `integer_storage_writes`, `kernel_words`… | 332 |
 | `getBytes:bytesPerRow:bytesPerImage:fromRegion:mipmapLevel:slice:` | yes | 11: `blit_encoder_commands`, `buffer_tails`, `buffer_texture_blits`, `buffer_textures`… | 59 |
 | `replaceRegion:mipmapLevel:slice:withBytes:bytesPerRow:bytesPerImage:` | yes | 64: `astc_textures`, `blit_encoder_commands`, `block_writes_only`, `border_swizzles`… | 589 |
-| `getBytes:bytesPerRow:fromRegion:mipmapLevel:` | yes | 265: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… | 1884 |
+| `getBytes:bytesPerRow:fromRegion:mipmapLevel:` | yes | 266: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… | 1902 |
 | `replaceRegion:mipmapLevel:withBytes:bytesPerRow:` | yes | 67: `argument_encoder_crossings`, `argument_encoders`, `bicubic_texel_classes`, `blend_interactions`… | 589 |
 | `newTextureViewWithPixelFormat:` | yes | `attached_depth_reads`, `texture_uses`, `texture_views` | 19 |
 | `newTextureViewWithPixelFormat:textureType:levels:slices:` | yes | 9: `blit_encoder_commands`, `buffer_depth_samples`, `compressed_moves`, `compressed_views`… | 102 |
@@ -1725,11 +1725,11 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLTextureBinding` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `textureType` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `textureDataType` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `depthTexture` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `arrayLength` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
+| `MTLTextureBinding` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `textureType` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `textureDataType` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `depthTexture` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `arrayLength` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
 
 ### `MTLTextureDescriptor`
 
@@ -1752,11 +1752,11 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLTextureReferenceType` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `textureDataType` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `textureType` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `access` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `isDepthTexture` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
+| `MTLTextureReferenceType` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `textureDataType` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `textureType` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `access` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `isDepthTexture` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
 
 ### `MTLTextureViewDescriptor`
 
@@ -1773,36 +1773,36 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLThreadgroupBinding` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `threadgroupMemoryAlignment` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
-| `threadgroupMemoryDataSize` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
+| `MTLThreadgroupBinding` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `threadgroupMemoryAlignment` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
+| `threadgroupMemoryDataSize` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
 
 ### `MTLTileRenderPipelineColorAttachmentDescriptor`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLTileRenderPipelineColorAttachmentDescriptor` | yes | `binary_archives`, `pipeline_handlers`, `tile_pipeline_descriptors`, `tile_pipeline_reflection`, `tile_threadgroups` | 43 |
-| `pixelFormat` | yes | `binary_archives`, `pipeline_handlers`, `tile_pipeline_descriptors`, `tile_pipeline_reflection`, `tile_threadgroups` | 43 |
+| `MTLTileRenderPipelineColorAttachmentDescriptor` | yes | `binary_archives`, `pipeline_handlers`, `reflection_answers`, `tile_pipeline_descriptors`, `tile_pipeline_reflection`, `tile_threadgroups` | 61 |
+| `pixelFormat` | yes | `binary_archives`, `pipeline_handlers`, `reflection_answers`, `tile_pipeline_descriptors`, `tile_pipeline_reflection`, `tile_threadgroups` | 61 |
 
 ### `MTLTileRenderPipelineColorAttachmentDescriptorArray`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLTileRenderPipelineColorAttachmentDescriptorArray` | yes | `binary_archives`, `pipeline_handlers`, `tile_pipeline_descriptors`, `tile_pipeline_reflection`, `tile_threadgroups` | 43 |
-| `objectAtIndexedSubscript:` | yes | `binary_archives`, `pipeline_handlers`, `tile_pipeline_descriptors`, `tile_pipeline_reflection`, `tile_threadgroups` | 43 |
+| `MTLTileRenderPipelineColorAttachmentDescriptorArray` | yes | `binary_archives`, `pipeline_handlers`, `reflection_answers`, `tile_pipeline_descriptors`, `tile_pipeline_reflection`, `tile_threadgroups` | 61 |
+| `objectAtIndexedSubscript:` | yes | `binary_archives`, `pipeline_handlers`, `reflection_answers`, `tile_pipeline_descriptors`, `tile_pipeline_reflection`, `tile_threadgroups` | 61 |
 | `setObject:atIndexedSubscript:` | yes | `tile_pipeline_descriptors` | 4 |
 
 ### `MTLTileRenderPipelineDescriptor`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLTileRenderPipelineDescriptor` | yes | `binary_archives`, `pipeline_handlers`, `tile_pipeline_descriptors`, `tile_pipeline_reflection`, `tile_threadgroups` | 43 |
-| `tileFunction` | yes | `binary_archives`, `pipeline_handlers`, `tile_pipeline_descriptors`, `tile_pipeline_reflection`, `tile_threadgroups` | 43 |
+| `MTLTileRenderPipelineDescriptor` | yes | `binary_archives`, `pipeline_handlers`, `reflection_answers`, `tile_pipeline_descriptors`, `tile_pipeline_reflection`, `tile_threadgroups` | 61 |
+| `tileFunction` | yes | `binary_archives`, `pipeline_handlers`, `reflection_answers`, `tile_pipeline_descriptors`, `tile_pipeline_reflection`, `tile_threadgroups` | 61 |
 | `rasterSampleCount` | yes | `tile_pipeline_descriptors` | 4 |
-| `colorAttachments` | yes | `binary_archives`, `pipeline_handlers`, `tile_pipeline_descriptors`, `tile_pipeline_reflection`, `tile_threadgroups` | 43 |
-| `threadgroupSizeMatchesTileSize` | yes | `pipeline_handlers`, `tile_pipeline_descriptors`, `tile_pipeline_reflection`, `tile_threadgroups` | 37 |
+| `colorAttachments` | yes | `binary_archives`, `pipeline_handlers`, `reflection_answers`, `tile_pipeline_descriptors`, `tile_pipeline_reflection`, `tile_threadgroups` | 61 |
+| `threadgroupSizeMatchesTileSize` | yes | `pipeline_handlers`, `reflection_answers`, `tile_pipeline_descriptors`, `tile_pipeline_reflection`, `tile_threadgroups` | 55 |
 | `tileBuffers` | yes | `tile_pipeline_descriptors` | 4 |
-| `maxTotalThreadsPerThreadgroup` | yes | `pipeline_handlers`, `tile_pipeline_descriptors`, `tile_pipeline_reflection`, `tile_threadgroups` | 37 |
+| `maxTotalThreadsPerThreadgroup` | yes | `pipeline_handlers`, `reflection_answers`, `tile_pipeline_descriptors`, `tile_pipeline_reflection`, `tile_threadgroups` | 55 |
 | `preloadedLibraries` | yes | `tile_pipeline_descriptors` | 4 |
 | `linkedFunctions` | yes | `tile_pipeline_descriptors` | 4 |
 | `supportAddingBinaryFunctions` | yes | `tile_pipeline_descriptors` | 4 |
@@ -1814,63 +1814,63 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLType` | yes | 10: `api_probes`, `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`… | 96 |
+| `MTLType` | yes | 19: `api_probes`, `binary_archives`, `dynamic_libraries`, `fragment_imageblock_reflection`… | 209 |
 | `dataType` | no | — | — |
 
 ### `MTLVertexAttribute`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLVertexAttribute` | yes | `function_facts`, `library_facts` | 24 |
-| `name` | yes | `function_facts`, `library_facts` | 24 |
-| `attributeIndex` | yes | `function_facts`, `library_facts` | 24 |
-| `attributeType` | yes | `function_facts`, `library_facts` | 24 |
-| `active` | yes | `function_facts`, `library_facts` | 24 |
-| `patchData` | yes | `function_facts`, `library_facts` | 24 |
-| `patchControlPointData` | yes | `function_facts`, `library_facts` | 24 |
+| `MTLVertexAttribute` | yes | `function_facts`, `library_facts`, `reflection_answers` | 42 |
+| `name` | yes | `function_facts`, `library_facts`, `reflection_answers` | 42 |
+| `attributeIndex` | yes | `function_facts`, `library_facts`, `reflection_answers` | 42 |
+| `attributeType` | yes | `function_facts`, `library_facts`, `reflection_answers` | 42 |
+| `active` | yes | `function_facts`, `library_facts`, `reflection_answers` | 42 |
+| `patchData` | yes | `function_facts`, `library_facts`, `reflection_answers` | 42 |
+| `patchControlPointData` | yes | `function_facts`, `library_facts`, `reflection_answers` | 42 |
 
 ### `MTLVertexAttributeDescriptor`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLVertexAttributeDescriptor` | yes | 108: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 639 |
-| `format` | yes | 108: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 639 |
-| `offset` | yes | 108: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 639 |
-| `bufferIndex` | yes | 108: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 639 |
+| `MTLVertexAttributeDescriptor` | yes | 109: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 657 |
+| `format` | yes | 109: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 657 |
+| `offset` | yes | 109: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 657 |
+| `bufferIndex` | yes | 109: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 657 |
 
 ### `MTLVertexAttributeDescriptorArray`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLVertexAttributeDescriptorArray` | yes | 108: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 639 |
-| `objectAtIndexedSubscript:` | yes | 108: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 639 |
+| `MTLVertexAttributeDescriptorArray` | yes | 109: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 657 |
+| `objectAtIndexedSubscript:` | yes | 109: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 657 |
 | `setObject:atIndexedSubscript:` | yes | 106: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 608 |
 
 ### `MTLVertexBufferLayoutDescriptor`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLVertexBufferLayoutDescriptor` | yes | 108: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 639 |
-| `stride` | yes | 108: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 639 |
-| `stepFunction` | yes | 108: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 639 |
-| `stepRate` | yes | 108: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 639 |
+| `MTLVertexBufferLayoutDescriptor` | yes | 109: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 657 |
+| `stride` | yes | 109: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 657 |
+| `stepFunction` | yes | 109: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 657 |
+| `stepRate` | yes | 109: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 657 |
 
 ### `MTLVertexBufferLayoutDescriptorArray`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLVertexBufferLayoutDescriptorArray` | yes | 108: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 639 |
-| `objectAtIndexedSubscript:` | yes | 108: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 639 |
+| `MTLVertexBufferLayoutDescriptorArray` | yes | 109: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 657 |
+| `objectAtIndexedSubscript:` | yes | 109: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 657 |
 | `setObject:atIndexedSubscript:` | yes | 106: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 608 |
 
 ### `MTLVertexDescriptor`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLVertexDescriptor` | yes | 108: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 639 |
-| `vertexDescriptor` | yes | 108: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 639 |
-| `layouts` | yes | 108: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 639 |
-| `attributes` | yes | 108: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 639 |
+| `MTLVertexDescriptor` | yes | 109: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 657 |
+| `vertexDescriptor` | yes | 109: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 657 |
+| `layouts` | yes | 109: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 657 |
+| `attributes` | yes | 109: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 657 |
 | `reset` | yes | 106: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 608 |
 
 ### `MTLVisibleFunctionTable`
@@ -1956,16 +1956,16 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLDevice` `newComputePipelineStateWithFunction:options:reflection:error:` | missing | a pipeline creation form metal2vulkan-runtime does not take | `api_probes`, `function_bindings`, `pipeline_handlers`, `pipeline_option_reflection`, `pipeline_options` |
 | `MTLDevice` `newDynamicLibraryWithURL:error:` | missing | the bytes read from a file URL; `DynamicLibrary::new` takes their library | `dynamic_libraries` |
 | `MTLDevice` `newHeapWithDescriptor:` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | 37: `api_probes`, `blit_encoder_commands`, `buffer_blits`, `buffer_depth_samples`… |
-| `MTLDevice` `newLibraryWithURL:error:` | missing | a metallib read from a file URL | 90: `api_probes`, `astc_textures`, `binary_archives`, `blit_draw_commands`… |
+| `MTLDevice` `newLibraryWithURL:error:` | missing | a metallib read from a file URL | 91: `api_probes`, `astc_textures`, `binary_archives`, `blit_draw_commands`… |
 | `MTLDevice` `newRenderPipelineStateWithDescriptor:options:completionHandler:` | missing | a pipeline creation form metal2vulkan-runtime does not take | `pipeline_handlers` |
 | `MTLDevice` `newRenderPipelineStateWithMeshDescriptor:options:completionHandler:` | missing | a pipeline creation form metal2vulkan-runtime does not take | `pipeline_handlers` |
 | `MTLDevice` `newRenderPipelineStateWithTileDescriptor:options:completionHandler:` | missing | tile render pipelines; metal2vulkan-runtime makes none | `pipeline_handlers` |
-| `MTLDevice` `newRenderPipelineStateWithTileDescriptor:options:reflection:error:` | missing | tile render pipelines; metal2vulkan-runtime makes none | `pipeline_handlers`, `tile_pipeline_reflection`, `tile_threadgroups` |
+| `MTLDevice` `newRenderPipelineStateWithTileDescriptor:options:reflection:error:` | missing | tile render pipelines; metal2vulkan-runtime makes none | `pipeline_handlers`, `reflection_answers`, `tile_pipeline_reflection`, `tile_threadgroups` |
 | `MTLDevice` `newSharedEventWithHandle:` | missing | texture and event handles shared across processes | `shared_events` |
 | `MTLDevice` `newSharedTextureWithDescriptor:` | missing | texture and event handles shared across processes | `shared_creator_formats`, `texture_views` |
 | `MTLDevice` `newSharedTextureWithHandle:` | missing | texture and event handles shared across processes | `shared_creator_formats`, `texture_views` |
 | `MTLDevice` `newTextureWithDescriptor:iosurface:plane:` | out of scope | IOSurface is the consumer's; the runtime offers the plane over a no-copy buffer | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… |
-| `MTLDevice` `registryID` | missing | a query or call metal2vulkan-runtime does not answer | 16: `argument_encoder_crossings`, `argument_encoders`, `binary_archives`, `command_buffer_facts`… |
+| `MTLDevice` `registryID` | missing | a query or call metal2vulkan-runtime does not answer | 17: `argument_encoder_crossings`, `argument_encoders`, `binary_archives`, `command_buffer_facts`… |
 | `MTLDevice` `sparseTileSizeInBytes` | missing | sparse tiles | `sparse_tiles` |
 | `MTLDevice` `sparseTileSizeInBytesForSparsePageSize:` | missing | sparse tiles | `sparse_tiles` |
 | `MTLDevice` `sparseTileSizeWithTextureType:pixelFormat:sampleCount:` | missing | sparse tiles | `sparse_mappings`, `sparse_tiles` |
@@ -1977,9 +1977,9 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLDynamicLibrary` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `dynamic_libraries` |
 | `MTLDynamicLibrary` `serializeToURL:error:` | missing | the bytes of `DynamicLibrary::library` written to a file URL | `dynamic_libraries` |
 | `MTLEvent` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `shared_events` |
-| `MTLFunction` `device` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `function_facts`, `library_facts` |
+| `MTLFunction` `device` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `function_facts`, `library_facts`, `reflection_answers` |
 | `MTLFunction` `newArgumentEncoderWithBufferIndex:` | missing | argument encoders | `argument_encoder_crossings`, `argument_encoders` |
-| `MTLFunction` `options` | missing | a function's options (`MTLFunctionOptions`) | `function_facts`, `library_facts` |
+| `MTLFunction` `options` | missing | a function's options (`MTLFunctionOptions`) | `function_facts`, `library_facts`, `reflection_answers` |
 | `MTLFunctionDescriptor` `options` | missing | a function's options (`MTLFunctionOptions`) | `library_facts`, `linked_functions` |
 | `MTLFunctionDescriptor` `specializedName` | missing | a specialized function's own name | `linked_functions` |
 | `MTLFunctionHandle` `device` | missing | the runtime's `FunctionHandle` is the word a table entry holds; the consumer keeps the function it asked of | `visible_tables` |

@@ -14,6 +14,7 @@
 mod api_probes;
 mod memory_probes;
 mod open_cl;
+mod reflected_programs;
 
 use crate::archives::{
     Added, Bytes, Created, DynamicSource, LibraryAt, Observation, Program, Scratch, Step,
@@ -4216,6 +4217,22 @@ impl Side for MetalSide {
             refused: false,
             bindings: found,
         })
+    }
+
+    fn library_function_reflections(
+        &mut self,
+        library: Handle,
+        entries: &[&str],
+    ) -> Answer<Vec<Option<crate::reflected_programs::LibraryReflection>>> {
+        self.library_reflections(library, entries)
+    }
+
+    fn program_reflection(
+        &mut self,
+        library: Handle,
+        program: &crate::reflected_programs::ReflectedProgram,
+    ) -> Answer<crate::reflected_programs::ProgramReflection> {
+        self.reflected_program(library, program)
     }
 
     fn archives(&mut self, program: &Program<'_>) -> Answer<Vec<Observation>> {
