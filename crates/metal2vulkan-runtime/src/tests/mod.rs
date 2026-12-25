@@ -255,6 +255,8 @@ mod quad_control;
 mod query_only_textures;
 mod queue_stage_barriers;
 mod raster;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod reached_end;
 mod read_write_tier;
 mod readback;
 pub(crate) mod real_size;

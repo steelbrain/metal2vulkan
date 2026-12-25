@@ -217,6 +217,10 @@ impl DeviceLoss {
 /// A scheduled or completed handler.
 pub(crate) type Handler = Box<dyn FnOnce(&CommandBuffer) + Send>;
 
+/// [`CbInner::end`] of one whose end the consumer was told the GPU passed. No submission is given
+/// this progress value.
+pub(crate) const END_SEEN: u64 = u64::MAX;
+
 /// The command buffer itself: what its handles, its queue's FIFO and the completion thread hold.
 pub(crate) struct CbInner {
     pub(crate) queue: Arc<QueueInner>,
@@ -224,6 +228,10 @@ pub(crate) struct CbInner {
     tag: AtomicU64,
     /// The pipeline states its encoders set, for the fault report (`crate::fault::Recent`).
     binds: Binds,
+    /// The progress value its last segment's submission signals, stored as the completion side takes
+    /// the whole of it in flight (`crate::complete::DoneState::fly`); 0 before, and for one that
+    /// ended with an error; [`END_SEEN`] once [`CommandBuffer::reached_end`] answered true by it.
+    pub(crate) end: AtomicU64,
     state: Mutex<CbState>,
     /// A scheduled wait can also end at retirement if scheduling was skipped.
     scheduled: Condvar,
@@ -980,6 +988,7 @@ impl CommandBuffer {
                 queue,
                 tag: AtomicU64::new(0),
                 binds: Binds::default(),
+                end: AtomicU64::new(0),
                 state: Mutex::new(CbState {
                     status: CommandBufferStatus::NotEnqueued,
                     error: None,
@@ -1621,6 +1630,13 @@ impl CommandBuffer {
             since: Since::default(),
         };
         state.status = CommandBufferStatus::Committed;
+        // Where the Shared type is not host-coherent, what it may write is settled before the host
+        // sees its progress (`crate::coherence`).
+        if let (Some(held), Some(coherence)) = (&pending.gpu.coherence, &core.coherence) {
+            if let Some(reach) = &held.reach {
+                coherence.committed(reach, Arc::as_ptr(&self.inner) as usize);
+            }
+        }
         // One that runs: written into its queue's record for the fault report, under the work
         // lock the report reads under.
         if !work.lost() && pending.error.is_none() {
@@ -1796,6 +1812,46 @@ impl CommandBuffer {
     /// `status`.
     pub fn status(&self) -> CommandBufferStatus {
         self.state().status
+    }
+
+    /// Whether the GPU has passed the command buffer's end, which can be before its status reads
+    /// completed: that waits for the completion thread, which may still be inside a handler of an
+    /// earlier command buffer. True once every segment of it was submitted and the last one's
+    /// submission completed, and once it is [`Completed`](CommandBufferStatus::Completed) or ended
+    /// with an error; it stays true. False while any of it is not submitted: before its commit,
+    /// behind an event it waits for, or held in its queue. One with nothing for the GPU ends where
+    /// the work ahead of it in its queue does, and answers as its status does where none is in
+    /// flight, as every one does once its device is lost. It waits for nothing, sends nothing and
+    /// runs no handler; any thread may ask, inside a handler too. A call that answers false may ask
+    /// the driver once, by a host wait of no time.
+    ///
+    /// Once it answers true, the host may read what the command buffer's commands wrote to Shared
+    /// memory, its copies back included, with the same limit as at its completion: where the device's
+    /// Shared memory is not host-coherent, a write through an address alone, with no binding and no
+    /// `use_resource` declaration of its buffer, is not covered. There the first call that finds the
+    /// end passed flushes and invalidates what the command buffer may write, as its completion does,
+    /// and no call returns true before that is done.
+    ///
+    /// No Metal counterpart: Metal shows a command buffer's end by `MTLCommandBufferStatusCompleted`
+    /// alone. It is for a host that answers a guest's fence before the completed handlers run.
+    pub fn reached_end(&self) -> bool {
+        let inner = &*self.inner;
+        let end = inner.end.load(Ordering::Acquire);
+        let ended = [CommandBufferStatus::Completed, CommandBufferStatus::Error];
+        if end == END_SEEN || ended.contains(&self.status()) {
+            return true;
+        }
+        let Some(core) = inner.queue.core() else {
+            return false;
+        };
+        if end == 0 || !core.done.passed(&core, end) {
+            return false;
+        }
+        match &core.coherence {
+            Some(coherence) => coherence.end_seen(&core, inner),
+            None => inner.end.store(END_SEEN, Ordering::Release),
+        }
+        true
     }
 
     /// `error`: set when [`status`](Self::status) is [`CommandBufferStatus::Error`].
@@ -2124,14 +2180,10 @@ impl Building {
     /// At commit, before its commands end: what it reaches of Shared memory, where the Shared type
     /// is not host-coherent; no command is recorded after it but its end's (`crate::coherence`).
     fn reach(&mut self) {
-        let core = self.device.core();
         let gpu = &mut self.gpu;
         if let Some(held) = &mut gpu.coherence {
             let reach = Ranges::of(&gpu.kept, &held.writes, gpu.writes_unbound, held.atom);
             held.reach = reach.map(Arc::new);
-            if let (Some(reach), Some(coherence)) = (&held.reach, &core.coherence) {
-                coherence.committed(reach);
-            }
         }
     }
 

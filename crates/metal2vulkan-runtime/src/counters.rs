@@ -2060,7 +2060,9 @@ counted! {
     /// No Metal counterpart, the runtime's own measure: of
     /// [`shared_flushed_bytes`](Self::shared_flushed_bytes), those the settle as each command
     /// buffer retires named, over what its commands may write, before its status reads completed
-    /// or its handlers run; each is invalidated after its flush.
+    /// or its handlers run, and the one before that where its end was seen first
+    /// ([`CommandBuffer::reached_end`](crate::CommandBuffer::reached_end)); each is invalidated
+    /// after its flush.
     shared_retire_flushed_bytes: u64 = SharedRetireFlushedBytes,
     /// No Metal counterpart, the runtime's own measure: of
     /// [`shared_flushed_bytes`](Self::shared_flushed_bytes), those the settles before a shared

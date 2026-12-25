@@ -970,7 +970,9 @@ at these points:
   completed, a wait for it returns or its completed handlers run. It also happens before a shared
   event's value that a GPU signal raised reaches a listener, `SharedEvent::signaled_value` or
   `SharedEvent::wait_until_signaled_value`, and then it covers every command buffer committed and
-  not yet completed. A command buffer may write: a blit's destination, a binding its function's
+  not yet completed. And it happens before `CommandBuffer::reached_end` first answers true ahead of
+  the status, over that command buffer alone, whose completion then does it once more. A command
+  buffer may write: a blit's destination, a binding its function's
   interface writes, a resource it declares with `use_resource` for writing, a render pass's
   attachments and resolve targets, a visibility result buffer, a synchronize's buffer, and the
   whole Shared memory of every heap it uses; where a command may write through something other
@@ -1007,8 +1009,8 @@ pool's allocation, which the runtime maps whole. `Metrics::shared_flushes` and
 bytes, and `shared_coherence_failures` the calls that did not return success; the work goes on
 after one. `shared_reach_flushed_bytes`, `shared_retire_flushed_bytes`,
 `shared_event_flushed_bytes` and `shared_staging_flushed_bytes` count each flush's bytes again by
-the point that made it (before a submission, as a command buffer completes, before a shared
-event's value is seen, around the runtime's own host accesses), a settle's flush at its settle's
+the point that made it (before a submission, as a command buffer completes or its end is seen,
+before a shared event's value is seen, around the runtime's own host accesses), a settle's flush at its settle's
 point, so they sum to `shared_flushed_bytes`; `shared_invalidated_bytes` is the completions' and
 the events' plus what `get_bytes` settled. `shared_flush_nanos` and `shared_invalidate_nanos` are
 the host time inside the calls, read at each call and its return. These are the runtime's own
@@ -4868,6 +4870,11 @@ same colour with the larger mantissas.
   device quiesced, or its copy-in not made) leaves the command buffer refusing encoders as a
   committed one does, and a commit again submits it as it is. A committed command buffer holds no
   device handle.
+- `CommandBuffer::reached_end` says whether the GPU has passed a command buffer's end, before its
+  status can read completed: that waits for the completed handlers of its queue's earlier command
+  buffers to return. It asks the driver by a host wait of no time, and waits for no thread of the
+  runtime's to be done with a handler. Once it answers true, the host may read what the command
+  buffer wrote to Shared memory, as at its completion. Metal has no counterpart.
 - The submit thread passes what is ready to `vkQueueSubmit2` in the device's commit order, each
   queue's command buffers in groups: a submission holds at most sixteen command buffers of one
   queue, ahead of them the uploads of their commits (zero fills, texture copies and new textures'

@@ -53,6 +53,9 @@
 //!   dispatch that calls through the table, and not settled;
 //! - a shared event's value a GPU signal raised: before `signaledValue` or a wait shows it, what
 //!   the command buffer in flight that signalled it may write is flushed and invalidated;
+//! - a command buffer's end, seen by `CommandBuffer::reached_end` before its status reads completed:
+//!   what it may write is flushed and invalidated before the first call that answers true returns,
+//!   and by no later one;
 //! - a glyph or tile upload's route, a blit of a sub-range of a 4 KiB Shared source the host
 //!   wrote, its rows no multiple of 64 bytes apart, into an R8 texture over a Shared buffer that
 //!   is also a render attachment: the source and the texture's buffer flushed before the
@@ -939,6 +942,84 @@ mod on_device {
                 bytes_of(&out),
                 expected,
                 "{name}: the swapped entries' calls"
+            );
+        });
+    }
+
+    /// Under the view, a fill of a Shared buffer whose end the host sees by
+    /// `CommandBuffer::reached_end`, the completion side held: the first call that answers true
+    /// flushes and invalidates the buffer over its atoms, once, and the host reads the fill's bytes;
+    /// calls after it, and one before the commit, make none. The completion settles the buffer once
+    /// more, and a byte the host wrote there in between stays.
+    #[test]
+    fn every_device_opened_under_the_view_settles_the_writes_once_as_an_end_is_seen() {
+        let _recording = Recording::start();
+        const OFFSET: u64 = 256;
+        const LEN: u64 = 64;
+        each_device_under_the_view(|name, _, device, _| {
+            let atom = atom(name, &device);
+            let counters = Seen {
+                name,
+                device: &device,
+            };
+            let queue = device.new_command_queue(4).expect("a queue");
+            let block = (device.take_block(MemoryClass::Shared, 1)).expect("a block");
+            let buffer = (device.new_buffer(block.id, OFFSET, LEN, Some(0))).expect("a buffer");
+            // The first fill, so the counted one meets no first use.
+            fill(name, &queue, &buffer, 0..LEN, 1);
+            let widened = atoms(block.offset + OFFSET, LEN, atom);
+            let before = counters.metrics();
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+            (encoder.fill_buffer(&buffer, 0..LEN, 0x47))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            encoder.end_encoding();
+            let uncommitted = command_buffer.reached_end();
+            let rounds = device.core().done.hold_rounds();
+            command_buffer.commit().expect("a commit");
+            within("the end", || command_buffer.reached_end());
+            let bytes = bytes_of(&buffer);
+            let first = counters.metrics();
+            let again = (0..3).all(|_| command_buffer.reached_end());
+            let second = counters.metrics();
+            let status = command_buffer.status();
+            write(&buffer, &[0x99]);
+            drop(rounds);
+            finished(name, &command_buffer);
+            let after = counters.metrics();
+            assert_eq!(command_buffer.error(), None, "{name}");
+            let [seen, asked, completed] =
+                [(&before, &first), (&first, &second), (&second, &after)]
+                    .map(|(from, to)| calls(from, to));
+            println!(
+                "coherence_end: {name}: to the end seen {seen:?}, asked again {asked:?}, to the \
+                 completion {completed:?}; the buffer {widened} bytes"
+            );
+            assert!(!uncommitted && again, "{name}: the answers around it");
+            assert_ne!(
+                status,
+                CommandBufferStatus::Completed,
+                "{name}: in flight when its end was seen"
+            );
+            assert_eq!(
+                seen,
+                one_submission(widened, widened),
+                "{name}: the submission's flush, then the settle before the end is told"
+            );
+            assert!(
+                bytes.iter().all(|&byte| byte == 0x47),
+                "{name}: the fill's bytes when the end is seen"
+            );
+            assert_eq!(asked, [0; 9], "{name}: a second true settles nothing");
+            assert_eq!(
+                completed,
+                [1, widened, 1, widened, 0, 0, widened, 0, 0],
+                "{name}: the completion's own settle"
+            );
+            let bytes = bytes_of(&buffer);
+            assert!(
+                bytes[0] == 0x99 && bytes[1..].iter().all(|&byte| byte == 0x47),
+                "{name}: the host's byte and the fill's, past the completion"
             );
         });
     }

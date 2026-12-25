@@ -351,6 +351,13 @@ impl DoneState {
     /// Puts a command buffer in flight, behind what retires no later than it.
     fn fly(&mut self, command: Retiree) {
         self.cbs_in_flight += 1;
+        // Of one whose every segment was submitted: its value is its last segment's.
+        if let Item::Command {
+            cb, error: None, ..
+        } = &command.item
+        {
+            cb.end.store(command.value, Ordering::Release);
+        }
         let at = (self.flight).partition_point(|other| other.value <= command.value);
         self.flight.insert(at, command);
     }
@@ -589,6 +596,20 @@ impl Done {
     /// A host wait saw progress `value` reached: the highest one a wait did.
     pub(crate) fn confirm(&self, value: u64) -> u64 {
         self.confirmed.fetch_max(value, Ordering::AcqRel).max(value)
+    }
+
+    /// Whether the GPU reached progress `value`, a submission's, by a host wait of no time, made
+    /// where none confirmed it before: false on a lost device, by the wait's failure, by a counter
+    /// that reads as a lost device's behind a wait answered with success, and once the completion
+    /// side has learned of the loss. The counter is read behind another's wait too: a round confirms
+    /// a single value in flight before it knows of a loss (the module doc).
+    pub(crate) fn passed(&self, core: &Core, value: u64) -> bool {
+        let reached = self.confirmed() >= value || reached_by_wait(core, value) == Ok(true);
+        if !reached || self.lost_by_value(core).is_some() || self.lock().lost {
+            return false;
+        }
+        self.confirm(value);
+        true
     }
 
     /// From the submit thread, before the `vkQueueSubmit2` calls that signal the progress semaphore

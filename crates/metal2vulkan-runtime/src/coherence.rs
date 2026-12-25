@@ -31,10 +31,12 @@
 //! Each flush's bytes are counted once more by its [`Point`], a settle's flush once at its point,
 //! and the host time inside each call is read by [`host_time`] at its call and at its return.
 
+use crate::command::{CbInner, END_SEEN};
 use crate::device::{lock, Core};
 use crate::memory::{Memory, MemoryClass};
 use crate::times::host_time;
 use ash::vk;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, Weak};
 
 /// The most ranges a call names from an array on the stack; a call naming more collects them.
@@ -215,7 +217,15 @@ impl Ranges {
 pub(crate) struct Coherence {
     /// The device's `nonCoherentAtomSize`.
     pub(crate) atom: u64,
-    flight: Mutex<Vec<Weak<Ranges>>>,
+    flight: Mutex<Vec<Flying>>,
+}
+
+/// A command buffer committed and not yet retired that may write Shared memory
+/// ([`Coherence::committed`]).
+struct Flying {
+    ranges: Weak<Ranges>,
+    /// Which command buffer it is: its address, its own while it is in flight.
+    command: usize,
 }
 
 impl Coherence {
@@ -246,15 +256,19 @@ impl Coherence {
         })
     }
 
-    /// A command buffer committed with `ranges`: while it lives in flight, a shared event's signal
-    /// seen settles its written ranges. One that writes none is not held.
-    pub(crate) fn committed(&self, ranges: &Arc<Ranges>) {
+    /// The command buffer at `command` committed with `ranges`: while it lives in flight, a shared
+    /// event's signal seen settles its written ranges, and so does its own end seen. One that writes
+    /// none is not held.
+    pub(crate) fn committed(&self, ranges: &Arc<Ranges>, command: usize) {
         if ranges.written.is_empty() {
             return;
         }
         let mut flight = lock(&self.flight);
-        flight.retain(|held| held.strong_count() > 0);
-        flight.push(Arc::downgrade(ranges));
+        flight.retain(|held| held.ranges.strong_count() > 0);
+        flight.push(Flying {
+            ranges: Arc::downgrade(ranges),
+            command,
+        });
     }
 
     /// A command buffer committed with `ranges` retires, before it lets go of the blocks they lie
@@ -266,7 +280,9 @@ impl Coherence {
             return;
         }
         let mut flight = lock(&self.flight);
-        flight.retain(|held| held.strong_count() > 0 && held.as_ptr() != Arc::as_ptr(ranges));
+        flight.retain(|held| {
+            held.ranges.strong_count() > 0 && held.ranges.as_ptr() != Arc::as_ptr(ranges)
+        });
     }
 
     /// Before the host sees a value a GPU signal raised: flushes, then invalidates, the written
@@ -274,13 +290,35 @@ impl Coherence {
     /// that keeps each of them from retiring meanwhile ([`retired`](Self::retired)).
     pub(crate) fn signal_seen(&self, core: &Core) {
         let mut flight = lock(&self.flight);
-        flight.retain(|held| held.strong_count() > 0);
+        flight.retain(|held| held.ranges.strong_count() > 0);
         let mut ranges = Vec::new();
-        for held in flight.iter().filter_map(Weak::upgrade) {
+        for held in flight.iter().filter_map(|held| held.ranges.upgrade()) {
             ranges.extend_from_slice(&held.written);
         }
         merge(&mut ranges);
         self.settle(core, Point::EventSeen, &ranges);
+    }
+
+    /// Before the host is told that the GPU passed the end of `cb`, which it has
+    /// ([`CommandBuffer::reached_end`](crate::CommandBuffer::reached_end)): flushes, then
+    /// invalidates, the ranges it may write, and marks its end as seen; nothing where another thread
+    /// did. Under the lock that keeps it from retiring meanwhile ([`retired`](Self::retired)), so
+    /// its blocks stand. One not held has retired past its own settle, or writes none. Its
+    /// retirement settles the ranges once more, and keeps what the host wrote there since: its
+    /// flush, ahead of its invalidate, writes those bytes out.
+    pub(crate) fn end_seen(&self, core: &Core, cb: &CbInner) {
+        let flight = lock(&self.flight);
+        if cb.end.load(Ordering::Acquire) == END_SEEN {
+            return;
+        }
+        let command = std::ptr::from_ref(cb) as usize;
+        for held in flight.iter().filter(|held| held.command == command) {
+            // One whose ranges are gone was another's, at the same address before.
+            if let Some(ranges) = held.ranges.upgrade() {
+                self.settle(core, Point::Retirement, &ranges.written);
+            }
+        }
+        cb.end.store(END_SEEN, Ordering::Release);
     }
 
     /// Flushes `ranges` (`vkFlushMappedMemoryRanges`) at `point`, counted and timed; nothing for
@@ -357,8 +395,8 @@ pub(crate) enum Point {
     /// Before a submission, over the Shared memory its command buffers reach and its Managed
     /// copy-ins read (`shared_reach_flushed_bytes`).
     Reach,
-    /// As a command buffer retires, over what its commands may write
-    /// (`shared_retire_flushed_bytes`).
+    /// As a command buffer retires, over what its commands may write, and as its end is first seen
+    /// before that ([`Coherence::end_seen`]) (`shared_retire_flushed_bytes`).
     Retirement,
     /// Before the host sees a shared event's value a GPU signal raised, over what every command
     /// buffer in flight may write (`shared_event_flushed_bytes`).
