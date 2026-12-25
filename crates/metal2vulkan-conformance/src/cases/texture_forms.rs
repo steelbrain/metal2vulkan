@@ -520,14 +520,66 @@ fn block_past_the_edge() -> Work {
     blits.done()
 }
 
-/// The levels past the first of a texture of `spec`, `texel` bytes a texel and three levels,
-/// generated through a view of it in `viewed`, or in itself.
-fn levels(spec: TextureSpec, viewed: Option<PixelFormat>, texel: u64) -> Work {
-    let length = spec.faces() * spec.width * spec.height * spec.depth * texel;
-    levels_from(spec, viewed, texel, counting(length as usize))
+/// Per face and channel of [`srgb_levels`], four `RGBA8Unorm_sRGB` codes whose mean, of the three
+/// colors' linear values and of alpha's codes, is within 0.02 of a whole code: no answer rests on
+/// how a device rounds.
+const WHOLE_MEANS: [[[u8; 4]; 4]; 6] = [
+    [
+        [91, 246, 55, 229],
+        [246, 117, 79, 58],
+        [193, 229, 86, 123],
+        [88, 24, 182, 42],
+    ],
+    [
+        [108, 225, 24, 84],
+        [245, 85, 130, 61],
+        [196, 231, 248, 61],
+        [228, 249, 69, 30],
+    ],
+    [
+        [28, 76, 58, 94],
+        [190, 220, 89, 122],
+        [103, 69, 245, 119],
+        [234, 155, 198, 21],
+    ],
+    [
+        [217, 45, 108, 140],
+        [69, 140, 184, 163],
+        [127, 193, 39, 66],
+        [141, 175, 216, 188],
+    ],
+    [
+        [97, 67, 127, 28],
+        [37, 23, 194, 119],
+        [49, 112, 185, 61],
+        [169, 129, 247, 83],
+    ],
+    [
+        [205, 95, 56, 183],
+        [54, 243, 190, 88],
+        [218, 237, 79, 102],
+        [68, 189, 248, 47],
+    ],
+];
+
+/// The levels past the first of an `RGBA8Unorm` cube or 3D texture `spec` of three levels, 4 texels
+/// a side, generated through a view of it as `RGBA8Unorm_sRGB`. Each block of texels under one of
+/// level 1 is of one color of [`WHOLE_MEANS`]; a 3D texture's farther half has the nearer's colors
+/// in another order.
+fn srgb_levels(spec: TextureSpec) -> Work {
+    let mut bytes = Vec::new();
+    for face in &WHOLE_MEANS[..spec.faces() as usize] {
+        for z in 0..spec.depth as usize {
+            for (y, x) in (0..4).flat_map(|y| (0..4).map(move |x| (y, x))) {
+                let block = (x / 2 + y / 2 * 2 + z / 2) % 4;
+                bytes.extend(face.map(|channel| channel[block]));
+            }
+        }
+    }
+    levels_from(spec, Some(PixelFormat::RGBA8UnormSRGB), 4, bytes)
 }
 
-/// [`levels`] of an extended-range format, 4 by 4: each channel's codes such that the four texels
+/// The levels past the first of a texture of an extended-range format, 4 by 4: each channel's codes such that the four texels
 /// under every texel of both levels have a whole mean, so no answer rests on how a device rounds.
 fn extended_levels(format: PixelFormat) -> Work {
     let spec = TextureSpec::texture_2d(format.as_raw(), 4, 4).levels(3);
@@ -538,7 +590,7 @@ fn extended_levels(format: PixelFormat) -> Work {
         [500, 560, 620, 700].map(|code: i64| (code + far) as u64)
     });
     match format {
-        PixelFormat::BGR10XR => {
+        PixelFormat::BGR10XR | PixelFormat::BGR10XRSRGB => {
             let word = |[b, g, r, _]: [u64; 4]| (b | g << 10 | r << 20) as u32;
             let bytes = codes.flat_map(|codes| word(codes).to_le_bytes()).collect();
             levels_from(spec, None, 4, bytes)
@@ -555,7 +607,7 @@ fn extended_levels(format: PixelFormat) -> Work {
 /// nothing a program may rely on.
 fn channel_bits(at: &str, mut bytes: Vec<u8>) -> Vec<u8> {
     match at {
-        "levels-of-bgr10-xr" => {
+        "levels-of-bgr10-xr" | "levels-of-bgr10-xr-srgb" => {
             (bytes.as_chunks_mut::<4>().0.iter_mut()).for_each(|word| word[3] &= 0x3f)
         }
         "levels-of-bgra10-xr" => {
@@ -566,18 +618,17 @@ fn channel_bits(at: &str, mut bytes: Vec<u8>) -> Vec<u8> {
     bytes
 }
 
-/// [`levels`], level 0's slices taken from `bytes`.
+/// The levels past the first of a texture of `spec`, `texel` bytes a texel, generated through a view
+/// of it in `viewed`, or in itself, level 0's slices the ones of `bytes`.
 fn levels_from(spec: TextureSpec, viewed: Option<PixelFormat>, texel: u64, bytes: Vec<u8>) -> Work {
     let mut blits = Blits::new();
     let texture = blits.texture(spec);
     let size =
         |level: u64| [spec.width, spec.height, spec.depth].map(|side| (side >> level).max(1));
     let [width, height, depth] = size(0);
-    for slice in 0..spec.faces() {
-        let bytes: Vec<u8> = (bytes.iter().copied())
-            .skip((slice * 3) as usize)
-            .take((width * height * depth * texel) as usize)
-            .collect();
+    let face = (width * height * depth * texel) as usize;
+    for (slice, bytes) in (0..spec.faces()).zip(bytes.chunks_exact(face)) {
+        let bytes = bytes.to_vec();
         blits.put(texture, level(0, slice), size(0), width * texel, bytes);
     }
     let made = match viewed {
@@ -607,9 +658,9 @@ const VIEWED: u32 = READS.union(TextureUsage::PIXEL_FORMAT_VIEW).as_raw();
 
 /// The host's bytes of a Shared multisample texture, a row the four samples of each of its four
 /// texels, in and out.
-fn samples_by_the_host() -> Work {
+fn samples_by_the_host(format: u32, bytes: Vec<u8>) -> Work {
     let mut work = Work::new();
-    let spec = TextureSpec::texture_2d(RGBA8, 4, 2)
+    let spec = TextureSpec::texture_2d(format, 4, 2)
         .multisample(4, 1)
         .used(TARGET.as_raw())
         .stored(Storage::Shared);
@@ -620,7 +671,7 @@ fn samples_by_the_host() -> Work {
         level: 0,
         slice: 0,
         region,
-        bytes: counting(128),
+        bytes,
         rows: 2,
         bytes_per_row: 64,
         bytes_per_image: 0,
@@ -638,6 +689,12 @@ fn samples_by_the_host() -> Work {
     work
 }
 
+/// The depths of the four samples of each of 4 by 2 texels, each its own.
+fn depths() -> Vec<u8> {
+    let depth = |at: u32| (at as f32 / 32.0).to_le_bytes();
+    (0..32).flat_map(depth).collect()
+}
+
 /// A multisample depth texture of `usage`: every sample's depth in by a copy, and out by one.
 fn depth_samples(usage: TextureUsage) -> Work {
     let mut blits = Blits::new();
@@ -645,9 +702,7 @@ fn depth_samples(usage: TextureUsage) -> Work {
         .multisample(4, 1)
         .used(usage.as_raw());
     let texture = blits.texture(spec);
-    let depth = |at: u32| (at as f32 / 32.0).to_le_bytes();
-    let bytes = (0..32).flat_map(depth).collect();
-    blits.put(texture, At::default(), [4, 2, 1], 64, bytes);
+    blits.put(texture, At::default(), [4, 2, 1], 64, depths());
     blits.take(texture, At::default(), [4, 2, 1], [64, 2]);
     blits.done()
 }
@@ -695,22 +750,29 @@ fn samples_as_an_array() -> Work {
 /// The rows of [`COPIED`].
 fn copies() -> Vec<(&'static str, Work)> {
     let square = TextureSpec::texture_2d(RGBA8, 4, 4).levels(3).used(VIEWED);
-    let srgb = Some(PixelFormat::RGBA8UnormSRGB);
     vec![
         ("line-into-a-plane", line_to_plane()),
         ("plane-into-a-line", plane_to_line()),
         ("block-past-the-edge", block_past_the_edge()),
-        ("levels-of-a-cube-as-srgb", levels(square.cube(4), srgb, 4)),
-        (
-            "levels-of-a-volume-as-srgb",
-            levels(square.volume(4), srgb, 4),
-        ),
+        ("levels-of-a-cube-as-srgb", srgb_levels(square.cube(4))),
+        ("levels-of-a-volume-as-srgb", srgb_levels(square.volume(4))),
         ("levels-of-bgr10-xr", extended_levels(PixelFormat::BGR10XR)),
         (
             "levels-of-bgra10-xr",
             extended_levels(PixelFormat::BGRA10XR),
         ),
-        ("samples-by-the-host", samples_by_the_host()),
+        (
+            "levels-of-bgr10-xr-srgb",
+            extended_levels(PixelFormat::BGR10XRSRGB),
+        ),
+        (
+            "samples-by-the-host",
+            samples_by_the_host(RGBA8, counting(128)),
+        ),
+        (
+            "depth-samples-by-the-host",
+            samples_by_the_host(DEPTH, depths()),
+        ),
         ("depth-samples-never-rendered", depth_samples(READS)),
         (
             "depth-samples-never-read",
