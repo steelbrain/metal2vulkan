@@ -228,7 +228,7 @@ const WRITES: &[(&str, &str, Ordered)] = &[
     ("blit.rs", "copy_into", Ordered::Marked),
     // Ahead of the segment, whose copies there end in a barrier (`crate::joined`).
     ("blit.rs", "copy_ahead", Ordered::Caller),
-    ("blit.rs", "record_buffer_copies", Ordered::Ended),
+    ("blit.rs", "record_buffer_copy", Ordered::Ended),
     ("blit.rs", "write_commands", Ordered::Ended),
     ("blit.rs", "generate_mipmaps", Ordered::Ended),
     // A synchronize's copy, between two barriers of the caller's (`crate::agreed`).

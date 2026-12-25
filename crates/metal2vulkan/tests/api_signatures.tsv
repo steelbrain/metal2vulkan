@@ -3048,6 +3048,8 @@ macro-member	metal2vulkan-runtime::Metrics::allocation_retries_made	allocation_r
 macro-member	metal2vulkan-runtime::Metrics::allocations_freed	allocations_freed: u64,
 macro-member	metal2vulkan-runtime::Metrics::allocations_mapped	allocations_mapped: u64 = AllocationsMapped,
 macro-member	metal2vulkan-runtime::Metrics::allocations_mapped_on_takes	allocations_mapped_on_takes: u64 = AllocationsMappedOnTakes,
+macro-member	metal2vulkan-runtime::Metrics::aside_copies	aside_copies: u64 = AsideCopies,
+macro-member	metal2vulkan-runtime::Metrics::aside_copy_bytes	aside_copy_bytes: u64 = AsideCopyBytes,
 macro-member	metal2vulkan-runtime::Metrics::attachment_in_place_reads	attachment_in_place_reads: u64 = AttachmentInPlaceReads,
 macro-member	metal2vulkan-runtime::Metrics::attachment_loop_reads	attachment_loop_reads: u64 = AttachmentLoopReads,
 macro-member	metal2vulkan-runtime::Metrics::attachment_read_copies	attachment_read_copies: u64 = AttachmentReadCopies,
@@ -8925,7 +8927,6 @@ variant	metal2vulkan-runtime::ExportHandle::DmaBuf	DmaBuf
 variant	metal2vulkan-runtime::ExportHandle::OpaqueFd	OpaqueFd
 variant	metal2vulkan-runtime::ExportHandle::OpaqueWin32	OpaqueWin32
 variant	metal2vulkan-runtime::Gap::BicubicTexels	BicubicTexels { slot: u32, pixel_format: PixelFormat }
-variant	metal2vulkan-runtime::Gap::BufferCopyAlignment	BufferCopyAlignment { pixel_format: PixelFormat, offset: u64, bytes_per_row: u64, bytes_per_image: u64 }
 variant	metal2vulkan-runtime::Gap::ChromaPairsUse	ChromaPairsUse { cause: ChromaPairsGap }
 variant	metal2vulkan-runtime::Gap::Draw	Draw { kind: DrawKind }
 variant	metal2vulkan-runtime::Gap::HeapTexture	HeapTexture { pixel_format: PixelFormat }

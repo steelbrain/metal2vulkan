@@ -36,8 +36,9 @@
 //!   every other byte of the buffer kept; whole rows each across the end of its own source row and
 //!   the start of the next are refused, counted, and record nothing.
 //! - Between a buffer and a texture: each image of the region lies at its own offset, its rows a
-//!   count of texels apart; what Metal's validation stops is `Refusal::BufferCopyLayout`, and an
-//!   offset or row stride a copy command cannot address `Gap::BufferCopyAlignment`. A region whose
+//!   count of texels apart; what Metal's validation stops is `Refusal::BufferCopyLayout`, and what
+//!   lies at an offset or row stride a copy command cannot address goes aside, that part of the
+//!   region alone (`tests::aside`). A region whose
 //!   bytes meet those of a texture in place over the buffer copies in slabs as two textures over
 //!   one buffer do, either way, its own texels copying nothing, and where no axis cuts them so
 //!   is `Gap::OverlappingCopy`; one where a texture placed in a heap holds bytes of the region
@@ -1126,15 +1127,26 @@ fn a_layout_metal_stops_is_refused_and_one_a_copy_command_cannot_address_is_a_ga
         true
     )
     .is_ok());
-    // A copy command: a depth offset a multiple of 4, every image's offset whole texel blocks,
-    // rows whole blocks.
-    let alignment =
-        |pixel_format, offset, bytes_per_row, bytes_per_image| Gap::BufferCopyAlignment {
-            pixel_format,
-            offset,
-            bytes_per_row,
-            bytes_per_image,
-        };
+    // A copy command takes a depth's or a stencil's offset at a multiple of 4: the columns before
+    // go aside, each row in the runtime's block at one, and the rest is copied in place.
+    let rows = |copy: &BufferCopy| -> Vec<[u64; 3]> {
+        (copy.aside_rows(32))
+            .map(|row| [row.src_offset, row.dst_offset, row.size])
+            .collect()
+    };
+    let aside = |copy: &BufferCopy| -> Vec<(u64, u32, [i32; 3], [u32; 3])> {
+        (copy.aside_regions(32))
+            .map(|region| {
+                let (o, e) = (region.image_offset, region.image_extent);
+                (
+                    region.buffer_offset,
+                    region.buffer_row_length,
+                    [o.x, o.y, o.z],
+                    [e.width, e.height, e.depth],
+                )
+            })
+            .collect()
+    };
     let depth = descriptor(TextureType::Type2D, PixelFormat::Depth16Unorm, [8, 8, 1]);
     let unit = |aspect, bytes, block| {
         Some(CopyUnit {
@@ -1149,19 +1161,48 @@ fn a_layout_metal_stops_is_refused_and_one_a_copy_command_cannot_address_is_a_ga
         unit(vk::ImageAspectFlags::DEPTH, 2, [1, 1]),
     );
     let out_of_depth = |offset| {
-        buffer_copy(
+        buffer_copied(buffer_copy(
             &depth,
-            at(0, 0, [0; 3]),
+            at(0, 0, [1, 0, 0]),
             [4, 2, 1],
-            lies(0, 4096, offset, 8, 0),
+            lies(0, 4096, offset, 10, 0),
             false,
-        )
+        ))
     };
-    assert_eq!(
-        gap(out_of_depth(2)),
-        alignment(PixelFormat::Depth16Unorm, 2, 8, 0)
+    let copy = out_of_depth(2);
+    assert_eq!(regions(&copy), [(4, [2, 0, 0], [3, 2, 1])]);
+    assert_eq!(copy.row_length, 5);
+    assert_eq!(aside(&copy), [(32, 2, [1, 0, 0], [1, 2, 1])]);
+    assert_eq!(rows(&copy), [[2, 32, 2], [12, 36, 2]]);
+    assert_eq!((copy.asides.len, copy.asides.bytes), (8, 4));
+    let copy = out_of_depth(4);
+    assert_eq!(regions(&copy), [(4, [1, 0, 0], [4, 2, 1])]);
+    assert_eq!((copy.asides.parts.len(), copy.asides.len), (0, 0));
+    let stencil = descriptor(TextureType::Type2D, PixelFormat::Stencil8, [8, 8, 1]);
+    let stencil = side(
+        &stencil,
+        vk::Format::S8_UINT,
+        unit(vk::ImageAspectFlags::STENCIL, 1, [1, 1]),
     );
-    assert!(out_of_depth(4).is_ok());
+    let into_stencil = |offset, width| {
+        buffer_copied(buffer_copy(
+            &stencil,
+            at(0, 0, [0; 3]),
+            [width, 2, 1],
+            lies(0, 4096, offset, 7, 0),
+            true,
+        ))
+    };
+    let copy = into_stencil(1, 5);
+    assert_eq!(regions(&copy), [(4, [3, 0, 0], [2, 2, 1])]);
+    assert_eq!(aside(&copy), [(32, 4, [0, 0, 0], [3, 2, 1])]);
+    assert_eq!(rows(&copy), [[1, 32, 3], [8, 36, 3]]);
+    // A region no wider goes aside whole.
+    let copy = into_stencil(1, 2);
+    assert_eq!(regions(&copy), []);
+    assert_eq!(rows(&copy), [[1, 32, 2], [8, 36, 2]]);
+    // Blocks at an offset or with rows of no whole number of them all go; rows that follow one
+    // another go as one.
     let bc1 = descriptor(TextureType::Type2D, PixelFormat::BC1RGBA, [8, 8, 1]);
     let bc1 = side(
         &bc1,
@@ -1169,39 +1210,40 @@ fn a_layout_metal_stops_is_refused_and_one_a_copy_command_cannot_address_is_a_ga
         unit(vk::ImageAspectFlags::COLOR, 8, [4, 4]),
     );
     let blocks = |offset, bytes_per_row| {
-        buffer_copy(
+        buffer_copied(buffer_copy(
             &bc1,
             at(0, 0, [0; 3]),
             [8, 8, 1],
             lies(0, 4096, offset, bytes_per_row, 0),
             true,
-        )
+        ))
     };
-    assert_eq!(
-        gap(blocks(0, 20)),
-        alignment(PixelFormat::BC1RGBA, 0, 20, 0)
-    );
-    assert_eq!(
-        gap(blocks(4, 16)),
-        alignment(PixelFormat::BC1RGBA, 4, 16, 0)
-    );
+    let copy = blocks(0, 20);
+    assert_eq!(regions(&copy), []);
+    assert_eq!(aside(&copy), [(32, 8, [0, 0, 0], [8, 8, 1])]);
+    assert_eq!(rows(&copy), [[0, 32, 16], [20, 48, 16]]);
+    let copy = blocks(4, 16);
+    assert_eq!(regions(&copy), []);
+    assert_eq!(rows(&copy), [[4, 32, 32]]);
     // The buffer's own offset in its block counts.
-    assert_eq!(
-        gap(two_rows(lies(2, 4096, 0, 16, 0), true)),
-        alignment(PixelFormat::RGBA8Unorm, 0, 16, 0)
-    );
-    let words = descriptor(TextureType::Type3D, PixelFormat::RGBA8Unorm, [4, 4, 2]);
+    let copy = buffer_copied(two_rows(lies(2, 4096, 0, 16, 0), true));
+    assert_eq!((regions(&copy), copy.asides.bytes), (vec![], 32));
+    // Of a 3D region the images that lie so, and no other.
+    let words = descriptor(TextureType::Type3D, PixelFormat::RGBA8Unorm, [4, 4, 3]);
     let words = side(&words, vk::Format::R8G8B8A8_UNORM, color(4));
+    let copy = buffer_copied(buffer_copy(
+        &words,
+        at(0, 0, [0; 3]),
+        [4, 4, 3],
+        lies(0, 4096, 0, 16, 66),
+        true,
+    ));
     assert_eq!(
-        gap(buffer_copy(
-            &words,
-            at(0, 0, [0; 3]),
-            [4, 4, 2],
-            lies(0, 4096, 0, 16, 66),
-            true
-        )),
-        alignment(PixelFormat::RGBA8Unorm, 0, 16, 66)
+        regions(&copy),
+        [(0, [0, 0, 0], [4, 4, 1]), (132, [0, 0, 2], [4, 4, 1])]
     );
+    assert_eq!(aside(&copy), [(32, 4, [0, 0, 1], [4, 4, 1])]);
+    assert_eq!(rows(&copy), [[66, 32, 64]]);
     // No copy command's copy of a multisample image's bytes (a blit encoder's copy of one is its
     // own work, `crate::blit::samples`); a 32-bit float depth copies both ways.
     let mut msaa = descriptor(

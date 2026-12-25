@@ -33,7 +33,7 @@ Columns:
 | Devices below the runtime's floor | 7 | 7 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Refusal` | 124 | 124 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Limit` | 28 | 28 | 0 | 0 | 0 | 0 | 0 |
-| The runtime's `Gap` | 30 | 30 | 0 | 0 | 0 | 0 | 0 |
+| The runtime's `Gap` | 29 | 29 | 0 | 0 | 0 | 0 | 0 |
 
 ## Totals by basis
 
@@ -46,7 +46,7 @@ Columns:
 | Devices below the runtime's floor | 0 | 0 | 0 | 7 | 0 | 0 | 0 | 0 |
 | The runtime's `Refusal` | 40 | 30 | 0 | 0 | 54 | 0 | 0 | 0 |
 | The runtime's `Limit` | 0 | 0 | 0 | 20 | 8 | 0 | 0 | 0 |
-| The runtime's `Gap` | 0 | 0 | 0 | 2 | 28 | 0 | 0 | 0 |
+| The runtime's `Gap` | 0 | 0 | 0 | 2 | 27 | 0 | 0 | 0 |
 
 ## 1. Translator and front-end refusals (`Unsupported`: a `Feature` and its `Needs`)
 
@@ -393,7 +393,6 @@ Columns:
 | `TextureOverBuffer` | A texture over a buffer (`Buffer::new_texture`) the runtime does not make | every device (a public call's own check of its arguments) | `ours`: a texture buffer's view takes the texel-buffer offset alignment of Vulkan 1.3, and the in-place linear image and the copy form one color texel an element; the type is Metal's rule, measured as above | 7: `crates/metal2vulkan-runtime/src/texture.rs (error)`, `crates/metal2vulkan-runtime/src/texture.rs (new_ycbcr_texture)` (+5) | `-` |
 | `HeapTexture` | A heap texture the runtime does not place (`Device::new_heap_texture`, `Device::new_heap_texture_for_views` and `Device::heap_texture_size_and_align`) | every device (a public call's own check of its arguments) | `ours`: heap textures are built for Private and Shared heaps of placeable images | 2: `crates/metal2vulkan-runtime/src/texture.rs (heap_fit)`, `crates/metal2vulkan-runtime/src/texture.rs (heap_source)` | `-` |
 | `SurfaceUsage` | A plane of a Direct3D 11 texture's import (`Device::import_d3d11_surface`, on Windows) whose texture's uses ask an image usage the texture's bind... | at the device's limit | `device`: the import's image format query and the texture's bind flags | 2: `crates/metal2vulkan-runtime/src/d3d11.rs (d3d11_plane_form)`, `crates/metal2vulkan-runtime/src/texture.rs (surface_texture)` | `-` |
-| `BufferCopyAlignment` | `BlitCommandEncoder::copy_from_buffer` or `BlitCommandEncoder::copy_from_texture_to_buffer` whose bytes no copy command in the floor addresses,... | every device (a public call's own check of its arguments) | `ours`: Vulkan 1.3 places a copy's rows in a buffer by a count of texels from an aligned offset | 1: `crates/metal2vulkan-runtime/src/blit.rs (buffer_copy)` | `-` |
 | `RenderPipeline` | A render pipeline state of something the runtime does not build | every device (a public call's own check of its arguments) | `ours`: what `RenderPipelineKind` lists | 6: `crates/metal2vulkan-runtime/src/render.rs (compiled)`, `crates/metal2vulkan-runtime/src/render.rs (draw_input)` (+4) | `-` |
 | `SwizzledReadWrite` | A draw or dispatch whose function declares `access::read_write` at texture slot `slot` and reads it, where the texture bound there has a swizzle... | every device (a public call's own check of its arguments) | `ours`: not built | 1: `crates/metal2vulkan-runtime/src/encoder.rs (check_read_write)` | `-` |
 | `OpenClLineTexture` | A dispatch of a kernel of OpenCL mode (`ComputePipelineDescriptor::open_cl_mode_enabled`) whose texture slot `slot` is bound to a 1D or 1D array... | every device (a public call's own check of its arguments) | `ours`: no reading of it is documented Metal | 1: `crates/metal2vulkan-runtime/src/encoder.rs (dispatch)` | `-` |
@@ -714,7 +713,6 @@ Each refusal's sites, with the function that builds it.
 - `rt:Gap::TextureOverBuffer`: `crates/metal2vulkan-runtime/src/texture.rs (error)`; `crates/metal2vulkan-runtime/src/texture.rs (new_ycbcr_texture)`; `crates/metal2vulkan-runtime/src/texture.rs (over_rows)`; `crates/metal2vulkan-runtime/src/texture.rs (over_texel)`; `crates/metal2vulkan-runtime/src/texture.rs (over_two_planes)`; `crates/metal2vulkan-runtime/src/texture.rs (texel_texture)`; `crates/metal2vulkan-runtime/src/texture.rs (texture_answered)`
 - `rt:Gap::HeapTexture`: `crates/metal2vulkan-runtime/src/texture.rs (heap_fit)`; `crates/metal2vulkan-runtime/src/texture.rs (heap_source)`
 - `rt:Gap::SurfaceUsage`: `crates/metal2vulkan-runtime/src/d3d11.rs (d3d11_plane_form)`; `crates/metal2vulkan-runtime/src/texture.rs (surface_texture)`
-- `rt:Gap::BufferCopyAlignment`: `crates/metal2vulkan-runtime/src/blit.rs (buffer_copy)`
 - `rt:Gap::RenderPipeline`: `crates/metal2vulkan-runtime/src/render.rs (compiled)`; `crates/metal2vulkan-runtime/src/render.rs (draw_input)`; `crates/metal2vulkan-runtime/src/render.rs (mesh_render_pipeline_state)`; `crates/metal2vulkan-runtime/src/render.rs (of)`; `crates/metal2vulkan-runtime/src/render.rs (refuse)`; `crates/metal2vulkan-runtime/src/render.rs (stage_module)`
 - `rt:Gap::SwizzledReadWrite`: `crates/metal2vulkan-runtime/src/encoder.rs (check_read_write)`
 - `rt:Gap::OpenClLineTexture`: `crates/metal2vulkan-runtime/src/encoder.rs (dispatch)`

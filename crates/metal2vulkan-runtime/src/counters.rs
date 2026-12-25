@@ -3622,6 +3622,15 @@ counted! {
     /// colour's through a texture of the runtime's own where its image has no view of its bytes. No
     /// Metal counterpart: Metal's blit copies them.
     sample_copies: u64 = SampleCopies,
+    /// Blit copies between a buffer and a texture of which a part went through memory of the
+    /// runtime's own, as no Vulkan copy command reaches it where it lies in the buffer
+    /// ([`BlitCommandEncoder::copy_from_buffer`](crate::BlitCommandEncoder::copy_from_buffer) and
+    /// its counterparts): the first column of a 16-bit depth at an offset that is no multiple of
+    /// 4, up to three of a stencil, and the whole region of a compressed colour at an offset or
+    /// with rows of no whole number of its blocks. No Metal counterpart: Metal copies them in one.
+    aside_copies: u64 = AsideCopies,
+    /// The bytes those parts hold, each copied once more than Metal copies it.
+    aside_copy_bytes: u64 = AsideCopyBytes,
     /// Render pipeline states made whose fragment module interpolates an input at a sample
     /// (`metal2vulkan::pipeline::GraphicsState::interpolates_at_sample`: Metal's
     /// `interpolate_at_sample`, or a `[[sample_id]]` read of a sample-qualified input), counted

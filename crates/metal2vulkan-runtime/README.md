@@ -6136,11 +6136,15 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
 - Refused (`Refusal::BufferCopyLayout`), as Metal's validation stops them: an offset or row stride
   of no whole number of a format's texels, rows or images closer than the region's, and a region
   past the buffer's end. Metal reads no row stride of a region one row high and no image stride of a
-  region one image deep, and neither does the runtime. Not built (`Gap::BufferCopyAlignment`),
-  though Metal takes them: an image's offset in the `VkBuffer` shaders reach that is no multiple of
-  a texel block's bytes, or of 4 for a depth or stencil aspect, and a row stride of no whole number
-  of a compressed format's blocks; also what `replace_region` and `get_bytes` refuse
-  (`Gap::TextureBytes`), but for a plane option's copy of a format of depth and stencil both.
+  region one image deep, and neither does the runtime. What no copy command reaches where it lies in
+  the buffer, though Metal copies it, goes aside: from the buffer to a Private block of the
+  runtime's and from there to the texture, or the other way, a barrier between the two copies. That
+  is, of an image whose offset in the `VkBuffer` shaders reach is no multiple of 4, the first column
+  of a 16-bit depth and up to three of a stencil, the rest of its rows copied in place; and the whole
+  of an image of any other format at an offset of no whole number of its texel blocks, or whose rows
+  lie no whole number of a compressed format's blocks apart. Counted in `Metrics::aside_copies` and
+  `Metrics::aside_copy_bytes`; a known gap below. Not built: what `replace_region` and `get_bytes`
+  refuse (`Gap::TextureBytes`), but for a plane option's copy of a format of depth and stencil both.
 - `copy_from_buffer_to_buffer` is `copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:`:
   one `vkCmdCopyBuffer` region between the bytes shaders reach (a Managed buffer's device copy,
   where the device keeps one), between the same two barriers as a fill, a copy into a Shared
@@ -6231,6 +6235,12 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
 
 ### Known gaps of blit encoders
 
+- A copy between a buffer and a texture copies the part of its region that no copy command reaches
+  in the buffer (above) twice, where Metal copies it once: Vulkan takes an image's first byte in a
+  buffer only at a multiple of its texel block's bytes, and of 4 for a depth or stencil aspect, on
+  every device (`VUID-VkCopyBufferToImageInfo2-dstImage-07975` and `-07978`), and no feature lifts
+  it for a queue that draws. Two bytes a row of a 16-bit depth, up to three of a stencil, and the
+  whole region of compressed blocks: `Metrics::aside_copy_bytes`.
 - A run of copies between buffers holds at most 32 byte ranges, on every device: a fixed bound, as
   each copy is compared with every range held. The copy past them waits for the run, where Metal
   may run it at once. The GPU time of 2,000 copies of 256 bytes in one encoder, out of bytes in a

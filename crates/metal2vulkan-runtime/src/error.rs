@@ -2018,25 +2018,6 @@ pub enum Gap {
         /// The `VkImageUsageFlags` bits the tiling lacks.
         missing: u32,
     },
-    /// [`BlitCommandEncoder::copy_from_buffer`](crate::BlitCommandEncoder::copy_from_buffer) or
-    /// [`BlitCommandEncoder::copy_from_texture_to_buffer`](crate::BlitCommandEncoder::copy_from_texture_to_buffer)
-    /// whose bytes no copy command in the floor addresses, though Metal takes them: an image's
-    /// offset in the `VkBuffer` shaders reach that is no multiple of a texel block's bytes (of 4
-    /// for a depth or stencil aspect: a 16-bit depth at an offset of 2), or a row stride of no
-    /// whole number of a compressed format's blocks.
-    ///
-    /// Basis: ours (Vulkan 1.3 places a copy's rows in a buffer by a count of texels from an
-    /// aligned offset).
-    BufferCopyAlignment {
-        /// The texture's pixel format.
-        pixel_format: PixelFormat,
-        /// The region's first byte in the buffer.
-        offset: u64,
-        /// The bytes from one row's start to the next's.
-        bytes_per_row: u64,
-        /// The bytes from one image's start to the next's.
-        bytes_per_image: u64,
-    },
     /// A render pipeline state of something the runtime does not build: what `kind` names.
     ///
     /// Basis: ours (what `RenderPipelineKind` lists).
@@ -4653,15 +4634,6 @@ impl fmt::Display for Gap {
                 f,
                 "a surface plane of {pixel_format:?} in place lacks image usage {missing:#x} on \
                  this device"
-            ),
-            Gap::BufferCopyAlignment {
-                pixel_format,
-                offset,
-                bytes_per_row,
-                bytes_per_image,
-            } => write!(
-                f,
-                "a copy of {pixel_format:?} at {offset} with rows {bytes_per_row} and images {bytes_per_image} bytes apart in a buffer is not built"
             ),
             Gap::SwizzledReadWrite { slot } => write!(
                 f,
