@@ -3047,7 +3047,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   whole number of texels apart, an offset that is not a whole number of texels, or texels past
   the buffer are refused (`Refusal::BufferTextureLayout`). A compressed, depth or stencil format,
   a texture buffer's too, is refused ahead of every other check, its class named
-  (`Refusal::BufferTextureFormat`), as Apple's page for the call takes a colour format alone.
+  (`Refusal::BufferTextureFormat`), as Apple's page for the call takes a colour format alone and
+  Metal's API validation ends the make of a compressed one ("Textures with compressed pixel formats
+  cannot be created from a buffer"): a block-compressed texture over a buffer, a Private one
+  included, is outside documented Metal and is no gap.
   Its image is the device's own linear
   image, bound at the texture's place in the bytes shaders reach (a Managed buffer's device copy,
   where it has one), made preinitialized so its move home keeps the bytes (in a dma-buf's import,
@@ -3650,6 +3653,16 @@ same colour with the larger mantissas.
 
 ### Known gaps of textures
 
+- Open and ranked last, as each takes work in every reader of the format and no program is known that
+  asks for one. Metal's answers are in the conformance cases `texture-forms-read` and
+  `texture-forms-copied`:
+  - a swizzle of a 4:2:2 texture (`Gap::ChromaPairsUse`), of an `RGB10A8_2P_XR10` one
+    (`Gap::TwoPlaneUse`) and of a two-plane YCbCr one (`Gap::YCbCrPlanes`);
+  - an `RGB10A8_2P_XR10` texture viewed as its sRGB twin (`Gap::TextureFormat`), and one over a
+    buffer that is no surface, in which Metal lays both planes (`Gap::TextureOverBuffer`);
+  - `get_bytes` of a two-plane YCbCr texture (`Gap::TextureBytes`), which Metal answers with its
+    converted texels, four bytes each;
+  - the levels of a `BGR10_XR_sRGB` texture (`Gap::MipmapFilter`).
 - Intel's driver for Windows copies part of a multisample stencil between two images
   (`vkCmdCopyImage`, on a UHD Graphics 630 at 101.2140: half its texels at 2 samples, a sixteenth at
   16), which a save and a restore of such a texture's contents pass through. So there
