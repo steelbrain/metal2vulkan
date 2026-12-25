@@ -4191,11 +4191,12 @@ same colour with the larger mantissas.
   us as words against 9007.0 us and 9215.2 us as their own views, 31.6% and 31.7% more (the median
   of 8 rounds of 500 runs each, the two forms' builds alternating, the own views' build against
   itself within 0.1%).
-- An upload into a 32-bit float depth (`Depth32Float`, or the depth of `Depth32Float_Stencil8`)
-  by `replace_region` or a blit's `copy_from_buffer` is the device's copy into
-  the depth aspect, on every device, under the static note `PrecisionNote::RestrictedDepthUpload`
-  (`Texture::FLOAT_DEPTH_UPLOAD_NOTE`). A value within `[0, 1]` is copied exactly, except a
-  denormal or `-0.0`, which a device may store as `+0.0`. A value outside `[0, 1]`, which Metal
+- An upload into a 32-bit float depth (`Depth32Float`, or the depth of `Depth32Float_Stencil8`) by
+  `replace_region` or a blit's `copy_from_buffer` is the device's copy into the depth aspect, and
+  into a multisample texture the runtime's own draw of the same `float`s as `FragDepth`, on every
+  device, under the static note `PrecisionNote::RestrictedDepthUpload`
+  (`Texture::FLOAT_DEPTH_UPLOAD_NOTE`). A value within `[0, 1]` is copied exactly, except a denormal
+  or `-0.0`, which a device may store as `+0.0`. A value outside `[0, 1]` or a NaN, which Metal
   keeps bit for bit, is the device's own, and so is every read, sample, comparison and copy of it:
   the runtime enables `VK_EXT_depth_range_unrestricted` on no device and reads no uploaded value.
   docs/API.md, section 9, has the measured answers.
@@ -5963,9 +5964,9 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   `copy_from_texture` does, each way: plain Metal copies the block of a level of 4 x 2 texels at
   4 x 4 from a buffer too, where Metal's validation layer stops it (`(destinationOrigin.y +
   sourceSize.height)(4) must be <= height(2)`), and the runtime does what plain Metal does.
-- A copy between a buffer and a multisample texture's colour, stencil or 16-bit depth, and one out
-  of its 32-bit float depth, which no Vulkan copy command takes (a buffer copy's image is
-  single-sample), is the runtime's own work, in Metal's layout: copy unit `i` of a row of the
+- A copy between a buffer and a multisample texture's colour, stencil, 16-bit depth or 32-bit float
+  depth, which no Vulkan copy command takes (a buffer copy's image is single-sample), is the
+  runtime's own work, in Metal's layout: copy unit `i` of a row of the
   region (a colour's texel, a stencil's byte, a 16-bit depth's two, a 32-bit float depth's four) is
   texel `i / n` of the row, sample `i % n`, for `n` samples, rows `bytesPerRow` apart; the samples
   outside the region keep theirs; and the copy back out returns the bytes bit for bit (but a
@@ -5980,7 +5981,9 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   Into the texture: one rendering of its attachment view over the region, loaded and stored, of
   the runtime's own draw, each sample shaded once, each fragment reading its unit at the buffer's
   device address and writing it, a 16-bit depth as `FragDepth` under the static note
-  `PrecisionNote::RoundedSampleDepthCopy` (`Texture::SAMPLE_DEPTH_COPY_NOTE`), a stencil as
+  `PrecisionNote::RoundedSampleDepthCopy` (`Texture::SAMPLE_DEPTH_COPY_NOTE`), a 32-bit float
+  depth as `FragDepth` too, under the note of every upload into one
+  (`Texture::FLOAT_DEPTH_UPLOAD_NOTE`; the known gaps of textures), a stencil as
   `FragStencilRefEXT`, and on a device without `VK_EXT_shader_stencil_export` by bits (the known
   gaps of render encoders). Out of it: one dispatch of the runtime's own kernel, an invocation a
   sample, which reads it through the texture's element of set 1's sampled-image array, its image
@@ -6183,12 +6186,9 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   in a program's own blits (A texture's contents, saved and restored): on a Radeon RX 7900 XTX (RADV, Mesa 26.3.2)
   an `R8Snorm` sample of `0x80` came in as `0x81`, both -1.
 - A blit's copy between a buffer and a multisample texture is refused (`Gap::TextureBytes`,
-  its cause each): of a colour held in two planes (`Multisample`); into a 32-bit float depth's depth
-  (`Depth32Float`, `Depth32Float_Stencil8`; `MultisampleFloatDepth`), as the draw that would write
-  it takes no value outside `[0, 1]` through `FragDepth`, and Metal's copy of `-0.0`, values
-  outside `[0, 1]`, NaNs and infinities into one is to be read on a Mac first; into a depth or
-  stencil texture made without `RenderTarget` usage (`MultisampleUnrendered`), whose image takes no
-  attachment usage for the draw to write through; and out of one made without `ShaderRead` usage
+  its cause each): of a colour held in two planes (`Multisample`); into a depth or stencil texture
+  made without `RenderTarget` usage (`MultisampleUnrendered`), whose image takes no attachment
+  usage for the draw to write through; and out of one made without `ShaderRead` usage
   (`MultisampleUnread`), which has no element of set 1's sampled-image array for the kernel to
   read through, or out of a colour of another format than the five above where the device has no
   fetch tail for one.

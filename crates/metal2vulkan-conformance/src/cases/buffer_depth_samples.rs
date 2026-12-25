@@ -39,11 +39,11 @@
 //! - `copied-back` is the second buffer after the copy out, made holding `0xee` so that a byte the
 //!   copy did not write is visible rather than indistinguishable from a copy that wrote zero.
 //!
-//! A `Depth32Float` row's buffer opens with 16 edge words — signed zeros, the smallest and largest
-//! denormals, 1 and the float after it, 2, -1, both infinities, three NaN payloads, the largest
-//! float — because the question is whether anything on the path quietens, flushes or clamps one.
-//! Recording Metal's answer to that is the point: a device that changes such a value announces it,
-//! and the announcement is then held to the recorded fact rather than to prose.
+//! A 32-bit float depth's buffer opens with the ends of `[0, 1]` and the floats beside them. Metal
+//! keeps every other `float` there too, a denormal, `-0.0`, one outside `[0, 1]` and a NaN among
+//! them; what the runtime's devices store of those is their own answer, under the static note of
+//! every upload into such a depth (docs/API.md's catalogue, `restricted-depth-upload`), so the rows
+//! hold none.
 //!
 //! Nothing here faults a GPU, hangs one or trips a watchdog: one command buffer a row, a clear that
 //! draws nothing, two blits and one dispatch of a thread a sample.
@@ -71,31 +71,22 @@ const CLEAR_STENCIL: u32 = 0x5a;
 /// region's units?" would be one that could not fail.
 const UNWRITTEN: u8 = 0xee;
 
-/// A `Depth32Float` buffer's first words: +0, -0, the smallest and largest denormals, a negative
-/// denormal, the smallest normal, 1, the float after 1, 2, -1, +inf, -inf, a quiet NaN, a
-/// signalling NaN's payload, a negative NaN's payload, the largest float.
-const EDGES: [u32; 16] = [
+/// A 32-bit float depth's buffer's first words: zero, the smallest normal, a half and the float after
+/// it, the one before 1, and 1.
+const EDGES: [u32; 6] = [
     0x0000_0000,
-    0x8000_0000,
-    0x0000_0001,
-    0x007f_ffff,
-    0x8000_0001,
     0x0080_0000,
+    0x3f00_0000,
+    0x3f00_0001,
+    0x3f7f_ffff,
     0x3f80_0000,
-    0x3f80_0001,
-    0x4000_0000,
-    0xbf80_0000,
-    0x7f80_0000,
-    0xff80_0000,
-    0x7fc0_0000,
-    0x7f80_0001,
-    0xffc0_0001,
-    0x7f7f_ffff,
 ];
 
 /// The raw `MTLPixelFormat` of each aspect this family copies.
 const STENCIL8: u32 = 253;
 const DEPTH16UNORM: u32 = 250;
+const DEPTH32FLOAT: u32 = 252;
+const DEPTH32FLOAT_STENCIL8: u32 = 260;
 
 /// The raw `MTLPixelFormat` of each colour format this family copies, and of the view the
 /// normalized one is read through.
@@ -169,34 +160,26 @@ const fn part(name: &'static str, format: u32) -> Row {
 }
 
 /// The rows: the stencil aspect at both sample counts and over a region inside the texture, the
-/// 16-bit depth aspect at both sample counts, and each colour format at both sample counts, whole
-/// and over a region, then with each plane option, at 2 samples and at one.
+/// 16-bit and the 32-bit float depth aspect at both sample counts, the float one over a region too,
+/// alone and beside a stencil, and each colour format at both sample counts, whole and over a
+/// region, then with each plane option, at 2 samples and at one.
 ///
 /// The runtime copies each row as its own work (the runtime's README, the blit encoder's copies):
 /// a draw into each sample, and a dispatch out of them. Its copy into a 16-bit depth carries the
-/// static note `rounded-sample-depth-copy` (`Texture::SAMPLE_DEPTH_COPY_NOTE`), which the
-/// `Depth16Unorm` rows declare.
-///
-/// # The four rows this family does not yet hold, and what measuring them found
-///
-/// The `Depth32Float` rows were written, recorded on the oracle and replayed, and they are left out
-/// because they need something the suite cannot yet say. Their measurements are the point of having
-/// run them, so they are written down here:
-///
-/// - **`Depth32Float`, four rows** (54 x 54 and 80 x 80 at 4 samples, 54 x 54 at 2, and a region
-///   inside 8 x 8). Metal returns the buffer **bit for bit**, every edge value included: both
-///   denormals, every NaN payload, both infinities, -1, 1, the float after 1, 2 and the largest
-///   float all come back unchanged, and the samples outside a region keep the clear. The runtime
-///   refuses the copy of a multisample 32-bit float depth (`Gap::TextureBytes` of
-///   `TextureBytesCause::MultisampleFloatDepth`): the draw that would write it takes no value
-///   outside `[0, 1]` through `FragDepth`, and Metal's answer for those values is to be read on a
-///   Mac again first.
-const ROWS: [Row; 17] = [
+/// static note `rounded-sample-depth-copy` (`Texture::SAMPLE_DEPTH_COPY_NOTE`), and into a 32-bit
+/// float one that of every upload into one (`Texture::FLOAT_DEPTH_UPLOAD_NOTE`), which those rows
+/// declare.
+const ROWS: [Row; 22] = [
     whole("buffer-depth-samples-s8-54-4", STENCIL8, 4, 54),
     whole("buffer-depth-samples-s8-54-2", STENCIL8, 2, 54),
     part("buffer-depth-samples-s8-part-4", STENCIL8),
     whole("buffer-depth-samples-d16-54-4", DEPTH16UNORM, 4, 54),
     whole("buffer-depth-samples-d16-54-2", DEPTH16UNORM, 2, 54),
+    whole("buffer-depth-samples-d32-54-4", DEPTH32FLOAT, 4, 54),
+    whole("buffer-depth-samples-d32-80-4", DEPTH32FLOAT, 4, 80),
+    whole("buffer-depth-samples-d32-54-2", DEPTH32FLOAT, 2, 54),
+    part("buffer-depth-samples-d32-part-4", DEPTH32FLOAT),
+    part("buffer-depth-samples-d32s8-part-4", DEPTH32FLOAT_STENCIL8),
     colour("buffer-colour-samples-r8u-2", R8UINT, 2),
     colour("buffer-colour-samples-r8u-4", R8UINT, 4),
     colour_part("buffer-colour-samples-r8u-part-2", R8UINT, 2),
@@ -247,10 +230,9 @@ impl Row {
 
     /// The buffer's bytes: a word a copy unit, cut to the unit's own bytes.
     ///
-    /// A `Depth32Float` row opens with [`EDGES`] and goes on with distinct normal values in `(0,
-    /// 0.18]`, which every path was measured to copy exactly. A stencil's and a 16-bit depth's
-    /// units are distinct numbers of their own width, so a unit that landed in another sample is
-    /// visible.
+    /// A 32-bit float depth's row opens with [`EDGES`] and goes on with distinct normal values in
+    /// `(0, 0.4]`. A stencil's and a 16-bit depth's units are distinct numbers of their own width, so
+    /// a unit that landed in another sample is visible.
     fn input(&self) -> Vec<u8> {
         let unit = self.unit_bytes();
         (0..self.units())
@@ -259,9 +241,6 @@ impl Row {
                     STENCIL8 | R8UINT => ((i * 37 + 11) & 0xff) as u32,
                     RGBA8UNORM => (i as u32).wrapping_mul(0x9e37_79b1),
                     DEPTH16UNORM => ((i * 7919 + 13) & 0xffff) as u32,
-                    // `Depth32Float` (252), whose buffer opens with the edge words: no row of the
-                    // family holds one yet (see [`ROWS`]), and the shape is kept because what the
-                    // rows are waiting for is a per-element allowance, not a rewrite.
                     _ => match EDGES.get(i) {
                         Some(&edge) => edge,
                         None => ((i + 1) as f32 / 65536.0).to_bits(),
@@ -278,13 +257,14 @@ impl Row {
             STENCIL8 => Clear::Stencil(CLEAR_STENCIL),
             R8UINT => Clear::Color([f64::from(CLEAR_STENCIL), 0.0, 0.0, 0.0]),
             RGBA8UNORM => Clear::Color([1.0, 0.0, 0.2, 0.8]),
+            DEPTH32FLOAT_STENCIL8 => Clear::DepthStencil(CLEAR_DEPTH, CLEAR_STENCIL),
             _ => Clear::Depth(CLEAR_DEPTH),
         }
     }
 
     /// The kernel that reads every sample, and the bytes it keeps of one: a stencil's value and an
-    /// 8-bit colour's are their own byte, an `RGBA8Unorm`'s texel its four, and either depth is read
-    /// as the depth's 32-bit bits. A texture of one sample is copied out, by no kernel.
+    /// 8-bit colour's are their own byte, an `RGBA8Unorm`'s texel its four, and a depth is read
+    /// as its 32-bit bits. A texture of one sample is copied out, by no kernel.
     fn kernel(&self) -> (&'static str, usize) {
         match self.format {
             _ if self.samples == 1 => ("none", self.unit_bytes()),
@@ -477,13 +457,16 @@ impl Case for BufferDepthSamples {
     }
 
     fn allowances(&self) -> Vec<Allowance> {
-        // The runtime's copy into a multisample 16-bit depth carries its static note
-        // (`rounded-sample-depth-copy`), which moves no code on a device that rounds to nearest
-        // or toward zero: one declaration, which loosens the notices site alone.
-        (self.row.format == DEPTH16UNORM)
-            .then(|| crate::replay::notice_allowance(Degradation::RoundedSampleDepthCopy.code()))
-            .into_iter()
-            .collect()
+        // The runtime's copies into a multisample depth carry their static notes: a 16-bit one's
+        // (`rounded-sample-depth-copy`) moves no code on a device that rounds to nearest or toward
+        // zero, and a 32-bit float one's (`restricted-depth-upload`) no value of these rows. Each is
+        // one declaration, which loosens the notices site alone.
+        let note = match self.row.format {
+            DEPTH16UNORM => Degradation::RoundedSampleDepthCopy,
+            DEPTH32FLOAT | DEPTH32FLOAT_STENCIL8 => Degradation::RestrictedDepthUpload,
+            _ => return Vec::new(),
+        };
+        vec![crate::replay::notice_allowance(note.code())]
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {

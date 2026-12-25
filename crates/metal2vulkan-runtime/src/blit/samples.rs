@@ -5,28 +5,30 @@
 //!
 //! Metal's layout, as measured (Apple's documentation says nothing of a multisample texture in
 //! either copy): copy unit `i` of a row of the region (a colour's texel, a stencil's byte, a 16-bit
-//! depth's two) is texel `i / n` of the row, sample `i % n`, for `n` samples, rows `bytesPerRow`
-//! apart; the samples outside the region keep what they held, and the copy back out returns the
-//! bytes bit for bit (depth and stencil: an Apple M3 Max under macOS 27.0.1, a Radeon Pro 5300M and
-//! an Intel UHD Graphics 630 under macOS 26.7.1; colour: `R8Uint` and `RGBA8Unorm` at 2 and 4
-//! samples on the Apple M3 Max, the conformance rows `buffer-colour-samples-*`; each plainly and
-//! under Metal's API validation layer). A plane option of a colour, which that layer refuses, plain
+//! depth's two, a 32-bit float depth's four) is texel `i / n` of the row, sample `i % n`, for `n`
+//! samples, rows `bytesPerRow` apart; the samples outside the region keep what they held, and the
+//! copy back out returns the bytes bit for bit (depth and stencil: an Apple M3 Max under macOS
+//! 27.0.1, a Radeon Pro 5300M and an Intel UHD Graphics 630 under macOS 26.7.1; colour: `R8Uint`
+//! and `RGBA8Unorm` at 2 and 4 samples on the Apple M3 Max, the conformance rows
+//! `buffer-colour-samples-*`; each plainly and under Metal's API validation layer). A plane option of a colour, which that layer refuses, plain
 //! Metal takes as none, and so do these copies.
 //!
 //! - Into the texture: one rendering of an attachment view of its slice over the region, loaded and
 //!   stored, of the runtime's own draw (`crate::own`), each sample shaded once: its fragment reads
 //!   its unit from the buffer at its device address and writes it, a colour's texel as unsigned
 //!   integers, a 16-bit depth as `FragDepth` (`SampleWrite::Depth16`, under
-//!   [`Texture::SAMPLE_DEPTH_COPY_NOTE`]), a stencil as `FragStencilRefEXT` where the device exports
-//!   stencil, and elsewhere bit by bit: one draw that clears the region's stencil, then one for each
-//!   of its 8 bits ([`Metrics::stencil_bit_draws`](crate::Metrics::stencil_bit_draws)), the form a
-//!   pipeline state's stencil output takes there.
+//!   [`Texture::SAMPLE_DEPTH_COPY_NOTE`]), a 32-bit float depth as the `float` of its bits
+//!   (`SampleWrite::Depth32`, under [`Texture::FLOAT_DEPTH_UPLOAD_NOTE`]), a stencil as
+//!   `FragStencilRefEXT` where the device exports stencil, and elsewhere bit by bit: one draw that
+//!   clears the region's stencil, then one for each of its 8 bits
+//!   ([`Metrics::stencil_bit_draws`](crate::Metrics::stencil_bit_draws)), the form a pipeline
+//!   state's stencil output takes there.
 //! - Into the buffer: one dispatch of the runtime's own kernel (`OwnKernel::SamplesToBytes`), one
 //!   invocation a sample, which reads it through an element of set 1's sampled-image array, its
 //!   image at home, and stores its unit at its device address. The element of a depth or stencil is
 //!   the texture's own, but of the stencil beside a depth: its index's second, which names a view of
 //!   the stencil from the first such copy ([`TextureObject::stencil_element`]). A 32-bit float
-//!   depth, whose copy in is not built, goes out as the bits of the `float` the device's fetch reads.
+//!   depth goes out as the bits of the `float` the device's fetch reads.
 //! - A colour's draw and kernel take the texture in the unsigned integer format of a texel's bytes
 //!   ([`units_format`]), so that no conversion touches a byte. Vulkan views an image so where it is
 //!   of that format or was made listing it, as one with `PixelFormatView` usage is, and draws into
@@ -107,15 +109,14 @@ enum Work {
 }
 
 /// The aspect a copy of `option` moves of a multisample texture of `side`, and the unit it moves
-/// a sample as, into the texture where `into_image`: a plane option's aspect, `None`'s the
-/// format's one aspect.
+/// a sample as: a plane option's aspect, `None`'s the format's one aspect.
 ///
 /// Err: [`Gap::TextureBytes`] for a plane option of a format without its aspect, `None` of a
 /// format of depth and stencil both, a colour texel of two planes or of a length no unsigned
-/// integer format has, a 24-bit depth, and into a 32-bit float depth.
+/// integer format has, and a 24-bit depth.
 fn aspect(
     side: &Side<'_>,
-    (option, into_image): (BlitOption, bool),
+    option: BlitOption,
 ) -> Result<(vk::ImageAspectFlags, SampleAspect), Error> {
     use vk::ImageAspectFlags as A;
     let pixel_format = side.descriptor.pixel_format;
@@ -150,10 +151,9 @@ fn aspect(
         }
         (A::STENCIL, _) => Ok((aspect, SampleAspect::Stencil)),
         (_, vk::Format::D16_UNORM) => Ok((aspect, SampleAspect::Depth16)),
-        (_, vk::Format::D32_SFLOAT | vk::Format::D32_SFLOAT_S8_UINT) => match into_image {
-            true => Err(refused(TextureBytesCause::MultisampleFloatDepth)),
-            false => Ok((aspect, SampleAspect::Depth32)),
-        },
+        (_, vk::Format::D32_SFLOAT | vk::Format::D32_SFLOAT_S8_UINT) => {
+            Ok((aspect, SampleAspect::Depth32))
+        }
         _ => Err(refused(TextureBytesCause::PackedDepth)),
     }
 }
@@ -196,7 +196,7 @@ fn check(
             cause,
         })
     };
-    let (vk_aspect, aspect) = aspect(&side, (option, into_image))?;
+    let (vk_aspect, aspect) = aspect(&side, option)?;
     // The texture's own element reads its depth where its format has one, else its stencil.
     let metal = formats::aspects(pixel_format).map(A::from);
     let beside = vk_aspect == A::STENCIL && metal.is_some_and(|metal| metal.contains(A::DEPTH));

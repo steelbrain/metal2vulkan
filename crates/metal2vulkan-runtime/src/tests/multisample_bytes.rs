@@ -36,11 +36,19 @@
 //! conversion is the device's own, so a sample the copy leaves may hold either, each read exactly;
 //! Metal's own code for this clear is not recorded.
 //!
-//! The stencil beside a depth, and a 32-bit float depth's way out (which a copy into one has not):
+//! A 32-bit float depth (`Texture::FLOAT_DEPTH_UPLOAD_NOTE`), whose every value within `[0, 1]`
+//! but a denormal goes in and comes back out bit for bit:
+//!
+//! - [`every_device_copies_the_bits_of_a_32_bit_float_depth_into_and_out_of_every_sample`]
+//!   copies an 8 x 8 texture whole at 4 and at 2 samples, and a 4 x 3 region at (2, 1) of one at
+//!   4, each buffer opening with the ends of `[0, 1]`.
+//!
+//! The stencil beside a depth:
 //!
 //! - [`every_device_copies_the_stencil_beside_a_depth_into_and_out_of_every_sample`]
 //!   copies a whole `Depth32Float_Stencil8` texture of 1001 x 702 and 4 samples: the stencil
-//!   copied in comes out again, and the depth beside it is the clear's.
+//!   copied in comes out again, and the depth beside it is the clear's; then the depth copied in
+//!   comes out again, and the stencil beside it is the one before.
 //! - [`every_device_copies_each_slice_s_depth_and_stencil_out_of_its_own_samples`]
 //!   takes two slices of an array, whose every sample holds a depth and a stencil of its own
 //!   (`Texture::import_contents`), and a view of both at an index of its own: each aspect of each
@@ -91,6 +99,24 @@ struct Row {
     size: [u32; 2],
     copied: bool,
 }
+
+/// The first units of a 32-bit float depth's buffer: zero, the smallest normal, a half and the float
+/// after it, the one before 1, and 1.
+const EDGES: [u32; 6] = [
+    0x0000_0000,
+    0x0080_0000,
+    0x3f00_0000,
+    0x3f00_0001,
+    0x3f7f_ffff,
+    0x3f80_0000,
+];
+
+/// The `Depth32Float` rows, each opening with [`EDGES`].
+const DEPTH32: [Row; 3] = [
+    whole(PixelFormat::Depth32Float, 4, SIDE),
+    whole(PixelFormat::Depth32Float, 2, SIDE),
+    part(PixelFormat::Depth32Float),
+];
 
 const ROWS: [Row; 6] = [
     whole(PixelFormat::Stencil8, 4, SIDE),
@@ -147,10 +173,10 @@ impl Row {
 
     /// A copy unit's bytes.
     fn unit(&self) -> usize {
-        if self.stencil() {
-            1
-        } else {
-            2
+        match self.format {
+            PixelFormat::Stencil8 => 1,
+            PixelFormat::Depth16Unorm => 2,
+            _ => 4,
         }
     }
 
@@ -161,9 +187,10 @@ impl Row {
 
     /// Unit `i`'s value: distinct numbers of the unit's width, as the conformance rows use.
     fn value(&self, i: usize) -> u32 {
-        match self.stencil() {
-            true => ((i * 37 + 11) & 0xff) as u32,
-            false => ((i * 7919 + 13) & 0xffff) as u32,
+        match self.format {
+            PixelFormat::Stencil8 => ((i * 37 + 11) & 0xff) as u32,
+            PixelFormat::Depth16Unorm => ((i * 7919 + 13) & 0xffff) as u32,
+            _ => depth32(i),
         }
     }
 
@@ -193,6 +220,11 @@ impl Row {
             false => format!("{format:?} at {samples} samples, cleared, no copy, {side} x {side}"),
         }
     }
+}
+
+/// Unit `i` of a 32-bit float depth's buffer: [`EDGES`], then distinct values in `(0, 1]`.
+fn depth32(i: usize) -> u32 {
+    (EDGES.get(i).copied()).unwrap_or_else(|| ((i + 1) as f32 / 4194304.0).to_bits())
 }
 
 /// What a row's kernel read of every sample of the texture: the samples that are not Metal's,
@@ -248,12 +280,15 @@ fn library() -> Library {
     Library::from_air(&llvm_assemble(&engine_dir().join("rt6_samples.ll"))).expect("the library")
 }
 
-/// Whether the word a kernel read of a sample is the unit `value`: a stencil's value, or a 16-bit
-/// depth's code as the float the depth reads as.
-fn holds(stencil: bool, word: u32, value: u32) -> bool {
-    match stencil {
-        true => word & 0xff == value,
-        false => (f64::from(f32::from_bits(word)) - f64::from(value) / 65535.0).abs() <= 1e-7,
+/// Whether the word a kernel read of a sample of `format` is the unit `value`: a stencil's value,
+/// a 16-bit depth's code as the float the depth reads as, or a 32-bit float depth's bits.
+fn holds(format: PixelFormat, word: u32, value: u32) -> bool {
+    match format {
+        PixelFormat::Stencil8 => word & 0xff == value,
+        PixelFormat::Depth16Unorm => {
+            (f64::from(f32::from_bits(word)) - f64::from(value) / 65535.0).abs() <= 1e-7
+        }
+        _ => word == value,
     }
 }
 
@@ -400,9 +435,10 @@ fn copy_row(name: &str, device: &Device, library: &Library, row: &Row, index: u3
         .collect();
     // The codes the clear may leave: a stencil's value, a 16-bit depth's either code nearest
     // `0.25 * 65535` (the module docs).
-    let clears = match row.stencil() {
-        true => [u32::from(CLEAR_STENCIL); 2],
-        false => [
+    let clears = match row.format {
+        PixelFormat::Stencil8 => [u32::from(CLEAR_STENCIL); 2],
+        PixelFormat::Depth32Float => [(CLEAR_DEPTH as f32).to_bits(); 2],
+        _ => [
             (CLEAR_DEPTH * 65535.0).floor() as u32,
             (CLEAR_DEPTH * 65535.0).ceil() as u32,
         ],
@@ -417,12 +453,10 @@ fn copy_row(name: &str, device: &Device, library: &Library, row: &Row, index: u3
                 let (held, want) = match rx < row.size[0] && ry < row.size[1] {
                     true => {
                         let want = row.value(((ry * row.size[0] + rx) * n + s) as usize);
-                        (holds(row.stencil(), word, want), want)
+                        (holds(row.format, word, want), want)
                     }
                     false => {
-                        let held = clears
-                            .iter()
-                            .any(|&clear| holds(row.stencil(), word, clear));
+                        let held = clears.iter().any(|&clear| holds(row.format, word, clear));
                         (held, clears[1])
                     }
                 };
@@ -476,6 +510,13 @@ fn every_device_copies_bytes_into_and_out_of_each_sample_of_a_depth_or_stencil_t
 fn every_device_reads_the_clear_of_a_multisample_16_bit_depth_alone_and_outside_a_region_copied_in()
 {
     each_device_runs(&DEPTH16_PART);
+}
+
+/// A copy into every sample of a `Depth32Float` texture and back out keeps each `float` within
+/// `[0, 1]`, both ends among them, bit for bit.
+#[test]
+fn every_device_copies_the_bits_of_a_32_bit_float_depth_into_and_out_of_every_sample() {
+    each_device_runs(&DEPTH32);
 }
 
 /// Two render encoders draw the examples' top half in green through one state, each into a target
@@ -605,8 +646,12 @@ fn every_device_copies_the_stencil_beside_a_depth_into_and_out_of_every_sample()
             (device.new_texture(&d, Some(4096))).unwrap_or_else(|error| panic!("{name}: {error}"));
         let units = (width * height * 4) as usize;
         let input: Vec<u8> = (0..units).map(|i| (i * 37 + i / 256 + 11) as u8).collect();
-        let mut buffers = Buffers::sized(&device, (6 * units as u64 + 768).next_multiple_of(65536));
+        let depth_input: Vec<u8> = (0..units).flat_map(|i| depth32(i).to_le_bytes()).collect();
+        let bytes = 15 * units as u64 + 6 * 256;
+        let mut buffers = Buffers::sized(&device, bytes.next_multiple_of(65536));
         let source = buffers.of(&device, &input);
+        let depth_source = buffers.of(&device, &depth_input);
+        let again = [units, 4 * units].map(|bytes| buffers.of(&device, &vec![UNWRITTEN; bytes]));
         let stencils = buffers.of(&device, &vec![UNWRITTEN; units]);
         let depths = buffers.of(&device, &vec![UNWRITTEN; 4 * units]);
 
@@ -644,10 +689,22 @@ fn every_device_copies_the_stencil_beside_a_depth_into_and_out_of_every_sample()
             ))
             .unwrap_or_else(|error| panic!("{name}: {option:?} out: {error}"));
         }
+        // The depth beside the stencil, then both out again.
+        let (option, unit) = DEPTH;
+        let layout = rows(width, height, unit, 0);
+        (blit.copy_from_buffer_with_options(&depth_source, layout, size, &texture, at, option))
+            .unwrap_or_else(|error| panic!("{name}: the depth in: {error}"));
+        for (into, (option, unit)) in again.iter().zip([STENCIL, DEPTH]) {
+            let layout = rows(width, height, unit, 0);
+            (blit.copy_from_texture_to_buffer_with_options(
+                &texture, at, size, into, layout, option,
+            ))
+            .unwrap_or_else(|error| panic!("{name}: {option:?} out again: {error}"));
+        }
         blit.end_encoding();
         ran(name, &command_buffer);
         let copies = device.counters().metrics().sample_copies - before.sample_copies;
-        assert_eq!(copies, 3, "{name}: the copies' count");
+        assert_eq!(copies, 6, "{name}: the copies' count");
         let differ = |what: &str, got: &[u8], want: &[u8]| {
             let wrong = got.iter().zip(want).filter(|(got, want)| got != want);
             assert_eq!(wrong.count(), 0, "{name}: the {what}'s bytes that differ");
@@ -655,6 +712,12 @@ fn every_device_copies_the_stencil_beside_a_depth_into_and_out_of_every_sample()
         differ("stencil", &bytes_of(&stencils), &input);
         let clear = (CLEAR_DEPTH as f32).to_le_bytes().repeat(units);
         differ("depth", &bytes_of(&depths), &clear);
+        differ(
+            "stencil beside the depth copied in",
+            &bytes_of(&again[0]),
+            &input,
+        );
+        differ("depth copied in", &bytes_of(&again[1]), &depth_input);
     });
 }
 

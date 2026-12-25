@@ -2270,11 +2270,6 @@ pub enum TextureBytesCause {
     /// image are single-sample; or by a blit copy of a colour format held in two planes, as the
     /// runtime's own copies move a texel of one plain block of 1, 2, 4, 8 or 16 bytes.
     Multisample,
-    /// A blit copy into the depth of a multisample texture of a 32-bit float depth
-    /// (`Depth32Float`, `Depth32Float_Stencil8`): the runtime's own draw writes a depth through
-    /// `FragDepth`, which takes no value outside `[0, 1]` and may not keep a `-0.0`, a NaN or a
-    /// denormal, which Metal's copy into such a texture has not been read to keep or not.
-    MultisampleFloatDepth,
     /// A blit copy into the depth or stencil of a multisample texture whose image takes no
     /// attachment usage, one made without `RenderTarget` usage: the runtime's own draw writes the
     /// samples through that attachment.

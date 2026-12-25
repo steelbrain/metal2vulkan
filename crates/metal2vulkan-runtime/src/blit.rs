@@ -845,11 +845,11 @@ impl BlitCommandEncoder {
     /// [`copy_from_buffer`](Self::copy_from_buffer), into the aspect `option` names, one
     /// `vkCmdCopyBufferToImage` region of that aspect alone. Metal takes a plane option of a
     /// format of depth and stencil both, and of a format of the option's aspect alone. Into a
-    /// 32-bit float depth it carries [`Texture::FLOAT_DEPTH_UPLOAD_NOTE`].
+    /// 32-bit float depth, a multisample one too, it carries [`Texture::FLOAT_DEPTH_UPLOAD_NOTE`].
     ///
-    /// Into a multisample texture's colour, stencil or 16-bit depth, which no copy command takes,
+    /// Into a multisample texture's colour, stencil or depth, which no copy command takes,
     /// it is the runtime's own draw into each sample of the region: unit `i` of a row (a colour's
-    /// texel, a stencil's byte, a depth's two) is sample `i % n` of texel `i / n`, for `n`
+    /// texel, a stencil's byte, a depth's two or four) is sample `i % n` of texel `i / n`, for `n`
     /// samples, rows `bytesPerRow` apart, the layout Metal's copy was measured to take (Apple's
     /// documentation says nothing of it); samples outside the region keep theirs. A colour is moved
     /// as its bytes, through a texture of the runtime's own where the image has no view as unsigned
@@ -862,9 +862,8 @@ impl BlitCommandEncoder {
     ///
     /// Err: as [`copy_from_buffer`](Self::copy_from_buffer)'s; [`Gap::TextureBytes`] for a plane
     /// option of a depth or stencil format without its aspect, for `None` of a format of depth and stencil both,
-    /// and of a multisample texture for a colour held in two planes, a depth but a 16-bit unsigned
-    /// normalized one, and a depth or stencil made without `RenderTarget` usage (its
-    /// [`TextureBytesCause`]); for a colour's texture between, what
+    /// and of a multisample texture for a colour held in two planes, a 24-bit depth, and a depth or
+    /// stencil made without `RenderTarget` usage (its [`TextureBytesCause`]); for a colour's texture between, what
     /// [`Device::new_texture_for_views`](crate::Device::new_texture_for_views) refuses of it;
     /// [`Error::Translation`] or [`Error::Vulkan`] where the runtime's own draw cannot be made.
     pub fn copy_from_buffer_with_options(

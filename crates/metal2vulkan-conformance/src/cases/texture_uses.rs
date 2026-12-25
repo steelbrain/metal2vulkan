@@ -394,9 +394,7 @@ fn in_turn_bytes() -> [Vec<u8>; 2] {
     [bytes, part]
 }
 
-/// The formats of [`Row::WideSamples`]' textures, by name: each with the bytes of a sample. The copy
-/// into a 32-bit float depth is one the runtime refuses (its README, Known gaps of blits), so the
-/// depth is 16-bit.
+/// The formats of [`Row::WideSamples`]' textures, by name: each with the bytes of a sample.
 const WIDE: [(&str, PixelFormat, u32); 2] = [
     ("stencil", PixelFormat::Stencil8, 1),
     ("depth", PixelFormat::Depth16Unorm, 2),

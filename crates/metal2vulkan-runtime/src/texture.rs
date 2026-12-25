@@ -9343,9 +9343,9 @@ impl Texture {
     /// alone (`VUID-vkCmdCopyBufferToImage-pRegions-07931`), where Metal keeps every `float`. The
     /// runtime enables no `VK_EXT_depth_range_unrestricted` and reads no uploaded value, so on
     /// every device a texel uploaded outside `[0, 1]` is the device's, and a denormal or `-0.0`
-    /// may be stored as `+0.0` (docs/API.md's catalogue names what the devices measured keep). An
-    /// import into a multisample texture writes a fragment's depth in the copy's place, with the
-    /// same bounds.
+    /// may be stored as `+0.0` (docs/API.md's catalogue names what the devices measured keep). A
+    /// copy or an import into a multisample texture writes a fragment's depth in the copy's place,
+    /// with the same bounds.
     pub const FLOAT_DEPTH_UPLOAD_NOTE: PrecisionNote = PrecisionNote::RestrictedDepthUpload;
 
     /// No Metal counterpart: the static note of a blit's copy from a buffer into the 16-bit

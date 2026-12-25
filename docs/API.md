@@ -2612,8 +2612,8 @@ category, and says what makes an operation carry the note and what may differ. E
   the depth of `Depth32Float_Stencil8`), the device's copy into the depth aspect
   (`vkCmdCopyBufferToImage`), on every device. On `metal2vulkan-runtime` it is the static note
   `Texture::FLOAT_DEPTH_UPLOAD_NOTE` of `replace_region`, a blit's `copy_from_buffer` and
-  `Texture::import_contents` into one, decided by the format, never by the bytes; an import's
-  samples, where the texture has more than one, go in as a fragment's depth
+  `Texture::import_contents` into one, decided by the format, never by the bytes; the
+  samples of a texture that has more than one go in as a fragment's depth
   (`SampleWrite::Depth32`) under a viewport depth range of `[0, 1]`, past which Vulkan leaves
   what is stored undefined. Metal keeps every
   `float` there bit for bit, and its comparisons compare it unclamped (measured on an Apple M3 Max
@@ -2627,9 +2627,11 @@ category, and says what makes an operation carry the note and what may differ. E
   Metal does; RADV (Mesa 26.2.6, the Radeon 780M) and ANV (Mesa 26.2.6, the Iris Xe) store a value
   below 0, `-inf` and a NaN of either sign as `+0.0`, one above 1 and `+inf` as 1.0, and a
   denormal and `-0.0` as `+0.0`, and compare what they stored; the validation layer reports none
-  of these copies. Cost: a depth uploaded outside `[0, 1]` is the device's, and so is every read,
-  sample, comparison and copy of it; one within it is copied exactly, except a denormal or
-  `-0.0`, which a device may store as `+0.0` (`metal2vulkan-degrade-depth-denormals`).
+  of these copies. RADV (Mesa 26.3.2, a Radeon RX 7900 XTX) clamps a colour copied into a
+  multisample depth by `vkCmdCopyImage` under `maintenance8` alike, so that copy would keep nothing
+  the fragment's depth loses. Cost: a depth uploaded outside `[0, 1]`, or a NaN, is the device's, and
+  so is every read, sample, comparison and copy of it; one within it is copied exactly, except a
+  denormal or `-0.0`, which a device may store as `+0.0` (`metal2vulkan-degrade-depth-denormals`).
 - `metal2vulkan-degrade-stencil-output-overlap` (precision).
   `PrecisionNote::StencilOutputOverlap`: A fragment function that writes `[[stencil]]`, on a
   device without `VK_EXT_shader_stencil_export`, recorded on its fragment stage on every such
