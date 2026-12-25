@@ -59,7 +59,7 @@ feature	RayTracing	owed
 feature	Tensors	case fixture-tensor-operations
 feature	RasterizationRateMap	consumer	A pass descriptor of the runtime has no rate map: only the translator's own inputs name one
 feature	GpuEncodedIndirectCommands	case kernel-commands-beside-their-states
-feature	IdentityDomains	case fixture-xr-bicubic
+feature	IdentityDomains	owed
 feature	SubgroupOperations	case discard-quad-sum-placement
 feature	DirectCall	none
 feature	Lowering	case fixture-parked-heap-handles

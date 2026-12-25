@@ -192,11 +192,6 @@ pub struct SlotPlan {
     /// the slot's class indexes, through any slot or group of any of its classes (`array_of`),
     /// so accesses to that array must be volatile. Set by [`finish`].
     pub volatile: bool,
-    /// An access of the slot places a texel offset by Metal's rule on an axis that may repeat or
-    /// mirror (`sampler::position::offset_dropped`), which reads a view's parent's base-level size:
-    /// state of the bound texture beyond its resource ID, which the identity domains refuse
-    /// ([`identity_lowered`](Self::identity_lowered)).
-    pub offset_base: bool,
     /// The declaration, set by [`finish`] for a slot that is read, written, or queried, or
     /// whose faces are fetched.
     pub decl: Option<ImageDecl>,
@@ -250,7 +245,6 @@ impl SlotPlan {
             merged: Uses::default(),
             oob_alpha: false,
             volatile: false,
-            offset_base: false,
             decl: None,
             chroma: false,
             two_plane: false,
@@ -1483,9 +1477,8 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
 
 /// Whether slot `s` (at `index`), its uses and declaration whole, is rows-capable
 /// (`TextureSlot::rows`): a plain 2D slot that is read, written or queried, never sampled,
-/// gathered, compared, updated by an atomic, read through a sampler, offset by a sampler's rule,
-/// merged with an argument buffer's texture,
-/// or accessed at a level other than the constant 0 through level views, whose texels keep their
+/// gathered, compared, updated by an atomic, read through a sampler, merged with an argument
+/// buffer's texture, or accessed at a level other than the constant 0 through level views, whose texels keep their
 /// own form (its declaration's class `Identity`, with no extended range, RGBX channel, level
 /// views, 4:2:2 decode, two planes or in-place read), of a `float`, `int` or `uint` texel class
 /// where it has one; and a storage slot the device reads and writes without a format as it does
@@ -1504,8 +1497,7 @@ fn rows_capable(cx: &SelectCx<'_>, index: u32, s: &SlotPlan) -> bool {
         || u.dynamic_level
         || u.faces
         || u.through
-        || u.slice
-        || s.offset_base;
+        || u.slice;
     let own_form = s.decl.is_some_and(|d| {
         d.class == StorageImageClass::Identity
             && d.extended.is_none()
@@ -1525,14 +1517,10 @@ impl SlotPlan {
     /// Whether the identity domains lower the slot: its declaration has an identity array class
     /// ([`identity_class`]), or it has none (a slot that is only tested for presence), and it reads
     /// no state of the bound texture but its resource ID's (its presence, its format's missing
-    /// alpha and its border texels). A conversion by the bound format and an offset base each read
-    /// a constant or a binding the slot does not have there yet.
+    /// alpha and its border texels). A conversion by the bound format reads a constant or a binding
+    /// the slot does not have there yet.
     pub(crate) fn identity_lowered(&self) -> bool {
-        !self.offset_base
-            && self
-                .decl
-                .as_ref()
-                .is_none_or(|d| identity_class(d).is_some())
+        (self.decl.as_ref()).is_none_or(|d| identity_class(d).is_some())
     }
 
     /// The sampler use whose set-1 array's element 0 the slot's reads sample through, where the

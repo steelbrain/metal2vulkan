@@ -448,10 +448,9 @@ pub enum PrecisionNote {
     /// Metal's placement of it is not known. The module keeps the operation ahead of the discard
     /// and counts a quad the discard drops whole, which Metal's may leave out.
     QuadsCountedBeforeDiscard,
-    /// A texel offset on a repeating or mirrored axis, in a bicubic filter of an argument buffer's
-    /// texture. Metal drops it by the base-level size of the texture a view was made from, and the
-    /// module reads the bound view's, so on some views it keeps an offset Metal drops and reads the
-    /// footprint one offset away.
+    /// A texel offset on a repeating or mirrored axis, in a bicubic filter. Metal drops it by the
+    /// base-level size of the texture a view was made from, and the module reads the bound view's, so
+    /// on some views it keeps an offset Metal drops and reads the footprint one offset away.
     ViewBaseTexelOffset,
     /// A color the device converts to a format's codes or small floats: a fragment function's
     /// output or blend, a storage texture's write, and the runtime's clears, fills and stores of

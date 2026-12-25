@@ -621,16 +621,16 @@ fn unsupported_sampling_forms_are_typed_refusals() {
         refusal("read_sampler", &read),
         Some(not_impl(Feature::Lowering(LowerFamily::Sampler)))
     );
-    // A bicubic constexpr sampler that mirror-repeats: filter code 2 in both filter fields, address
-    // code 3 on every axis, with a constant offset on the mirrored `s` axis, where Metal's
-    // footprint is not measured (`lower::sampler::bicubic`).
+    // A bicubic constexpr sampler that mirror-repeats pixel coordinates: filter code 2 in both
+    // filter fields, address code 3 on every axis and the coordinates' bit, which Metal's front end
+    // takes no such sampler with (`lower::sampler::bicubic`).
     let bicubic = sample_kernel(
         "@smp",
         "<i32 1, i32 0>",
         true,
         "0.0",
         "",
-        "@smp = internal addrspace(2) constant [2 x i64] [i64 5339, i64 0], align 8",
+        "@smp = internal addrspace(2) constant [2 x i64] [i64 38107, i64 0], align 8",
         "!air.sampler_states = !{!6}\n!6 = !{!\"air.sampler_state\", ptr addrspace(2) @smp}",
     );
     assert_eq!(

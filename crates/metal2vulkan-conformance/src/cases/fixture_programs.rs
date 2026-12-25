@@ -97,6 +97,7 @@ const NOTICES: &[(Degradation, &[&str])] = &[
         Degradation::ThreadPointerBits,
         &["fixture-forms-threadgroup-pointers"],
     ),
+    (Degradation::ViewBaseTexelOffset, &["fixture-xr-bicubic"]),
 ];
 
 /// The types a list of values has, with the bytes of one.

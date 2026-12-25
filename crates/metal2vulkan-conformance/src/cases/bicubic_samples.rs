@@ -32,6 +32,11 @@ use metal2vulkan::metal::{PixelFormat, PrimitiveType, TextureType};
 pub fn all() -> Vec<Box<dyn Case>> {
     // The runtime computes the filter in the shader and announces that its arithmetic is its own.
     const NOTICE: &[Degradation] = &[Degradation::BicubicFilterArithmetic];
+    // A view of a buffer or a texture may keep the offset Metal drops at its base level.
+    const ASKED: &[Degradation] = &[
+        Degradation::BicubicFilterArithmetic,
+        Degradation::ViewBaseTexelOffset,
+    ];
     const DRAWN: &[Degradation] = &[
         Degradation::BicubicFilterArithmetic,
         Degradation::DeviceInterpolation,
@@ -39,7 +44,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     vec![
         Box::new(Scene::new("bicubic-samples-by-form", by_form).announcing(NOTICE)),
         Box::new(Scene::new("bicubic-samples-in-a-draw", in_a_draw).announcing(DRAWN)),
-        Box::new(Scene::new("bicubic-samples-mirrored-and-held", asked)),
+        Box::new(Scene::new("bicubic-samples-mirrored-and-held", asked).announcing(ASKED)),
     ]
 }
 

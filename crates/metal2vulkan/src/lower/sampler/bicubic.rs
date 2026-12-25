@@ -44,9 +44,15 @@
 //!   no texel 1: a power-of-two extent clamps as `clamp_to_edge` would, and any other wraps the
 //!   footprint's first tap into `[0, 2n)` and clamps the rest at the far edge. The translation
 //!   follows the primary.
-//! - A 1D texture, pixel coordinates (which Metal's front end admits only with clamping modes), a
-//!   constant offset on a mirrored axis, and a gather through a mirrored bicubic sampler are not
-//!   measured, and are refused (below).
+//! - A constant offset on a mirrored axis moves the linear filter's taps, reflected about the
+//!   mirrored position as without one, and nothing of the bicubic filter, whose axis reads texel 1
+//!   all the same; a 1D texture's sample is the linear filter's with mirrored taps in every format;
+//!   and a gather through a mirrored bicubic sampler is the linear sampler's (macOS 27.0.1,
+//!   `RGBA16Float` and `RGBA32Float`: every point of the conformance case
+//!   `bicubic-samples-mirrored-and-held` is this rule's). A 1D sample's own offset on a mirrored
+//!   axis is taken by the same rule, which no reading covers.
+//! - Pixel coordinates, which Metal's front end admits only with clamping modes, are refused
+//!   (below).
 //!
 //! **The arithmetic after the fetches** is the device's, in module routines every sample calls
 //! ([`routines`]): the Catmull-Rom weights computed in `f32` from the fraction, the sixteen taps
@@ -70,10 +76,10 @@
 //!
 //! **Refused** (`NotImplemented(SamplerBicubicFilter)`): `min_lod_clamp` (Apple's device compiler
 //! fails to build a pipeline that samples a bicubic sampler with it, so Metal gives no reference);
-//! `mirrored_repeat` on a 1D texture, with pixel coordinates, beside a constant offset on the
-//! mirrored axis, or in a gather (not measured); a dynamic texel offset, a depth comparison, an LOD query, a 3D or
-//! cube texture, a depth or integer texture, a heap texture (no slot specializes its format for a
-//! sample, and no reading covers a gather through a bicubic sampler on one), anisotropy above 1, and one sampler clamping to zero on one axis and to a
+//! `mirrored_repeat` with pixel coordinates (Metal's front end takes none); a dynamic texel offset, a depth comparison, an LOD query, a 3D or
+//! cube texture, a depth or integer texture, a heap texture (a sample's treatment is its slot's push
+//! field, computed from the bound format, and no reading covers a gather through a bicubic sampler
+//! on one), anisotropy above 1, and one sampler clamping to zero on one axis and to a
 //! non-transparent-black border on another: none is measured. A gather through a bicubic sampler
 //! on a texture slot is an ordinary gather (measured), through the immutable sampler
 //! [`constexpr_desc`] makes.
@@ -189,14 +195,12 @@ pub(super) fn filters(s: &SamplerState) -> bool {
 }
 
 /// The checks every operation through bicubic sampler `s` passes, on a texture of dimension
-/// `dim` (`depth`, `integer`: its kind; `heap`: an argument-buffer texture), the operation a
-/// filtered sample where `sample` (not a gather or an LOD query): what the module docs refuse of
-/// the sampler, the texture, and the operation.
+/// `dim` (`depth`, `integer`: its kind; `heap`: an argument-buffer texture): what the module docs
+/// refuse of the sampler and the texture.
 pub(super) fn check(
     s: &SamplerState,
     dim: ImageDim,
     (depth, integer, heap): (bool, bool, bool),
-    sample: bool,
 ) -> Result<(), Error> {
     let axes = match dim {
         ImageDim::D1 => 1,
@@ -212,25 +216,9 @@ pub(super) fn check(
         return Err(refuse());
     }
     let modes = plane_modes(s, axes);
-    // A mirrored axis is measured for a 2D texture's sample at normalized coordinates (module
-    // docs).
+    // A mirrored axis is measured at normalized coordinates alone (module docs).
     let pixel = s.coordinates == crate::air::abi::Coordinates::Pixel;
-    if modes.contains(&AddressMode::MirroredRepeat) && (axes == 1 || pixel || !sample) {
-        return Err(refuse());
-    }
-    Ok(())
-}
-
-/// The check a bicubic sample with constant texel offset `offset` passes beyond [`check`]'s:
-/// no offset on a mirrored axis, whose footprint with an offset Metal was not measured on.
-pub(super) fn check_offset(s: &SamplerState, offset: Option<&[i32]>) -> Result<(), Error> {
-    let modes = [s.address_s, s.address_t];
-    let shifted = offset
-        .unwrap_or(&[])
-        .iter()
-        .zip(modes)
-        .any(|(o, m)| *o != 0 && m == AddressMode::MirroredRepeat);
-    if shifted {
+    if pixel && modes.contains(&AddressMode::MirroredRepeat) {
         return Err(refuse());
     }
     Ok(())
@@ -260,7 +248,6 @@ pub(super) fn plan(
             AddressMode::MirroredRepeat => Ok(TapAddress::Mirror),
         })
         .collect::<Result<Vec<_>, Error>>()?;
-    check_offset(s, offset.as_deref())?;
     Ok(Bicubic {
         texture,
         address,
@@ -1371,14 +1358,14 @@ mod tests {
         // Bicubic min and mag, no mip filter, normalized, clamp to zero on every axis.
         let zero = SamplerState::from_words([0x007b_ff00_0008_1400, 0]).expect("decodes");
         assert_eq!(zero.address_s, AddressMode::ClampToZero);
-        assert!(check(&zero, ImageDim::D2, (false, false, false), true).is_ok());
+        assert!(check(&zero, ImageDim::D2, (false, false, false)).is_ok());
         for border in [BorderColor::OpaqueBlack, BorderColor::OpaqueWhite] {
             let colored = SamplerState {
                 address_t: AddressMode::ClampToBorder,
                 border_color: border,
                 ..zero
             };
-            assert!(check(&colored, ImageDim::D2, (false, false, false), true).is_ok());
+            assert!(check(&colored, ImageDim::D2, (false, false, false)).is_ok());
             let planned = plan(&colored, 0, ImageDim::D2, None).expect("planned");
             assert_eq!(planned.border, border);
             assert_eq!(planned.address, vec![TapAddress::Border; 2]);

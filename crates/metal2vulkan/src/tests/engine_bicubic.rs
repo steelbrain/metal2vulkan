@@ -762,6 +762,8 @@ fn bicubic_samples_match_the_reference_filter() {
 ///   fraction 0 whatever the coordinate (with both axes mirrored, texel `(1, 1)`), while the other
 ///   axis filters as it is addressed; a 32-bit float format's mirrored sample is the linear
 ///   filter's, its taps reflected about the mirrored position.
+/// - A constant offset on a mirrored axis moves the linear filter's taps alone: the axis that reads
+///   texel 1 reads it all the same (the conformance case `bicubic-samples-mirrored-and-held`).
 #[test]
 fn mirrored_axes() {
     let (w, h) = (12i64, 10i64);
@@ -769,13 +771,25 @@ fn mirrored_axes() {
     let scale = (w as f64, h as f64);
     let edge = bicubic_words(1, false, 0);
     let mirrors = [
-        ("mirror", bicubic_words(3, false, 0), [true, true]),
-        ("mirror s", with_axis(edge, 0, 3), [true, false]),
-        ("mirror t", with_axis(edge, 1, 3), [false, true]),
+        ("mirror", bicubic_words(3, false, 0), [true, true], (0, 0)),
+        (
+            "mirror offset",
+            bicubic_words(3, false, 0),
+            [true, true],
+            (3, -2),
+        ),
+        ("mirror s", with_axis(edge, 0, 3), [true, false], (0, 0)),
+        (
+            "mirror s offset",
+            with_axis(edge, 0, 3),
+            [true, false],
+            (1, 0),
+        ),
+        ("mirror t", with_axis(edge, 1, 3), [false, true], (0, 0)),
     ];
     let p = moltenvk();
-    for (name, words, pinned) in mirrors {
-        let bc = assemble(&kernel(words, Form::Plain { offset: (0, 0) }));
+    for (name, words, pinned, offset) in mirrors {
+        let bc = assemble(&kernel(words, Form::Plain { offset }));
         let a = compile(&bc, "k", &p).expect("compile");
         link_and_validate(&a, &p).expect("L3");
         let (plan, m) = typed_module(&bc, "k", &p).expect("typed module");
@@ -806,7 +820,7 @@ fn mirrored_axes() {
                 let want = if linear {
                     let fx = seen(*x, scale.0, Address::Mirror, false);
                     let fy = seen(*y, scale.1, Address::Mirror, false);
-                    reference(&tex, class, Address::Mirror, (fx, fy), (0, 0), 1.0)
+                    reference(&tex, class, Address::Mirror, (fx, fy), offset, 1.0)
                 } else {
                     // The pinned axis at texel 1's centre, the other clamped to the edge.
                     let at = |pin: bool, c: f64, n: f64| {
@@ -856,8 +870,8 @@ fn refused(e: &Error) -> bool {
 /// What no Metal reading establishes is refused `NotImplemented(SamplerBicubicFilter)`, never
 /// lowered through the binding's nearest-filtered immutable sampler:
 /// - `min_lod_clamp` (Apple's device compiler fails to build the pipeline) and a dynamic offset;
-/// - `mirrored_repeat` on a 1D texture, with pixel coordinates, or beside a constant offset on
-///   the mirrored axis (a 2D sample's mirrored axis is in `mirrored_axes`);
+/// - `mirrored_repeat` with pixel coordinates (its other forms are in `mirrored_axes` and
+///   `the_emulation_validates_on_every_committed_profile`);
 /// - a depth comparison (refused by `check`'s depth term: AIR compares only depth textures) and
 ///   an LOD query;
 /// - a 3D, cube, depth, or integer texture;
@@ -875,16 +889,8 @@ fn bicubic_forms_without_a_metal_reference_are_refused() {
     let mut cases: Vec<(&str, String)> = vec![
         ("min_lod_clamp", kernel(edge, Form::MinLodClamp)),
         (
-            "mirrored 1d",
-            kernel(bicubic_words(3, false, 0), Form::OneD),
-        ),
-        (
             "mirrored pixel",
             kernel(bicubic_words(3, true, 0), Form::Plain { offset: (0, 0) }),
-        ),
-        (
-            "mirrored offset",
-            kernel(bicubic_words(3, false, 0), Form::Plain { offset: (0, 1) }),
         ),
         ("dynamic offset", kernel(edge, Form::DynamicOffset)),
         (
@@ -1037,16 +1043,45 @@ fn a_heap_texture_through_a_bicubic_sampler_is_refused() {
 
 /// The emulation is fetches, integer and float arithmetic, and specialization constants, which
 /// every Vulkan 1.2 device runs: a 2D bicubic sample compiles and passes L3 on every committed
-/// profile. (A 1D one is refused under the identity domains, a known gap of the runtime's:
-/// `engine_identity`'s `a_bicubic_kernel_reads_each_slots_format_treatment_from_its_pushed_field`
-/// asserts its text.)
+/// profile, and so does each form through a mirroring sampler: a 1D texture's sample, a sample at a
+/// constant offset, and a gather, which is an ordinary one. A sample at an offset on an axis that
+/// repeats or mirrors records `ViewBaseTexelOffset`, and no other does.
 #[test]
 fn the_emulation_validates_on_every_committed_profile() {
-    let edge = bicubic_words(0, false, 2);
-    let bc = assemble(&kernel(edge, Form::Plain { offset: (1, -1) }));
-    for (stem, p) in crate::spirv::testing::committed_profiles().expect("profiles") {
-        let a = compile(&bc, "k", &p).unwrap_or_else(|e| panic!("2d on {stem}: {e}"));
-        link_and_validate(&a, &p).unwrap_or_else(|e| panic!("2d on {stem}: {e}"));
+    let (border, repeat, mirror) = (
+        bicubic_words(0, false, 2),
+        bicubic_words(2, false, 0),
+        bicubic_words(3, false, 0),
+    );
+    let gather = probe_kernel(
+        mirror,
+        "texture2d<float, sample>",
+        "%r = call { <4 x float>, i8 } @air.gather_texture_2d.v4f32(ptr addrspace(1) %t, ptr addrspace(2) @__air_sampler_state, <2 x float> %uv, i1 true, <2 x i32> zeroinitializer, i32 0, i32 0)\n  %v = extractvalue { <4 x float>, i8 } %r, 0",
+        "{ <4 x float>, i8 } @air.gather_texture_2d.v4f32(ptr addrspace(1), ptr addrspace(2), <2 x float>, i1, <2 x i32>, i32, i32)",
+        "<4 x float>",
+    );
+    let shifted = Form::Plain { offset: (1, -1) };
+    for (name, text, wrapped, emulated) in [
+        ("2d", kernel(border, shifted), false, true),
+        ("repeat offset", kernel(repeat, shifted), true, true),
+        ("mirrored offset", kernel(mirror, shifted), true, true),
+        ("mirrored 1d", kernel(mirror, Form::OneD), false, true),
+        ("mirrored gather", gather, false, false),
+    ] {
+        let bc = assemble(&text);
+        for (stem, p) in crate::spirv::testing::committed_profiles().expect("profiles") {
+            let a = compile(&bc, "k", &p).unwrap_or_else(|e| panic!("{name} on {stem}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{name} on {stem}: {e}"));
+            assert_eq!(
+                [
+                    PrecisionNote::ViewBaseTexelOffset,
+                    PrecisionNote::BicubicFilterArithmetic
+                ]
+                .map(|note| a.precision.contains(&note)),
+                [wrapped, emulated],
+                "{name} on {stem}"
+            );
+        }
     }
 }
 

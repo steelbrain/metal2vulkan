@@ -981,7 +981,7 @@ pub enum Feature {
     /// output is unobserved.
     FunctionConstantArgument,
     /// A use of Metal's bicubic filter that no Metal reading establishes: `min_lod_clamp` (Apple's
-    /// device compiler fails to build the pipeline), `mirrored_repeat`, a dynamic offset, a
+    /// device compiler fails to build the pipeline), a dynamic offset, a
     /// comparison, an LOD query, a 3D, cube, depth, integer, or heap texture, min/max reduction, or
     /// anisotropy; at bind time, a bound pixel format of no measured family. Every other bicubic
     /// sample is Metal's measured filter emulated by fetches (`lower::sampler::bicubic`).

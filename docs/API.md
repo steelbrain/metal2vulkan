@@ -2822,13 +2822,12 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   discarded thread is a lane while its quad keeps a live thread, and a quad of discarded threads and
   helpers alone leaves.
 - `metal2vulkan-degrade-view-base-texel-offset` (precision). `PrecisionNote::ViewBaseTexelOffset`:
-  The module places a texel offset on an axis that may repeat or mirror as Metal does in an access
-  of an argument buffer's texture: in a bicubic filter's footprint. Metal drops the offset on a
+  The module places a texel offset on an axis that may repeat or mirror as Metal does in a bicubic
+  filter's footprint. Metal drops the offset on a
   repeating or mirrored axis whose level size lies in `[2, 7]` and whose texture's base-level size
   is not a power of two. So on a view whose first level lies above its parent's base level, an axis
   of view size 2 or 4 under such a parent keeps an offset Metal drops. Any other texture or view
-  places it as Metal does, and a texture slot's footprint placed so is refused
-  (`IdentityCause::TextureState`).
+  places it as Metal does.
 - `metal2vulkan-degrade-device-color-conversion` (precision).
   `PrecisionNote::DeviceColorConversion`: A fragment function writes a float to a color channel
   whose conversion the device makes, on every device: a normalized, sRGB or small float channel,

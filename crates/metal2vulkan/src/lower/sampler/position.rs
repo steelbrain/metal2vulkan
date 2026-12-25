@@ -76,10 +76,8 @@
 //! rule reads is a view's parent's, which a shader
 //! cannot query: a view whose first level lies above its parent's base reads the bound view's
 //! own, so on an axis of size 2 or 4 under a parent base that is not a power of two (where the
-//! view's base is) the rule would keep the offset Metal drops. A texture slot's access that places
-//! an offset so on an axis that may repeat or mirror is refused (`SlotPlan::offset_base`, state of
-//! the bound texture beyond its resource ID, `IdentityCause::TextureState`); a heap element's
-//! reads the bound view's own base-level size and records `PrecisionNote::ViewBaseTexelOffset`.
+//! view's base is) the rule keeps the offset Metal drops. An access that places an offset so on an
+//! axis that may repeat or mirror records `PrecisionNote::ViewBaseTexelOffset`.
 //!
 //! **A runtime sampler's position** ([`position_by_mode`]): an emulation of a runtime or argument
 //! buffer's sampler reads the address mode from the sampler's word in the function. On a

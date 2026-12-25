@@ -1249,8 +1249,7 @@ fn select_extended(
         if form.bfloat() || form.padded() || gather.is_some() || shape.array || volume {
             return Err(bicubic_refused());
         }
-        super::bicubic::check(&s, shape.dim, (false, false, false), true)?;
-        super::bicubic::check_offset(&s, offset.as_deref())?;
+        super::bicubic::check(&s, shape.dim, (false, false, false))?;
         return Err(crate::lower::select::refuse_texture_state(slot));
     }
     // The one slot the identity arrays hold an element of (`texture::identity_class`).
@@ -1314,10 +1313,9 @@ fn select_extended(
     if level.at().is_some_and(LevelAt::takes_slopes) {
         cx.precision.insert(PrecisionNote::DeviceSampleLevel);
     }
-    // An offset on an axis that may repeat or mirror is placed by Metal's rule, which reads a
-    // view's parent's base-level size, state of the bound texture the identity domains refuse
-    // (`SlotPlan::offset_base`).
-    let offset_base = offset.as_deref().is_some_and(|o| {
+    // An offset on an axis that may repeat or mirror is placed by Metal's rule, which reads the
+    // base-level size of a view's parent, and the module the bound view's (`sampler::position`).
+    let wrapped = offset.as_deref().is_some_and(|o| {
         o.iter().enumerate().any(|(a, k)| {
             *k != 0
                 && match &state {
@@ -1332,7 +1330,9 @@ fn select_extended(
     if let Some(s) = cx.families.texture.slots.get_mut(&index) {
         s.observe(shape, Some(class))?;
         s.uses.read = true;
-        s.offset_base |= offset_base;
+    }
+    if wrapped {
+        cx.precision.insert(PrecisionNote::ViewBaseTexelOffset);
     }
     cx.families.arith.converts(form);
     // A linear filter's sum of the decoded taps, and a linear mip filter's blend of two levels, are
@@ -1498,12 +1498,7 @@ fn select_one(
     // Metal's bicubic filter: every operation through such a sampler passes its checks.
     let bicubic = sampler.bicubic()?;
     if let Some(b) = &bicubic {
-        let sample = matches!(
-            t.op,
-            TexOp::Sample { compare: false, .. } | TexOp::SampleGrad { compare: false, .. }
-        );
-        let kind = (shape.depth, integer, image.heap());
-        super::bicubic::check(b, shape.dim, kind, sample)?;
+        super::bicubic::check(b, shape.dim, (shape.depth, integer, image.heap()))?;
     }
     let nearest = nearest_pixel(sampler, shape.dim, integer)?;
     // The consumer makes every sampler normalized, and the shader scales a pixel sampler's
@@ -2004,22 +1999,11 @@ fn select_one(
     if shape.depth && compare {
         crate::lower::texture::depth_comparison(cx);
     }
-    // A texel offset the module places by Metal's rule on an axis that may repeat or mirror
-    // reads the base-level size of a view's parent: a slot's access reads it as state of the bound
-    // texture, which the identity domains refuse (`SlotPlan::offset_base`); a heap element's reads
-    // the bound view's alone (the residue). A bicubic filter's footprint is the one the module
-    // places so.
-    let wrapped = places_wrapped_offset(&op);
-    match image {
-        ImageRef::Slot(index) if wrapped => {
-            if let Some(s) = cx.families.texture.slots.get_mut(&index) {
-                s.offset_base = true;
-            }
-        }
-        ImageRef::Heap { .. } if wrapped => {
-            cx.precision.insert(PrecisionNote::ViewBaseTexelOffset);
-        }
-        _ => {}
+    // Metal places a texel offset on an axis that may repeat or mirror by the base-level size of a
+    // view's parent, and the module by the bound view's. A bicubic filter's footprint is the one
+    // the module places so.
+    if places_wrapped_offset(&op) {
+        cx.precision.insert(PrecisionNote::ViewBaseTexelOffset);
     }
     // A cube's explicit gradients handed to the device in a form other than Metal's own: the
     // footprint's note.

@@ -7478,17 +7478,17 @@ cache is answered compile-required on both.
   - with no symbol, a storage texture's access without a format, not a texture buffer's, that
     neither the device's `shaderStorageImageReadWithoutFormat` or
     `shaderStorageImageWriteWithoutFormat` nor the formats' own bits grant;
-  - a bicubic sample of an extended-range texture through `address::repeat` with a constant texel
-    offset;
   - an argument buffer's texture of a type the identity arrays hold no element of (a cube read as
     an array, level views, a two-plane, extended-range, RGBX or `ulong` form, or a storage texture
     with a format), one read through another numeric type than its own or as the raw texels of an
     extended-range member, a read of one that decodes an extended-range member, and a handle that
     reads its table entry beyond its element.
-- A bicubic constexpr sampler's `mirrored_repeat` over a 1D texture, in a gather and beside a texel
-  offset on the mirrored axis, and its sample of an argument buffer's texture are
-  `Error::Translation` of `Unsupported{SamplerBicubicFilter}`, not implemented. Metal's answers
-  there are in the conformance case `bicubic-samples-mirrored-and-held`.
+- A bicubic constexpr sampler's sample and gather of an argument buffer's texture are
+  `Error::Translation` of `Unsupported{SamplerBicubicFilter}`, not implemented: Metal filters a
+  32-bit float format bilinearly, clamps a normalized one's sum and rounds a small float's, and
+  refuses none, and what it does by format is pushed for a texture slot alone
+  (`PushField::BicubicTexels`). Metal's answers for a sample there are in the conformance case
+  `bicubic-samples-mirrored-and-held`.
 - A sequentially consistent fence (`atomic_thread_fence` of `memory_order_seq_cst` beyond the
   thread, at any scope, an LLVM `fence seq_cst`, or a `seq_cst` barrier whose memory scope is the
   device) costs one contended atomic: Vulkan has no sequentially consistent order, so each such
