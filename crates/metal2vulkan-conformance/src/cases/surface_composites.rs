@@ -43,19 +43,19 @@ pub fn all() -> Vec<Scene> {
 }
 
 /// The fixture whose rectangle every draw is.
-const FIXTURE: &str = "tob_renders";
+pub(super) const FIXTURE: &str = "tob_renders";
 /// The format of every surface.
-const FORMAT: PixelFormat = PixelFormat::BGRA8Unorm;
+pub(super) const FORMAT: PixelFormat = PixelFormat::BGRA8Unorm;
 /// The sides of every surface.
-const SIZE: [u32; 2] = [32, 16];
+pub(super) const SIZE: [u32; 2] = [32, 16];
 /// The bytes of a row of texels, and from one row of a surface to the next.
-const ROW: u32 = 4 * SIZE[0];
+pub(super) const ROW: u32 = 4 * SIZE[0];
 const PITCH: u32 = 256;
 /// The bytes of the texels of a surface.
-const LENGTH: usize = (ROW * SIZE[1]) as usize;
+pub(super) const LENGTH: usize = (ROW * SIZE[1]) as usize;
 
 /// The texels of a window's contents number `seed`: opaque, its corners transparent and black.
-fn window(seed: u32) -> Vec<u8> {
+pub(super) fn window(seed: u32) -> Vec<u8> {
     let mut texels = pattern(ROW * SIZE[1], seed);
     for (at, texel) in texels.chunks_mut(4).enumerate() {
         let (x, y) = (at as u32 % SIZE[0], at as u32 / SIZE[0]);
@@ -69,7 +69,7 @@ fn window(seed: u32) -> Vec<u8> {
 }
 
 /// A texture over a new surface.
-fn surface(b: &mut Bench<'_>, seed: u32) -> Result<Handle, Abort> {
+pub(super) fn surface(b: &mut Bench<'_>, seed: u32) -> Result<Handle, Abort> {
     let bytes = b.buffer(&pattern(PITCH * SIZE[1], seed))?;
     let plane = PlaneTexels {
         size: SIZE,
@@ -121,7 +121,7 @@ impl Draws {
 }
 
 /// The copy of every texel of `texture` into `into`.
-fn read(texture: Handle, into: Handle) -> RenderWork {
+pub(super) fn read(texture: Handle, into: Handle) -> RenderWork {
     RenderWork::ReadTexture {
         texture,
         into,
@@ -134,14 +134,19 @@ fn read(texture: Handle, into: Handle) -> RenderWork {
 }
 
 /// Emit the texels `buffer` holds.
-fn shows(b: &mut Bench<'_>, name: &str, buffer: Handle) -> Result<(), Abort> {
+pub(super) fn shows(b: &mut Bench<'_>, name: &str, buffer: Handle) -> Result<(), Abort> {
     let bytes = b.read(buffer, LENGTH)?;
     b.shows(name, bytes, Element::U8, ROW);
     Ok(())
 }
 
 /// The copy of `size` texels at `origin` of contents that `from` holds whole into `texture`.
-fn upload(from: Handle, origin: [u32; 2], size: [u32; 2], texture: Handle) -> RenderWork {
+pub(super) fn upload(
+    from: Handle,
+    origin: [u32; 2],
+    size: [u32; 2],
+    texture: Handle,
+) -> RenderWork {
     RenderWork::WriteTextureAt {
         from,
         offset: u64::from(origin[1] * ROW + origin[0] * 4),
@@ -152,7 +157,7 @@ fn upload(from: Handle, origin: [u32; 2], size: [u32; 2], texture: Handle) -> Re
     }
 }
 
-const WHOLE: ScissorBox = ScissorBox::new(0, 0, SIZE[0] as u64, SIZE[1] as u64);
+pub(super) const WHOLE: ScissorBox = ScissorBox::new(0, 0, SIZE[0] as u64, SIZE[1] as u64);
 
 fn in_part(b: &mut Bench<'_>) {
     b.row("three-frames", |b| {
@@ -264,7 +269,7 @@ fn behind_its_writer(b: &mut Bench<'_>) {
 }
 
 /// A private texture of contents number `seed`.
-fn picture(b: &mut Bench<'_>, seed: u32) -> Result<Handle, Abort> {
+pub(super) fn picture(b: &mut Bench<'_>, seed: u32) -> Result<Handle, Abort> {
     let texture = b.target(&TargetSpec::read(FORMAT, SIZE))?;
     let contents = b.buffer(&window(seed))?;
     b.render(&[upload(contents, [0, 0], SIZE, texture)])?;

@@ -302,6 +302,7 @@ pub mod texture_buffer_tails;
 pub mod texture_descriptor_pairs;
 pub mod texture_fills;
 pub mod texture_programs;
+pub mod texture_regions;
 pub mod texture_routes;
 pub mod texture_uses;
 pub mod texture_view_casts;
@@ -590,6 +591,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(host_texels::all()),
         boxed(surface_targets::all()),
         boxed(surface_composites::all()),
+        boxed(texture_regions::all()),
         boxed(pipeline_reflection::all()),
         boxed(managed_draws::all()),
         tiled_textures::all(),
