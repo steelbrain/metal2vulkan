@@ -3350,11 +3350,10 @@ impl Side for MetalSide {
 
     fn encoders_time(&mut self) -> Answer<EncodersTime> {
         use crate::event_orders::{COMPLETION, HELD_FOR};
-        type Buffer = Retained<ProtocolObject<dyn MTLCommandBuffer>>;
         objc2::rc::autoreleasepool(|_| {
             let queue = new_queue(&self.device)?;
             let bytes = self.probe_buffer(FILL, MTLResourceOptions::StorageModePrivate)?;
-            let half = |command_buffer: &Buffer| -> Answer<()> {
+            let half = |command_buffer: &ProtocolObject<dyn MTLCommandBuffer>| -> Answer<()> {
                 (0..ENCODERS / 2).try_for_each(|_| fill_range(command_buffer, &bytes, 0..FILL, 1))
             };
             let moment_amid = |pause| {
@@ -3364,12 +3363,15 @@ impl Side for MetalSide {
                 moment
             };
             let nanos = |seconds: f64| (seconds * 1e9) as u64;
-            let new_event = || {
-                (self.device.newSharedEvent())
-                    .ok_or_else(|| Failure::named("NewSharedEvent", "returned nil"))
-            };
-            let (reached, go_on) = (new_event()?, new_event()?);
-            let held: Buffer = command_buffer_of(&queue)?;
+            let reached = self
+                .device
+                .newSharedEvent()
+                .ok_or_else(|| Failure::named("NewSharedEvent", "returned nil"))?;
+            let go_on = self
+                .device
+                .newSharedEvent()
+                .ok_or_else(|| Failure::named("NewSharedEvent", "returned nil"))?;
+            let held: Retained<ProtocolObject<dyn MTLCommandBuffer>> = command_buffer_of(&queue)?;
             half(&held)?;
             held.encodeSignalEvent_value(ProtocolObject::from_ref(&*reached), 1);
             held.encodeWaitForEvent_value(ProtocolObject::from_ref(&*go_on), 1);
@@ -3385,7 +3387,7 @@ impl Side for MetalSide {
                 end: nanos(held.GPUEndTime()),
                 moment,
             };
-            let paused: Buffer = command_buffer_of(&queue)?;
+            let paused: Retained<ProtocolObject<dyn MTLCommandBuffer>> = command_buffer_of(&queue)?;
             half(&paused)?;
             let moment = moment_amid(PAUSE);
             half(&paused)?;
