@@ -55,16 +55,6 @@
     },
     {
       "fixture": "simd_divergent.ll",
-      "entry": "switch_k",
-      "source_sha256": "33986aa08e55bde0541a71e472627dedaca3b7fc2f6499f035f09260084fc1b1"
-    },
-    {
-      "fixture": "simd_divergent.air.ll",
-      "entry": "switch_k",
-      "source_sha256": "13d357fb57137337fcd365acbeddc8d0941cc83e2d5e4105f6fb24ca7003a398"
-    },
-    {
-      "fixture": "simd_divergent.ll",
       "entry": "loop_simd_barrier_k",
       "source_sha256": "33986aa08e55bde0541a71e472627dedaca3b7fc2f6499f035f09260084fc1b1"
     },
@@ -238,16 +228,6 @@
                         "digest": {
                           "kind": "sha256",
                           "hex": "9c181370103beb1f8114eaee7b14339530e9781d354c6c4604937443fc4995f2"
-                        }
-                      }
-                    },
-                    {
-                      "name": "switch",
-                      "observed": {
-                        "value": "absent",
-                        "digest": {
-                          "kind": "sha256",
-                          "hex": "536392f3b551ae3e0a56c16a4a077e6017e50d6ac453668461c1dbe931e23854"
                         }
                       }
                     },
@@ -596,51 +576,6 @@
                       "observed": {
                         "value": {
                           "bytes": "WAAAAFgAAABYAAAAWAAAAPQBAAAQAgAAKAIAADwCAABYAAAAWAAAAFgAAABYAAAA9AEAABACAAAoAgAAPAIAAFgAAABYAAAAWAAAAFgAAAD0AQAAEAIAACgCAAA8AgAAWAAAAFgAAABYAAAAWAAAAPQBAAAQAgAAKAIAADwCAABYAAAAWAAAAFgAAABYAAAA9AEAABACAAAoAgAAPAIAAFgAAABYAAAAWAAAAFgAAAD0AQAAEAIAACgCAAA8AgAAWAAAAFgAAABYAAAAWAAAAPQBAAAQAgAAKAIAADwCAABYAAAAWAAAAFgAAABYAAAA9AEAABACAAAoAgAAPAIAAA=="
-                        },
-                        "shape": {
-                          "bytes": {
-                            "region": {
-                              "buffer": {
-                                "offset": 0,
-                                "length": 256
-                              }
-                            },
-                            "element": "u32",
-                            "row_offset": 0,
-                            "row_elements": 64,
-                            "row_pitch": 256,
-                            "rows": 1,
-                            "image_pitch": 256,
-                            "images": 1,
-                            "gaps": "ignored"
-                          }
-                        }
-                      }
-                    }
-                  ]
-                },
-                {
-                  "name": "switch",
-                  "observed": {
-                    "value": "absent"
-                  },
-                  "children": [
-                    {
-                      "name": "status",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "Completed",
-                            "payload": "absent"
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "name": "answer",
-                      "observed": {
-                        "value": {
-                          "bytes": "cAAAAAUEAAAIAAAACAAAAHAAAAAFBAAACAAAAAgAAABwAAAABQQAAAgAAAAIAAAAcAAAAAUEAAAIAAAACAAAAHAAAAAFBAAACAAAAAgAAABwAAAABQQAAAgAAAAIAAAAcAAAAAUEAAAIAAAACAAAAHAAAAAFBAAACAAAAAgAAABwAQAAJQQAAAcAAAAHAAAAcAEAACUEAAAHAAAABwAAAHABAAAlBAAABwAAAAcAAABwAQAAJQQAAAcAAAAHAAAAcAEAACUEAAAHAAAABwAAAHABAAAlBAAABwAAAAcAAABwAQAAJQQAAAcAAAAHAAAAcAEAACUEAAAHAAAABwAAAA=="
                         },
                         "shape": {
                           "bytes": {

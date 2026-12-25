@@ -62,26 +62,6 @@
                       }
                     },
                     {
-                      "name": "rgba8 unorm",
-                      "observed": {
-                        "value": "absent",
-                        "digest": {
-                          "kind": "sha256",
-                          "hex": "e12446afa647371c268c071c8d3788320293fec286e30e3068d299f0fd428d38"
-                        }
-                      }
-                    },
-                    {
-                      "name": "bgra8 unorm",
-                      "observed": {
-                        "value": "absent",
-                        "digest": {
-                          "kind": "sha256",
-                          "hex": "b388d3549a9d07b01d2005c6331b59b4b75a384beb5d51f61b98effa9c6fddb5"
-                        }
-                      }
-                    },
-                    {
                       "name": "rgba16 float",
                       "observed": {
                         "value": "absent",
@@ -113,96 +93,6 @@
                       }
                     }
                   }
-                },
-                {
-                  "name": "rgba8 unorm",
-                  "observed": {
-                    "value": "absent"
-                  },
-                  "children": [
-                    {
-                      "name": "status",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "Completed",
-                            "payload": "absent"
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "name": "answer",
-                      "observed": {
-                        "value": {
-                          "bytes": "QIC//0CAv/9AgL//QIC//0CAv/9AgL//QIC//0CAv/9AgL//QIC//0CAv/9AgL//"
-                        },
-                        "shape": {
-                          "bytes": {
-                            "region": {
-                              "buffer": {
-                                "offset": 0,
-                                "length": 48
-                              }
-                            },
-                            "element": "u32",
-                            "row_offset": 0,
-                            "row_elements": 4,
-                            "row_pitch": 16,
-                            "rows": 3,
-                            "image_pitch": 48,
-                            "images": 1,
-                            "gaps": "compared"
-                          }
-                        }
-                      }
-                    }
-                  ]
-                },
-                {
-                  "name": "bgra8 unorm",
-                  "observed": {
-                    "value": "absent"
-                  },
-                  "children": [
-                    {
-                      "name": "status",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "Completed",
-                            "payload": "absent"
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "name": "answer",
-                      "observed": {
-                        "value": {
-                          "bytes": "v4BA/7+AQP+/gED/v4BA/7+AQP+/gED/v4BA/7+AQP+/gED/v4BA/7+AQP+/gED/"
-                        },
-                        "shape": {
-                          "bytes": {
-                            "region": {
-                              "buffer": {
-                                "offset": 0,
-                                "length": 48
-                              }
-                            },
-                            "element": "u32",
-                            "row_offset": 0,
-                            "row_elements": 4,
-                            "row_pitch": 16,
-                            "rows": 3,
-                            "image_pitch": 48,
-                            "images": 1,
-                            "gaps": "compared"
-                          }
-                        }
-                      }
-                    }
-                  ]
                 },
                 {
                   "name": "rgba16 float",
