@@ -194,13 +194,13 @@ pub const fn shape(f: PushField) -> FieldShape {
         | PushField::PatchIndexAddress
         | PushField::ControlPointIndexAddress
         | PushField::PrivateArenaAddress
-        | PushField::ConstantDataAddress => FieldShape::U64,
+        | PushField::ConstantDataAddress
+        | PushField::StageInRegionAddress => FieldShape::U64,
         // A Metal address, low word first: the same eight bytes as a `u64`, readable without
         // `shaderInt64`.
         PushField::SlotGuestBase(_) => FieldShape::UVec2,
-        // Region base `xyz` and grid `xyz`, one 4-vector each (`w` unused); a stage-in region's
-        // origin and size the same way.
-        PushField::DispatchRegion | PushField::StageInRegion => FieldShape::UVec4Array(2),
+        // Region base `xyz` and grid `xyz`, one 4-vector each (`w` unused).
+        PushField::DispatchRegion => FieldShape::UVec4Array(2),
         // A draw's depth range fold, two `f32`s' bits.
         PushField::DepthRangeFold => FieldShape::UVec2,
         // The map of a draw's viewport, four `f32`s' bits.

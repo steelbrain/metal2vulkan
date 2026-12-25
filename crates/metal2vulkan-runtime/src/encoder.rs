@@ -11,7 +11,7 @@ use crate::counters::{Gauge, Metric};
 use crate::declared::{self, declared_through, Declared, DeclaredResources};
 use crate::device::Core;
 use crate::error::{
-    ChromaPairsGap, Error, Gap, Limit, PartialThreadgroupsSite, Refusal, StageInKind, TwoPlaneGap,
+    ChromaPairsGap, Error, Gap, Limit, PartialThreadgroupsSite, Refusal, TwoPlaneGap,
 };
 use crate::fence::Fence;
 use crate::floor;
@@ -323,8 +323,35 @@ pub struct ComputeCommandEncoder {
     over: bool,
     /// What a dispatch of the pipeline state reaches of the bound resources.
     facts: DispatchFacts,
-    /// The stage-in region set ([`ComputeCommandEncoder::set_stage_in_region`]), all zeros before.
-    stage_in_region: Region,
+    /// The stage-in region set ([`ComputeCommandEncoder::set_stage_in_region`],
+    /// [`ComputeCommandEncoder::set_stage_in_region_with_indirect_buffer`]), all zeros before.
+    stage_in_region: StageIn,
+}
+
+/// A compute encoder's stage-in region, which a kernel reads at its address: six `u32`s, the
+/// origin and then the size.
+enum StageIn {
+    /// A region the encoder set, or the zeros of one that set none, in no memory the GPU reads yet.
+    Words(Region),
+    /// One in the ring, or in a buffer the encoder named: its address.
+    At(u64),
+}
+
+impl StageIn {
+    /// The region's address, its words written into `building`'s ring by the first dispatch that
+    /// reads them.
+    fn address(&mut self, building: &mut Building) -> Result<u64, Error> {
+        match *self {
+            StageIn::At(address) => Ok(address),
+            StageIn::Words(Region { origin, size }) => {
+                let words = [origin, size].map(|three| three.map(u32::to_le_bytes));
+                let bytes = words.as_flattened().as_flattened();
+                let address = building.write_ring_constant(bytes)?.address;
+                *self = StageIn::At(address);
+                Ok(address)
+            }
+        }
+    }
 }
 
 /// What a dispatch of the encoder's pipeline state reaches of its bound resources and
@@ -655,7 +682,7 @@ impl CommandBuffer {
             wrote: false,
             over: false,
             facts: DispatchFacts::default(),
-            stage_in_region: Region::default(),
+            stage_in_region: StageIn::Words(Region::default()),
         })
     }
 }
@@ -1006,9 +1033,9 @@ impl ComputeCommandEncoder {
     }
 
     /// `setStageInRegion:`: the region a kernel's `[[grid_origin]]` and `[[grid_size]]` read and
-    /// its `[[stage_in]]` attributes of a thread-position step fetch by, pushed at every later
-    /// dispatch of the encoder as the origin and the size, each a `uvec4` with a zero `w`. Such an
-    /// attribute's element is the region's origin plus the thread's position on the step's axis
+    /// its `[[stage_in]]` attributes of a thread-position step fetch by, at every later dispatch of
+    /// the encoder. The first of those whose kernel reads it writes its 24 bytes into the ring, and
+    /// each pushes their address. Such an attribute's element is the region's origin plus the thread's position on the step's axis
     /// over the step rate, clamped to the region's size less 1 (a size of 0 clamps nothing); an
     /// indexed step's is the origin plus the index its index buffer holds at that clamped quotient.
     /// A thread past the region, whose fetch Metal leaves undefined, so reads the region's last
@@ -1016,21 +1043,35 @@ impl ComputeCommandEncoder {
     /// recordings of `stage-in-region-unset` and `stage-in-region-reads`): the thread's own element,
     /// clamped to nothing, and `[[grid_origin]]` and `[[grid_size]]` of 0.
     pub fn set_stage_in_region(&mut self, region: Region) {
-        self.stage_in_region = region;
+        self.stage_in_region = StageIn::Words(region);
     }
 
     /// `setStageInRegionWithIndirectBuffer:indirectBufferOffset:`: a stage-in region the GPU
-    /// reads from `buffer` at `offset`, in `MTLStageInRegionIndirectArguments`' layout. Not built:
-    /// always [`Gap::StageIn`] of [`StageInKind::IndirectRegion`], and the encoder's region stays
-    /// the one it had.
+    /// reads from `buffer` at `offset`, in `MTLStageInRegionIndirectArguments`' layout: the origin's
+    /// three 32-bit words, then the size's. Each later dispatch whose kernel reads the region
+    /// ([`set_stage_in_region`](Self::set_stage_in_region) says what does) reads the words the buffer
+    /// holds as it runs, those an earlier dispatch wrote included. The buffer is read by every later
+    /// dispatch of the encoder, as [`use_resource`](Self::use_resource) declares it: the command
+    /// buffer keeps it, and one that writes it is ordered before those behind it.
+    ///
+    /// Metal reads the region before the dispatch's first thread runs, and the runtime's threads
+    /// read it themselves: a kernel that writes the region its own dispatch reads is a known gap of
+    /// the runtime's README (Known gaps of pipeline states).
+    ///
+    /// Err, and the encoder's region stays the one it had: [`Refusal::OtherDevice`];
+    /// [`Refusal::IndirectOffset`] for an offset not a multiple of 4;
+    /// [`Refusal::IndirectArgumentsPastEnd`] for one without 24 bytes after it in the buffer;
+    /// [`Refusal::ArgumentPlace`] for a region at a byte of the buffer's block's allocation that is
+    /// not a multiple of 4, as a buffer placed at such a byte has.
     pub fn set_stage_in_region_with_indirect_buffer(
         &mut self,
-        _buffer: &Buffer,
-        _offset: u64,
+        buffer: &Buffer,
+        offset: u64,
     ) -> Result<(), Error> {
-        Err(Error::Unsupported(Gap::StageIn {
-            kind: StageInKind::IndirectRegion,
-        }))
+        check_arguments(&self.core, buffer, offset, 24)?;
+        self.use_resource(Resource::Buffer(buffer), ResourceUsage::READ)?;
+        self.stage_in_region = StageIn::At(buffer.gpu_address() + offset);
+        Ok(())
     }
 
     /// `setBufferOffset:atIndex:`. The slot's stride is 0, as
@@ -1912,6 +1953,10 @@ impl ComputeCommandEncoder {
                 recording(&mut self.building).again.views &= kept;
             }
         }
+        let stage_in = match interface.stage_in_region {
+            true => (self.stage_in_region).address(recording(&mut self.building))?,
+            false => 0,
+        };
         // A dispatch that reaches a buffer past the table reads the declarations with it
         // (`crate::past`), as one whose kernel reaches them all.
         let (past, declared) = match self.past.reached() {
@@ -2056,7 +2101,7 @@ impl ComputeCommandEncoder {
                         std::array::from_fn(|axis| limit[axis].min(groups[axis] - base[axis]));
                     let region = region(base, threads, ragged)?;
                     let address = arena.map_or(0, |(address, _)| address);
-                    let regions = (&region, &self.stage_in_region, [address, 0]);
+                    let regions = (&region, stage_in, [address, 0]);
                     self.parameters.fill(
                         (interface, self.facts.filled),
                         (table, self.facts.nil, align, self.facts.rows),
@@ -2125,7 +2170,7 @@ impl ComputeCommandEncoder {
                     launch = Launch::Direct([groups, 1, 1]);
                     own = [address, BufferObject::gpu_address(buffer) + offset];
                 }
-                let regions = (&region, &self.stage_in_region, own);
+                let regions = (&region, stage_in, own);
                 let facts = (table, self.facts.nil, align, self.facts.rows);
                 self.parameters
                     .fill((interface, self.facts.filled), facts, past, ids, regions);
@@ -2593,8 +2638,8 @@ pub(crate) fn next_piece(
 impl Parameters {
     /// Fills the push window and the ring block of one launch of `kernel` with `table`, the
     /// encoder's argument table, whose regions are `region`, the `DispatchRegion` push field's
-    /// bytes, and `stage_in`, the `StageInRegion` field's region, and whose state gave its
-    /// numbered samplers `sampler_ids`. Only a kernel that reads the stage-in region copies it.
+    /// bytes, and `stage_in`, the address of the stage-in region, 0 for a kernel that does not read
+    /// it, and whose state gave its numbered samplers `sampler_ids`.
     /// The block's address is written by [`Building::record_dispatch`] once the block is in the
     /// ring. A buffer argument bound to nothing takes `nil`, the nil buffer's address, and bounds
     /// of 0 and 0; the zero range's address is `zero`. The texture slots of `rows` push their
@@ -2613,7 +2658,7 @@ impl Parameters {
         facts: (&Tables, (u64, u64), Bases, u128),
         past: Option<&Slots>,
         sampler_ids: &[u32],
-        regions: (&[u8; 32], &Region, [u64; 2]),
+        regions: (&[u8; 32], u64, [u64; 2]),
     ) {
         if filled {
             self.write(
@@ -2700,7 +2745,7 @@ impl Parameters {
                         interface,
                         facts,
                         &[],
-                        (&[0; 32], &Region::default(), [0; 2]),
+                        (&[0; 32], 0, [0; 2]),
                     );
                 }
             }
@@ -2727,7 +2772,7 @@ impl Parameters {
         facts: (&Tables, (u64, u64), Bases, u128),
         past: Option<&Slots>,
         sampler_ids: &[u32],
-        regions: (&[u8; 32], &Region, [u64; 2]),
+        regions: (&[u8; 32], u64, [u64; 2]),
     ) {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         let wrote = WROTE_SLOTS.get();
@@ -2752,7 +2797,7 @@ impl Parameters {
         interface: &Interface,
         (table, (nil, zero), align, rows): (&Tables, (u64, u64), Bases, u128),
         sampler_ids: &[u32],
-        (region, stage_in, [arena, counts]): (&[u8; 32], &Region, [u64; 2]),
+        (region, stage_in, [arena, counts]): (&[u8; 32], u64, [u64; 2]),
     ) {
         for field in fields {
             #[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
@@ -2832,9 +2877,7 @@ impl Parameters {
                     bytes[at..at + 8].copy_from_slice(&address.to_le_bytes());
                 }
                 FieldValue::StageInRegion => {
-                    let [[x, y, z], [w, h, d]] = [stage_in.origin, stage_in.size];
-                    let words = [x, y, z, 0, w, h, d, 0].map(u32::to_le_bytes);
-                    bytes[at..at + 32].copy_from_slice(words.as_flattened());
+                    bytes[at..at + 8].copy_from_slice(&stage_in.to_le_bytes());
                 }
                 FieldValue::StageInStride(slot) => {
                     let stride = attribute_stride(table.stride(slot));

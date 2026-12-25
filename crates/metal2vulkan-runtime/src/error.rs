@@ -669,13 +669,15 @@ pub enum Refusal {
         /// The height asked for.
         height: u32,
     },
-    /// An indirect dispatch's or draw's argument offset that is not a multiple of 4, which Metal's
-    /// `indirectBufferOffset` must be
-    /// ([`ComputeCommandEncoder::dispatch_threadgroups_with_indirect_buffer`](crate::ComputeCommandEncoder::dispatch_threadgroups_with_indirect_buffer)
+    /// An indirect dispatch's or draw's argument offset, or an indirect stage-in region's, that is
+    /// not a multiple of 4, which Metal's `indirectBufferOffset` must be
+    /// ([`ComputeCommandEncoder::dispatch_threadgroups_with_indirect_buffer`](crate::ComputeCommandEncoder::dispatch_threadgroups_with_indirect_buffer),
+    /// [`ComputeCommandEncoder::set_stage_in_region_with_indirect_buffer`](crate::ComputeCommandEncoder::set_stage_in_region_with_indirect_buffer)
     /// and the indirect draws of [`RenderCommandEncoder`](crate::RenderCommandEncoder)).
     ///
     /// Basis: metal-documented (MTLComputeCommandEncoder.h for
-    /// `dispatchThreadgroupsWithIndirectBuffer:indirectBufferOffset:threadsPerThreadgroup:`, and
+    /// `dispatchThreadgroupsWithIndirectBuffer:indirectBufferOffset:threadsPerThreadgroup:` and
+    /// `setStageInRegionWithIndirectBuffer:indirectBufferOffset:`, and
     /// MTLRenderCommandEncoder.h for the indirect `drawPrimitives` and `drawIndexedPrimitives`:
     /// "indirectBufferOffset must be a multiple of 4"; Apple's page for the indirect
     /// `drawPatches` sends its offset to the feature set tables, whose minimum constant buffer
@@ -688,8 +690,8 @@ pub enum Refusal {
     },
     /// An indirect dispatch's or draw's arguments, at an offset that is a multiple of 4, that run
     /// past the buffer's end: fewer than the arguments' bytes lie after the offset, 12 for a
-    /// dispatch (three 32-bit counts), 20 for an indexed draw, 16 for another draw. The calls'
-    /// Metal headers state no such rule.
+    /// dispatch (three 32-bit counts), 20 for an indexed draw, 16 for another draw, 24 for a
+    /// stage-in region. The calls' Metal headers state no such rule.
     ///
     /// Basis: ours (`vkCmdDispatchIndirect`, `vkCmdDrawIndirect` and `vkCmdDrawIndexedIndirect`
     /// read their arguments inside the buffer, `VUID-vkCmdDispatchIndirect-offset-00407`,
@@ -1726,15 +1728,6 @@ pub enum Gap {
         /// What the kernel reads, named where the runtime found it.
         kind: KernelInputKind,
     },
-    /// A form of a kernel's `[[stage_in]]` that is not built, `kind` naming which: a stage-in
-    /// region the GPU reads. Metal's counterpart is
-    /// `setStageInRegionWithIndirectBuffer:indirectBufferOffset:`.
-    ///
-    /// Basis: ours (not built).
-    StageIn {
-        /// The form, named where the runtime found it.
-        kind: StageInKind,
-    },
     /// An imageblock length Metal answers by a rule no case measures: a compute state's
     /// `imageblockMemoryLengthForDimensions:` where its kernel declares an imageblock (one
     /// recording answers one extent of one kernel, which settles no rule), or its
@@ -2503,18 +2496,6 @@ pub enum KernelInputKind {
         /// The buffer argument index.
         index: u32,
     },
-}
-
-/// The form of a kernel's `[[stage_in]]` the runtime does not build ([`Gap::StageIn`]). Every
-/// variant names its Metal counterpart.
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum StageInKind {
-    /// A stage-in region the GPU reads from a buffer, in `MTLStageInRegionIndirectArguments`'
-    /// layout
-    /// ([`ComputeCommandEncoder::set_stage_in_region_with_indirect_buffer`](crate::ComputeCommandEncoder::set_stage_in_region_with_indirect_buffer)).
-    /// Metal's counterpart is `setStageInRegionWithIndirectBuffer:indirectBufferOffset:`.
-    IndirectRegion,
 }
 
 /// Which sample positions a render pass refuses ([`Refusal::SamplePositions`]).
@@ -4522,9 +4503,6 @@ impl fmt::Display for Gap {
                 f,
                 "the kernel reads an input the compute encoder does not supply yet: {kind:?}"
             ),
-            Gap::StageIn { kind } => {
-                write!(f, "a kernel's stage input of a form not built yet: {kind:?}")
-            }
             Gap::ImageblockLength => {
                 f.write_str("the state's imageblock length is not measured against Metal's")
             }

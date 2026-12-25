@@ -33,7 +33,7 @@
 //!   domains' generic refusal.
 //! - A kernel that reads the compute encoder's stage-in region (`engine/kernel_stage_in`'s
 //!   `stage_in_region_short`: `[[grid_origin]]` and `[[grid_size]]`, with no `[[stage_in]]`)
-//!   reads it from its pushed field (`PushField::StageInRegion`), with no descriptor; it passes
+//!   reads it at its pushed address (`PushField::StageInRegionAddress`), with no descriptor; it passes
 //!   L3 and, on the CPU interpreter, every thread stores the region's origin and size.
 //! - A kernel that reads program-scope constants through memory (`blob_words`, generated: a
 //!   `ushort3` constant read as `half3`, as `as_type` folds into the load, and a word table read
@@ -1592,11 +1592,11 @@ fn a_gpu_encoding_kernel_is_refused_as_gpu_encoded_commands_under_the_identity_d
 }
 
 /// A kernel that reads the stage-in region (`stage_in_region_short`: `out[t] = (origin.xy,
-/// size.xy)` as `ushort`s) reads it from its pushed `StageInRegion` field, two `uvec4`s of the
-/// origin and the size as the consumer writes them, beside its output's address and the dispatch's
+/// size.xy)` as `ushort`s) reads it at its pushed address (`StageInRegionAddress`), three `u32`s of
+/// the origin and three of the size, beside its output's address and the dispatch's
 /// region, with no descriptor; every thread of the grid stores the region's origin and size.
 #[test]
-fn the_stage_in_region_is_read_from_its_pushed_field() {
+fn the_stage_in_region_is_read_at_its_pushed_address() {
     let bc = engine_fixture("kernel_stage_in");
     const ENTRY: &str = "stage_in_region_short";
     const GROUP: u32 = 4;
@@ -1604,12 +1604,9 @@ fn the_stage_in_region_is_read_from_its_pushed_field() {
     const ORIGIN: [u32; 3] = [3, 5, 7];
     const SIZE: [u32; 3] = [11, 13, 1];
     let threads = (GROUP * GROUPS) as usize;
-    let mut region_in = Vec::new();
-    for v in [ORIGIN, SIZE] {
-        for word in v.into_iter().chain([0]) {
-            region_in.extend_from_slice(&word.to_le_bytes());
-        }
-    }
+    let region_in: Vec<u8> = (ORIGIN.into_iter().chain(SIZE))
+        .flat_map(u32::to_le_bytes)
+        .collect();
     let lane = |x: u32| u16::try_from(x).expect("a ushort");
     let value = [ORIGIN[0], ORIGIN[1], SIZE[0], SIZE[1]].map(lane);
     let mut expected: Vec<u8> = (0..threads)
@@ -1642,18 +1639,30 @@ fn the_stage_in_region_is_read_from_its_pushed_field() {
                     push[o..o + 8].copy_from_slice(&ZERO_UNMAPPED.to_le_bytes())
                 }
                 PushField::DispatchRegion => push[o..o + 32].copy_from_slice(&region),
-                PushField::StageInRegion => push[o..o + 32].copy_from_slice(&region_in),
+                PushField::StageInRegionAddress => {
+                    push[o..o + 8].copy_from_slice(&REGION.to_le_bytes())
+                }
                 _ => panic!("{stem}: unexpected push field {f:?}"),
             }
             read.insert(f.field);
         }
-        assert!(read.contains(&PushField::StageInRegion), "{stem}: {read:?}");
+        assert!(
+            read.contains(&PushField::StageInRegionAddress),
+            "{stem}: {read:?}"
+        );
         let res = Resources {
-            buffers: vec![Buffer {
-                slot: None,
-                address: Some(OUT),
-                bytes: vec![0u8; expected.len()],
-            }],
+            buffers: vec![
+                Buffer {
+                    slot: None,
+                    address: Some(OUT),
+                    bytes: vec![0u8; expected.len()],
+                },
+                Buffer {
+                    slot: None,
+                    address: Some(REGION),
+                    bytes: region_in.clone(),
+                },
+            ],
             push,
             spec: local_size(GROUP),
         };
@@ -3034,6 +3043,10 @@ fn grid_push(plan: &Plan, out: (u64, usize), region: [u8; 32]) -> Vec<u8> {
 /// The output's address in the grid tests.
 const OUT: u64 = 0x6_0000_0000;
 
+/// The stage-in region's address in the tests of kernels that read it: a multiple of 4 and of no
+/// more.
+const REGION: u64 = 0x3_0000_0004;
+
 /// A kernel's grid builtins ([`grid_kernel`]) read Metal's grid from the pushed region
 /// (`IdentityRegion::Sized`): the kernel declares `MultiRegion`, default 0, and reads its base
 /// from every region and its threadgroup size from its pipeline unless `MultiRegion` is 1. At 0 a
@@ -3509,10 +3522,10 @@ fn a_stage_in_kernels_partial_threadgroup_fetches_inside_its_buffer() {
             &neighbour_answer,
         ),
     ];
-    let mut region_in = Vec::new();
-    for word in [ORIGIN, 0, 0, 0, 1024, 1, 1, 0] {
-        region_in.extend_from_slice(&word.to_le_bytes());
-    }
+    let region_in: Vec<u8> = [ORIGIN, 0, 0, 1024, 1, 1]
+        .into_iter()
+        .flat_map(u32::to_le_bytes)
+        .collect();
     let mut region = region_bytes([0; 3], [THREADS, 1, 1], [1024, 1, 1]).expect("packs");
     region[28..32].copy_from_slice(&NONUNIFORM.to_le_bytes());
     for (entry, bc, d, source, want) in kernels {
@@ -3535,7 +3548,7 @@ fn a_stage_in_kernels_partial_threadgroup_fetches_inside_its_buffer() {
                     PushField::SlotGuestBase(s) => Some(slot_word(at(s).0).to_le_bytes().to_vec()),
                     PushField::SlotBounds(s) => Some(bounds_word(at(s).1, 0).to_vec()),
                     PushField::DispatchRegion => Some(region.to_vec()),
-                    PushField::StageInRegion => Some(region_in.to_vec()),
+                    PushField::StageInRegionAddress => Some(REGION.to_le_bytes().to_vec()),
                     _ => None,
                 }
             });
@@ -3550,6 +3563,11 @@ fn a_stage_in_kernels_partial_threadgroup_fetches_inside_its_buffer() {
                         slot: None,
                         address: Some(SRC),
                         bytes: source.clone(),
+                    },
+                    Buffer {
+                        slot: None,
+                        address: Some(REGION),
+                        bytes: region_in.clone(),
                     },
                 ],
                 push,

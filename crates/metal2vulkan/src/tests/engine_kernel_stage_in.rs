@@ -463,7 +463,7 @@ fn a_fixed_layout_records_no_stride_and_a_dynamic_one_records_its_own() {
 }
 
 /// A step by thread position at any rate or through the index buffer reads the stage-in region,
-/// so the kernel places `PushField::StageInRegion`.
+/// so the kernel places `PushField::StageInRegionAddress`.
 #[test]
 fn a_step_by_thread_position_records_the_region() {
     let bc = fixture();
@@ -479,7 +479,7 @@ fn a_step_by_thread_position_records_the_region() {
         assert!(
             (pipe.interface.push.iter())
                 .flat_map(|stage| &stage.fields)
-                .any(|f| f.field == PushField::StageInRegion),
+                .any(|f| f.field == PushField::StageInRegionAddress),
             "{x:?}: {:?}",
             pipe.interface.push
         );

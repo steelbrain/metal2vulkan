@@ -62,7 +62,7 @@ mod on_device {
 
     /// The third kernel: the words of slot 0 stepped, under an interface whose push holds, past the
     /// region and the slot's address, what the encoder changes with no other fact of a dispatch:
-    /// samplers, a slot's stride and the stage-in region, and a texture.
+    /// samplers, a slot's stride and the stage-in region's address, and a texture.
     fn stepped(device: &Device) -> ComputePipelineState {
         let field = |at, value| Field {
             place: Place::Push(at),
@@ -75,15 +75,15 @@ mod on_device {
             field(48, FieldValue::SamplerId(1)),
             field(56, FieldValue::TextureId(0)),
             field(64, FieldValue::StageInRegion),
-            field(96, FieldValue::StageInStride(0)),
+            field(72, FieldValue::StageInStride(0)),
         ];
-        let interface = interface(vec![(0, Access::ReadWrite)], fields, 100);
+        let interface = interface(vec![(0, Access::ReadWrite)], fields, 76);
         ComputePipelineState::for_test(device, &kernels::STEP, interface).expect("the step kernel")
     }
 
     /// What a sequence did: the dispatches' barriers by source, the copies over buffers and the
-    /// push bytes of each dispatch of the third kernel, and the bytes each buffer holds at its
-    /// end.
+    /// push bytes of each dispatch of the third kernel, its stage-in region's address in the ring as
+    /// how many of them came before it, and the bytes each buffer holds at its end.
     #[derive(Debug, PartialEq)]
     struct Did {
         barriers: [u64; 9],
@@ -122,6 +122,7 @@ mod on_device {
             .expect("an encoder");
         ok(encoder.set_compute_pipeline_state(&objects.states[0]));
         let (mut kept, mut state, mut pushed) = (0, 0, Vec::new());
+        let mut regions: Vec<[u8; 8]> = Vec::new();
         // The buffer and offset each slot was last given a stride with.
         let mut strided = [(None, 0); 4];
         for _ in 0..CALLS {
@@ -198,7 +199,16 @@ mod on_device {
                         _ => ok(encoder.dispatch_threadgroups([1, 1, 1], [16, 1, 1])),
                     }
                     if state == 2 {
-                        pushed.push(encoder.pushed().to_vec());
+                        let mut push = encoder.pushed().to_vec();
+                        let region: [u8; 8] = push[64..72].try_into().expect("an address");
+                        let nth = (regions.iter().position(|&seen| seen == region)).unwrap_or_else(
+                            || {
+                                regions.push(region);
+                                regions.len() - 1
+                            },
+                        );
+                        push[64..72].copy_from_slice(&(nth as u64).to_le_bytes());
+                        pushed.push(push);
                     }
                 }
             }

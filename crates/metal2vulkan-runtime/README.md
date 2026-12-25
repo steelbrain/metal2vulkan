@@ -5835,7 +5835,12 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   buffer of dispatches is refused at its making, so none holds such a slot. Test:
   `tests::opencl_arguments`.
 - `set_stage_in_region` (`setStageInRegion:`) sets the region a kernel's `[[grid_origin]]` and
-  `[[grid_size]]` read, pushed at each later dispatch. On an encoder that set none it is all zeros,
+  `[[grid_size]]` read at each later dispatch, and `set_stage_in_region_with_indirect_buffer`
+  (`setStageInRegionWithIndirectBuffer:indirectBufferOffset:`) names the buffer the GPU reads it
+  from as each runs. A kernel reads either at a pushed address: the first dispatch that reads a
+  region set by value writes its 24 bytes into the ring. A buffer named so is read by every later
+  dispatch of the encoder, as `use_resource` declares it, so one that writes it is ordered before
+  those behind it. On an encoder that set none it is all zeros,
   as Metal's is (the recordings of `stage-in-region-unset` and `stage-in-region-reads`, Apple M3
   Max): an attribute takes the thread's own element. A kernel's `[[stage_in]]` attributes, under its descriptor's
   `stageInputDescriptor`, are fetched in the shader from the buffer bound at each layout's
@@ -6015,7 +6020,7 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   one of 12 buffers pushes all of its fields, and one of 24 or 30 pushes 22 addresses beside the
   block's. `Counters::metrics`' `ring_writes` counts each block and each `set_bytes` copy. A
   dispatch after one of the same pipeline and argument tables fills only its grid's region, its
-  stage-in region and its private arena's address again, and takes the block the last one wrote
+  stage-in region's address and its private arena's again, and takes the block the last one wrote
   unless one of those is in it. One before which only a bound buffer's offset moved fills them all,
   and looks at that buffer's alignment, at every bound buffer's where several moved, and at nothing
   else bound, unless a variant of the kernel holds a buffer at an offset the kernel's own module
@@ -7725,10 +7730,10 @@ cache is answered compile-required on both.
 - A state whose kernel the consumer compiled (`StageSource::Compiled`), and a render state's stage
   the consumer compiled, holds no linked functions and answers no handle (`function_handle` is
   `None` for every function), so its tables hold only null entries.
-- A stage-in region the GPU reads, `set_stage_in_region_with_indirect_buffer`
-  (`setStageInRegionWithIndirectBuffer:indirectBufferOffset:`), is refused as `Gap::StageIn` of
-  `StageInKind::IndirectRegion`.
-  A kernel that encodes plain or indexed triangle draws or plain or indexed patch draws into an
+- Metal reads a stage-in region from its buffer (`set_stage_in_region_with_indirect_buffer`) before
+  the dispatch's first thread runs, and the runtime's threads each read it: the threads of a kernel
+  that writes the very region its own dispatch reads may see the words it wrote.
+- A kernel that encodes plain or indexed triangle draws or plain or indexed patch draws into an
   indirect command buffer is built (Indirect command buffers, below); one that encodes anything else the translator
   refuses
   (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`).

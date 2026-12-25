@@ -37,12 +37,12 @@ mod on_device {
     use crate::tests::reflection_answers::on_device::on_directory;
     use crate::tests::skips::skipped;
     use crate::tests::{devices_of_the_cfgs_kind, keeps_creations, keeps_parts};
+    use crate::ComputeCommandEncoder;
     use crate::{
         host_time, Block, Buffer, ComputePipelineDescriptor, ComputePipelineState, Device,
         DeviceOptions, DispatchType, Error, FunctionDescriptor, Gap, Gauges, Instance, Library,
         Limit, MemoryClass, PrecisionNote, Refusal, Region, StageSource, MAX_BUFFER_LENGTH,
     };
-    use crate::{ComputeCommandEncoder, StageInKind};
     use metal2vulkan::device::{DeviceDescription, VkFeature};
     use metal2vulkan::metal::{AttributeFormat, IndexType, StepFunction};
     use metal2vulkan::pipeline::{
@@ -4889,7 +4889,7 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
     /// dispatches under two regions store each its own, and nothing past the grid. A dispatch of
     /// it before any region is set stores zeros.
     #[test]
-    fn every_device_pushes_the_stage_in_region_a_kernel_reads() {
+    fn every_device_gives_a_kernel_the_stage_in_region_it_reads() {
         let descriptor = descriptor_of("kernel_stage_in", "stage_in_region_short");
         const THREADS: u32 = 8;
         let regions = [
@@ -4990,7 +4990,7 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
     /// (16-bit indices at index 2; an M3 Max read that element at rates 2 and 3), and of element 0
     /// of a constant step, so threads past the region read its last element. Before the runtime
     /// fetched stage inputs the state was `Gap::KernelInput`, and before it fetched an indexed step
-    /// at a rate past 1 that state was `Gap::StageIn`.
+    /// at a rate past 1 that state was refused too.
     #[test]
     fn every_device_fetches_stage_in_by_each_step_function() {
         let plain = descriptor_of("kernel_stage_in", "stage_in_fetch");
@@ -5261,14 +5261,106 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
         });
     }
 
-    /// The form of a kernel's `[[stage_in]]` the runtime does not build is refused as
-    /// `Gap::StageIn` of its own kind: `setStageInRegionWithIndirectBuffer:indirectBufferOffset:`
-    /// (`IndirectRegion`) at its call. A thread-position layout of `MTLBufferLayoutStrideDynamic`,
+    /// `setStageInRegionWithIndirectBuffer:indirectBufferOffset:`: in one serial encoder
+    /// `compute_orders`' `copy_words` writes a region's six words at byte 20 of a buffer, and
+    /// `stage_in_region_short`'s dispatches behind it store the region they read there, by threads
+    /// and by indirect threadgroups. The words written over it reach the dispatch behind them with
+    /// no other call, a region set by value takes its place, and the buffer named again gives its
+    /// words again. A region at an offset off 4 or with fewer than 24 bytes behind it is refused,
+    /// and leaves the encoder the region it had. Red where a call the runtime refuses or reads as it
+    /// is encoded: the buffer holds other words until the GPU writes it.
+    #[test]
+    fn every_device_reads_the_stage_in_region_the_gpu_wrote() {
+        const THREADS: u32 = 8;
+        const AT: u64 = 20;
+        const DISPATCHES: usize = 6;
+        const REGIONS: [[u32; 6]; 2] = [[3, 5, 7, 11, 13, 1], [17, 0, 2, 1, 19, 4]];
+        const SET: Region = Region {
+            origin: [23, 29, 0],
+            size: [31, 37, 1],
+        };
+        let reads = descriptor_of("kernel_stage_in", "stage_in_region_short");
+        let writes = descriptor_of("compute_orders", "copy_words");
+        each_device(|name, _, device| {
+            let [reads, writes] = [&reads, &writes].map(|of| state(name, &device, of));
+            let mut buffers = Buffers::new(&device, 4096);
+            let (from, region) = (buffers.buffer(48), buffers.buffer(AT + 24));
+            write(&from, 0, &le_bytes(REGIONS.as_flattened()));
+            write(&region, 0, &le_bytes(&[0x7777; 11]));
+            let groups = buffers.buffer(12);
+            write(&groups, 0, &le_bytes(&[THREADS / 4, 1, 1]));
+            let each = 8 * u64::from(THREADS);
+            let out = buffers.buffer(each * DISPATCHES as u64);
+            dispatched(name, &device, &writes, |encoder| {
+                for (offset, asked) in [(AT + 2, "off 4"), (AT + 4, "past the end")] {
+                    let answer = encoder.set_stage_in_region_with_indirect_buffer(&region, offset);
+                    assert!(
+                        matches!(
+                            answer,
+                            Err(Error::Refused(
+                                Refusal::IndirectOffset { .. }
+                                    | Refusal::IndirectArgumentsPastEnd { needed: 24, .. }
+                            ))
+                        ),
+                        "{name}: a region {asked}: {answer:?}"
+                    );
+                }
+                let write_region = |encoder: &mut ComputeCommandEncoder, k: u64| {
+                    encoder.set_compute_pipeline_state(&writes)?;
+                    encoder.set_buffer(Some(&from), 24 * k, 0)?;
+                    encoder.set_buffer(Some(&region), AT, 1)?;
+                    encoder.dispatch_threads([6, 1, 1], [6, 1, 1])
+                };
+                let read = |encoder: &mut ComputeCommandEncoder, k: u64, indirect: bool| {
+                    encoder.set_compute_pipeline_state(&reads)?;
+                    encoder.set_buffer(Some(&out), each * k, 0)?;
+                    match indirect {
+                        true => encoder.dispatch_threadgroups_with_indirect_buffer(
+                            &groups,
+                            0,
+                            [4, 1, 1],
+                        ),
+                        false => encoder.dispatch_threads([THREADS, 1, 1], [4, 1, 1]),
+                    }
+                };
+                write_region(encoder, 0)?;
+                encoder.set_stage_in_region_with_indirect_buffer(&region, AT)?;
+                read(encoder, 0, false)?;
+                read(encoder, 1, true)?;
+                write_region(encoder, 1)?;
+                read(encoder, 2, false)?;
+                read(encoder, 3, true)?;
+                encoder.set_stage_in_region(SET);
+                read(encoder, 4, false)?;
+                encoder.set_stage_in_region_with_indirect_buffer(&region, AT)?;
+                read(encoder, 5, false)
+            });
+            let [first, second] = REGIONS;
+            let ([x, y, z], [w, h, d]) = (SET.origin, SET.size);
+            let expected = [first, first, second, second, [x, y, z, w, h, d], second];
+            for (k, expected) in expected.into_iter().enumerate() {
+                let element = [
+                    expected[0] | expected[1] << 16,
+                    expected[3] | expected[4] << 16,
+                ];
+                let expected: Vec<u32> = (0..THREADS).flat_map(|_| element).collect();
+                assert_eq!(
+                    words(&out, each * k as u64, expected.len()),
+                    expected,
+                    "{name}: dispatch {k}"
+                );
+            }
+            println!("{name}: each dispatch read the region the GPU had written by then");
+        });
+    }
+
+    /// Each form of a kernel's `[[stage_in]]` that nothing refuses makes its state. A
+    /// thread-position layout of `MTLBufferLayoutStrideDynamic`,
     /// whose stride the encoder pushes from the bind, a constant step of such a layout, which reads
     /// no stride, and an attribute the kernel does not read (a fifth, at buffer 3, of a dynamic
-    /// layout), which nothing fetches, each make their state.
+    /// layout), which nothing fetches.
     #[test]
-    fn every_device_refuses_each_unbuilt_stage_in_form_by_its_kind() {
+    fn every_device_makes_the_state_of_each_dynamic_stage_in_form() {
         let plain = descriptor_of("kernel_stage_in", "stage_in_fetch");
         let dynamic = stage_in_fetch(&plain, None, StepFunction::ThreadPositionInGridX, 1);
         let constant = stage_in_fetch(&plain, None, StepFunction::Constant, 0);
@@ -5291,25 +5383,7 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
             ] {
                 made(descriptor).unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
             }
-            let mut buffers = Buffers::new(&device, 4096);
-            let region = buffers.buffer(24);
-            let queue = device.new_command_queue(4).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = command_buffer
-                .compute_command_encoder(DispatchType::Serial)
-                .expect("an encoder");
-            let indirect = encoder.set_stage_in_region_with_indirect_buffer(&region, 0);
-            assert!(
-                matches!(
-                    indirect,
-                    Err(Error::Unsupported(Gap::StageIn {
-                        kind: StageInKind::IndirectRegion
-                    }))
-                ),
-                "{name}: the indirect region: {indirect:?}"
-            );
-            encoder.end_encoding();
-            println!("{name}: each unbuilt stage-in form was refused by its kind");
+            println!("{name}: each dynamic stage-in form made its state");
         });
     }
 

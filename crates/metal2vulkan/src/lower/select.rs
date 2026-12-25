@@ -1665,7 +1665,7 @@ fn identity_unsourced(f: &RuntimeFact) -> bool {
 /// integer channel widths, its level count
 /// and the first element of its levels' run in set 1's storage array (`PushField::TextureLevels`,
 /// `PushField::TextureLevelBase`), the compute
-/// encoder's stage-in region (`PushField::StageInRegion`) and the stride a kernel's stage-in layout
+/// encoder's stage-in region's address (`PushField::StageInRegionAddress`) and the stride a kernel's stage-in layout
 /// of `MTLBufferLayoutStrideDynamic` reads its buffer's bind at (`PushField::StageInStride`), the
 /// stride of a vertex layout whose
 /// attributes the function pulls (`PushField::VertexBufferStride`): a post-tessellation function's
@@ -1748,7 +1748,7 @@ fn identity_pushes(field: PushField, loc: PushLoc, views: bool) -> bool {
         | PushField::BicubicTexels(_)
         | PushField::TextureRows(_)
         | PushField::ConstexprSampler(_)
-        | PushField::StageInRegion
+        | PushField::StageInRegionAddress
         | PushField::StageInStride(_)
         | PushField::VertexBufferStride(_)
         | PushField::AlphaTestReference

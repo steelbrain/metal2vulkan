@@ -1008,6 +1008,8 @@ pub(crate) struct Interface {
     /// Those of them a dispatch gives values of its own whatever the encoder has bound
     /// ([`of_each_dispatch`]).
     pub(crate) own_fields: Vec<Field>,
+    /// Whether the encoder's stage-in region is one of them.
+    pub(crate) stage_in_region: bool,
     /// Those of them that ask something of a bound texture beside its ID and its format's word
     /// ([`of_textures`]).
     pub(crate) texture_fields: Vec<Field>,
@@ -1134,8 +1136,8 @@ pub(crate) fn words_of(views: &[(u32, bool)], fields: &[Field]) -> Vec<Option<Pl
 }
 
 /// Those of a kernel's parameters `fields` that a dispatch gives values of its own while the
-/// encoder's state and argument tables stay as they are: its grid's region, the stage-in region,
-/// which the encoder sets apart from them, its private arena's address, and its counts'.
+/// encoder's state and argument tables stay as they are: its grid's region, the stage-in region's
+/// address, which the encoder sets apart from them, its private arena's address, and its counts'.
 pub(crate) fn of_each_dispatch(fields: &[Field]) -> Vec<Field> {
     let own = |field: &&Field| {
         matches!(
@@ -1232,8 +1234,8 @@ pub(crate) enum FieldValue {
     /// `dispatch_threads`, threadgroups times their size for `dispatch_threadgroups`, and zeros
     /// for an indirect dispatch, whose kernel takes the grid from its workgroup count) and 0.
     DispatchRegion,
-    /// The compute encoder's stage-in region (`setStageInRegion:`), 32 bytes read as two
-    /// `uvec4`: its origin and its size, each with a zero `w`.
+    /// A `u64`: the address of the compute encoder's stage-in region, six `u32`s
+    /// (`crate::encoder::StageIn`).
     StageInRegion,
     /// A `u32`: the stride the buffer at the slot was bound with
     /// (`setBuffer:offset:attributeStride:atIndex:` and its forms, the low 32 bits), 0 for a
@@ -2249,7 +2251,7 @@ pub(crate) fn interface(
                     FieldValue::ConstexprSampler(at)
                 }
                 (PushField::DispatchRegion, _) => FieldValue::DispatchRegion,
-                (PushField::StageInRegion, _) => FieldValue::StageInRegion,
+                (PushField::StageInRegionAddress, _) => FieldValue::StageInRegion,
                 (PushField::StageInStride(index), _) => FieldValue::StageInStride(index),
                 // A storage view of set 0's (`crate::bound`); a uniform view starts at the slot's
                 // address and takes none.
@@ -2403,6 +2405,8 @@ pub(crate) fn interface(
             .collect(),
         views,
         own_fields: of_each_dispatch(&fields),
+        stage_in_region: (fields.iter())
+            .any(|field| matches!(field.value, FieldValue::StageInRegion)),
         texture_fields: of_textures(&fields),
         fields,
         constants,

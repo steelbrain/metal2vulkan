@@ -506,11 +506,13 @@ pub enum PushField {
     SlotGuestBase(SlotRef),
     /// Stride of a pulled vertex buffer layout.
     VertexBufferStride(u32),
-    /// The compute encoder's stage-in region (`setStageInRegion:`): its origin `xyz` and its size
-    /// `xyz`, one `uvec4` each (`w` 0). A `[[stage_in]]` attribute stepping by thread position
-    /// clamps its element to the region and adds the region's origin, and `[[grid_origin]]` and
-    /// `[[grid_size]]` read it.
-    StageInRegion,
+    /// The address (`u64`, a multiple of 4) of the compute encoder's stage-in region, six `u32`s
+    /// in the layout of Metal's `MTLStageInRegionIndirectArguments`: its origin `xyz`, then its size
+    /// `xyz`. The consumer's copy of the region `setStageInRegion:` gave, or the bytes of the buffer
+    /// `setStageInRegionWithIndirectBuffer:indirectBufferOffset:` named. A `[[stage_in]]` attribute
+    /// stepping by thread position clamps its element to the region and adds the region's origin,
+    /// and `[[grid_origin]]` and `[[grid_size]]` read it.
+    StageInRegionAddress,
     /// The tessellation factor buffer's `instanceStride` (`u32`), a field of a tessellation
     /// pipeline's synthesized control stage.
     TessellationFactorInstanceStride,

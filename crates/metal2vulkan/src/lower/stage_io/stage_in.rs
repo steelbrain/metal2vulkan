@@ -1,8 +1,8 @@
 //! Kernel `[[stage_in]]`: each attribute a kernel reads is fetched once at entry, as a pulled
 //! vertex attribute is (`super::fetch`), from the buffer its compute pipeline's stage-input
 //! descriptor (`LoweringInputs::stage_input`) names in the kernel's buffer argument table, and the
-//! stage-in region's `[[grid_origin]]` and `[[grid_size]]` are read from the region the consumer
-//! writes (`PushField::StageInRegion`).
+//! stage-in region's `[[grid_origin]]` and `[[grid_size]]` are read from the region at the
+//! address the consumer pushes (`PushField::StageInRegionAddress`).
 //!
 //! **The element** of a layout's step, from Metal's definitions and what an M4 and an M3 Max read
 //! past them:
@@ -60,15 +60,39 @@ use crate::pipeline::sym::{PushField, Stage};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::Value as SValue;
+use crate::spirv::ir::{BinOp, MemAccess, Type};
 
 use super::fetch::{self, IndexRead, PulledRead, Step, Stride};
 use super::plan::{io_form, io_type, param_ty};
 use super::{refuse, PlannedParam, Source};
 
-/// Record that the kernel reads the stage-in region, which the consumer writes into
-/// `PushField::StageInRegion`.
+/// Record that the kernel reads the stage-in region, whose address the consumer pushes
+/// (`PushField::StageInRegionAddress`).
 fn read_region(cx: &mut SelectCx<'_>) {
-    cx.push.insert(PushField::StageInRegion);
+    cx.push.insert(PushField::StageInRegionAddress);
+}
+
+/// Word `at` of the stage-in region: 0 to 2 its origin `xyz`, 3 to 5 its size `xyz`.
+pub(super) fn region_word(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    at: u32,
+) -> BResult<SValue> {
+    let address = cx.push_field(fb, PushField::StageInRegionAddress)?;
+    let address = match at {
+        0 => address,
+        at => {
+            let offset = fb.u64_value(4 * u64::from(at))?;
+            fb.binary(BinOp::IAdd, address, offset)?
+        }
+    };
+    let word = fb.uint_ty(32)?;
+    let place = fb.device_place(address, word)?;
+    let access = MemAccess {
+        aligned: Some(4),
+        ..MemAccess::default()
+    };
+    fb.load(place, access)
 }
 
 /// Plan the used kernel `[[stage_in]]` parameter `b` of attribute location `location`.
@@ -270,9 +294,14 @@ pub(super) fn region_value(
     size: bool,
     (projection, form): (Projection, Form),
 ) -> BResult<SValue> {
-    let region = cx.push_field(fb, PushField::StageInRegion)?;
-    let v = fb.composite_extract(region, &[u32::from(size)])?;
-    let xyz = fb.vector_shuffle(v, v, &[0, 1, 2])?;
+    let first = 3 * u32::from(size);
+    let mut words = Vec::with_capacity(3);
+    for axis in 0..3 {
+        words.push(region_word(cx, fb, first + axis)?);
+    }
+    let elem = fb.uint_ty(32)?;
+    let uvec3 = fb.module().ty(Type::Vector { elem, len: 3 })?;
+    let xyz = fb.composite_construct(uvec3, &words)?;
     match crate::lower::dispatch::project(fb, xyz, projection)? {
         Some(x) => ops::mask(fb, form, x),
         None => Err(cx.fail("a stage-in region value without its projection")),

@@ -87,6 +87,8 @@ pub(crate) mod on_device {
             block_address: 0,
             other_fields: fields.clone(),
             own_fields: crate::pipeline::of_each_dispatch(&fields),
+            stage_in_region: (fields.iter())
+                .any(|field| matches!(field.value, FieldValue::StageInRegion)),
             texture_fields: crate::pipeline::of_textures(&fields),
             fields,
             private_arena: None,

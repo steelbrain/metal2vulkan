@@ -223,7 +223,7 @@ pub enum Source {
     /// (`LoweringInputs::absent_varyings`): zero of this lowered form, no interface variable.
     Absent(Form),
     /// A kernel's `[[grid_origin]]` (`size` false) or `[[grid_size]]` (`size` true): the
-    /// stage-in region's, from `PushField::StageInRegion`, projected like a dispatch builtin.
+    /// stage-in region's, at `PushField::StageInRegionAddress`, projected like a dispatch builtin.
     StageInRegion {
         size: bool,
         projection: crate::lower::dispatch::Projection,

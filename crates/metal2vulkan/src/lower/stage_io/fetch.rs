@@ -308,7 +308,7 @@ pub enum Step {
     Constant,
     /// A kernel stage-in step by thread position in the grid on `axis` (0 `x`, 1 `y`): the stage-in
     /// region's origin plus the position divided by `rate`, clamped to the region's last element
-    /// (`PushField::StageInRegion`).
+    /// (`PushField::StageInRegionAddress`).
     Grid { axis: u8, rate: u32 },
     /// A kernel stage-in step through the index buffer on `axis`: the index at the thread position
     /// divided by `rate` and clamped to the region's last element, plus the region's origin.
@@ -935,9 +935,8 @@ fn region_axis(
     fb: &mut FunctionBuilder<'_>,
     axis: u8,
 ) -> BResult<(SValue, SValue)> {
-    let region = cx.push_field(fb, PushField::StageInRegion)?;
-    let origin = fb.composite_extract(region, &[0, u32::from(axis)])?;
-    let size = fb.composite_extract(region, &[1, u32::from(axis)])?;
+    let origin = super::stage_in::region_word(cx, fb, u32::from(axis))?;
+    let size = super::stage_in::region_word(cx, fb, 3 + u32::from(axis))?;
     let one = fb.u32_value(1)?;
     Ok((origin, fb.binary(BinOp::ISub, size, one)?))
 }
