@@ -304,6 +304,7 @@ pub mod texture_accesses;
 pub mod texture_buffer_fills;
 pub mod texture_buffer_tails;
 pub mod texture_descriptor_pairs;
+pub mod texture_fence_turns;
 pub mod texture_fills;
 pub mod texture_programs;
 pub mod texture_regions;
@@ -575,6 +576,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         buffer_texture_blits::all(),
         buffer_tails::all(),
         boxed([texture_buffer_tails::TextureBufferTails]),
+        boxed([texture_fence_turns::TextureFenceTurns]),
         buffer_textures::all(),
         buffer_sibling_reads::all(),
         buffer_target_clears::all(),

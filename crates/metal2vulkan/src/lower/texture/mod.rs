@@ -899,7 +899,7 @@ impl TextureStrategy {
                     + if q.volume { 72 } else { 0 }
                     + if q.level.is_some() { 24 } else { 0 }
             }
-            TextureStrategy::Fence => 8,
+            TextureStrategy::Fence => 0,
             TextureStrategy::IsNull { .. } => 8,
             TextureStrategy::HeapIsNull { .. } => 12,
             TextureStrategy::Sampling(s) => s.words(),
@@ -1380,7 +1380,12 @@ pub fn select(
         | TexOp::CalculateLod { .. } => {}
         // The null handle (`memory::handles`).
         TexOp::GetNull => return Ok(TextureStrategy::NullHandle),
-        // An image memory barrier: it names no image.
+        // "Ensures that writes to the texture by a thread become visible to subsequent reads from
+        // that texture by the same thread" (MSL 6.13.17). The write and the read go through one
+        // descriptor, a read's class and an atomic's other one of the same element decorated
+        // `Aliased`, so Vulkan's program order alone makes the write visible: X is location-ordered
+        // before Y where "AX == AY and RX == RY and X->Y", with no availability or visibility
+        // operation (Memory Model, "Location-Ordered", "Reference").
         TexOp::Fence => return Ok(TextureStrategy::Fence),
         // A block read canonicalization did not make reads (`canon::block_read`): its size is
         // not a literal one Metal takes.

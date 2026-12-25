@@ -396,6 +396,38 @@ fn an_identity_cube_read_by_face_samples_its_cube_element() {
     }
 }
 
+/// `texture.fence()` orders a thread's own accesses of one texture, which program order orders in
+/// Vulkan too: a fence, in a branch or outside one, is no instruction. The write and the read
+/// behind it stay, and a threadgroup barrier over textures keeps its `OpControlBarrier`.
+#[test]
+fn a_texture_fence_is_no_instruction() {
+    for (stem, entry, writes, reads, barriers) in [
+        ("texture_ops", "read_write_fence", 2, 2, 0),
+        ("spse_write_probes", "spse_write_probes", 1, 1, 0),
+        ("spse_write_barrier", "spse_write_barrier", 1, 1, 1),
+    ] {
+        let bc = engine_fixture(stem);
+        let mut taken = 0;
+        for (name, p) in identity_profiles() {
+            let what = format!("{name}: {entry}");
+            let a = match compile(&bc, entry, &p) {
+                // Without the storage access without a format.
+                Err(Error::Unsupported(_)) => continue,
+                a => ok(a, &p, &what),
+            };
+            let ops = opcodes(&a.module.words);
+            let count = |op: crate::spv::Op| ops.iter().filter(|o| **o == op as u16).count();
+            assert_eq!(uses(&a, "texture.fence"), 1, "{what}");
+            assert_eq!(count(crate::spv::Op::MemoryBarrier), 0, "{what}");
+            assert_eq!(count(crate::spv::Op::ControlBarrier), barriers, "{what}");
+            assert_eq!(count(crate::spv::Op::ImageWrite), writes, "{what}");
+            assert_eq!(count(crate::spv::Op::ImageRead), reads, "{what}");
+            taken += 1;
+        }
+        assert!(taken > 0, "{entry}: no profile takes it");
+    }
+}
+
 /// `is_null_texture` reads the slot's resource ID; a storage slot only queried needs no format
 /// feature; a size query at a nonzero level answers from the first level on every profile.
 #[test]

@@ -10,7 +10,7 @@
 //! constant-space arguments so:
 //! - where the twin compiles, the untyped entry compiles, passes L3, and lowers every access to the
 //!   same image instruction on the same set-1 arrays as the twin, in the same order (a sample, a
-//!   fetch, a read, a write, a size or level query, the barrier of a texture fence). Only how each
+//!   fetch, a read, a write, a size or level query). Only how each
 //!   handle's 8 bytes are read differs: through the buffer argument's own form, not the argument
 //!   buffer's address;
 //! - where the twin refuses (a device whose heap array lacks a storage read without a format), the
@@ -100,8 +100,7 @@ pub(super) fn image_accesses(words: &[u32]) -> Vec<(Op, BTreeSet<(u32, u32)>)> {
             | Op::ImageGather
             | Op::ImageQuerySizeLod
             | Op::ImageQuerySize
-            | Op::ImageQueryLevels
-            | Op::MemoryBarrier => {
+            | Op::ImageQueryLevels => {
                 let from = operands(i, &reached);
                 if let Some(id) = i.result_id {
                     reached.insert(id, from.clone());

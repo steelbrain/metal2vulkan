@@ -4,7 +4,7 @@ use crate::air::ir::{InstId, ValueId};
 use crate::lower::access::imageblock;
 use crate::lower::arith::narrow;
 use crate::lower::emit::EmitCx;
-use crate::lower::sync::barrier::{memory_model, BarrierModel};
+use crate::lower::sync::barrier::memory_model;
 use crate::pipeline::lower_inputs::StorageImageClass;
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn};
 use crate::spirv::builder::FunctionBuilder;
@@ -12,7 +12,7 @@ use crate::spirv::error::BResult;
 use crate::spirv::ids::{ConstId, TypeId, Value as SValue};
 use crate::spirv::ir::{
     BinOp, Constant, ConvOp, Dim, GlslOp, ImageOperands, ImageQuery, ImageUsage, MemAccess,
-    MemoryOrder, Scope, Semantics, TexelMemory, Type as SType, UnOp,
+    MemoryOrder, Scope, TexelMemory, Type as SType, UnOp,
 };
 
 use super::slice::Slice;
@@ -54,10 +54,7 @@ pub(super) fn value(
         }
         TextureStrategy::Atomic(a) => return super::atomic::emit(cx, fb, a),
         TextureStrategy::Query(q) => query(cx, fb, q)?,
-        TextureStrategy::Fence => {
-            fence(cx, fb)?;
-            return Ok(None);
-        }
+        TextureStrategy::Fence => return Ok(None),
         TextureStrategy::Sampling(x) => crate::lower::sampler::sampling_value(cx, fb, x, grads)?,
         // A slot is nil where its resource ID's index is 0.
         TextureStrategy::IsNull { index } => {
@@ -2360,19 +2357,4 @@ fn volume_width(
         (_, None) => fb.query(ImageQuery::Size, img)?,
     };
     fb.composite_extract(size, &[0])
-}
-
-/// `fence`: the thread's texture writes become visible to its later reads.
-fn fence(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<()> {
-    let vulkan = memory_model(cx.plan) == BarrierModel::Vulkan;
-    fb.memory_barrier(
-        Scope::Device,
-        Semantics {
-            order: MemoryOrder::AcquireRelease,
-            image_memory: true,
-            make_available: vulkan,
-            make_visible: vulkan,
-            ..Semantics::RELAXED
-        },
-    )
 }
