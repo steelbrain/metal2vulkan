@@ -2734,7 +2734,9 @@ impl ComputePipelineState {
     /// It decides what the dispatch runs as the dispatch decides it, then makes the `VkPipeline`
     /// of the dispatch's module, workgroup size, threadgroup memory lengths, imageblock size and
     /// grid tiles. It returns at once where that is made, or another thread is making it: a
-    /// dispatch that needs it then waits for that thread alone. It makes nothing where the
+    /// dispatch that needs it then waits for that thread alone. Past the stage bound, where a make
+    /// compiles nothing and may be refused, it waits for the other thread's and answers as that
+    /// one does. It makes nothing where the
     /// dispatch would refuse its threadgroup size, its variant or its threadgroup memory, where
     /// the encoder would refuse the imageblock size of a kernel that reaches one, or where it
     /// records nothing (a grid with no threads, a kernel that writes no memory), and it reports
@@ -3526,7 +3528,9 @@ impl Kernel {
 
     /// A make of `variant` ahead of its dispatches, started by `start`: none where it is made or a
     /// thread is making it; else made on the calling thread, and its nanoseconds where it was
-    /// made, or the make's error.
+    /// made, or the make's error. Past the stage bound a thread making it is waited for, as that
+    /// make compiles nothing, and one that failed is made again here: the caller answers its
+    /// refusal too.
     pub(crate) fn make_ahead(
         &self,
         core: &Core,
@@ -3538,9 +3542,18 @@ impl Kernel {
         if variants.in_cells(key).is_ok() {
             return Ok(None);
         }
-        let more = lock(&variants.more);
-        if variants.made(&more, key).is_some() || more.pending(key).is_some() {
-            return Ok(None);
+        let mut more = lock(&variants.more);
+        loop {
+            if variants.made(&more, key).is_some() {
+                return Ok(None);
+            }
+            match more.pending(key) {
+                None => break,
+                Some(_) if !self.is_heavy() => return Ok(None),
+                Some(_) => {
+                    more = (variants.ended.wait(more)).unwrap_or_else(PoisonError::into_inner);
+                }
+            }
         }
         let began = host_time();
         self.make_pending(core, more, variant, start, None, &mut |_: &Arc<Listed>| {})?;

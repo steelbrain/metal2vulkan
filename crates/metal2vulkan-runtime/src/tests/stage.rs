@@ -1147,6 +1147,70 @@ pub(crate) mod on_device {
         }
     }
 
+    /// Calls at once for one pipeline past the stage bound give one answer: with the bound below
+    /// every kernel's weight, four threads that prepare one dispatch of a state at once are each
+    /// refused, unfilled with one request where the device keeps stage entries, else for its
+    /// weight, over 200 rounds: none answers that the pipeline is made or being made.
+    #[test]
+    fn calls_at_once_for_one_pipeline_past_the_stage_bound_give_one_answer() {
+        let mut descriptor = observing([1, 1, 1]);
+        descriptor.required_threads_per_threadgroup = None;
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        crate::stage::TEST_BOUND.store(1, Relaxed);
+        for (name, physical) in &devices {
+            let scratch = Scratch::new("stage-at-once");
+            let device = on(name, physical, Some(&scratch.0), 0);
+            let kept = crate::tests::keeps_parts(name, &device);
+            let state = device
+                .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers)
+                .unwrap_or_else(|error| panic!("{name}: the state: {error}"));
+            let grid = Dispatch::Threadgroups([2, 1, 1]);
+            let prepare = || state.prepare_dispatch(grid, [64, 1, 1], &[], [1, 1]).err();
+            let answers = at_once(&prepare);
+            one_answer(name, kept, &answers);
+            println!("{name}: {} calls gave one answer", answers.len());
+        }
+    }
+
+    /// What `call` answers on each of four threads that start it at once, in each of 200 rounds.
+    fn at_once<T: Send>(call: &(impl Fn() -> T + Sync)) -> Vec<T> {
+        let start = std::sync::Barrier::new(4);
+        std::thread::scope(|scope| {
+            let threads = [(); 4].map(|()| {
+                scope.spawn(|| {
+                    let round = |_| {
+                        start.wait();
+                        call()
+                    };
+                    (0..200).map(round).collect::<Vec<T>>()
+                })
+            });
+            let joined = threads.map(|thread| thread.join().expect("a thread of calls"));
+            joined.into_iter().flatten().collect()
+        })
+    }
+
+    /// Each of `answers` is the stage bound's: unfilled, of one request, where the device keeps
+    /// stage entries (`kept`), else the refusal of a device that keeps none.
+    #[track_caller]
+    fn one_answer(name: &str, kept: bool, answers: &[Option<Error>]) {
+        let request = answers.iter().find_map(|answer| match answer {
+            Some(Error::StageUnfilled(request)) => Some(request),
+            _ => None,
+        });
+        for (at, answer) in answers.iter().enumerate() {
+            match answer {
+                Some(Error::StageUnfilled(asked)) if kept => {
+                    assert_eq!(Some(asked), request, "{name}: call {at}");
+                }
+                Some(Error::Unsupported(Gap::StageSize { .. })) if !kept => {}
+                other => panic!("{name}: call {at} of {}: {other:?}", answers.len()),
+            }
+        }
+    }
+
     /// Cache data the driver answers compile-required for stays the pipeline's entry: the make is
     /// refused for it and nothing is written; the device's next make is refused with no entry read
     /// (the file is away), and a later device tries the entry again, the driver's answer refusing

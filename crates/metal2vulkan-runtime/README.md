@@ -6602,9 +6602,10 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   none, on threads of its own; rt
   starts none. The call decides what the dispatch runs as the dispatch decides it (one function
   serves both), then makes that module's `VkPipeline`. It returns at once where that is made, or
-  another thread is making it. A make runs outside the kernel's lock, its variant marked
-  pending, so makes of different variants run at once; only a dispatch waits, and only for its
-  own variant's make, a first-use wait. The call makes nothing where the dispatch would refuse
+  another thread is making it; past the stage bound, where a make compiles nothing, it waits for
+  that thread's make, so calls at once give one answer. A make runs outside the kernel's lock, its
+  variant marked pending, so makes of different variants run at once; but for that wait, only a
+  dispatch waits, and only for its own variant's make, a first-use wait. The call makes nothing where the dispatch would refuse
   its threadgroup size, its variant or its threadgroup memory, where the imageblock size is one
   the encoder refuses (`Refusal::ImageblockSize`) for a kernel that reaches an imageblock, or
   where the dispatch would record nothing (a grid
@@ -6945,6 +6946,11 @@ and 1,192 MiB in 15.7 s and 1,401 MiB in 17.9 s on an RX 7900 XTX (RADV, Mesa 26
 Xe of RPL-P (ANV, Mesa 26.2.6) neither it nor a kernel of weight 59,259 is made at either width:
 their helpers pass the cap, or end on a fault in the driver's compiler, which is kept as
 `StageBreach::Ended` (below).
+
+No figure of a kernel tells ahead what memory its helper takes, its weight (`StageRequest::weight`)
+and its module's length included: on that Iris Xe a kernel of weight 59,259 passed the 3,072 MiB cap
+where two of 121,523 and 128,372 took 2,620 and 2,763 MiB, and the one module of weight 46,491 took
+794 MiB or passed the cap with its threadgroup size alone.
 
 A kernel with its calls inlined can be hundreds of times its program: ten calls of a function that
 calls another ten times copy that one a hundred times. Past 131,072 instructions of AIR so inlined,
