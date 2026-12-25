@@ -3646,7 +3646,7 @@ impl RenderCommandEncoder {
     pub const LINE_NOTE: PrecisionNote = PrecisionNote::DeviceLineRasterization;
 
     /// `setTriangleFillMode:` for the encoder's later draws: `Fill`, Metal's default, `Lines`,
-    /// each triangle's edges drawn as lines of the encoder's line width by Bresenham's rule, as its
+    /// each triangle's edges drawn as lines of the encoder's line width, by the rule its
     /// lines are ([`LINE_NOTE`](Self::LINE_NOTE)), or `Points`, the raw value 2 that no SDK header
     /// declares and Apple's OpenGL sends, each triangle's vertices drawn as points of one pixel,
     /// whatever `[[point_size]]` its function writes, each fragment reading the triangle's flat

@@ -1,4 +1,5 @@
-//! How many of each pixel's samples a line covers in a pass of four samples.
+//! How many of each pixel's samples a line covers in a pass of four samples, and, in three more
+//! cases, in passes of one, two and four ([`LineCoverage`]).
 //!
 //! Apple's headers do not say how Metal rasterizes a line into a multisampled target. Vulkan
 //! describes three rules for a line of width 1. Bresenham's (vkspec 34.11.2) draws the pixels whose
@@ -6,9 +7,9 @@
 //! whatever the sample count. The rectangle (34.11.1, `RECTANGULAR`) and the non-strict
 //! parallelogram (34.11.1, "Non strict lines") cover the samples inside a shape around the segment,
 //! so a pixel the shape crosses in part holds some of its samples. The runtime asks for Bresenham's
-//! mode on every pipeline that draws lines, at any sample count (`metal2vulkan-runtime`'s
-//! `render.rs`; under alpha to coverage or alpha to one the device's default rule instead). This
-//! case records which answer is Metal's.
+//! mode at one sample a pixel, and for the device's default rule at more (`metal2vulkan-runtime`'s
+//! `render.rs`; under alpha to coverage or alpha to one at any count). These cases record which
+//! answer is Metal's.
 //!
 //! # The draws
 //!
@@ -75,21 +76,23 @@
 //! it is not: the rectangle of width 1 would hold 36 samples and differ from Metal's table at 8
 //! pixels, where the parallelogram holds Metal's 28.
 //!
-//! The runtime's Bresenham lines cover the same 28 samples in each table, as whole pixels, so every
-//! draw is divergent. On lavapipe the diagonal draws the pixels (0, 0), (1, 1), (2, 2), (3, 2),
-//! (4, 3), (5, 4) and (6, 5), the horizontal row 4's columns 0 to 6, and the vertical column 3's
-//! rows 0 to 6, each with all four samples; the three tables differ from Metal's at 13, 15 and 15
-//! pixels. Vulkan names no line mode for Metal's parallelogram: `RECTANGULAR` is the rectangle and
-//! `BRESENHAM` whole pixels, and `DEFAULT` draws the parallelogram only where the device's
-//! `strictLines` is false and its `nonStrictSinglePixelWideLinesUseParallelogram` is true. Every
-//! venue the replays ran (lavapipe, NVIDIA, AMD and Intel cards, and KosmicKrisp) differs from
-//! Metal by the same counts, so the known-gaps ledger holds one row per draw on every venue
-//! (`multisample-line-coverage`).
+//! Vulkan names no line mode for Metal's parallelogram: `RECTANGULAR` is the rectangle and
+//! `BRESENHAM` whole pixels, and `DEFAULT`, the runtime's at more than one sample, draws the
+//! rectangle where the device's `strictLines` is true and a shape of the driver's own near it
+//! where it is false. Bresenham's whole pixels would differ from the three tables at 13, 15 and 15
+//! pixels. What each device's default draws, and where it differs, is the known-gaps ledger's.
+//!
+//! # One, two and four samples
+//!
+//! Each of these cases draws four lines, `level`, `upright`, `shallow` and `steep`, at width 1, and
+//! the two slanted ones and the level one again at width 3 (Apple's `setLineWidth:` SPI), into
+//! targets of its one sample count, a case a count because a device need not have two samples. At
+//! one sample the runtime draws by Bresenham's rule.
 //!
 //! # Nothing here can fault a GPU
 //!
-//! Three passes, one draw of two vertices a pass, 8 by 8 targets, no loop in the fixture, and every
-//! endpoint inside its target.
+//! At most seven passes a case, one draw of two vertices a pass, 8 by 8 targets, no loop in the
+//! fixture, and every endpoint inside its target.
 
 use crate::case::{call, made, Abort, Case, Handle, Input, MetalSource, Side};
 use crate::fixture::Fixture;
@@ -140,6 +143,25 @@ const LINES: [(&str, [[f32; 2]; 2]); 3] = [
     ("vertical", [[3.25, 0.5], [3.25, 7.5]]),
 ];
 
+/// The cases of one sample count each: their names and counts.
+const COUNTS: [(&str, u32); 3] = [
+    ("line-coverage-one-sample", 1),
+    ("line-coverage-two-samples", 2),
+    ("line-coverage-four-samples", 4),
+];
+
+/// Those cases' lines: each a site's name, its width and its endpoints in pixels, as
+/// [`LINES`]'.
+const WIDTHS: [(&str, f32, [[f32; 2]; 2]); 7] = [
+    ("level", 1.0, [[0.5625, 4.1875], [7.4375, 4.1875]]),
+    ("upright", 1.0, [[3.1875, 0.5625], [3.1875, 7.4375]]),
+    ("shallow", 1.0, [[0.5625, 1.1875], [7.4375, 3.4375]]),
+    ("steep", 1.0, [[1.1875, 0.5625], [4.9375, 7.4375]]),
+    ("level-wide", 3.0, [[0.5625, 4.1875], [7.4375, 4.1875]]),
+    ("shallow-wide", 3.0, [[0.5625, 2.1875], [7.4375, 4.4375]]),
+    ("steep-wide", 3.0, [[2.1875, 0.5625], [5.9375, 7.4375]]),
+];
+
 /// The clip-space point of the pixel position `[x, y]`: `x / 4 - 1` and `1 - y / 4` over
 /// [`SIZE`], each exact in `f32` for every endpoint of [`LINES`].
 fn clip([x, y]: [f32; 2]) -> [f32; 2] {
@@ -149,10 +171,11 @@ fn clip([x, y]: [f32; 2]) -> [f32; 2] {
     ]
 }
 
-/// The points buffer: each line's two clip-space endpoints, one line every [`POINT_STRIDE`] bytes.
-fn points() -> Vec<u8> {
+/// The points buffer: each of `lines`' two clip-space endpoints, one line every [`POINT_STRIDE`]
+/// bytes.
+fn points(lines: impl IntoIterator<Item = [[f32; 2]; 2]>) -> Vec<u8> {
     let mut bytes = Vec::new();
-    for (_, ends) in LINES {
+    for ends in lines {
         let start = bytes.len();
         for end in ends {
             bytes.extend(clip(end).iter().flat_map(|axis| axis.to_le_bytes()));
@@ -175,14 +198,22 @@ fn colors() -> [Option<ColorState>; 1] {
     [Some(ColorState::new(FORMAT))]
 }
 
-/// The pipeline: the line's vertices and the solid colour, at [`SAMPLES`].
-fn pipeline(colors: &[Option<ColorState>]) -> RenderPipelineSpec<'_> {
-    RenderPipelineSpec::new(VERTEX, FRAGMENT, colors).multisampled(SAMPLES)
+/// The pipeline: the line's vertices and the solid colour, at `samples`.
+fn pipeline(colors: &[Option<ColorState>], samples: u32) -> RenderPipelineSpec<'_> {
+    let plain = RenderPipelineSpec::new(VERTEX, FRAGMENT, colors);
+    match samples {
+        1 => plain,
+        _ => plain.multisampled(samples),
+    }
 }
 
-/// A multisampled target a line renders into.
-fn target_spec() -> TargetSpec {
-    TargetSpec::plain(FORMAT, SIZE).multisampled(SAMPLES)
+/// The target of `samples` a line renders into.
+fn target_spec(samples: u32) -> TargetSpec {
+    let plain = TargetSpec::plain(FORMAT, SIZE);
+    match samples {
+        1 => plain,
+        _ => plain.multisampled(samples),
+    }
 }
 
 /// The single-sample texture a target resolves into, which the read-back copies.
@@ -236,17 +267,19 @@ impl Held {
     }
 }
 
-/// The samples of [`SAMPLES`] a resolved texel's alpha comes to, to the nearest whole sample: a
-/// resolve averages the covered samples' alpha of 1 with the others' 0, so `k` samples resolve to
-/// `k * 255 / 4`, which the device rounds either way where it is not a whole code.
-fn covered(texel: &[u8]) -> u8 {
+/// The samples of `samples` a resolved texel's alpha comes to, to the nearest whole sample: a
+/// resolve averages the covered samples' alpha of 1 with the others' 0, so `k` samples of four
+/// resolve to `k * 255 / 4`, which the device rounds either way where it is not a whole code.
+fn covered(texel: &[u8], samples: u32) -> u8 {
     let alpha = u32::from(texel.get(3).copied().unwrap_or(0));
-    ((alpha * SAMPLES + 127) / 255) as u8
+    ((alpha * samples + 127) / 255) as u8
 }
 
 /// One draw's table: [`covered`] of each texel of a resolved level 0, row by row.
-fn table(texels: &[u8]) -> Vec<u8> {
-    texels.chunks(TEXEL as usize).map(covered).collect()
+fn table(texels: &[u8], samples: u32) -> Vec<u8> {
+    (texels.chunks(TEXEL as usize))
+        .map(|texel| covered(texel, samples))
+        .collect()
 }
 
 /// The layout a table is read under: one `u8` a pixel, a row of the layout a row of pixels, so a
@@ -284,10 +317,10 @@ impl Case for LineMultisampleCoverage {
         let states = colors();
         let mut inputs = fixture.inputs()?;
         inputs.extend([
-            Input::bytes("render-pipeline", &pipeline(&states).words()),
-            Input::bytes("target", &target_spec().words()),
+            Input::bytes("render-pipeline", &pipeline(&states, SAMPLES).words()),
+            Input::bytes("target", &target_spec(SAMPLES).words()),
             Input::bytes("resolve", &resolve_spec().words()),
-            Input::bytes("buffer:points", &points()),
+            Input::bytes("buffer:points", &points(LINES.map(|(_, ends)| ends))),
             Input::bytes("buffer:color", &color()),
         ]);
         // Each pass's own words, which carry its draw and its resolving store; a handle's number is
@@ -309,9 +342,13 @@ impl Case for LineMultisampleCoverage {
             pipeline: made(
                 sites,
                 "render-pipeline",
-                side.render_pipeline(library, &pipeline(&states)),
+                side.render_pipeline(library, &pipeline(&states, SAMPLES)),
             )?,
-            points: made(sites, "buffer:points", side.buffer(&points()))?,
+            points: made(
+                sites,
+                "buffer:points",
+                side.buffer(&points(LINES.map(|(_, ends)| ends))),
+            )?,
             color: made(sites, "buffer:color", side.buffer(&color()))?,
         };
         let read_back = made(
@@ -327,7 +364,7 @@ impl Case for LineMultisampleCoverage {
             let target = made(
                 sites,
                 &format!("target:{name}"),
-                side.target(&target_spec()),
+                side.target(&target_spec(SAMPLES)),
             )?;
             let resolve = made(
                 sites,
@@ -381,7 +418,145 @@ impl Case for LineMultisampleCoverage {
             let texels = &bytes[first..first + plane() as usize];
             sites.push(Node::branch(*name, Vec::new()).with(Node::leaf(
                 "coverage",
-                Observed::bytes(table(texels), table_layout()),
+                Observed::bytes(table(texels, SAMPLES), table_layout()),
+            )));
+        }
+        Ok(())
+    }
+}
+
+/// Level, upright and slanted lines (`WIDTHS`), of one pixel's width and of three, into targets
+/// of `samples`: what each pixel's samples hold.
+pub struct LineCoverage {
+    name: &'static str,
+    samples: u32,
+}
+
+impl LineCoverage {
+    /// The pass of the line `at`: its target cleared to zero, resolved into `resolve` where it has
+    /// more samples than one, its line at its width.
+    fn pass(&self, at: usize, target: Handle, resolve: Handle, held: &Held) -> RenderPass {
+        let color = PassColor::cleared(target, [0.0; 4]);
+        let color = match self.samples {
+            1 => color,
+            _ => color.resolving(resolve),
+        };
+        let (_, width, _) = WIDTHS[at];
+        RenderPass::clearing(vec![color]).drawing(vec![
+            RenderStep::Pipeline(held.pipeline),
+            RenderStep::LineWidth {
+                bits: width.to_bits(),
+            },
+            RenderStep::VertexBuffer {
+                buffer: held.points,
+                offset: at as u64 * POINT_STRIDE,
+                index: 0,
+            },
+            RenderStep::fragment_buffer(held.color, 0),
+            RenderStep::Draw {
+                primitive: PrimitiveType::Line,
+                first: 0,
+                count: 2,
+                instances: 1,
+            },
+        ])
+    }
+}
+
+impl Case for LineCoverage {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+
+    fn metal_source(&self) -> MetalSource {
+        MetalSource::Run
+    }
+
+    fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
+        shader_refs()
+    }
+
+    fn inputs(&self) -> Result<Vec<Input>, String> {
+        let fixture = Fixture::new(FIXTURE);
+        let states = colors();
+        let points = points(WIDTHS.map(|(.., ends)| ends));
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
+            Input::bytes("render-pipeline", &pipeline(&states, self.samples).words()),
+            Input::bytes("target", &target_spec(self.samples).words()),
+            Input::bytes("resolve", &resolve_spec().words()),
+            Input::bytes("buffer:points", &points),
+            Input::bytes("buffer:color", &color()),
+        ]);
+        let held = Held::fingerprint();
+        for (at, (name, ..)) in WIDTHS.iter().enumerate() {
+            inputs.push(Input::bytes(
+                format!("pass:{name}"),
+                &self.pass(at, Handle(0), Handle(0), &held).words(),
+            ));
+        }
+        Ok(inputs)
+    }
+
+    fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
+        let library = Fixture::new(FIXTURE).library(side, sites, "library")?;
+        let states = colors();
+        let points = points(WIDTHS.map(|(.., ends)| ends));
+        let held = Held {
+            pipeline: made(
+                sites,
+                "render-pipeline",
+                side.render_pipeline(library, &pipeline(&states, self.samples)),
+            )?,
+            points: made(sites, "buffer:points", side.buffer(&points))?,
+            color: made(sites, "buffer:color", side.buffer(&color()))?,
+        };
+        let read_back = made(
+            sites,
+            "buffer:read-back",
+            side.zeroed_buffer(WIDTHS.len() * plane() as usize),
+        )?;
+        let mut work = Vec::new();
+        for (at, (name, ..)) in WIDTHS.iter().enumerate() {
+            let target = side.target(&target_spec(self.samples));
+            let target = made(sites, &format!("target:{name}"), target)?;
+            let resolve = match self.samples {
+                1 => target,
+                _ => {
+                    let resolve = side.target(&resolve_spec());
+                    made(sites, &format!("resolve:{name}"), resolve)?
+                }
+            };
+            work.push(RenderWork::Pass(self.pass(at, target, resolve, &held)));
+            work.push(RenderWork::ReadTexture {
+                texture: resolve,
+                into: read_back,
+                offset: at as u64 * u64::from(plane()),
+                row_pitch: TEXEL * SIZE[0],
+                size: SIZE,
+                at: ReadAt::BASE,
+                plane: Plane::Whole,
+            });
+        }
+        let outcome = call(sites, "render", side.render(&work), |outcome| {
+            outcome.status.clone()
+        })?;
+        if let Some(failure) = outcome.refused.iter().flatten().next() {
+            return Err(Abort {
+                at: "render".to_owned(),
+                failure: failure.clone(),
+            });
+        }
+        let bytes = call(
+            sites,
+            "read-back",
+            side.read_buffer(read_back, 0, WIDTHS.len() * plane() as usize),
+            |_| Value::Absent,
+        )?;
+        for ((name, ..), texels) in WIDTHS.iter().zip(bytes.chunks(plane() as usize)) {
+            sites.push(Node::branch(*name, Vec::new()).with(Node::leaf(
+                "coverage",
+                Observed::bytes(table(texels, self.samples), table_layout()),
             )));
         }
         Ok(())
@@ -390,7 +565,11 @@ impl Case for LineMultisampleCoverage {
 
 /// Every case of the family.
 pub fn all() -> Vec<Box<dyn Case>> {
-    vec![Box::new(LineMultisampleCoverage)]
+    let mut cases: Vec<Box<dyn Case>> = vec![Box::new(LineMultisampleCoverage)];
+    for (name, samples) in COUNTS {
+        cases.push(Box::new(LineCoverage { name, samples }));
+    }
+    cases
 }
 
 #[cfg(test)]
@@ -596,6 +775,45 @@ mod tests {
         }
     }
 
+    /// The sample positions of each count of [`COUNTS`], in a pixel from its top-left
+    /// corner (vkspec, Standard Sample Locations).
+    fn positions(samples: u32) -> Vec<[f64; 2]> {
+        match samples {
+            1 => vec![[0.5, 0.5]],
+            2 => vec![[0.75, 0.75], [0.25, 0.25]],
+            _ => STANDARD.to_vec(),
+        }
+    }
+
+    /// No sample of [`COUNTS`] lies on an edge of a line's parallelogram of its width, which a
+    /// device would settle by its own rule, and every endpoint lies inside the target and converts
+    /// exactly.
+    #[test]
+    fn no_sample_of_any_count_lies_on_an_edge() {
+        for (name, width, ends) in WIDTHS {
+            for [x, y] in ends {
+                assert!(x > 0.0 && x < SIZE[0] as f32 && y > 0.0 && y < SIZE[1] as f32);
+                let [cx, cy] = clip([x, y]);
+                assert_eq!((cx + 1.0) * SIZE[0] as f32 / 2.0, x, "{name}'s x");
+                assert_eq!((1.0 - cy) * SIZE[1] as f32 / 2.0, y, "{name}'s y");
+            }
+            let ([ax, ay], [dx, dy]) = line(ends);
+            for at in 0..SIZE[0] * SIZE[1] {
+                let pixel = [f64::from(at % SIZE[0]), f64::from(at / SIZE[0])];
+                for [sx, sy] in COUNTS.into_iter().flat_map(|(_, count)| positions(count)) {
+                    let [rx, ry] = [pixel[0] + sx - ax, pixel[1] + sy - ay];
+                    let (along, run, across) = match dx.abs() >= dy.abs() {
+                        true => (rx, dx, ry * dx - rx * dy),
+                        false => (ry, dy, rx * dy - ry * dx),
+                    };
+                    assert!(along != 0.0 && along != run, "{name}: an end at pixel {at}");
+                    let half = f64::from(width) * run.abs() / 2.0;
+                    assert_ne!(across.abs(), half, "{name}: a side at pixel {at}");
+                }
+            }
+        }
+    }
+
     /// A resolved alpha reads as the nearest whole sample, whichever way the device rounded a
     /// count that is not a whole code.
     #[test]
@@ -610,7 +828,11 @@ mod tests {
             (192, 3),
             (255, 4),
         ] {
-            assert_eq!(covered(&[0, 0, 0, alpha]), samples, "alpha {alpha}");
+            assert_eq!(
+                covered(&[0, 0, 0, alpha], SAMPLES),
+                samples,
+                "alpha {alpha}"
+            );
         }
     }
 }

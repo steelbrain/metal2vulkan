@@ -685,11 +685,12 @@ pub enum PrecisionNote {
     /// decides it.
     SwizzledOpaqueBlackBorder,
     /// A draw of lines, a mesh function's among them, covers the pixels of Vulkan's Bresenham rule,
-    /// or of the device's default rule under alpha to coverage or alpha to one, where Metal covers
-    /// the pixels whose diamond a line exits. A fragment may lie up to one pixel apart, and the count
-    /// differ by one. A line wider or narrower than one pixel, which Metal draws as the
-    /// parallelogram of its width, covers a whole number of pixels across, at least one and at most
-    /// the widest of the device's `lineWidthRange`, or one without `wideLines`. The runtime's draw of
+    /// where Metal covers the pixels whose diamond a line exits. A fragment may lie up to one pixel
+    /// apart, and the count differ by one. A line wider or narrower than one pixel, which Metal draws
+    /// as the parallelogram of its width, covers a whole number of pixels across, at least one and at
+    /// most the widest of the device's `lineWidthRange`, or one without `wideLines`. At more than one
+    /// sample a pixel, where Metal covers the samples inside that parallelogram, and under alpha to
+    /// coverage or alpha to one, the line covers the device's default rule's. The runtime's draw of
     /// lines carries it.
     DeviceLineRasterization,
     /// A fragment function that writes memory, in a multisampled pipeline, runs as many times per

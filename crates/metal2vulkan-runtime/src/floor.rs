@@ -27,7 +27,8 @@ pub const OPTIONAL_INSTANCE_EXTENSIONS: &[&CStr] = &[ash::khr::portability_enume
 
 /// The device extensions the runtime requires and device creation enables: presenting, null
 /// descriptors and image reads out of range answered by the device, and lines drawn
-/// by Bresenham's rule, Metal's (`VK_EXT_line_rasterization`'s `bresenhamLines`).
+/// by Bresenham's rule, Metal's at one sample a pixel (`VK_EXT_line_rasterization`'s
+/// `bresenhamLines`).
 pub const DEVICE_EXTENSIONS: &[&CStr] = &[
     ash::khr::swapchain::NAME,
     ash::ext::robustness2::NAME,
@@ -1037,7 +1038,8 @@ pub(crate) const REQUIRED: &[Feature] = &[
     // requires both of every graphics device.
     feature!(core.independent_blend => IndependentBlend),
     feature!(core.fragment_stores_and_atomics => FragmentStoresAndAtomics),
-    // A line drawn by Bresenham's rule, which is Metal's: the pixels whose diamond the line exits.
+    // A line drawn by Bresenham's rule, Metal's at one sample a pixel: the pixels whose diamond the
+    // line exits.
     // Vulkan's default rule is the device's own, the rectangle of the line's width on a device
     // whose `strictLines` is set (lavapipe, NVIDIA's driver). Vulkan 1.4 requires it of every
     // device.

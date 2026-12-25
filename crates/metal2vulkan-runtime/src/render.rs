@@ -2027,10 +2027,13 @@ fn state_of(
 }
 
 /// Whether a content's lines are drawn by the device's default rule rather than Bresenham's:
-/// its state enables alpha to coverage or alpha to one, which Vulkan's Bresenham mode does not
-/// take (`VUID-VkGraphicsPipelineCreateInfo-lineRasterizationMode-02766`).
+/// - its state takes more than one sample a pixel, where Metal covers the samples inside the shape
+///   half a pixel to either side of the line, and Bresenham's rule every sample of a pixel or none;
+///   or
+/// - it enables alpha to coverage or alpha to one, which Vulkan's Bresenham mode does not take
+///   (`VUID-VkGraphicsPipelineCreateInfo-lineRasterizationMode-02766`).
 fn lines_by_device_rule(fixed: &Fixed) -> bool {
-    fixed.alpha_to_coverage || fixed.alpha_to_one
+    fixed.samples != vk::SampleCountFlags::TYPE_1 || fixed.alpha_to_coverage || fixed.alpha_to_one
 }
 
 /// The samplers a state of a content numbers and the constexpr samplers its functions sample
@@ -3293,10 +3296,16 @@ impl RenderCompiled {
     /// or patches in fill mode `Lines`. Each is known as the pipeline is made: the class and the
     /// fill mode are part of what it is made for.
     pub(crate) fn takes_line_width(&self, topology: vk::PrimitiveTopology, raster: Raster) -> bool {
+        self.core.capabilities.wide_lines
+            && !self.fixed.discard
+            && self.draws_lines(topology, raster)
+    }
+
+    /// Whether the content's `VkPipeline` for draws of `topology` under `raster` draws lines: of
+    /// the line class, of a mesh function that emits them, or of the edges of triangles or patches
+    /// in fill mode `Lines`.
+    fn draws_lines(&self, topology: vk::PrimitiveTopology, raster: Raster) -> bool {
         use vk::PrimitiveTopology as T;
-        if !self.core.capabilities.wide_lines || self.fixed.discard {
-            return false;
-        }
         let drawn = self.drawn(self.class(topology));
         drawn == T::LINE_LIST || raster.polygon == Polygon::Edges && drawn != T::POINT_LIST
     }
@@ -3871,12 +3880,17 @@ impl RenderCompiled {
         let back = whole || subset.contains(L::FRAGMENT_OUTPUT_INTERFACE);
         // Set for a pipeline that takes the line width alone, so any other keeps the key it has
         // on a device without `wideLines`, for one of the last vertex alone, so one of the
-        // first keeps the key it has on a device without that mode, for one of `Points`, and for
-        // one of a pass in OpenGL mode.
+        // first keeps the key it has on a device without that mode, for one of `Points`, for one
+        // of a pass in OpenGL mode, and for one that draws its lines by the device's rule, which
+        // the states past the rasterizer decide (`lines_by_device_rule`): its front is not that of
+        // a state of Bresenham's.
         let line_width = front && self.takes_line_width(topology, raster);
+        let device_lines =
+            front && lines_by_device_rule(&self.fixed) && self.draws_lines(topology, raster);
         let points = polygon == Polygon::Vertices;
         let bits = bits | u64::from(line_width) << 4 | u64::from(last) << 5;
         let bits = bits | u64::from(points) << 6 | u64::from(clip.open_gl()) << 7;
+        let bits = bits | u64::from(device_lines) << 8;
         let mut taken = (stages.iter())
             .filter(|module| takes(subset, module.stage))
             .peekable();
@@ -3947,8 +3961,9 @@ impl RenderCompiled {
             .rasterizer_discard_enable(fixed.discard)
             .line_width(1.0);
         // Lines, of the line class or a mesh function that emits them, or a triangle's edges under
-        // `Lines`, draw by Bresenham's rule, Metal's (`bresenhamLines`, Floor), except under alpha
-        // to coverage or alpha to one, which Vulkan's Bresenham mode does not take
+        // `Lines`, draw by Bresenham's rule, Metal's at one sample a pixel (`bresenhamLines`,
+        // Floor), except at more, whose samples Metal covers one by one, and under alpha to
+        // coverage or alpha to one, which Vulkan's Bresenham mode does not take
         // (`VUID-VkGraphicsPipelineCreateInfo-lineRasterizationMode-02766`; the runtime enables no
         // sample shading, the third it names): such a state draws its lines by the device's default
         // rule (`lines_by_device_rule`). Either way a draw of lines records

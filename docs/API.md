@@ -3783,16 +3783,21 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
 - `metal2vulkan-degrade-device-line-rasterization` (precision).
   `PrecisionNote::DeviceLineRasterization`: A draw of lines (a line or a line strip, a triangle's
   edges under the `Lines` fill mode, or a mesh function's lines), on every device, which carries it
-  (`RenderCommandEncoder::LINE_NOTE`). Metal covers the pixels whose diamond a line exits. Lines
-  draw by Vulkan's Bresenham mode (`bresenhamLines`, the runtime's floor), which lets an
-  implementation's fragment lie up to one pixel in x or y from the diamond-exit rule's, and its
-  fragment count differ by one (the Vulkan specification, "Bresenham Line Segment Rasterization"),
-  and whose diamond is open, so no Vulkan control decides the pixel of a line that only touches a
-  diamond's vertex: where a line of the conformance case `primitive-type-restart-indices` runs
-  through the boundary point (3.5, 1.0), Metal on an Apple M3 Max covers the lower pixel and
-  NVIDIA's driver the upper (the accepted difference "A line's tie-break is the device's own",
-  section 10). A state that enables alpha to coverage or alpha to one draws its lines by the
-  device's default rule instead, as Vulkan's Bresenham mode takes neither
+  (`RenderCommandEncoder::LINE_NOTE`). At one sample a pixel, Metal covers the pixels whose diamond
+  a line exits. Lines draw there by Vulkan's Bresenham mode (`bresenhamLines`, the runtime's floor),
+  which lets an implementation's fragment lie up to one pixel in x or y from the diamond-exit
+  rule's, and its fragment count differ by one (the Vulkan specification, "Bresenham Line Segment
+  Rasterization"), and whose diamond is open, so no Vulkan control decides the pixel of a line that
+  only touches a diamond's vertex: where a line of the conformance case
+  `primitive-type-restart-indices` runs through the boundary point (3.5, 1.0), Metal on an Apple M3
+  Max covers the lower pixel and NVIDIA's driver the upper (the accepted difference "A line's
+  tie-break is the device's own", section 10). At more than one sample, Metal covers the samples
+  inside the parallelogram described below, so a pixel the line crosses in part holds part of its
+  samples; Vulkan has no line mode for that shape, and lines draw by the device's default rule,
+  whose shape is the device's own and may differ from Metal's by a few samples along the line's
+  sides and at its ends (the conformance cases `line-coverage-two-samples` and
+  `line-coverage-four-samples`). A state that enables alpha to coverage or alpha to one draws its
+  lines by the default rule at any sample count, as Vulkan's Bresenham mode takes neither
   (`VUID-VkGraphicsPipelineCreateInfo-lineRasterizationMode-02766`): a device whose `strictLines` is
   set (lavapipe, NVIDIA's driver) covers the rectangle of the line's width, so the pixels at a
   line's two ends, and on either side of a pixel boundary the line runs along, may differ from
@@ -3800,14 +3805,14 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   Measured on an Apple M3 Max (`crates/metal2vulkan-conformance/probes/line_widths.m`), Metal draws
   a width other than 1 as a parallelogram: that wide along the line's minor axis, centred on the
   line, its ends at the line's endpoints, the width a whole number of sixteenths from 1/16 to 16, a
-  pixel covered where its centre lies inside. On a device with `wideLines` the line covers, at each
-  step along its major axis, a run of whole pixels across it: the width, at most the widest of the
-  device's `lineWidthRange`, rounded to a whole number, at least 1 (the specification, "Bresenham
-  Line Segment Rasterization"), so a sloped line of 2.5 is as many pixels across at every step,
-  where Metal's is two at some and three at others, and one narrower than a pixel is one across.
-  Under alpha to coverage or alpha to one a device whose `strictLines` is set draws the rectangle of
-  the width, its ends perpendicular to the line. On a device without `wideLines` every line covers
-  one pixel across.
+  pixel covered where its centre lies inside. On a device with `wideLines`, at one sample, the line
+  covers, at each step along its major axis, a run of whole pixels across it: the width, at most the
+  widest of the device's `lineWidthRange`, rounded to a whole number, at least 1 (the specification,
+  "Bresenham Line Segment Rasterization"), so a sloped line of 2.5 is as many pixels across at every
+  step, where Metal's is two at some and three at others, and one narrower than a pixel is one
+  across. Under the default rule a device whose `strictLines` is set draws the rectangle of the
+  width, its ends perpendicular to the line. On a device without `wideLines` every line covers one
+  pixel across.
 - `metal2vulkan-degrade-device-pack-conversion` (precision). `PrecisionNote::DevicePackConversion`:
   Native device maths (a conversion): `air.pack` or `air.unpack` of a normalized format is the
   device's: `GLSL.std.450`'s `Pack`/`Unpack` `Unorm4x8`, `Snorm4x8`, `Unorm2x16` and `Snorm2x16`
@@ -3960,14 +3965,14 @@ named states the rule in full.
   cross: where that pixel's sample lies outside the viewport or on its edge, this is the difference
   (240 elements); where the sample lies inside, it is a driver bug, a known gap of the runtime (its
   README, Known gaps of render encoders).
-- **A line's tie-break is the device's own.** Lines draw by Bresenham's rule, which is Metal's
-  (`bresenhamLines`, the runtime's floor): the pixels whose diamond the line exits, each within
-  the one pixel Vulkan allows an implementation (`PrecisionNote::DeviceLineRasterization`). Vulkan's
-  diamond is open (`|p - x| + |q - y| < 0.5`), so a line that only touches a diamond's vertex
-  exits neither diamond the vertex joins, and no Vulkan control decides which pixel a conforming
-  driver covers there. Measured, where a line of the conformance case
-  `primitive-type-restart-indices` runs through the boundary point (3.5, 1.0), Metal on an Apple M3
-  Max covers the lower pixel and NVIDIA's driver on an RTX 5080 the upper.
+- **A line's tie-break is the device's own.** Lines draw at one sample a pixel by Bresenham's rule,
+  which is Metal's (`bresenhamLines`, the runtime's floor): the pixels whose diamond the line exits,
+  each within the one pixel Vulkan allows an implementation
+  (`PrecisionNote::DeviceLineRasterization`). Vulkan's diamond is open (`|p - x| + |q - y| < 0.5`),
+  so a line that only touches a diamond's vertex exits neither diamond the vertex joins, and no
+  Vulkan control decides which pixel a conforming driver covers there. Measured, where a line of the
+  conformance case `primitive-type-restart-indices` runs through the boundary point (3.5, 1.0),
+  Metal on an Apple M3 Max covers the lower pixel and NVIDIA's driver on an RTX 5080 the upper.
 - **The triangle fill mode of raw value 2 fills the triangle on a device without point polygons.**
   `MTLTriangleFillMode` declares `Fill` (0) and `Lines` (1) alone (`MTLRenderCommandEncoder.h`),
   and Apple's OpenGL renderer sends 2 for `glPolygonMode(GL_POINT)`. Measured, Metal draws a

@@ -7972,7 +7972,7 @@ cache is answered compile-required on both.
   depth clip mode `Clamp` or the triangle fill mode `Lines` or `Points` takes its class's
   `VkPipeline` for that state, which the content's first such draw makes and waits for (`first_use_raster_waits`). The
   fill mode is a triangle's alone, in Metal and in Vulkan, so a draw of lines or points takes the
-  clip mode alone, and a triangle's edges under `Lines` are drawn by Bresenham's rule as lines are.
+  clip mode alone, and a triangle's edges under `Lines` are drawn by the rule lines are.
   A triangle's vertices under `Points` are drawn one pixel wide, as Metal draws them: a vertex
   function that writes a `[[point_size]]` has a module for draws of points and one for every other
   draw, whose `PointSize` is 1 (`SpecKey::PointClass`, `SpecKey::PolygonPoints`).
@@ -8026,12 +8026,15 @@ cache is answered compile-required on both.
   Metal's creation refuses it. A point near the viewport's edge or the clip volume is clipped or
   culled by the device's own rule (its `pointClippingBehavior` and the driver's handling of the
   viewport), as Metal states no rule for it (docs/API.md, section 10).
-- A line 1 pixel wide is drawn by Bresenham's rule, which is Metal's: the pixels whose diamond the
-  line exits (`bresenhamLines`, Floor); one of another width by the same mode's rule for it (Render
-  encoders: the line width). The line class's `VkPipeline`, and that of a mesh function that emits
-  lines, chains `VK_LINE_RASTERIZATION_MODE_BRESENHAM_EXT`, except for a state that enables alpha to
-  coverage or alpha to one, which Vulkan's Bresenham mode does not take: its lines are drawn by the
-  device's default rule, the rectangle of the line's width on a device whose `strictLines` is set.
+- At one sample a pixel, a line 1 pixel wide is drawn by Bresenham's rule, which is Metal's: the
+  pixels whose diamond the line exits (`bresenhamLines`, Floor); one of another width by the same
+  mode's rule for it (Render encoders: the line width). The line class's `VkPipeline`, and that of a
+  mesh function that emits lines, chains `VK_LINE_RASTERIZATION_MODE_BRESENHAM_EXT`. A state of more
+  samples draws its lines by the device's default rule, since Metal covers those samples one by one,
+  the ones inside the shape half the width to either side of the line, and Bresenham's rule all of a
+  pixel's or none; and so does a state that enables alpha to coverage or alpha to one, which
+  Vulkan's Bresenham mode does not take. The default rule is the rectangle of the line's width on a
+  device whose `strictLines` is set (Known gaps of render encoders has what it draws where).
   A draw of lines, of triangles under the `Lines` fill mode, or of a mesh function that emits lines,
   carries `PrecisionNote::DeviceLineRasterization` (`RenderCommandEncoder::LINE_NOTE`; docs/API.md,
   section 10).
@@ -9490,14 +9493,24 @@ cache is answered compile-required on both.
   at base instance 0.
 - On a device without `wideLines` (Floor, Chosen by a query; of the devices read, MoltenVK and
   KosmicKrisp on an Apple M3 Max) every line draws 1 pixel wide, whatever width the encoder's
-  `set_line_width` was given, where Metal draws it at that width. On a device with it, a line's
-  width is a whole number of pixels by Vulkan's rule, at least 1, and at most the widest of the
-  device's `lineWidthRange` (8 on RADV and on Intel's Mesa driver, 64 on NVIDIA's), where Metal's go
-  from 1/16 to 16 in sixteenths. A width below 1, 0, a negative one and NaN among them, draws 1
-  pixel wide on every device: that is the runtime's choice, the least Vulkan's rule draws, and not
-  Metal's answer, which on an Apple M3 Max is a line that narrow, down to 1/16 of a pixel
-  (`crates/metal2vulkan-conformance/probes/line_widths.m`). Every draw of lines carries the note
-  (`RenderCommandEncoder::LINE_NOTE`; docs/API.md, section 10).
+  `set_line_width` was given, where Metal draws it at that width. On a device with it, at one sample
+  a pixel, a line's width is a whole number of pixels by Vulkan's rule, at least 1, and at most the
+  widest of the device's `lineWidthRange` (8 on RADV and on Intel's Mesa driver, 64 on NVIDIA's),
+  where Metal's go from 1/16 to 16 in sixteenths. A width below 1, 0, a negative one and NaN among
+  them, draws 1 pixel wide on every device: that is the runtime's choice, the least Vulkan's rule
+  draws, and not Metal's answer, which on an Apple M3 Max is a line that narrow, down to 1/16 of a
+  pixel (`crates/metal2vulkan-conformance/probes/line_widths.m`). Every draw of lines carries the
+  note (`RenderCommandEncoder::LINE_NOTE`; docs/API.md, section 10).
+- At more than one sample a pixel, a line covers the samples of the device's own shape, as Vulkan
+  has no line mode for Metal's: the samples inside the parallelogram of the line's width along its
+  minor axis, between its two ends along its major one. In samples that differ from Metal's, over
+  the 17 lines the conformance cases `line-multisample-coverage`, `line-coverage-two-samples` and
+  `line-coverage-four-samples` draw: on the RTX 3090 and the Iris Xe, none in a level or an upright
+  line, 1 to 8 in a sloped one 1 pixel wide and 7 to 15 in a sloped one 3 pixels wide; on the RX
+  7900 XTX, 2 to 11 in a line 1 pixel wide and 6 to 19 in one 3 pixels wide. Bresenham's rule, which
+  covers a pixel's samples all or none, differed by 2 to 22 and by 6 to 30. It was nearer in one
+  line alone: the steep one 3 pixels wide at two samples, 6 samples to the 9 of the RTX 3090 and the
+  Iris Xe. Taking the default rule there too keeps one rule for each sample count.
 - In a pass in OpenGL mode (`RenderPassDescriptor::open_gl_mode_enabled`), a draw through a viewport
   whose `2 * znear - zfar` lies outside `[0, 1]`, Metal's default viewport among them, goes as in
   a pass without the mode where its depth shows (the pass has a depth attachment, or the fragment
@@ -10654,7 +10667,7 @@ Presenting runs on the runtime's own device.
 | `VK_EXT_robustness2` | device | null descriptors, and image reads out of range answered by the device |
 | `VK_KHR_calibrated_timestamps` | device, the first listed whose query holds both time domains | GPU times on the host clock: the device reads its own clock (`VK_TIME_DOMAIN_DEVICE_KHR`) and the host's (`floor::TIME_DOMAINS`) together; a device whose query qualifies neither extension places them by its completions (Chosen by a query) |
 | `VK_EXT_calibrated_timestamps` | device, the first listed whose query holds both time domains | the same, where the KHR, which was promoted from it with the same commands and structures, does not qualify |
-| `VK_EXT_line_rasterization` | device | lines drawn by Bresenham's rule, through `bresenhamLines` below; every venue's driver lists this name (RADV, ANV, lavapipe, NVIDIA's, KosmicKrisp, and the UHD 630's Windows driver, a Vulkan 1.3 device) |
+| `VK_EXT_line_rasterization` | device | lines drawn by Bresenham's rule at one sample a pixel, through `bresenhamLines` below; every venue's driver lists this name (RADV, ANV, lavapipe, NVIDIA's, KosmicKrisp, and the UHD 630's Windows driver, a Vulkan 1.3 device) |
 | `VK_KHR_shader_maximal_reconvergence` | device, where listed | SIMD groups that reconverge as Metal's do |
 | `VK_KHR_shader_subgroup_uniform_control_flow` | device, where listed | SIMD groups' reconvergence where maximal reconvergence is not offered |
 | `VK_KHR_shader_quad_control` | device, where listed | a fragment function's group operations over other lanes, through the quad-control feature below |
@@ -10737,7 +10750,7 @@ Presenting runs on the runtime's own device.
 | `independentBlend` | `VkPhysicalDeviceFeatures` | each color attachment of a render pipeline blended by its own state, as Metal's are |
 | `fragmentStoresAndAtomics` | `VkPhysicalDeviceFeatures` | a fragment function's writes and atomics on device memory |
 | `logicOp` | `VkPhysicalDeviceFeatures` | a render pipeline's logic operation (private render state), the device's own; without it the state is refused (Known gaps of render encoders) |
-| `bresenhamLines` | `VkPhysicalDeviceLineRasterizationFeaturesEXT` | a line drawn by Metal's rule, the pixels whose diamond it exits (`VK_LINE_RASTERIZATION_MODE_BRESENHAM_EXT`), where Vulkan's default rule is the device's own: the rectangle of the line's width on a device whose `strictLines` is set (lavapipe, NVIDIA's driver); Vulkan 1.4 requires it |
+| `bresenhamLines` | `VkPhysicalDeviceLineRasterizationFeaturesEXT` | a line drawn by Metal's rule at one sample a pixel, the pixels whose diamond it exits (`VK_LINE_RASTERIZATION_MODE_BRESENHAM_EXT`), where Vulkan's default rule is the device's own: the rectangle of the line's width on a device whose `strictLines` is set (lavapipe, NVIDIA's driver); Vulkan 1.4 requires it |
 | `fullDrawIndexUint32` | `VkPhysicalDeviceFeatures` | an indexed draw's 32-bit indices past `2^24 - 1`; Vulkan 1.4 and Roadmap 2022 require it |
 | `imageCubeArray` | `VkPhysicalDeviceFeatures` | a cube array texture and a view as one, a cube array image view; Vulkan 1.4 and Roadmap 2022 require it |
 | `depthBiasClamp` | `VkPhysicalDeviceFeatures` | a depth bias's clamp (`set_depth_bias`), the device's own; Vulkan 1.4 and Roadmap 2022 require it |

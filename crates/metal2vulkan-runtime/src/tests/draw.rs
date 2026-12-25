@@ -1645,7 +1645,7 @@ pub(crate) mod on_device {
         });
     }
 
-    /// A plain state draws its lines by Bresenham's rule, and one that enables alpha to coverage or
+    /// A plain state of one sample draws its lines by Bresenham's rule, and one that enables alpha to coverage or
     /// alpha to one by the device's default rule, which Vulkan's Bresenham mode leaves for such a
     /// state. Neither state carries `PrecisionNote::DeviceLineRasterization`: the draw of lines
     /// does, on every device (`RenderCommandEncoder::LINE_NOTE`). Each draws its line across row 2.
