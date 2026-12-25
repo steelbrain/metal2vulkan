@@ -327,6 +327,7 @@ pub mod surface_fills;
 pub mod surface_targets;
 pub mod surface_textures;
 pub mod surface_turns;
+pub mod switch_arms;
 pub mod swizzled_storage;
 pub mod table_draws;
 pub mod target_views;
@@ -635,6 +636,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         buffer_tails::all(),
         boxed([texture_buffer_tails::TextureBufferTails]),
         boxed([texture_fence_turns::TextureFenceTurns]),
+        boxed([switch_arms::SwitchArms]),
         buffer_textures::all(),
         buffer_sibling_reads::all(),
         buffer_target_clears::all(),

@@ -309,6 +309,7 @@ pub fn check(
         cx.families.simd.mode = ReconvergenceMode::None;
         cx.families.simd.implementation_defined = false;
         cx.families.simd.reentry = None;
+        cx.families.simd.apart.clear();
     }
     cx.families.simd.exchange_words = words;
     cx.families.simd.predication = predication;

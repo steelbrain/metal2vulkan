@@ -1371,6 +1371,10 @@ impl CodeEmitter for Emitter<'_> {
         self.copies(b, fb, &vars, false)
     }
 
+    fn tangled(&self, b: crate::air::ir::BlockId) -> bool {
+        self.cx.plan.families.simd.apart.contains(&b)
+    }
+
     fn predicated(&self) -> bool {
         self.cx.plan.families.simd.predication.is_some()
     }

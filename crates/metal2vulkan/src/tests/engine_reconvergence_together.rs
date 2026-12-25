@@ -8,6 +8,9 @@
 //! a selection inside a per-thread branch, or in a loop whose exit differs between threads,
 //! keeps the mode.
 //!
+//! A switch arm that several selector values take, and that holds a group operation, is chosen by
+//! its index: the mode keeps together the invocations of one selector value alone.
+//!
 //! The kernels are our own: `k(device uint *out [[buffer(0)]], uint t
 //! [[thread_index_in_threadgroup]])`, each writing one value to `out[t]`.
 
@@ -219,4 +222,72 @@ fn a_shuffle_outside_uniform_control_flow_keeps_the_mode() {
         }
     }
     assert!(shuffled > 0, "no profile compiled a subgroup shuffle");
+}
+
+/// A switch on `t & 3` over `cases`, whose arms `a`, `b` and the default each run `code` where
+/// `tangled` names them (a shuffle), and an addition where it does not.
+fn switched(cases: &str, tangled: &[&str]) -> Vec<u8> {
+    let arm = |name: &str, k: u32| {
+        match tangled.contains(&name) {
+        true => format!(
+            "{name}:\n  %x{name} = tail call i32 @air.simd_shuffle.u.i32(i32 %1, i16 {k})\n  br label %exit\n\n"
+        ),
+        false => format!("{name}:\n  %x{name} = add i32 %1, {k}\n  br label %exit\n\n"),
+    }
+    };
+    let arms = [arm("a", 1), arm("b", 2), arm("rest", 3)].concat();
+    kernel(&format!(
+        "  %v = and i32 %1, 3\n  switch i32 %v, label %rest [ {cases} ]\n\n{arms}\
+         exit:\n  %r = phi i32 [ %xa, %a ], [ %xb, %b ], [ %xrest, %rest ]\n{STORE}"
+    ))
+}
+
+/// The instruction that defines the selector of the one `OpSwitch` of `text`.
+fn selector(text: &str) -> &str {
+    let mut switches = text
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("OpSwitch "));
+    let sel = switches.next().expect("a switch").split(' ').next();
+    assert!(switches.next().is_none(), "one switch");
+    let sel = format!("{} = ", sel.expect("a selector"));
+    let def = text.lines().find_map(|l| l.trim().strip_prefix(&*sel));
+    def.expect("a definition")
+        .split(' ')
+        .next()
+        .expect("an opcode")
+}
+
+/// Metal's threads that take one arm of a switch run it together, whatever their selector values.
+/// `SPV_KHR_maximal_reconvergence` promises that of the invocations of one value alone. So the
+/// switch is on the arm's index where a shuffle stands in the default arm or in one of several
+/// literals, and on the source's own selector where it stands in an arm one value takes.
+#[test]
+fn an_arm_of_several_values_that_holds_a_shuffle_is_chosen_by_its_index() {
+    let two = "i32 0, label %a i32 1, label %b";
+    let several = "i32 0, label %a i32 1, label %b i32 2, label %b";
+    let rows: [(&str, &str, &[&str], &str); 4] = [
+        ("the default", two, &["rest"], "OpSelect"),
+        ("one of two literals", several, &["b"], "OpSelect"),
+        ("one of one literal", two, &["a", "b"], "OpBitwiseAnd"),
+        ("one beside one of two", several, &["a"], "OpBitwiseAnd"),
+    ];
+    for (case, cases, tangled, want) in rows {
+        let bc = switched(cases, tangled);
+        let mut shuffled = 0;
+        for (stem, p) in committed_profiles().expect("profiles") {
+            let Ok((a, _, _)) = compile_kept(&bc, "k", &p) else {
+                continue;
+            };
+            let (_, words) = link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+            let text = spirv_dis(&words);
+            if text.contains("OpGroupNonUniformShuffle ") {
+                shuffled += 1;
+                assert_eq!(selector(&text), want, "{stem}: {case}");
+            }
+        }
+        assert!(
+            shuffled > 0,
+            "{case}: no profile compiled a subgroup shuffle"
+        );
+    }
 }
