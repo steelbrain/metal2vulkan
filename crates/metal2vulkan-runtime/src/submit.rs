@@ -2091,17 +2091,19 @@ impl Work {
     pub(crate) fn release_block(&self, core: &Core, block: &Arc<Block>) {
         let len = block.memory.len;
         let held = Held::Block(Arc::clone(block));
-        let mut lives = false;
-        let sent = self.released_at(core, len, |upload| {
+        let mut counted = false;
+        self.released_at(core, len, |upload| {
             let own = upload.position(&held);
             let copies = upload.copies(block);
-            lives |= copies.is_some_and(|(_, alone)| !alone);
+            // Under the work lock, before the uploads go: the submission that takes them starts the
+            // count again, and bytes added after it would count against the uploads after them.
+            if !counted && (own.is_some() || copies.is_some()) {
+                counted = true;
+                self.released(len);
+            }
             let alone = copies.and_then(|(at, alone)| alone.then_some(at));
             own.into_iter().chain(alone).min()
         });
-        if sent || lives {
-            self.released(len);
-        }
     }
 
     /// The last holder of `held` outside the uploads let go of it, `bytes` of a texture's image
