@@ -221,6 +221,7 @@ frexp_metal41.ll d097c50d856b2979
 function_constant_interface.ll 7c54abf5a8e798e8
 function_constant_setters.ll e1497a2791a4c0ba
 gab_gated_argument_buffer.ll 9e90f06a34fbbc30
+generic_atomics.ll 25b8160c36d61788
 generic_pointers.ll 1dfa1baa323192e5
 gmm_gated_members_merged.ll 364bedb364a9ebe1
 grd_half_every_code.ll 2f539de88c600c8d
@@ -574,6 +575,7 @@ stx_stencil.ll d3a3f0d3ffaf4be7
 stx_stencil_ms.ll 622a9e5f8f52e1b1
 sxc_taps_before_step.ll 33c030c00b39d7b5
 table_arguments.ll 96db47dea11ca7ef
+table_rows.ll 6d98f837c8e9b75e
 tail_argument_cube_gradient.ll e2f5e83b2fea7daf
 tail_argument_samplers.ll 40fe347180161f0c
 tail_argument_sparse_samples.ll 2a7d673cc485f000
