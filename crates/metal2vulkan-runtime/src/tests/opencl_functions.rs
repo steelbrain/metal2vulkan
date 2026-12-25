@@ -10,6 +10,9 @@ use crate::Device;
 use metal2vulkan::library::Library;
 use metal2vulkan_devtools::llvm_assemble_text;
 use metal2vulkan_devtools::opencl_functions::{group_copied, group_copies, Function, Kind, COPIED};
+use metal2vulkan_devtools::opencl_maths::{
+    bounded, held, operands, remquo, ulps, words, Operands, BOUNDS,
+};
 
 use std::borrow::Cow;
 
@@ -183,6 +186,82 @@ fn opencl_mode_a_shuffle_reads_the_low_bits_of_each_mask_element() {
             );
         }
         println!("{name}: {} shuffles", SHUFFLES.len());
+    });
+}
+
+/// The threads of a dispatch of a maths function, each of which applies it to four values.
+const MATHS: u32 = 4096;
+
+/// The operands of a dispatch of the function `stem`.
+fn given(stem: &str) -> Vec<Operands> {
+    let mut next = words();
+    (0..MATHS * 4).map(|_| operands(stem, &mut next)).collect()
+}
+
+/// The words of `bytes`.
+fn u32s(bytes: &[u8]) -> Vec<u32> {
+    let (words, []) = bytes.as_chunks() else {
+        panic!("{} bytes", bytes.len());
+    };
+    words.iter().map(|word| u32::from_le_bytes(*word)).collect()
+}
+
+#[test]
+fn opencl_mode_a_maths_function_is_within_opencl_cs_bound() {
+    each_device(|name, _, device| {
+        let mut past = Vec::new();
+        for (stem, bound) in BOUNDS {
+            let function = Function::maths(stem);
+            let of = given(stem);
+            let after = dispatched(name, &device, &function, &held(&function, &of), MATHS);
+            let mut worst = (0.0, String::new());
+            for (&(x, y, n), got) in of.iter().zip(u32s(&after[function.operands.len()])) {
+                let Some(want) = bounded(stem, x, y, n) else {
+                    continue;
+                };
+                let got = f32::from_bits(got);
+                let far = ulps(got, want);
+                if far > worst.0 {
+                    let given = format!("{stem}({x:e}, {y:e} or {n})");
+                    worst = (far, format!("{given} = {got:e}, want {want:e}"));
+                }
+            }
+            println!(
+                "{name}: {stem}: at most {:.2} of {bound}, {}",
+                worst.0, worst.1
+            );
+            if worst.0 > bound {
+                past.push(stem);
+            }
+        }
+        assert!(past.is_empty(), "{name}: past their bounds: {past:?}");
+    });
+}
+
+#[test]
+fn opencl_mode_a_remainder_is_exact() {
+    each_device(|name, _, device| {
+        for stem in ["remainder", "remquo"] {
+            let function = Function::maths(stem);
+            let of = given(stem);
+            let after = dispatched(name, &device, &function, &held(&function, &of), MATHS);
+            let values = u32s(&after[2]);
+            let low = after.get(3).map(|bytes| u32s(bytes));
+            let mut ran = 0;
+            for (k, &(x, y, _)) in of.iter().enumerate() {
+                let Some((want, whole)) = remquo(x, y) else {
+                    continue;
+                };
+                ran += 1;
+                assert_eq!(values[k], want.to_bits(), "{name}: {stem}({x:e}, {y:e})");
+                if let Some(low) = &low {
+                    let held = low[k].cast_signed();
+                    assert_eq!(held, whole, "{name}: {stem}({x:e}, {y:e})");
+                }
+            }
+            assert!(ran > 4000, "{name}: {ran}");
+        }
+        println!("{name}: exact remainders");
     });
 }
 

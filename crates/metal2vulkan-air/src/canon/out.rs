@@ -79,6 +79,17 @@ pub(super) struct Out<'p> {
     pub blocks: Blocks,
 }
 
+/// A loop whose body is under construction ([`Out::open_loop`]).
+pub(super) struct Loop {
+    header: BlockId,
+    /// The header's branch, whose exit is set when the loop is closed.
+    test: InstId,
+    /// The counter.
+    pub i: Value,
+    /// The carried values.
+    pub held: Vec<Value>,
+}
+
 impl<'p> Out<'p> {
     pub fn new(parts: &'p mut ModuleParts) -> Out<'p> {
         Out {
@@ -441,6 +452,18 @@ impl<'p> Out<'p> {
         m: &mut Meter,
         body: &mut dyn FnMut(&mut Self, Value, &[Value], &mut Meter) -> Result<Vec<Value>, Error>,
     ) -> Result<Vec<Value>, Error> {
+        let of = self.open_loop((ty, start, end), carried, m)?;
+        let next = body(self, of.i, &of.held, m)?;
+        self.close_loop(of, (ty, step), &next, m)
+    }
+
+    /// The loop of [`Out::range_loop`] up to its body, whose first block is left open.
+    pub fn open_loop(
+        &mut self,
+        (ty, start, end): (TypeId, Value, Value),
+        carried: &[(TypeId, Value)],
+        m: &mut Meter,
+    ) -> Result<Loop, Error> {
         let pre = self.blocks.current()?;
         let header = next_block(pre)?;
         self.br(header, m)?;
@@ -471,7 +494,28 @@ impl<'p> Out<'p> {
         )?;
         self.blocks.close(m)?;
         self.blocks.open(None)?;
-        let next = body(self, i, &phis, m)?;
+        Ok(Loop {
+            header,
+            test,
+            i,
+            held: phis,
+        })
+    }
+
+    /// The end of loop `of`, whose body gave `next`: the carried values after it, its exit block
+    /// left open.
+    pub fn close_loop(
+        &mut self,
+        Loop {
+            header,
+            test,
+            i,
+            held: phis,
+        }: Loop,
+        (ty, step): (TypeId, Value),
+        next: &[Value],
+        m: &mut Meter,
+    ) -> Result<Vec<Value>, Error> {
         if next.len() != phis.len() {
             return Err(invariant("a loop body's carried values"));
         }

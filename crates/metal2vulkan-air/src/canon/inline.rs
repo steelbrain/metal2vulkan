@@ -99,6 +99,8 @@ pub(super) struct Families {
     pub shuffle: bool,
     /// OpenCL C's work-group copies and their events ([`super::group_copy`]).
     pub group_copy: bool,
+    /// OpenCL C's maths functions that MSL has not ([`super::opencl_math`]).
+    pub opencl_math: bool,
     /// Operations of 1D textures OpenCL widens ([`super::opencl_1d`]).
     pub opencl_1d: bool,
 }
@@ -119,6 +121,7 @@ impl Families {
                 Some(AirIntrinsic::AsyncCopy(_)) => out.async_copy = true,
                 Some(AirIntrinsic::VectorData(_)) => out.vector_data = true,
                 Some(AirIntrinsic::Shuffle(_)) => out.shuffle = true,
+                Some(AirIntrinsic::OpenClMath(_)) => out.opencl_math = true,
                 Some(AirIntrinsic::GroupCopy(_)) => out.group_copy = true,
                 Some(AirIntrinsic::Texture(t)) => {
                     out.block_read |= t.op == TexOp::BlockRead;

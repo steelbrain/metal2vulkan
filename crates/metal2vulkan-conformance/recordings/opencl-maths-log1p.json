@@ -1,0 +1,158 @@
+{
+  "format": 1,
+  "case": "opencl-maths-log1p",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "opencl-maths-log1p.ll",
+      "entry": "__entry_function",
+      "source_sha256": "1ad27cc62b6b09e3a943aeddb000afc1e40dfbd91c172e1e232e1571e4da2873"
+    },
+    {
+      "fixture": "opencl-maths-log1p.air.ll",
+      "entry": "__entry_function",
+      "source_sha256": "c6edaa0897f37cf0dcec9ec4789e308744dfc510634b8822862d98112b163347"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1ad27cc62b6b09e3a943aeddb000afc1e40dfbd91c172e1e232e1571e4da2873"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c6edaa0897f37cf0dcec9ec4789e308744dfc510634b8822862d98112b163347"
+                        }
+                      }
+                    },
+                    {
+                      "name": "arguments",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f9ee1f2461c30ba3dec6df1882a3c0f428f76a65f462267070a95cf3499dce60"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "uint": 2
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "result",
+                  "observed": {
+                    "value": {
+                      "bytes": "AAAAAAAAAIAYcjE/AACA/1SfjD8AAMB/tSeKQgAAgH8AAMB/AADAf4wp6z61qIMBIzclur5TWrXZPUM/H5vDQLXvnr/h85U/WMWgP2LeukGmgq2sfsiPHEBThz9usQW/pSfAP9Stq0Jxgxs/QG88P7gcbkKprH+64sSAiWVRGrjLVKCFQ7ROvrZprkIGfc0+iRSgP8syDkKIb4s/HRIzPxtXzQFhzB4/iT9yvsLktD9DXa4/505pPzm3mT/1sou/upmIPzMykj956LY/eZ5NtK8+pkLq21e9uquHPz5beD8sDGA/vYSvPy3Yiz/8zWu0u3qDP9MS3w4APo+fptifhToivj6MNaQ/cDnCPz95HT+bKMc/fM6CP6/6LT8a2axCHd8+PpIhsT9QvlY/ivDwEC8ViD/9qK4/260fQKGWaDs9T70/jr3cva4iQY7C6KhAC9OXvz6vrT8PbMg94me4P6DG9z7JviC/cneTktBlxT/TpA+/oqUVQheqRT+FhJ4/LRmWP0/iWL+rO8w/tSfSvqWYjb0yXi/AEynFPx75r7F62Mavi7pUv9O5zT/aAJu+7r8DHt1Uz4D/wYI/4CSsPy7xHj8X++2+0QEHOMRZO7rRQ0c/XmXFvZBtnj/cti6/bIr3PtLws6Deaqo/MWvzv5Abtz9brL0/s1SWQtRdFL/XC2KIklH4jSNrJD+wK8Y/MQepPyIPDBnI0qtAYQ6/P/ST1r6+gbw/sSwWv4kmsplHzQmY1XaDQo+y4Tv+qXc/iZZZmYEOsD9M6po/ZDqHP7P3Pj7ixI8/Yk7Gv7gkmj+gMx2/EJ6SP39buD/NDwU/J2uwP6zApT+GccY/gwY6jMDD2buE28g//ai+HSXM/zxj/6K+KjPlPX2dILgjeHE/ohKWP2t4nj73/LY/XduYP+siFb8mx2zAkReoOW3ZrUIum28/oA0BP3CDXD9ZPOZBugtzP7Icrj/fQd+nLIKIPwlubhJ3ar09ggv5L1t7c8CTDrE+RE+KP/4mrT9B5FWhkoRhQp3Zwz9VfMw+sCyzP5HMG8CmxaePUYnKP1gaMcBsQ3U+j9p/QqcpvT8/fMg/AkOxQrNQBj4NlQo/fStJqUIVWz/6JEM/U1WvG70OVz9TgKA/93Movo3q1L1Ntag/3lW/P6PQ8D7cgwo/xZ/Buj4KoT+xbHWxHYwJPy6Ror+/+GQ/94VuP8e2xD8kIHg/ZErIPwlnvD/CqEuv/T3HP4dtnD8y4LI/6esgPyBSxz8iroE/p0NWQhaAST/bEHO/rncQP+2lET9fotC8CidIpcQRv5Y2ia1C6DJUP5Tkar4lrKM/ByjdPr+wXr9uwiY+fqSDQgWDnD8LHmc/sL1hsA=="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 1024
+                          }
+                        },
+                        "element": "f32",
+                        "row_offset": 0,
+                        "row_elements": 256,
+                        "row_pitch": 1024,
+                        "rows": 1,
+                        "image_pitch": 1024,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

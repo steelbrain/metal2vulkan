@@ -47,6 +47,7 @@ mod math;
 mod matrix;
 mod mesh;
 mod objects;
+mod opencl_math;
 mod shuffle;
 mod sig;
 mod simd;
@@ -78,6 +79,7 @@ pub use objects::{
     AccelerationStructure, AsyncCopy, CommandStage, FunctionTable, IndirectCommand, RenderState,
     Tensor,
 };
+pub use opencl_math::{OpenClMath, OpenClMathFn};
 pub use shuffle::Shuffle;
 #[cfg(test)]
 pub use sig::ImmKind;
@@ -174,6 +176,8 @@ pub enum AirIntrinsic {
     /// OpenCL C's work-group copies and their events: `air.async_wg_copy.p<d>T.p<s>T`,
     /// `air.async_wg_strided_copy.p<d>T.p<s>T`, `air.get_null_wg_event` and `air.wait_wg_events`.
     GroupCopy(GroupCopy),
+    /// OpenCL C's maths functions that MSL has not: `air.<stem>.<T>`.
+    OpenClMath(OpenClMath),
     /// `air.is_{device,thread,threadgroup}_pointer`: which address space a generic pointer points
     /// into (MSL 4.1).
     PointerSpace(PointerSpace),
@@ -236,6 +240,7 @@ impl AirIntrinsic {
             .or_else(|| Mesh::parse(rest).map(A::Mesh))
             .or_else(|| VectorData::parse(rest).map(A::VectorData))
             .or_else(|| Shuffle::parse(rest).map(A::Shuffle))
+            .or_else(|| OpenClMath::parse(rest).map(A::OpenClMath))
             .or_else(|| GroupCopy::parse(rest).map(A::GroupCopy))
             .or_else(|| PointerSpace::parse(rest).map(A::PointerSpace))
             .or_else(|| Interleave::parse(rest).map(A::Interleave))
@@ -297,6 +302,7 @@ impl AirIntrinsic {
             AirIntrinsic::Mesh(m) => m.signature(),
             AirIntrinsic::VectorData(v) => v.signature(),
             AirIntrinsic::Shuffle(s) => s.signature(),
+            AirIntrinsic::OpenClMath(math) => math.signature(),
             AirIntrinsic::GroupCopy(copy) => copy.signature(),
             AirIntrinsic::PointerSpace(p) => p.signature(),
         }

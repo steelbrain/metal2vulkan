@@ -123,6 +123,7 @@ fn entry(module: Module, func: FuncId, roles: Vec<ParamRole>) -> Entry {
         undefined_reads: Vec::new(),
         function_tables: Default::default(),
         call_stack: None,
+        opencl_math: false,
         unmeasured_speculation: false,
         module,
     }

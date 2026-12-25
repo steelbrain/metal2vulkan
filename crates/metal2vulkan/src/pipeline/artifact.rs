@@ -357,7 +357,9 @@ pub enum PrecisionNote {
     /// precision bounds (2.5 units in the last place for a division, a possibly unfused `Fma`)
     /// rather than correctly rounded. Also a depth range or a viewport folded into a vertex
     /// function's position, and a fragment function's own blend into a 32-bit float attachment,
-    /// which round where Metal's fixed function does not.
+    /// which round where Metal's fixed function does not. And OpenCL C's maths functions that
+    /// Metal's shading language has not (`erf`, `cbrt`, `pown` and their like), which the module
+    /// computes within OpenCL C's bound.
     DeviceArithmetic,
     /// An operation that must keep signed zeros, infinities and NaNs runs without
     /// `SignedZeroInfNanPreserve`, which the device does not support at its width. A zero may take

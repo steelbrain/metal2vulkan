@@ -147,6 +147,7 @@ fn entry(
         undefined_reads: Vec::new(),
         function_tables: Default::default(),
         call_stack: None,
+        opencl_math: false,
         unmeasured_speculation: false,
         module,
     }

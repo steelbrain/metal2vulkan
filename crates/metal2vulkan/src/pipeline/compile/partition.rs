@@ -171,6 +171,7 @@ fn call_observes(callee: &Callee) -> bool {
         | AirIntrinsic::Coherent(_)
         | AirIntrinsic::VectorData(_)
         | AirIntrinsic::Shuffle(_)
+        | AirIntrinsic::OpenClMath(_)
         | AirIntrinsic::PointerSpace(_)
         | AirIntrinsic::Texture(_)
         | AirIntrinsic::Sampler(_)

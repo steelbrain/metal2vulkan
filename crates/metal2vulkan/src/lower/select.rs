@@ -804,6 +804,8 @@ fn route_air(cx: &SelectCx<'_>, op: &AirIntrinsic, decl: FuncId) -> Route {
                 .naming(decl_name(cx, decl))
                 .into(),
         ),
+        // And every one of these its arithmetic.
+        A::OpenClMath(_) => Route::Refuse(invariant("a maths function survived canonicalization")),
         // Canonicalization answers every space query of a generic pointer (`canon::generic`).
         A::PointerSpace(_) => Route::Refuse(invariant(
             "a generic pointer's space query survived canonicalization",

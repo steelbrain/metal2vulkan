@@ -532,6 +532,7 @@ enum	metal2vulkan-air::intrinsics::MathFn	#[derive(Clone, Copy, Debug, PartialEq
 enum	metal2vulkan-air::intrinsics::MemoryOrder	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum MemoryOrder
 enum	metal2vulkan-air::intrinsics::Mesh	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum Mesh
 enum	metal2vulkan-air::intrinsics::NumKind	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum NumKind
+enum	metal2vulkan-air::intrinsics::OpenClMathFn	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum OpenClMathFn
 enum	metal2vulkan-air::intrinsics::Operand	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum Operand
 enum	metal2vulkan-air::intrinsics::PackDir	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum PackDir
 enum	metal2vulkan-air::intrinsics::PackFormat	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum PackFormat
@@ -805,6 +806,7 @@ field	metal2vulkan-air::Entry.language	pub language: Option<LanguageVersion>
 field	metal2vulkan-air::Entry.layout	pub layout: DataLayout
 field	metal2vulkan-air::Entry.linked_sampler_groups	pub linked_sampler_groups: Vec<LinkedSamplerGroup>
 field	metal2vulkan-air::Entry.module	pub module: Module
+field	metal2vulkan-air::Entry.opencl_math	pub opencl_math: bool
 field	metal2vulkan-air::Entry.static_samplers	pub static_samplers: Vec<(GlobalId, SamplerState)>
 field	metal2vulkan-air::Entry.structs	pub structs: Vec<StructInfo>
 field	metal2vulkan-air::Entry.undefined_reads	pub undefined_reads: Vec<u32>
@@ -1119,6 +1121,8 @@ field	metal2vulkan-air::intrinsics::MemFlags.threadgroup	pub threadgroup: bool
 field	metal2vulkan-air::intrinsics::MemFlags.threadgroup_imageblock	pub threadgroup_imageblock: bool
 field	metal2vulkan-air::intrinsics::NumTy.elem	pub elem: Elem
 field	metal2vulkan-air::intrinsics::NumTy.lanes	pub lanes: u32
+field	metal2vulkan-air::intrinsics::OpenClMath.f	pub f: OpenClMathFn
+field	metal2vulkan-air::intrinsics::OpenClMath.ty	pub ty: NumTy
 field	metal2vulkan-air::intrinsics::Pack.dir	pub dir: PackDir
 field	metal2vulkan-air::intrinsics::Pack.format	pub format: PackFormat
 field	metal2vulkan-air::intrinsics::Pack.ty	pub ty: NumTy
@@ -5918,6 +5922,8 @@ method	metal2vulkan-air::intrinsics::NumTy::of	pub fn of(types: &TypeTable, id: 
 method	metal2vulkan-air::intrinsics::NumTy::parse	pub fn parse(token: &str) -> Option<NumTy>
 method	metal2vulkan-air::intrinsics::NumTy::scalar	pub const fn scalar(elem: Elem) -> NumTy
 method	metal2vulkan-air::intrinsics::NumTy::with_elem	pub const fn with_elem(self, elem: Elem) -> NumTy
+method	metal2vulkan-air::intrinsics::OpenClMath::signature	pub fn signature(&self) -> Signature
+method	metal2vulkan-air::intrinsics::OpenClMathFn::is_exact	pub const fn is_exact(self) -> bool
 method	metal2vulkan-air::intrinsics::Pack::signature	pub fn signature(&self) -> Signature
 method	metal2vulkan-air::intrinsics::PointerSpace::signature	pub fn signature(&self) -> Signature
 method	metal2vulkan-air::intrinsics::ResultField::operand	pub const fn operand(self) -> Operand
@@ -7097,6 +7103,7 @@ struct	metal2vulkan-air::intrinsics::MaskVote	#[derive(Clone, Copy, Debug, Parti
 struct	metal2vulkan-air::intrinsics::Math	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct Math
 struct	metal2vulkan-air::intrinsics::MemFlags	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct MemFlags
 struct	metal2vulkan-air::intrinsics::NumTy	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct NumTy
+struct	metal2vulkan-air::intrinsics::OpenClMath	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct OpenClMath
 struct	metal2vulkan-air::intrinsics::Pack	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct Pack
 struct	metal2vulkan-air::intrinsics::PointerSpace	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct PointerSpace
 struct	metal2vulkan-air::intrinsics::Shuffle	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct Shuffle
@@ -8081,6 +8088,7 @@ variant	metal2vulkan-air::intrinsics::AirIntrinsic::IsUniform	IsUniform(IsUnifor
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::MaskVote	MaskVote(MaskVote)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::Math	Math(Math)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::Mesh	Mesh(Mesh)
+variant	metal2vulkan-air::intrinsics::AirIntrinsic::OpenClMath	OpenClMath(OpenClMath)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::Pack	Pack(Pack)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::PointerSpace	PointerSpace(PointerSpace)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::Sampler	Sampler(SamplerOp)
@@ -8432,6 +8440,24 @@ variant	metal2vulkan-air::intrinsics::Mesh::ViewportArrayIndex	ViewportArrayInde
 variant	metal2vulkan-air::intrinsics::NumKind::Float	Float
 variant	metal2vulkan-air::intrinsics::NumKind::Signed	Signed
 variant	metal2vulkan-air::intrinsics::NumKind::Unsigned	Unsigned
+variant	metal2vulkan-air::intrinsics::OpenClMathFn::Acospi	Acospi
+variant	metal2vulkan-air::intrinsics::OpenClMathFn::Asinpi	Asinpi
+variant	metal2vulkan-air::intrinsics::OpenClMathFn::Atan2pi	Atan2pi
+variant	metal2vulkan-air::intrinsics::OpenClMathFn::Atanpi	Atanpi
+variant	metal2vulkan-air::intrinsics::OpenClMathFn::Cbrt	Cbrt
+variant	metal2vulkan-air::intrinsics::OpenClMathFn::Erf	Erf
+variant	metal2vulkan-air::intrinsics::OpenClMathFn::Erfc	Erfc
+variant	metal2vulkan-air::intrinsics::OpenClMathFn::Expm1	Expm1
+variant	metal2vulkan-air::intrinsics::OpenClMathFn::Hypot	Hypot
+variant	metal2vulkan-air::intrinsics::OpenClMathFn::Lgamma	Lgamma
+variant	metal2vulkan-air::intrinsics::OpenClMathFn::LgammaR	LgammaR
+variant	metal2vulkan-air::intrinsics::OpenClMathFn::Log1p	Log1p
+variant	metal2vulkan-air::intrinsics::OpenClMathFn::Logb	Logb
+variant	metal2vulkan-air::intrinsics::OpenClMathFn::Pown	Pown
+variant	metal2vulkan-air::intrinsics::OpenClMathFn::Remainder	Remainder
+variant	metal2vulkan-air::intrinsics::OpenClMathFn::Remquo	Remquo
+variant	metal2vulkan-air::intrinsics::OpenClMathFn::Rootn	Rootn
+variant	metal2vulkan-air::intrinsics::OpenClMathFn::Tgamma	Tgamma
 variant	metal2vulkan-air::intrinsics::Operand::Handle	Handle(HandleKind)
 variant	metal2vulkan-air::intrinsics::Operand::Imm	Imm(ImmKind)
 variant	metal2vulkan-air::intrinsics::Operand::IntersectionResult	IntersectionResult(ResultShape)

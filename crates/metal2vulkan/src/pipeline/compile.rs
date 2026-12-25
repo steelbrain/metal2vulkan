@@ -2823,6 +2823,7 @@ impl Specialized {
             intersection_candidates,
             function_constants,
             undefined_reads,
+            opencl_math,
             function_tables,
             call_stack,
             unmeasured_speculation,
@@ -2850,6 +2851,7 @@ impl Specialized {
             && *intersection_candidates == o.intersection_candidates
             && *function_constants == o.function_constants
             && *undefined_reads == o.undefined_reads
+            && *opencl_math == o.opencl_math
             && *function_tables == o.function_tables
             && *call_stack == o.call_stack
             && *unmeasured_speculation == o.unmeasured_speculation
@@ -3201,6 +3203,7 @@ fn lower_bounded<K>(
     let function_tables = spec.function_tables.clone();
     let reaches_command_buffers = spec.may_encode_indirect_commands();
     let writes_textures = spec.may_write_textures();
+    let opencl_math = spec.opencl_math;
     // A binary function's and a function-pointer group's numbering is not measured.
     let unmeasured = r.linked.iter().any(|s| {
         matches!(
@@ -3306,6 +3309,10 @@ fn lower_bounded<K>(
     }
     if numbering_differs {
         insert_sorted(&mut precision, PrecisionNote::LinkedSamplerNumbering);
+    }
+    // A function computed within its bound, as Metal computes it.
+    if opencl_math {
+        insert_sorted(&mut precision, PrecisionNote::DeviceArithmetic);
     }
     // A sample left to the device's sampler: the device's answer.
     if plan.families.sampler.device_sampling {

@@ -83,6 +83,25 @@ pub struct Function {
 }
 
 impl Function {
+    /// OpenCL C's maths function `stem` on `float4`s.
+    pub fn maths(stem: &str) -> Function {
+        const FLOAT: Kind = Kind::float(4);
+        const INT: Kind = Kind::int(4);
+        let (operands, stored): (&[Kind], Option<Kind>) = match stem {
+            "atan2pi" | "hypot" | "remainder" => (&[FLOAT, FLOAT], None),
+            "pown" | "rootn" => (&[FLOAT, INT], None),
+            "remquo" => (&[FLOAT, FLOAT], Some(INT)),
+            "lgamma_r" => (&[FLOAT], Some(INT)),
+            _ => (&[FLOAT], None),
+        };
+        Function {
+            air: format!("air.{stem}.v4f32").into(),
+            operands,
+            result: FLOAT,
+            stored,
+        }
+    }
+
     /// The kernel's buffers, in order: each operand's, the result's and the stored value's.
     pub fn buffers(&self) -> Vec<Kind> {
         let mut all = self.operands.to_vec();

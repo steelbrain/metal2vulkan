@@ -43,6 +43,7 @@ pub mod loop_kernels;
 pub mod metallib;
 pub mod opencl_arguments;
 pub mod opencl_functions;
+pub mod opencl_maths;
 pub mod scratch;
 pub mod spirv;
 pub mod stitched;

@@ -1103,6 +1103,19 @@ through buffer arguments it reads at any index.
     and `air.shuffle2.<T>.<T>.<T>.<mask>`, `Shuffle`; the compiler makes one of a constant mask an
     IR shuffle) read, for each lane, the element the mask lane's low bits number. The higher bits
     are read by no lane, as OpenCL C defines.
+  - OpenCL C's maths functions that Metal's shading language has not (`OpenClMath`: `acospi`,
+    `asinpi`, `atan2pi`, `atanpi`, `cbrt`, `erf`, `erfc`, `expm1`, `hypot`, `lgamma`, `lgamma_r`,
+    `log1p`, `logb`, `pown`, `remainder`, `remquo`, `rootn` and `tgamma`, of `float` and its
+    vectors) are computed in the module, from the device's `+`, `-`, `*`, `/` and square root, by one
+    form on every device. `logb`, `remainder`, `remquo` and the sign `lgamma_r` stores are exact;
+    `remquo` stores the quotient's low seven bits with its sign. Each other answer is within the
+    bound OpenCL C 1.2 states for a device (table 7.2: 2 units in the last place for `cbrt` and
+    `log1p`, 3 for `expm1`, 4 for `hypot`, 5 for `acospi`, `asinpi` and `atanpi`, 6 for `atan2pi`,
+    16 for the others; it states none for `lgamma`, which is within 16 above 0), and a module with
+    one carries `PrecisionNote::DeviceArithmetic`.
+    Four edges are OpenCL C's answer where an M3 Max (macOS 27.0.1) gives another: `lgamma(-inf)`
+    is `inf` (Metal `-inf`), `tgamma(-0)` is `-inf` (Metal `inf`), and `atanpi(-0)` and
+    `remquo(-0, y)` keep the zero's sign (Metal answers 0).
   - OpenCL C's work-group copies (`async_work_group_copy`, `async_work_group_strided_copy` and
     `wait_group_events`: `air.async_wg_copy.<to>.<from>`, `air.async_wg_strided_copy.<to>.<from>`,
     `air.get_null_wg_event` and `air.wait_wg_events`, `GroupCopy`) are plain accesses: each thread
@@ -2357,7 +2370,8 @@ category, and says what makes an operation carry the note and what may differ. E
   factor other than zero or one records it too: it rounds each product and then the sum, where
   Metal's blend fuses the destination's product into the sum (for a `half` output, computed against
   an Apple M3 Max's recorded words, at most two units in the last place of a `float` at the largest
-  operand).
+  operand). A kernel that calls one of OpenCL C's maths functions which is not exact (section 3
+  lists them) records it too: the function is computed within OpenCL C's bound, not to Metal's bits.
   In
   `metal2vulkan-runtime` every draw through a depth range twin carries it, statically
   (`RenderCommandEncoder::DEPTH_RANGE_NOTE`), and every draw through a viewport twin
@@ -4392,6 +4406,14 @@ named states the rule in full.
   an M3 Max, macOS 27.0.1). No program can tell but by the reflection: a dispatcher binds what the
   reflection it reads names, and the kernel reads and writes the same arguments
   (the conformance cases `opencl-arguments-*`).
+- **OpenCL C's maths functions answer within OpenCL C's bound, not Metal's bits.** The ones that
+  the Metal Shading Language has not (section 3 lists them and the bounds) are computed in the
+  module, by one form on every device, where Metal calls its own library. Here each answer is
+  within the bound of the value; Metal's was measured within it too on an M3 Max (macOS 27.0.1) at
+  the conformance cases' operands (`opencl-maths-*`), but for `erfc`, up to 61 units in the last
+  place from the value, and `tgamma`, up to 192, where the bound is 16. The exact ones (`logb`,
+  `remainder`, `remquo` and the sign that `lgamma_r` stores) are Metal's bit for bit but at section
+  3's edges.
 - **A view made with a swizzle reads through it over its texture's own swizzle**
   (`metal2vulkan-runtime`'s `Texture::new_texture_view_with_swizzle`), as Apple documents
   `newTextureViewWithPixelFormat:textureType:levels:slices:swizzle:`: "The swizzle pattern of the

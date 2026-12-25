@@ -66,7 +66,8 @@
 //!    as far as those indices reach; one index with no bound keeps its declared type (`reach`).
 //!    Before SCCP, each OpenCL C vector data load or store becomes its element accesses
 //!    (`vector_data`), each work-group copy its threads' accesses (`group_copy`), each `shuffle` its
-//!    element reads (`shuffle`), and in OpenCL mode each operation of
+//!    element reads (`shuffle`), and each maths function that MSL has not its arithmetic
+//!    (`opencl_math`), and in OpenCL mode each operation of
 //!    a 1D image becomes the 2D texture's that Apple's OpenCL binds for it (`opencl_1d`). After
 //!    the last SCCP, in OpenCL mode, each `air.wg.barrier`'s flags, bound to its call site's
 //!    constants where the barrier is out of line, are read as OpenCL C's `cl_mem_fence_flags`
@@ -149,6 +150,7 @@ mod matmul2d;
 mod members;
 pub mod opencl;
 mod opencl_1d;
+mod opencl_math;
 mod out;
 mod pieces;
 mod prune;
@@ -296,6 +298,9 @@ pub struct Entry {
     /// decided on one (its false way). Metal makes such a pipeline too, and its reads of the
     /// constant vary, so what a run computes from one is not Metal's answer.
     pub undefined_reads: Vec<u32>,
+    /// Whether the body computes a maths function of OpenCL C that MSL has not, whose answers here
+    /// are within OpenCL C's bound and not bit for bit Metal's.
+    pub opencl_math: bool,
     /// The Metal buffer indices of the visible-function-table parameters read as buffers of
     /// words: `ep` states each as a read-only device `Buffer`, and the interface says the slot
     /// holds a table.
@@ -659,6 +664,11 @@ pub fn specialize_dynamic(
         true => shuffle::expand(body, &mut parts, ep.func, m)?,
         false => body,
     };
+    // OpenCL C's maths functions that MSL has not are plain arithmetic.
+    let (body, opencl_math) = match families.opencl_math {
+        true => opencl_math::expand(body, &mut parts, ep.func, m)?,
+        false => (body, false),
+    };
     // OpenCL mode: a 1D image's operations are the 2D texture's that Apple's OpenCL binds for it,
     // but those of an image a 1D texture is bound for.
     let kernel = matches!(ep.stage, Stage::Kernel { .. });
@@ -939,6 +949,7 @@ pub fn specialize_dynamic(
         intersection_candidates,
         function_constants: !abi.function_constants.is_empty(),
         undefined_reads: undefined_reads.into_iter().collect(),
+        opencl_math,
         function_tables,
         call_stack,
         unmeasured_speculation,
