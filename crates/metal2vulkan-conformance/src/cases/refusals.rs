@@ -133,7 +133,9 @@ impl Case for Refusals {
             Self::Probe(RefusalProbe::PastTheirMemory) => {
                 let mut inputs = vec![Input::bytes(
                     "heap",
-                    &[HEAP_BYTES, HEAP_TEXELS.into()].map(u64::to_le_bytes).concat(),
+                    &[HEAP_BYTES, HEAP_TEXELS.into()]
+                        .map(u64::to_le_bytes)
+                        .concat(),
                 )];
                 for place in PLACES {
                     let numbers = [place.length, place.offset, place.pitch(), place.end()];

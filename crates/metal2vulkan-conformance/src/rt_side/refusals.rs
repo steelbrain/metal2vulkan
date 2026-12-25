@@ -10,8 +10,8 @@ use crate::case::{Answer, Failure};
 use crate::event_orders::COMPLETION;
 use crate::queue_orders::BOUND;
 use crate::refusals::{
-    last_place, pattern, unsignalled_waits, RefusalProbe, Shape, Waited, HEAP_BYTES,
-    HEAP_TEXELS, PLACES, READ_BACK, READ_BYTES, ROW, TEXELS,
+    last_place, pattern, unsignalled_waits, RefusalProbe, Shape, Waited, HEAP_BYTES, HEAP_TEXELS,
+    PLACES, READ_BACK, READ_BYTES, ROW, TEXELS,
 };
 use crate::work::Storage;
 use metal2vulkan_runtime as rt;
