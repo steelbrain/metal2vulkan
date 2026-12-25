@@ -2,8 +2,8 @@
 //! operand's buffer a thread, and stores its result.
 //!
 //! The kernels are `metal2vulkan_devtools::opencl_functions`' own, in the shape Apple's OpenCL
-//! compiler writes. A shuffle's answer is its operands' own elements, so every
-//! byte is compared. A shuffle's masks hold elements past the vectors read, of which OpenCL C
+//! compiler writes. A shuffle's and a work-group copy's answer is its operands' own elements, so
+//! every byte is compared. A shuffle's masks hold elements past the vectors read, of which OpenCL C
 //! reads only the low bits.
 //!
 //! # Why this family is safe
@@ -15,7 +15,7 @@ use crate::case::{Abort, Case, Failure, Input, MetalSource, ShaderSource, Side};
 use crate::opencl_arguments::{OpenClArgument, OpenClDispatch};
 use crate::recording::ShaderRef;
 use crate::transcript::{ByteLayout, Element, Observed, Sites, Value};
-use metal2vulkan_devtools::opencl_functions::{Function, Kind};
+use metal2vulkan_devtools::opencl_functions::{group_copies, Function, Kind, COPIED};
 use metal2vulkan_devtools::{try_llvm_assemble_text, AssembleError};
 
 use std::borrow::Cow;
@@ -35,6 +35,8 @@ const THREADS: u32 = 64;
 enum Kernel {
     /// A function that moves its operands' elements.
     Moves(Function),
+    /// Work-group copies of elements of this type.
+    Copies(Kind),
 }
 
 /// A kernel of one threadgroup.
@@ -74,7 +76,14 @@ const SHUFFLES: [(&str, &str, &[Kind], Kind); 4] = [
 
 /// Every case of the family.
 pub fn all() -> Vec<OpenClFunctionCase> {
-    let mut all = Vec::new();
+    let copies = |name, of| OpenClFunctionCase {
+        name,
+        kernel: Kernel::Copies(of),
+    };
+    let mut all = vec![
+        copies("opencl-work-group-copies-int", Kind::int(1)),
+        copies("opencl-work-group-copies-int4", Kind::int(4)),
+    ];
     all.extend(
         SHUFFLES.map(|(name, air, operands, result)| OpenClFunctionCase {
             name,
@@ -107,6 +116,7 @@ impl OpenClFunctionCase {
     fn module(&self, typed: bool) -> String {
         match &self.kernel {
             Kernel::Moves(function) => function.module(typed),
+            Kernel::Copies(of) => group_copies(*of, typed),
         }
     }
 
@@ -116,6 +126,7 @@ impl OpenClFunctionCase {
             Kernel::Moves(function) => (function.buffers().iter().enumerate())
                 .map(|(k, kind)| bytes(k, kind.bytes() * THREADS))
                 .collect(),
+            Kernel::Copies(of) => (0..3).map(|k| bytes(k, of.bytes() * COPIED)).collect(),
         }
     }
 
@@ -123,6 +134,7 @@ impl OpenClFunctionCase {
     fn results(&self) -> Vec<(usize, &'static str, Element)> {
         match &self.kernel {
             Kernel::Moves(function) => vec![(function.operands.len(), RESULT, Element::U32)],
+            Kernel::Copies(_) => vec![(1, "out", Element::U32), (2, "seen", Element::U32)],
         }
     }
 }

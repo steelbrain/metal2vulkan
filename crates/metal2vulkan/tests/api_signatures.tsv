@@ -513,6 +513,7 @@ enum	metal2vulkan-air::intrinsics::Fragment	#[derive(Clone, Copy, Debug, Partial
 enum	metal2vulkan-air::intrinsics::FunctionConstant	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum FunctionConstant
 enum	metal2vulkan-air::intrinsics::FunctionTable	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum FunctionTable
 enum	metal2vulkan-air::intrinsics::GlobalVar	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum GlobalVar
+enum	metal2vulkan-air::intrinsics::GroupCopy	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum GroupCopy
 enum	metal2vulkan-air::intrinsics::GroupOp	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum GroupOp
 enum	metal2vulkan-air::intrinsics::GroupScope	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum GroupScope
 enum	metal2vulkan-air::intrinsics::HandleKind	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum HandleKind
@@ -5879,6 +5880,7 @@ method	metal2vulkan-air::intrinsics::GlobalVar::builtin	pub fn builtin(self) -> 
 method	metal2vulkan-air::intrinsics::GlobalVar::is_vector	pub fn is_vector(self) -> bool
 method	metal2vulkan-air::intrinsics::GlobalVar::metal_refuses_in_fragment	pub fn metal_refuses_in_fragment(self) -> bool
 method	metal2vulkan-air::intrinsics::Group::signature	pub fn signature(&self) -> Signature
+method	metal2vulkan-air::intrinsics::GroupCopy::signature	pub fn signature(&self) -> Signature
 method	metal2vulkan-air::intrinsics::GroupOp::reads_active_lanes	pub fn reads_active_lanes(self) -> bool
 method	metal2vulkan-air::intrinsics::HandleKind::space	pub const fn space(self) -> AddrSpace
 method	metal2vulkan-air::intrinsics::Imageblock::signature	pub fn signature(&self) -> Signature
@@ -8069,6 +8071,7 @@ variant	metal2vulkan-air::intrinsics::AirIntrinsic::FunctionConstant	FunctionCon
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::FunctionTable	FunctionTable(FunctionTable)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::GlobalBuiltin	GlobalBuiltin(GlobalBuiltin)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::Group	Group(Group)
+variant	metal2vulkan-air::intrinsics::AirIntrinsic::GroupCopy	GroupCopy(GroupCopy)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::Imageblock	Imageblock(Imageblock)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::IndirectCommand	IndirectCommand(IndirectCommand)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::Interleave	Interleave(Interleave)
@@ -8177,6 +8180,9 @@ variant	metal2vulkan-air::intrinsics::GlobalVar::ThreadgroupPositionInGrid	Threa
 variant	metal2vulkan-air::intrinsics::GlobalVar::ThreadgroupsPerGrid	ThreadgroupsPerGrid
 variant	metal2vulkan-air::intrinsics::GlobalVar::ThreadsPerGrid	ThreadsPerGrid
 variant	metal2vulkan-air::intrinsics::GlobalVar::ThreadsPerThreadgroup	ThreadsPerThreadgroup
+variant	metal2vulkan-air::intrinsics::GroupCopy::Copy	Copy { ty: NumTy, inward: bool, strided: bool }
+variant	metal2vulkan-air::intrinsics::GroupCopy::NullEvent	NullEvent
+variant	metal2vulkan-air::intrinsics::GroupCopy::Wait	Wait
 variant	metal2vulkan-air::intrinsics::GroupOp::ActiveThreadsMask	ActiveThreadsMask
 variant	metal2vulkan-air::intrinsics::GroupOp::All	All
 variant	metal2vulkan-air::intrinsics::GroupOp::And	And

@@ -97,6 +97,8 @@ pub(super) struct Families {
     pub vector_data: bool,
     /// OpenCL C's `shuffle` and `shuffle2` ([`super::shuffle`]).
     pub shuffle: bool,
+    /// OpenCL C's work-group copies and their events ([`super::group_copy`]).
+    pub group_copy: bool,
     /// Operations of 1D textures OpenCL widens ([`super::opencl_1d`]).
     pub opencl_1d: bool,
 }
@@ -117,6 +119,7 @@ impl Families {
                 Some(AirIntrinsic::AsyncCopy(_)) => out.async_copy = true,
                 Some(AirIntrinsic::VectorData(_)) => out.vector_data = true,
                 Some(AirIntrinsic::Shuffle(_)) => out.shuffle = true,
+                Some(AirIntrinsic::GroupCopy(_)) => out.group_copy = true,
                 Some(AirIntrinsic::Texture(t)) => {
                     out.block_read |= t.op == TexOp::BlockRead;
                     out.opencl_1d |= super::opencl_1d::widened(t).is_some();
@@ -126,6 +129,15 @@ impl Families {
         }
         Ok(out)
     }
+}
+
+/// Whether `parts` declares `name` with `params` parameters.
+pub(super) fn declares(parts: &ModuleParts, name: &str, params: usize) -> bool {
+    parts.funcs.values().any(|f| {
+        f.body.is_none()
+            && parts.symbols.get(f.name) == Some(name.as_bytes())
+            && matches!(parts.types.get(f.ty), Some(Type::Function { params: p, .. }) if p.len() == params)
+    })
 }
 
 /// The name, type, return type and parameter types of the function `decl` declares.

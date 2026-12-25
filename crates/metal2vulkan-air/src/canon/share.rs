@@ -62,7 +62,7 @@ fn fixed_memory(f: &Function) -> bool {
 }
 
 /// Whether `kind` is an operation among threads, or may become one: a barrier, a simdgroup's or
-/// quad's operation, a derivative, a call through a pointer, or a call whose immediates inlining
+/// quad's operation, a work-group copy, a derivative, a call through a pointer, or a call whose immediates inlining
 /// binds, as OpenCL C's `barrier(flags)` is.
 fn meets(kind: &InstKind) -> bool {
     let InstKind::Call(call) = kind else {
@@ -76,6 +76,7 @@ fn meets(kind: &InstKind) -> bool {
                 | AirIntrinsic::IsUniform(_)
                 | AirIntrinsic::SimdMatrix(_)
                 | AirIntrinsic::AsyncCopy(_)
+                | AirIntrinsic::GroupCopy(_)
                 | AirIntrinsic::Derivative(_)
         ),
         Callee::Llvm { op, .. } => matches!(op, LlvmIntrinsic::Agx(_)),

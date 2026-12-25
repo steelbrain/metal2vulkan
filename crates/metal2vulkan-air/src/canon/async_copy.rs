@@ -202,14 +202,7 @@ fn simdgroup_barrier(out: &mut Out<'_>, m: &mut Meter) -> Result<(), Error> {
     const NAME: &str = "air.simdgroup.barrier";
     let void = out.ty(Type::Void, m)?;
     let i32t = out.int_ty(32, m)?;
-    let ordered = out.parts.funcs.values().any(|f| {
-        f.body.is_none()
-            && out.parts.symbols.get(f.name) == Some(NAME.as_bytes())
-            && matches!(
-                out.parts.types.get(f.ty),
-                Some(Type::Function { params, .. }) if params.len() == 3
-            )
-    });
+    let ordered = inline::declares(out.parts, NAME, 3);
     // `mem_flags::mem_threadgroup` (2), `memory_order_seq_cst` (5), simdgroup scope (4).
     let flags = out.k32(2, m)?;
     let scope = out.k32(4, m)?;

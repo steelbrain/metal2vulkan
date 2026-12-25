@@ -1103,7 +1103,12 @@ through buffer arguments it reads at any index.
     and `air.shuffle2.<T>.<T>.<T>.<mask>`, `Shuffle`; the compiler makes one of a constant mask an
     IR shuffle) read, for each lane, the element the mask lane's low bits number. The higher bits
     are read by no lane, as OpenCL C defines.
-  - OpenCL C's `prefetch` (`llvm.prefetch`) changes no answer and is dropped.
+  - OpenCL C's work-group copies (`async_work_group_copy`, `async_work_group_strided_copy` and
+    `wait_group_events`: `air.async_wg_copy.<to>.<from>`, `air.async_wg_strided_copy.<to>.<from>`,
+    `air.get_null_wg_event` and `air.wait_wg_events`, `GroupCopy`) are plain accesses: each thread
+    of the threadgroup copies its share of the elements, a wait is a threadgroup barrier over both
+    memories, and every event is null. `prefetch` (`llvm.prefetch`) changes no answer and is
+    dropped.
 - **Block reads.** Metal 4.1's `block_read` and `sparse_block_read` of a `texture2d`,
   `texture2d_array` or `depth2d` compile. Of any other texture type they are refused
   (`Unsupported` with `UnknownIntrinsic`). An M3 Max (macOS 27.0.1) answers those so:

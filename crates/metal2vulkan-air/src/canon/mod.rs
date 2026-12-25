@@ -65,7 +65,7 @@
 //!    whose trip count they decide), and whose address reaches only element accesses, is allocated
 //!    as far as those indices reach; one index with no bound keeps its declared type (`reach`).
 //!    Before SCCP, each OpenCL C vector data load or store becomes its element accesses
-//!    (`vector_data`), each `shuffle` its
+//!    (`vector_data`), each work-group copy its threads' accesses (`group_copy`), each `shuffle` its
 //!    element reads (`shuffle`), and in OpenCL mode each operation of
 //!    a 1D image becomes the 2D texture's that Apple's OpenCL binds for it (`opencl_1d`). After
 //!    the last SCCP, in OpenCL mode, each `air.wg.barrier`'s flags, bound to its call site's
@@ -137,6 +137,7 @@ pub mod function_table;
 mod generic;
 mod global_binding;
 mod global_builtin;
+mod group_copy;
 mod inline;
 mod interface;
 mod legacy_matrix;
@@ -636,6 +637,11 @@ pub fn specialize_dynamic(
     // simdgroup's lanes, and each wait is a simdgroup barrier.
     let body = match families.async_copy {
         true => async_copy::expand(body, &mut parts, ep, m)?,
+        false => body,
+    };
+    // OpenCL C's work-group copies are the accesses of the threadgroup's threads.
+    let body = match families.group_copy {
+        true => group_copy::expand(body, &mut parts, ep, m)?,
         false => body,
     };
     // Metal 4.1's block reads are the reads of their texels.

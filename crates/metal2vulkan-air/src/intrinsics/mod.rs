@@ -39,6 +39,7 @@
 mod atomic;
 mod convert;
 mod generic;
+mod group_copy;
 mod intersect;
 mod layout;
 mod llvm;
@@ -65,6 +66,7 @@ mod tests;
 pub use atomic::{AccessKind, Atomic, AtomicOp, Coherent, MemoryOrder, ThreadScope};
 pub use convert::{Convert, Fp8, Interleave, NumKind, Pack, PackDir, PackFormat, Rounding};
 pub use generic::PointerSpace;
+pub use group_copy::GroupCopy;
 pub use intersect::{Instancing, Intersect, IntersectTags, ResultField, Role as IntersectRole};
 pub use layout::Layout;
 pub use llvm::dropped_family;
@@ -169,6 +171,9 @@ pub enum AirIntrinsic {
     VectorData(VectorData),
     /// OpenCL C's `shuffle` and `shuffle2`: `air.shuffle[2].<result>.<vector>.<mask>`.
     Shuffle(Shuffle),
+    /// OpenCL C's work-group copies and their events: `air.async_wg_copy.p<d>T.p<s>T`,
+    /// `air.async_wg_strided_copy.p<d>T.p<s>T`, `air.get_null_wg_event` and `air.wait_wg_events`.
+    GroupCopy(GroupCopy),
     /// `air.is_{device,thread,threadgroup}_pointer`: which address space a generic pointer points
     /// into (MSL 4.1).
     PointerSpace(PointerSpace),
@@ -231,6 +236,7 @@ impl AirIntrinsic {
             .or_else(|| Mesh::parse(rest).map(A::Mesh))
             .or_else(|| VectorData::parse(rest).map(A::VectorData))
             .or_else(|| Shuffle::parse(rest).map(A::Shuffle))
+            .or_else(|| GroupCopy::parse(rest).map(A::GroupCopy))
             .or_else(|| PointerSpace::parse(rest).map(A::PointerSpace))
             .or_else(|| Interleave::parse(rest).map(A::Interleave))
             .or_else(|| Math::parse(rest).map(A::Math))
@@ -291,6 +297,7 @@ impl AirIntrinsic {
             AirIntrinsic::Mesh(m) => m.signature(),
             AirIntrinsic::VectorData(v) => v.signature(),
             AirIntrinsic::Shuffle(s) => s.signature(),
+            AirIntrinsic::GroupCopy(copy) => copy.signature(),
             AirIntrinsic::PointerSpace(p) => p.signature(),
         }
     }

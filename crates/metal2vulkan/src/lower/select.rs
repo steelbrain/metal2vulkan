@@ -798,6 +798,12 @@ fn route_air(cx: &SelectCx<'_>, op: &AirIntrinsic, decl: FuncId) -> Route {
         )),
         // And every shuffle its element reads.
         A::Shuffle(_) => Route::Refuse(invariant("a shuffle survived canonicalization")),
+        // Every work-group copy its accesses, in a kernel, which alone has a threadgroup.
+        A::GroupCopy(_) => Route::Refuse(
+            Unsupported::not_implemented(Feature::Lowering(LowerFamily::Dispatch))
+                .naming(decl_name(cx, decl))
+                .into(),
+        ),
         // Canonicalization answers every space query of a generic pointer (`canon::generic`).
         A::PointerSpace(_) => Route::Refuse(invariant(
             "a generic pointer's space query survived canonicalization",

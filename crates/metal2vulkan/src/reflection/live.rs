@@ -36,8 +36,8 @@ use std::collections::BTreeSet;
 
 use crate::air;
 use crate::air::intrinsics::{
-    AirIntrinsic, AsyncCopy, Fragment, FunctionTable, Imageblock, IndirectCommand, LlvmIntrinsic,
-    TexOp,
+    AirIntrinsic, AsyncCopy, Fragment, FunctionTable, GroupCopy, Imageblock, IndirectCommand,
+    LlvmIntrinsic, TexOp,
 };
 use crate::air::ir::{BlockId, CastOp, InstKind, Type, TypeId, Value};
 use crate::budget::Meter;
@@ -556,6 +556,7 @@ impl<'a> Engine<'a> {
                     !matches!(a, AsyncCopy::NullEvent | AsyncCopy::IsNullEvent)
                 }
                 AirIntrinsic::VectorData(v) => v.stores(),
+                AirIntrinsic::GroupCopy(c) => *c != GroupCopy::NullEvent,
                 AirIntrinsic::IndirectCommand(c) => *c != IndirectCommand::Size,
                 AirIntrinsic::Atomic(_)
                 | AirIntrinsic::Mesh(_)

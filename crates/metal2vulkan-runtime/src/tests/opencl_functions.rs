@@ -9,7 +9,7 @@ use crate::tests::opencl_mode::{bytes_buffer, line, run, state, whole};
 use crate::Device;
 use metal2vulkan::library::Library;
 use metal2vulkan_devtools::llvm_assemble_text;
-use metal2vulkan_devtools::opencl_functions::{Function, Kind};
+use metal2vulkan_devtools::opencl_functions::{group_copied, group_copies, Function, Kind, COPIED};
 
 use std::borrow::Cow;
 
@@ -183,5 +183,28 @@ fn opencl_mode_a_shuffle_reads_the_low_bits_of_each_mask_element() {
             );
         }
         println!("{name}: {} shuffles", SHUFFLES.len());
+    });
+}
+
+#[test]
+fn opencl_mode_a_work_group_copy_is_there_after_its_wait() {
+    each_device(|name, _, device| {
+        for of in [Kind::int(1), Kind::int(4), Kind::float(2), Kind::uchar(1)] {
+            let len = of.bytes() * COPIED;
+            let mut before: Vec<Vec<u8>> = (0..3).map(|k| bytes(k, len)).collect();
+            if of.is_float() {
+                // No NaN: a float's bits move as they are but for one.
+                let high = before[0].iter_mut().skip(3).step_by(4);
+                high.for_each(|b| *b &= 0x3f);
+            }
+            // Fewer threads than elements, more, and one alone.
+            for threads in [48, 64, 1] {
+                let module = group_copies(of, false);
+                let after = ran(name, &device, &module, &before, line(threads, threads));
+                let want = group_copied(of, threads, &before);
+                assert_eq!(after, want, "{name}: {of:?} by {threads} threads");
+            }
+        }
+        println!("{name}: work-group copies");
     });
 }

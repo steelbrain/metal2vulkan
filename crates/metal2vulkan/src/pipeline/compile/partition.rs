@@ -147,6 +147,7 @@ fn call_observes(callee: &Callee) -> bool {
         | AirIntrinsic::SimdMatrix(_)
         | AirIntrinsic::Imageblock(_)
         | AirIntrinsic::AsyncCopy(_)
+        | AirIntrinsic::GroupCopy(_)
         | AirIntrinsic::Derivative(_)
         | AirIntrinsic::Fragment(
             Fragment::Discard
