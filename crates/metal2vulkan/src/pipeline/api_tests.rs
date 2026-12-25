@@ -107,7 +107,7 @@ mod serde_round_trips {
             viewport_fold: true,
             indirect_records: true,
             pulled_attributes: true,
-            input_attachments: true,
+            input_attachments: 8,
             tile_image_attachments: true,
         });
         round_trip(&ArtifactError::WrongDevice);

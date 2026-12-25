@@ -638,6 +638,10 @@ pub struct DeviceOptions {
     /// For the device tests: caps set 1's optional fetch tail (e.g. `Some(0)` or `Some(1)`).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fetch_elements_cap: Option<u32>,
+    /// For the device tests: caps the colour attachments read as input attachments
+    /// (`floor::Capabilities::in_place_colors`), as on a device whose limits take fewer than 8.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) in_place_colors_cap: Option<u32>,
     /// For the device tests: caps the commands of one multi-draw over an indirect command
     /// buffer's records (`floor::IndirectCommandForm::Draws`), so that an execution takes several.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -738,6 +742,12 @@ impl Device {
                 capabilities
             }
             None => capabilities,
+        };
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        let capabilities = floor::Capabilities {
+            in_place_colors: (capabilities.in_place_colors)
+                .min(options.in_place_colors_cap.unwrap_or(u32::MAX)),
+            ..capabilities
         };
         // SAFETY: `raw` is the instance's, which was made at the floor's version.
         let description = unsafe { description(vk_instance, raw, &capabilities) }?;
@@ -846,7 +856,10 @@ impl Device {
         let planes = profile.second_planes();
         // A device without the attachment feedback loop reads a colour attachment at the
         // fragment's own pixel through its input attachment, set 3 (`crate::render_pass`).
-        let inputs = !capabilities.feedback_loop;
+        let inputs = match capabilities.feedback_loop {
+            true => 0,
+            false => capabilities.in_place_colors,
+        };
         let fetch_elements =
             floor::fetch_elements(vulkan12, max_color_attachments, planes, buffers, inputs);
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -2145,7 +2158,7 @@ unsafe fn objects(
     device: &ash::Device,
     capabilities: &floor::Capabilities,
     counters: &Counters,
-    (window, buffers, planes, inputs, fetch_elements): (u32, u32, bool, bool, u32),
+    (window, buffers, planes, inputs, fetch_elements): (u32, u32, bool, u32, u32),
 ) -> Result<(floor::MemoryTypes, Done, Arrays, Layouts), Error> {
     // SAFETY: the caller's contract.
     let memory_types =

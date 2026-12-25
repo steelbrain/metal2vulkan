@@ -149,17 +149,12 @@ pub(super) fn plan(
 /// give the colour no input attachment of its numeric class to read in place (tile images, which
 /// only the loop's devices take, and an arrayed fetch, whose element alone reads an array, among
 /// them). Refused (`FramebufferFetch`, at the attachment) on a profile with neither, naming the
-/// loop and the ordering, and without the loop for a colour from `IN_PLACE_COLORS` on, which no
-/// subpass takes as its input, naming the loop alone.
+/// loop and the ordering.
 fn blend_read(cx: &mut SelectCx<'_>, color: u32) -> Result<(), Error> {
     let enabled = &cx.profile.fields().enabled.features;
     let looped = VkFeature::AttachmentFeedbackLoopLayout;
     if enabled.contains(&looped) {
         return Ok(());
-    }
-    if color >= crate::pipeline::IN_PLACE_COLORS {
-        let refused = Unsupported::needs(Feature::FramebufferFetch, Capability::Feature(looped));
-        return Err(refused.at_attachment(Attachment::Color(color)).into());
     }
     if !enabled.contains(&VkFeature::RasterizationOrderColorAttachmentAccess) {
         let refused = Unsupported::needs_any_of(

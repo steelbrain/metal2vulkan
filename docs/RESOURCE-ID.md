@@ -322,12 +322,13 @@ only from the push:
   word = IN_PLACE | color << 24 | index      IN_PLACE = 1 << 31
   ```
 
-  with `color` the colour attachment (0 to 3, below `IN_PLACE_COLORS`) whose input the slot's
+  with `color` the colour attachment (0 to 7, below `IN_PLACE_COLORS`) whose input the slot's
   texel reads read, and `index` the texture's own index, which the slot's size, level and
   sample-count queries still read (bits 0 to 23). A consumer pushes it only for a texture whose
   image, first level and layer, format (held as itself, so its view's components are the
-  attachment view's), identity components, 2D type and single sample are the attachment's, of a colour the pass renders as its own input attachment: every texel read of
-  such a slot is a fetch at level 0 of its pixel, which is then the attachment's texel there.
+  attachment view's), identity components, 2D type and single sample are the attachment's, of a
+  colour the pass renders as its own input attachment: every texel read of such a slot is a fetch at
+  level 0 of its pixel, which is then the attachment's texel there.
   With bit 31 clear the word is the plain index, as everywhere else.
 - A colour read (`[[color(n)]]`, `StageInterface::in_place_colors`): its pushed word
   (`PushField::FetchedColor`) is `IN_PLACE` alone, and the read takes colour `n`'s input; with bit

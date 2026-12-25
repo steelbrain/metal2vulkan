@@ -1262,14 +1262,15 @@ impl Pass {
             && (s.texture.is_none() || keeps(s.load_action, s.store_action, &s.resolve_texture))
     }
 
-    /// Colour attachments in Vulkan order, retaining holes in the Metal attachments and
-    /// placing each second plane past the last of them.
-    pub(crate) fn input_colors(&self) -> impl Iterator<Item = Option<&Target>> {
+    /// The first `count` colour attachments in Vulkan order, those that may be their subpass's own
+    /// inputs (`floor::Capabilities::in_place_colors`), retaining holes in the Metal attachments
+    /// and placing each second plane past the last of them.
+    pub(crate) fn input_colors(&self, count: u32) -> impl Iterator<Item = Option<&Target>> {
         self.colors
             .iter()
             .map(Option::as_ref)
             .chain(self.planes.iter().map(Some))
-            .take(metal2vulkan::pipeline::IN_PLACE_COLORS as usize)
+            .take(count as usize)
     }
 
     /// [`each_target`](Self::each_target), to change.
@@ -1615,15 +1616,13 @@ impl Pass {
             t.layout = rendered_in(t.attachment.home);
             y.floats = Some(floats);
         }
-        // A transient `Memoryless` colour target at or past `IN_PLACE_COLORS`, or in a pass
-        // without `own_inputs`, swaps in its lazy non-transient fallback before `pass.objects` is
-        // built.
-        let bound = metal2vulkan::pipeline::IN_PLACE_COLORS as usize;
-        let past: [_; 4] = std::array::from_fn(|j| {
-            self.colors
-                .get(bound + j)?
-                .as_ref()
-                .map(|t| t.texture.hazard_id())
+        // A transient `Memoryless` colour target past the colours the device takes as inputs, or in a
+        // pass without `own_inputs`, swaps in its lazy non-transient fallback before `pass.objects`
+        // is built.
+        let bound = device.core().capabilities.in_place_colors as usize;
+        let past: [_; MAX_COLOR_ATTACHMENTS] = std::array::from_fn(|j| {
+            let t = self.colors.get(bound + j)?.as_ref();
+            t.map(|t| t.texture.hazard_id())
         });
         loop {
             let no_inputs = !device.core().capabilities.feedback_loop
@@ -1648,7 +1647,7 @@ impl Pass {
             }
         }
         self.formats = Formats::of(&self.colors, &self.planes);
-        self.input_layouts(device.core().capabilities.feedback_loop);
+        self.input_layouts(&device.core().capabilities);
         Ok(())
     }
 
@@ -2126,7 +2125,7 @@ impl Pass {
         if self.open_gl && !core.capabilities.depth_clip_control {
             return Err(gap(RenderPassKind::OpenGlMode));
         }
-        self.input_layouts(core.capabilities.feedback_loop);
+        self.input_layouts(&core.capabilities);
         self.clears_apart = self.depth.as_ref().is_some_and(|t| {
             // SAFETY: a depth attachment's clear value is its depth and stencil, set above.
             let depth = unsafe { t.clear.depth_stencil }.depth;
@@ -2142,11 +2141,11 @@ impl Pass {
     /// takes the input attachment usage renders in the general layout, the one a colour and input
     /// attachment of one subpass takes, as its subpass's own input attachment in a pass of the own
     /// inputs form, and the same in one of the no inputs form (`crate::render_pass`).
-    fn input_layouts(&mut self, feedback_loop: bool) {
-        if feedback_loop {
+    fn input_layouts(&mut self, capabilities: &crate::floor::Capabilities) {
+        if capabilities.feedback_loop {
             return;
         }
-        let bound = metal2vulkan::pipeline::IN_PLACE_COLORS as usize;
+        let bound = capabilities.in_place_colors as usize;
         let colors = self.colors.iter_mut().map(Option::as_mut);
         for t in colors
             .chain(self.planes.iter_mut().map(Some))

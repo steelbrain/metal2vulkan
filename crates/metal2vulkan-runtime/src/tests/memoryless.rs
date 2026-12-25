@@ -40,10 +40,10 @@
 //! - Under a device cfg, on every device of the cfg's kind, both with and without the attachment
 //!   feedback loop (simulating a lazily allocated memory type where the device offers none):
 //!   standalone `Memoryless` depth/stencil and eligible colour targets take transient backing,
-//!   retry on the ordinary pooled path on allocation OOM, fetch in place below `IN_PLACE_COLORS`,
-//!   and lazily materialise a non-transient fallback when attached at or past `IN_PLACE_COLORS`
-//!   (including when the parent handle drops before the command buffer retires) or in a pass
-//!   without `own_inputs`.
+//!   retry on the ordinary pooled path on allocation OOM, fetch in place below
+//!   `Capabilities::in_place_colors`, and lazily materialise a non-transient fallback when attached
+//!   at or past it (including when the parent handle drops before the command buffer retires, and
+//!   on a device capped at 4) or in a pass without `own_inputs`.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -973,8 +973,14 @@ define <{ <4 x i32> }> @fold_x1(<4 x float> noundef %0) local_unnamed_addr {
             }
 
             run_fetch(&output, 4, scratch.clone());
-            assert_eq!(read(&output, 16), expected, "{name}: slot 4 fallback");
-            assert_eq!(scratch.has_transient_fallback(), scratch_is_tr, "{name}");
+            assert_eq!(read(&output, 16), expected, "{name}: slot 4");
+            let past = core.capabilities.in_place_colors <= 4;
+            assert_eq!(
+                scratch.has_transient_fallback(),
+                scratch_is_tr && past,
+                "{name}: slot 4 of {}",
+                core.capabilities.in_place_colors
+            );
 
             run_fetch(&output, 4, device.new_texture(&td, Some(4098)).unwrap());
             assert_eq!(read(&output, 16), expected, "{name}: slot 4 dropped handle");
@@ -1014,10 +1020,13 @@ define <{ <4 x i32> }> @fold_x1(<4 x float> noundef %0) local_unnamed_addr {
 
         let run_all = |n: &_, _: &_, d: Device| check_device(n, d);
         each_device(run_all);
-        let opts = || DeviceOptions {
-            without: crate::floor::ATTACHMENT_READ_EXTENSIONS,
-            ..Default::default()
-        };
-        each_device_with(opts, run_all);
+        for cap in [None, Some(4)] {
+            let opts = || DeviceOptions {
+                without: crate::floor::ATTACHMENT_READ_EXTENSIONS,
+                in_place_colors_cap: cap,
+                ..Default::default()
+            };
+            each_device_with(opts, run_all);
+        }
     }
 }

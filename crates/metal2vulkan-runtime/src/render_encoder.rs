@@ -4104,11 +4104,14 @@ impl RenderCommandEncoder {
         if self.inputs.is_none() {
             let set = building.input_set(core)?;
             // Keep the holes in the pass's colours, including through its second planes.
-            let views = self.pass.input_colors().map(|target| {
-                target
-                    .filter(|t| crate::render_pass::own_input(t))
-                    .map(|t| t.attachment.view)
-            });
+            let views = self
+                .pass
+                .input_colors(core.capabilities.in_place_colors)
+                .map(|target| {
+                    target
+                        .filter(|t| crate::render_pass::own_input(t))
+                        .map(|t| t.attachment.view)
+                });
             with_input_writes(set, views, |writes| {
                 // SAFETY: the set is the command buffer's, which no pending work names. It keeps
                 // the pass's attachments and their views until it retires.
@@ -7471,7 +7474,8 @@ impl RenderCommandEncoder {
     /// level and layer, format held as itself (`FormatEmulation::Direct`, so its sampled view's
     /// components are an attachment view's), identity components, 2D type and single sample are
     /// those of a
-    /// colour below `IN_PLACE_COLORS` that the pass renders as its own input attachment
+    /// colour, one of the first `floor::Capabilities::in_place_colors`, that the pass renders as its
+    /// own input attachment
     /// (`crate::render_pass::own_input`). The caller checks the other attachments for conflicts.
     /// Such a slot's every texel
     /// read is a fetch at level 0 of its fragment's own pixel, which is that attachment's texel at
@@ -7489,7 +7493,8 @@ impl RenderCommandEncoder {
         {
             return None;
         }
-        let color = (self.pass.colors.iter().take(IN_PLACE_COLORS as usize))
+        let inputs = self.core.capabilities.in_place_colors as usize;
+        let color = (self.pass.colors.iter().take(inputs))
             .position(|t| t.as_ref().is_some_and(|t| std::ptr::eq(t, target)))?;
         let a = &target.attachment;
         let d = texture.descriptor();

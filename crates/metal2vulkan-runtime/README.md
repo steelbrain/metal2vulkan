@@ -3983,7 +3983,8 @@ same colour with the larger mantissas.
   the feedback usage, or whose texture finds none of those elements free, is `Gap::Draw` of
   `FetchedAttachment`.
   Without the loop, the read needs the colour and alpha planes as input attachments.
-  Both Vulkan colour indices must be below 4. The alpha planes follow the last Metal colour
+  Both Vulkan colour indices must be below the colours the device reads in place
+  (`floor::Capabilities::in_place_colors`). The alpha planes follow the last Metal colour
   in attachment order. A pipeline past that bound still needs
   `VkFeature::AttachmentFeedbackLoopLayout`. A draw in a pass without inputs is
   `Gap::Draw` of `FetchedAttachment`. The runtime makes no shadow of the alpha plane.
@@ -9151,14 +9152,16 @@ cache is answered compile-required on both.
   same as without it.
 - On a device without the feedback loop, every pass renders through a render pass object
   (`vkCmdBeginRenderPass2`), with a framebuffer of its views, in place of a dynamic rendering.
-  In the own inputs form, the drawing subpass also takes each colour attachment below
-  index 4 as an input attachment at the same index. This includes an `RGB10A8_2P_XR10`
-  alpha plane below that bound. The translator's `IN_PLACE_COLORS` is 4, Vulkan's minimum
-  for both `maxPerStageDescriptorInputAttachments` and `maxDescriptorSetInputAttachments`.
+  In the own inputs form, the drawing subpass also takes its first colour attachments, as many
+  as the device reads in place, as input attachments at the same indices:
+  `floor::Capabilities::in_place_colors`, the least of the device's
+  `maxPerStageDescriptorInputAttachments` and `maxDescriptorSetInputAttachments` and Metal's 8
+  (Vulkan requires 4 of each limit). They include an `RGB10A8_2P_XR10` alpha plane below that
+  count.
   These attachments use the general layout. The subpass has two by-region self-dependencies, from
   colour attachment writes to input attachment reads and from the fragment shader to the colour
   attachment output, the second with no access. A pass takes this form when each
-  attachment below 4 has the input attachment usage and the pass renders it in place.
+  attachment below that count has the input attachment usage and the pass renders it in place.
   Every other pass takes the no inputs form, with no input attachment or self-dependency.
   Its draws read attachments by the copy form above where one exists.
   Where `floor::DriverBug::InputAttachmentReads` applies, a single-sample pass with a colour
@@ -9199,19 +9202,19 @@ cache is answered compile-required on both.
   A `R32Float`, `RG32Float`, or `RGBA32Float` target with no native blend can evaluate supported
   blend equations in the fragment shader over its own ordered input attachment
   (`floor::Capabilities::raster_order`, without the feedback loop) or coherent tile image
-  (`floor::Capabilities::tile_image_color_read`, with the feedback loop). The target must be one of the first
-  four colours, the fragment shader blends in 32-bit float, and the Vulkan pipeline writes the
+  (`floor::Capabilities::tile_image_color_read`, with the feedback loop). The
+  fragment shader blends in 32-bit float, and the Vulkan pipeline writes the
   result without fixed-function blending. It may be a 2D array texture, at any slice or several:
   either read is at the fragment's own layer. Without the feedback loop this content has only the
   own inputs form, and a draw in a pass without inputs gets `DrawKind::FetchedAttachment`. A copy
   between draws could lose contributions from earlier fragments of the same draw.
 - In place, on a device without the feedback loop: a draw reads a colour attachment at the
   fragment's own pixel through the subpass's input attachment of that colour, with nothing
-  copied, where the pass is of the own inputs form (above), the colour is below 4, and the read
-  is a fragment function's colour read
+  copied, where the pass is of the own inputs form (above), the colour is one the device reads in
+  place, and the read is a fragment function's colour read
   (`[[color(n)]]`) of the attachment's numeric class whose image holds its format itself (or an
   `A8Unorm`'s alpha in red, which the read moves to alpha), an `RGB10A8_2P_XR10` colour
-  read with both planes below 4, a colour input or blend destination of either `BGR10_XR`
+  read with both planes among those colours, a colour input or blend destination of either `BGR10_XR`
   format or `BGRA10_XR`,
   whose red and blue the shader exchanges, or a texture slot the fragment function reads only at its
   own pixel, does not write, and binds a texture whose image, first
@@ -9260,14 +9263,14 @@ cache is answered compile-required on both.
   of a view of another format, level, layer or components, of a format its image holds otherwise
   (single-plane XR's red and blue exchanged, `BGR10_XR`'s alpha read as one, through a texture
   slot, a channel order a view rearranges), of an array, cube, 3D or multisample texture, through
-  a stand-in, or of a colour from 4 on.
+  a stand-in, or of a colour past those the device reads in place.
 - In place through tile images, on a device with the feedback loop whose coherent tile-image
   colour reads the floor takes (`floor::Capabilities::tile_image_color_read`, Attachment reads
   below): every render content's fragment function is the translator's tile-image variant
   (`VariantKey::tile_image_attachments`), and a draw reads a colour attachment at the fragment's
   own pixel (and its sample, in a multisampled pass) through the attachment's tile image
   (`OpColorAttachmentReadEXT`), with no descriptor, no usage and no layout of its image asked,
-  where the colour is below 4, the read is a fragment function's colour read (`[[color(n)]]`) of
+  where the read is a fragment function's colour read (`[[color(n)]]`) of
   the attachment's numeric class whose image holds its format itself (or an `A8Unorm`'s alpha in
   red, or a colour input or blend destination of either `BGR10_XR` format or `BGRA10_XR`,
   decoded by the shader),
@@ -9279,8 +9282,7 @@ cache is answered compile-required on both.
   draw that reads so counts in `Metrics::attachment_in_place_reads`. The read tests the word the draw pushes, as the
   input attachment's does, so the draws whose read cannot go in place take the feedback loop with
   the same pipeline. No texture slot reads in place on such a device: a slot that reads an
-  attachment of its pass takes the feedback loop, as do a colour from 4 on and an
-  `RGB10A8_2P_XR10` alpha plane.
+  attachment of its pass takes the feedback loop, as does an `RGB10A8_2P_XR10` alpha plane.
 - A draw that reads, through a texture, the depth or the stencil its own pass attaches, under a
   depth and stencil state that does not write that aspect, reads the attachment itself, from any
   function and on every device, with nothing copied: the pass attaches the aspect read-only, in
@@ -9373,6 +9375,12 @@ cache is answered compile-required on both.
   fill, a copy of a texture or a dispatch comes between; and where the pass renders a plane of a 3D
   texture, a memoryless texture, a YCbCr one, or in a stand-in. Metal encodes a pass for each such
   encoder too; what the runtime adds is Vulkan's barriers between them.
+- On a device without the attachment feedback loop whose input attachment limits take fewer than 8
+  (`floor::Capabilities::in_place_colors`), a fragment function's read of a color attachment past
+  them, `[[color(7)]]` where they take 7, reads a copy of the attachment made before the draw: the
+  rendering ends for it, and overlapping triangles of one draw read what the attachment held before
+  the draw. Intel's Windows driver reports 7. A colour of a format the device does not blend, or an
+  `RGB10A8_2P_XR10` alpha plane, past them is refused as it is on a device with neither read.
 - The bound of 128 ranges of bytes a segment's commands are told apart by is fixed, the same on every
   device, as each copy between two such encoders is compared with every range held (a copy with no
   rendering open before it is compared with none). That comparing does not show in the time to
@@ -9413,10 +9421,10 @@ cache is answered compile-required on both.
   clear the rendering began with, records one by-region barrier inside the subpass
   (`Metrics::in_pass_barriers`), and each fragment read that
   may go in place tests the word its draw pushed; a pass whose draws read in place writes one
-  set 3 (`Gauges::input_set_pools`). A pass with a colour below 4 that is not its own input (a
+  set 3 (`Gauges::input_set_pools`). A pass with a colour among those the device reads in place that is not its own input (a
   drawable whose swapchain's images take no input attachment usage, a linear image whose query
   refused it, a Direct3D 11 plane, a stand-in) takes the no inputs form, so its draws read every
-  attachment by the copy form, its colours that take the input usage among them. A colour below 4
+  attachment by the copy form, its colours that take the input usage among them. A colour the device reads in place
   whose image takes the input attachment usage renders in the general layout, not the attachment
   layout, in passes of both forms: on the UHD 630 the measured result is a gain (more presents a
   second, no own-pixel copies), and on any other device without the loop that layout's cost is
@@ -11017,7 +11025,12 @@ texture and sampler limit and of the two resource totals on a device that suppor
 compute limits let a threadgroup take Metal's 1,024 threads in any shape up to 1,024 by 1,024 by 64.
 `maxColorAttachments` holds Metal's eight color attachments on every device; Vulkan 1.3 requires 4
 of it, and Vulkan 1.4 8. `maxFragmentOutputAttachments` holds a fragment function's output to each
-of them; Vulkan 1.3 and 1.4 require 4 of it, and Roadmap 2026 8. A Boolean limit's minimum is 1,
+of them; Vulkan 1.3 and 1.4 require 4 of it, and Roadmap 2026 8.
+`maxPerStageDescriptorInputAttachments` and `maxDescriptorSetInputAttachments` are asked nothing
+past Vulkan's 4: without the attachment feedback loop they set how many color attachments a draw
+reads in place (`floor::Capabilities::in_place_colors`), and Intel's Windows driver reports 7 (1,414
+public device reports with Vulkan 1.3 or 1.4, of the UHD 630 to the Arc B series, none with
+`VK_EXT_attachment_feedback_loop_dynamic_state`). A Boolean limit's minimum is 1,
 `VK_TRUE`; `timestampValidBits` is the queue family's. No `maxPushConstantsSize` is asked: the push
 window, and the pipeline layout's one push range, is the device's `maxPushConstantsSize` up to 256
 bytes (`metal2vulkan::device::DeviceProfile::push_window`), at least Vulkan's least, 128, and a

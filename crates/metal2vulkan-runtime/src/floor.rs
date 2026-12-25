@@ -1844,7 +1844,7 @@ pub struct Capabilities {
     /// [`feedback_loop`](Self::feedback_loop) holds and the device lists
     /// [`TILE_IMAGE_EXTENSIONS`], reports `shaderTileImageColorReadAccess` and reports
     /// `shaderTileImageCoherentReadAccelerated`: a fragment function's `[[color(n)]]` read of a
-    /// single-plane colour attachment below 4 whose image holds its format, or its alpha in red,
+    /// single-plane colour attachment whose image holds its format, or its alpha in red,
     /// reads it through its tile image, coherent, so a fetching draw neither ends the rendering
     /// nor records a barrier. Where it does not hold, such a read goes through the feedback loop,
     /// one by-region barrier recorded inside the rendering before each fetching draw after an
@@ -1880,6 +1880,13 @@ pub struct Capabilities {
     /// of earlier primitives of its own draw at its pixel, as Metal orders it. Where it does not
     /// hold, such a read sees earlier draws alone (`PrecisionNote::UnorderedFetchWithinDraw`).
     pub raster_order: bool,
+    /// The colour attachments a pass of a device without the feedback loop may read as its own
+    /// input attachments, from the first: the least of the device's
+    /// `maxPerStageDescriptorInputAttachments` and `maxDescriptorSetInputAttachments`, and at most
+    /// Metal's 8. Vulkan gives at least 4 of each. A fragment function's `[[color(n)]]` read of a colour
+    /// attachment past them reads a copy of the attachment made before the draw. 8 on a device with
+    /// the feedback loop, which reads every one.
+    pub in_place_colors: u32,
     /// The driver bugs the runtime works around on this device's driver, each a row of its
     /// driver-bug table that applies to the driver's ID and version; empty on most devices.
     pub driver_bugs: Vec<DriverBug>,
@@ -1962,6 +1969,7 @@ impl std::fmt::Debug for Capabilities {
             pipeline_libraries,
             provoking_vertex_last,
             raster_order,
+            in_place_colors,
             driver_bugs,
             extensions,
             queue_family,
@@ -1998,6 +2006,7 @@ impl std::fmt::Debug for Capabilities {
             .field("pipeline_libraries", pipeline_libraries)
             .field("provoking_vertex_last", provoking_vertex_last)
             .field("raster_order", raster_order)
+            .field("in_place_colors", in_place_colors)
             .field("driver_bugs", driver_bugs)
             .field("extensions", extensions)
             .field("queue_family", queue_family)
@@ -2262,6 +2271,20 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
         provoking_vertex_last: features.provoking_vertex.provoking_vertex_last == vk::TRUE,
         raster_order: (features.raster_order).rasterization_order_color_attachment_access
             == vk::TRUE,
+        in_place_colors: match features.feedback_loop.attachment_feedback_loop_layout {
+            vk::TRUE => IN_PLACE_COLORS,
+            _ => (device
+                .properties
+                .limits
+                .max_per_stage_descriptor_input_attachments)
+                .min(
+                    device
+                        .properties
+                        .limits
+                        .max_descriptor_set_input_attachments,
+                )
+                .min(IN_PLACE_COLORS),
+        },
         indirect_commands: indirect_commands(device, &features),
         driver_bugs: device.driver_bugs.clone(),
         features,
@@ -2452,18 +2475,18 @@ fn kernel_buffers_fit(device: &Queried, bindings: u32) -> bool {
 
 /// Optional [`FETCH_ELEMENTS`] tail past `2 * TEXTURES` in set 1 when all four update-after-bind
 /// descriptor limits fit it beside set 1's base arrays, set 2 (`second_planes`), and either the
-/// fragment stage's colour attachments plus set 3 input attachments (`inputs`) or set 0 kernel
+/// fragment stage's colour attachments plus set 3's `inputs` input attachments or set 0 kernel
 /// buffers (`buffers`).
 pub(crate) fn fetch_elements(
     vulkan12: &vk::PhysicalDeviceVulkan12Properties,
     max_color_attachments: u32,
     second_planes: bool,
     buffers: u32,
-    inputs: bool,
+    inputs: u32,
 ) -> u32 {
     let sampled = SAMPLED_IMAGES + u32::from(second_planes) * PLANE_ELEMENTS + FETCH_ELEMENTS;
     let arrays = sampled + 2 * TEXTURES + LEVEL_ELEMENTS;
-    let fragment = max_color_attachments.saturating_add(u32::from(inputs) * IN_PLACE_COLORS);
+    let fragment = max_color_attachments.saturating_add(inputs);
     let extra = fragment.max(buffers);
     let fits = vulkan12.max_per_stage_descriptor_update_after_bind_sampled_images >= sampled
         && vulkan12.max_descriptor_set_update_after_bind_sampled_images >= sampled

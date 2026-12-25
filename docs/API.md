@@ -1275,7 +1275,7 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   function records `native-min-max` for those, and for a sum `device-denormals`,
   `native-nan-encoding` and, by a factor other than zero or one, `device-arithmetic`. Where native
   blending is available it stays in use.
-  This path requires a non-arrayed float input at the attachment's index below `IN_PLACE_COLORS`
+  This path requires a non-arrayed float input at the attachment's index
   and primitive-ordered in-place reads: either `VariantKey::input_attachments` with
   `VK_EXT_rasterization_order_attachment_access` (without the feedback loop) or
   `VariantKey::tile_image_attachments` with `VK_EXT_shader_tile_image`'s coherent colour read. A
@@ -1323,7 +1323,7 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   With the attachment feedback loop the consumer pushes the second-plane array's element
   (`PushField::FetchedPlane`), which holds the plane in the feedback layout: the texture's own
   index where the plane is at home there, else an element of the consumer's own. Without it, `LoweringInputs::input_attachments` must name both planes as
-  float inputs below `IN_PLACE_COLORS` (4). The function reads alpha from the second input's
+  float inputs. The function reads alpha from the second input's
   red lane. With neither form the read is `Unsupported{FramebufferFetch}` needing
   `VkFeature::AttachmentFeedbackLoopLayout` at the color attachment.
   A read through a 2D array view is refused on every device (`Unsupported{Format}`,
@@ -1403,8 +1403,7 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   feedback loop where enabled. Without the loop it requires an input attachment ordered
   within the draw (`VK_EXT_rasterization_order_attachment_access`). The consumer supplies
   that input in every variant (`NeedsInput(OrderedColorInput)` if missing). Without either
-  feature, or for a color from `IN_PLACE_COLORS` on without the loop, the read is refused
-  (`Unsupported{FramebufferFetch}` at the attachment).
+  feature the read is refused (`Unsupported{FramebufferFetch}` at the attachment).
   A shader blend carries `PrecisionNote::ExtendedRangeBlend`. A read adds
   `PrecisionNote::ExtendedRangeFetch` and the read's ordering note where applicable.
   `ExtendedRangeBlendWindow` applies only where Vulkan blends the codes.
@@ -1716,10 +1715,13 @@ for dependency in &pipeline.dependencies {
 - A layout whose fragment function reads a colour attachment in place has set
   `pipeline::INPUT_ATTACHMENT_SET` (3), the input attachments: binding `c` the input attachment
   of colour attachment `c`, of input attachment index `c`, for each colour below
-  `pipeline::IN_PLACE_COLORS` (4) the function may read in place, at the fragment stage. Only a
+  the count `VariantKey::input_attachments` states (at most `pipeline::IN_PLACE_COLORS`, 8, every
+  colour of a Metal pass; the device's `maxPerStageDescriptorInputAttachments` and
+  `maxDescriptorSetInputAttachments` must hold them) the function may read in place, at the
+  fragment stage. Only a
   variant made under `VariantKey::input_attachments` declares it, for a render pipeline made
   against a render pass object whose one subpass takes each colour attachment below
-  `IN_PLACE_COLORS` as the input attachment of its own index too, in the general layout, with a
+  that count as the input attachment of its own index too, in the general layout, with a
   by-region dependency of the subpass on itself. Sets 1 and 2 are present, each empty where
   the stages read no array of it. An `RGB10A8_2P_XR10` alpha input is bound at the index
   `metal::format::second_plane_attachments` gives it, after the last Metal colour.

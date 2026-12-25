@@ -189,13 +189,15 @@ pub struct VariantKey {
     /// on a device a consumer runs no generated commands on.
     #[cfg_attr(feature = "serde", serde(default))]
     pub indirect_records: bool,
-    /// The render pipeline is made against a render pass object whose one subpass takes each
-    /// colour attachment below [`IN_PLACE_COLORS`](crate::pipeline::IN_PLACE_COLORS) as the
-    /// input attachment of its own index too (`LoweringInputs::input_attachments`): its fragment
+    /// The render pipeline is made against a render pass object whose one subpass takes this many
+    /// of its colour attachments, from the first, each as the input attachment of its own index
+    /// too (`LoweringInputs::input_attachments`), 0 for none: at most
+    /// [`IN_PLACE_COLORS`](crate::pipeline::IN_PLACE_COLORS), and as many as the device's
+    /// `maxPerStageDescriptorInputAttachments` and `maxDescriptorSetInputAttachments` hold. Its fragment
     /// function reads such an attachment at the fragment's own pixel through that input where
     /// the consumer's pushed word says so (`docs/API.md` section 5).
     #[cfg_attr(feature = "serde", serde(default))]
-    pub input_attachments: bool,
+    pub input_attachments: u8,
     /// The fragment function reads each colour it may read in place through the colour's tile
     /// image (`VK_EXT_shader_tile_image`, `LoweringInputs::tile_image_attachments`), coherent, in
     /// rasterization order, under dynamic rendering, and no texture slot in place: the variant of

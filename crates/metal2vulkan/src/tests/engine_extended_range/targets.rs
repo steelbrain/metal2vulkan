@@ -1671,11 +1671,9 @@ fn ordered_r32_add_is_limited_to_red_addition_and_the_input_slots() {
     assert!(!writes(&other, 0, p));
     let masked = pipeline_of(PixelFormat::R32Float, ColorWriteMask::GREEN, true);
     assert!(!writes(&masked, 0, p));
-    let limit = crate::pipeline::IN_PLACE_COLORS;
-    other.color_attachments[(limit - 1) as usize] = r.color_attachments[0];
-    other.color_attachments[limit as usize] = r.color_attachments[0];
-    assert!(writes(&other, limit - 1, p));
-    assert!(!writes(&other, limit, p));
+    let last = crate::pipeline::IN_PLACE_COLORS - 1;
+    other.color_attachments[last as usize] = r.color_attachments[0];
+    assert!(writes(&other, last, p));
 }
 
 #[test]
@@ -2638,12 +2636,10 @@ fn bgr10_xr_source_color_blends_are_dual_source_or_the_functions() {
 /// Where the function takes the blend of [`SOURCE_COLOR_BLENDS`] (no `dualSrcBlend`), a mask of no
 /// color channel leaves it none, so it reads no destination and no device refuses it; where the
 /// device has `dualSrcBlend`, the mask changes nothing of the function's inputs. Alpha to one folds
-/// into the function's factors at color 0 alone. Without the loop, a color past the input
-/// attachments' names the loop alone.
+/// into the function's factors at color 0 alone. Without the loop, the last
+/// color blends through its input attachment as the first does.
 #[test]
 fn bgr10_xr_source_color_blends_in_the_function_follow_the_pipeline_state() {
-    use crate::device::VkFeature;
-    use crate::error::Capability;
     use crate::metal::{BlendFactor as F, ColorWriteMask as M};
     use crate::pipeline::artifact::PrecisionNote;
     let bc = fixture();
@@ -2690,18 +2686,16 @@ fn bgr10_xr_source_color_blends_in_the_function_follow_the_pipeline_state() {
     }
     let ordered = xr_device(false, false, true);
     let p = ordered.profile();
-    let past = crate::pipeline::IN_PLACE_COLORS;
+    let last = crate::pipeline::IN_PLACE_COLORS - 1;
     let text = std::fs::read_to_string(engine_dir().join("rt6_samples.ll")).expect("fixture");
     let zero = "!25 = !{!\"air.render_target\", i32 0,";
     assert_eq!(text.matches(zero).count(), 1, "the float4 output's color");
-    let text = text.replace(zero, &zero.replace("i32 0", &format!("i32 {past}")));
+    let text = text.replace(zero, &zero.replace("i32 0", &format!("i32 {last}")));
     let bc = metal2vulkan_devtools::llvm_assemble_text(&text);
-    let r = state(M::ALL, past as usize);
-    let e = compile_with(&bc, "rt6_fill_rgba32float", p, &fragment_inputs(&r, p)).unwrap_err();
-    let looped = Capability::Feature(VkFeature::AttachmentFeedbackLoopLayout);
-    assert!(
-        matches!(&e, Error::Unsupported(u) if u.feature == Feature::FramebufferFetch
-            && u.needs == Needs::AnyOf(vec![vec![looped]])),
-        "{e:?}"
-    );
+    let r = state(M::ALL, last as usize);
+    let mut inputs = fragment_inputs(&r, p);
+    let float = crate::pipeline::sym::SampledType::Float;
+    inputs.input_attachments.insert(last, float);
+    let f = compile_with(&bc, "rt6_fill_rgba32float", p, &inputs).expect("fragment");
+    assert!(f.precision.contains(&PrecisionNote::ExtendedRangeBlend));
 }

@@ -3,7 +3,7 @@
 //!
 //! - A pipeline's object takes each colour attachment, by index, and second planes past them; an
 //!   absent colour is none.
-//! - Of the own inputs form, its subpass takes each colour below `IN_PLACE_COLORS`, including
+//! - Of the own inputs form, its subpass takes each of its first colours the device can, including
 //!   second planes, as the input attachment of its index. Of the no inputs
 //!   form, none.
 //! - One depth and stencil attachment, of the depth format where it is set, else the stencil's.
@@ -38,7 +38,7 @@ fn form(colors: &[vk::Format], depth: vk::Format, stencil: vk::Format) -> Form {
 
 #[test]
 fn colours_by_index_and_one_depth_and_stencil_attachment() {
-    for inputs in [false, true] {
+    for inputs in [0, 8] {
         let ([colors, resolves, depth_stencil], _) =
             Shape::of(&form(&[A, NONE, B], D, D), inputs).references();
         let each = |f: vk::Format| Some((f, FOUR));
@@ -49,20 +49,27 @@ fn colours_by_index_and_one_depth_and_stencil_attachment() {
 }
 
 #[test]
-fn the_own_inputs_form_takes_each_colour_below_four_as_its_own_input() {
+fn the_own_inputs_form_takes_each_colour_as_its_own_input() {
     let each = |f: vk::Format| Some((f, FOUR));
-    // Five colours and a second plane: the inputs are the first four colours, absent ones none.
-    let colors = [A, NONE, B, A, B, vk::Format::R8_UNORM];
-    let own = Shape::of(&form(&colors, D, D), true);
+    // Metal's eight colours and a second plane past them: the inputs are the eight, absent ones
+    // none.
+    let colors = [A, NONE, B, A, B, A, B, A, vk::Format::R8_UNORM];
+    let own = Shape::of(&form(&colors, D, D), 8);
     let (_, inputs) = own.references();
-    assert!(inputs == Some(vec![each(A), None, each(B), each(A)]));
+    let mut eight: Vec<_> = colors[..8].iter().map(|&f| each(f)).collect();
+    eight[1] = None;
+    assert!(inputs == Some(eight));
     assert!(own.inputs_are_colors());
+    // Of a device that takes seven inputs: the first seven.
+    let seven = Shape::of(&form(&colors, D, D), 7);
+    let (_, inputs) = seven.references();
+    assert!(inputs == Some(own.references().1.expect("own inputs")[..7].to_vec()));
+    assert!(seven.inputs_are_colors());
     // Two colours and a plane: the plane below `IN_PLACE_COLORS` is its own input too.
-    let (_, inputs) =
-        Shape::of(&form(&[A, B, vk::Format::R8_UNORM], NONE, NONE), true).references();
+    let (_, inputs) = Shape::of(&form(&[A, B, vk::Format::R8_UNORM], NONE, NONE), 8).references();
     assert!(inputs == Some(vec![each(A), each(B), each(vk::Format::R8_UNORM)]));
     // No colour: no input, the form still its own.
-    let (_, inputs) = Shape::of(&form(&[], D, NONE), true).references();
+    let (_, inputs) = Shape::of(&form(&[], D, NONE), 8).references();
     assert!(inputs == Some(Vec::new()));
 }
 
@@ -70,16 +77,16 @@ fn the_own_inputs_form_takes_each_colour_below_four_as_its_own_input() {
 fn only_a_single_sample_pass_with_an_input_can_separate_its_stores() {
     for colors in [&[A][..], &[NONE, B], &[A, B]] {
         let mut f = form(colors, D, D);
-        assert!(!Shape::of(&f, true).can_separate_stores());
+        assert!(!Shape::of(&f, 8).can_separate_stores());
         f.samples = vk::SampleCountFlags::TYPE_1;
-        let own = Shape::of(&f, true);
+        let own = Shape::of(&f, 8);
         assert!(own.can_separate_stores());
         assert!(own.resumed().can_separate_stores());
-        assert!(!Shape::of(&f, false).can_separate_stores());
+        assert!(!Shape::of(&f, 0).can_separate_stores());
     }
     let mut depth = form(&[], D, D);
     depth.samples = vk::SampleCountFlags::TYPE_1;
-    assert!(!Shape::of(&depth, true).can_separate_stores());
+    assert!(!Shape::of(&depth, 8).can_separate_stores());
 }
 
 /// The second subpass names every attachment the first does, once: as an input or as preserved.
@@ -87,26 +94,27 @@ fn only_a_single_sample_pass_with_an_input_can_separate_its_stores() {
 #[test]
 fn the_second_subpass_preserves_each_attachment_it_takes_no_input_of() {
     let preserved = |colors: &[vk::Format], depth, stencil| {
-        Shape::of(&form(colors, depth, stencil), true).preserved()
+        Shape::of(&form(colors, depth, stencil), 8).preserved()
     };
     assert!(preserved(&[A], NONE, NONE).is_empty());
     assert_eq!(preserved(&[A, B], D, D), [2]);
     assert_eq!(preserved(&[NONE, B], D, D), [1]);
-    // The colours at index 4 and past are no inputs.
-    assert_eq!(preserved(&[A, B, A, B, A, B], D, D), [4, 5, 6]);
-    assert_eq!(preserved(&[A, NONE, A, B, A], NONE, NONE), [3]);
+    // A second plane past the eight colours is no input.
+    let r8 = vk::Format::R8_UNORM;
+    assert_eq!(preserved(&[A, B, A, B, A, B, A, B, r8], D, D), [8, 9]);
+    assert_eq!(preserved(&[A, NONE, A, B, A, B, A, B, r8], NONE, NONE), [7]);
 }
 
 #[test]
 fn the_no_inputs_form_takes_no_input() {
-    let (_, inputs) = Shape::of(&form(&[A, B], D, D), false).references();
+    let (_, inputs) = Shape::of(&form(&[A, B], D, D), 0).references();
     assert!(inputs.is_none());
 }
 
 #[test]
 fn second_planes_are_colours_past_metal_s() {
     let ([colors, _, depth_stencil], _) =
-        Shape::of(&form(&[A, vk::Format::R8_UNORM], NONE, NONE), false).references();
+        Shape::of(&form(&[A, vk::Format::R8_UNORM], NONE, NONE), 0).references();
     assert!(colors == [Some((A, FOUR)), Some((vk::Format::R8_UNORM, FOUR))]);
     assert!(depth_stencil == [None]);
 }
@@ -114,15 +122,15 @@ fn second_planes_are_colours_past_metal_s() {
 #[test]
 fn one_depth_and_stencil_attachment() {
     let stencil = vk::Format::S8_UINT;
-    let ([_, _, only], _) = Shape::of(&form(&[], NONE, stencil), false).references();
+    let ([_, _, only], _) = Shape::of(&form(&[], NONE, stencil), 0).references();
     assert!(only == [Some((stencil, FOUR))]);
-    let ([_, _, depth], _) = Shape::of(&form(&[], D, NONE), false).references();
+    let ([_, _, depth], _) = Shape::of(&form(&[], D, NONE), 0).references();
     assert!(depth == [Some((D, FOUR))]);
 }
 
 #[test]
 fn the_begin_again_loads_everything() {
-    for inputs in [false, true] {
+    for inputs in [0, 8] {
         let shape = Shape::of(&form(&[A, B], D, D), inputs);
         let load = vk::AttachmentLoadOp::LOAD;
         assert!(shape
@@ -138,7 +146,7 @@ fn the_begin_again_loads_everything() {
 /// has no aspect for does not tell the two apart.
 #[test]
 fn a_pass_that_loads_everything_begins_again_as_it_began() {
-    for inputs in [false, true] {
+    for inputs in [0, 8] {
         for form in [
             form(&[A, B], NONE, NONE),
             form(&[A, B], D, D),

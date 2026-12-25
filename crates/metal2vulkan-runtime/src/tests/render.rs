@@ -682,7 +682,10 @@ mod on_device {
                     // As the device keys its render contents: without the loop, under the input
                     // attachments' variant.
                     let mut variant = VariantKey::new();
-                    variant.input_attachments = !device.core().capabilities.feedback_loop;
+                    let capabilities = &device.core().capabilities;
+                    if !capabilities.feedback_loop {
+                        variant.input_attachments = capabilities.in_place_colors as u8;
+                    }
                     let keys = (device.core().translator).render_variant_key(
                         &d,
                         &variant,

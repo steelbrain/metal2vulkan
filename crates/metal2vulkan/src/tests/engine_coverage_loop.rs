@@ -775,7 +775,7 @@ fn a_memory_writer_whose_blend_the_function_computes_records_the_devices_runs() 
                 c.destination_rgb_blend_factor = factor;
                 d.color_attachments[0] = Some(c);
                 let mut variant = VariantKey::new();
-                variant.input_attachments = true;
+                variant.input_attachments = crate::pipeline::IN_PLACE_COLORS as u8;
                 let inputs = dev
                     .render_variant_key(&d, &variant, &budget, &StageEntries::new())
                     .expect("keys")

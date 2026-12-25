@@ -670,7 +670,7 @@ fn a_fetched_two_plane_attachment_reads_its_alpha_plane_through_input_attachment
     let stem = "moltenvk-m3";
     let p = profile(stem).expect("profile");
     assert!(!(p.fields().enabled.features).contains(&VkFeature::AttachmentFeedbackLoopLayout));
-    // [RGB10A8_2P_XR10, RGBA16Float, R32Float] -> alpha plane sits at Vulkan attachment 3 < 4.
+    // [RGB10A8_2P_XR10, RGBA16Float, R32Float] -> alpha plane sits at Vulkan attachment 3 < 8.
     let attachments = vec![
         Some(ColorAttachmentDescriptor::new(PixelFormat::RGB10A82PXR10)),
         Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA16Float)),
@@ -679,7 +679,7 @@ fn a_fetched_two_plane_attachment_reads_its_alpha_plane_through_input_attachment
     let mut inputs = fetch_inputs(&attachments, &p);
     inputs.input_attachments =
         crate::pipeline::color_writes::input_attachments(&attachments, false, &p);
-    crate::pipeline::color_writes::add_plane_inputs(&mut inputs);
+    crate::pipeline::color_writes::add_plane_inputs(&mut inputs, 8);
     assert!(
         inputs.input_attachments.contains_key(&0) && inputs.input_attachments.contains_key(&3),
         "{stem}: expected input attachments 0 and 3, got {:?}",
@@ -709,14 +709,13 @@ fn a_fetched_two_plane_attachment_reads_its_alpha_plane_through_input_attachment
             .insert(slot, crate::pipeline::sym::SampledType::Uint);
         needs_loop(&integer);
     }
-    // The fourth Metal attachment puts the alpha plane past the input set.
-    let mut four = attachments.clone();
-    four.push(attachments[2]);
-    let mut past = fetch_inputs(&four, &p);
-    past.input_attachments = crate::pipeline::color_writes::input_attachments(&four, false, &p);
-    crate::pipeline::color_writes::add_plane_inputs(&mut past);
+    // A device that takes three input attachments has none for the alpha plane at 3.
+    let mut past = fetch_inputs(&attachments, &p);
+    past.input_attachments =
+        crate::pipeline::color_writes::input_attachments(&attachments, false, &p);
+    crate::pipeline::color_writes::add_plane_inputs(&mut past, 3);
     assert!(!past.input_attachments.contains_key(&0));
-    assert!(!past.input_attachments.contains_key(&4));
+    assert!(!past.input_attachments.contains_key(&3));
     needs_loop(&past);
     let a = compile_with(&blend, "exf_fetch_blend", &p, &inputs)
         .unwrap_or_else(|e| panic!("{stem}: {e}"));

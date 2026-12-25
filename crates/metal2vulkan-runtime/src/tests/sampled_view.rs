@@ -610,6 +610,7 @@ mod on_device {
         let opts = || DeviceOptions {
             without,
             fetch_elements_cap: cap,
+            in_place_colors_cap: Some(4),
             ..Default::default()
         };
         each_device_with(opts, |n, _, d| {
@@ -654,6 +655,7 @@ mod on_device {
         let opts = || DeviceOptions {
             without: TILE_IMAGE_EXTENSIONS,
             fetch_elements_cap: Some(1),
+            in_place_colors_cap: Some(4),
             ..Default::default()
         };
         each_device_with(opts, |n, _, d| {

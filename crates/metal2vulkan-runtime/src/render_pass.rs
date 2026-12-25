@@ -6,7 +6,7 @@
 //! attachments' formats and samples ([`RenderPasses::compat`]), in one of two forms:
 //!
 //! - Own inputs: the subpass takes each colour attachment below
-//!   [`IN_PLACE_COLORS`], including any second plane, as the
+//!   [`Capabilities::in_place_colors`], including any second plane, as the
 //!   input attachment of the same index too, in the general layout, the one Vulkan leaves a colour
 //!   and input attachment of one subpass (`VUID-VkSubpassDescription2-layout-02528`), and depends
 //!   on itself, from colour attachment writes to input attachment reads, by region, so a barrier
@@ -72,7 +72,6 @@ use crate::pass::{Pass, RenderPassDescriptor, Resolve, StoreAction, Target};
 use crate::reaper::{Free, Job};
 use crate::texture::{Attachment, AttachmentView};
 use ash::vk;
-use metal2vulkan::pipeline::IN_PLACE_COLORS;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 /// The most render pass objects, and the most framebuffers, the device keeps for its recent
@@ -183,15 +182,15 @@ pub(crate) struct Shape {
 }
 
 impl Shape {
-    /// The object a pipeline of `form` is made against, of the own inputs form where `inputs`,
-    /// else of the no inputs form: its attachments loaded and stored, the colours of the own
+    /// The object a pipeline of `form` is made against, of the own inputs form with its first
+    /// `inputs` colours for its inputs, or, where `inputs` is 0, of the no inputs form: its attachments loaded and stored, the colours of the own
     /// inputs form in the general layout, and the rest in the attachment layout.
-    pub(crate) fn of(form: &Form, inputs: bool) -> Shape {
+    pub(crate) fn of(form: &Form, inputs: u32) -> Shape {
         let mut attachments = Vec::new();
         let ops = (vk::AttachmentLoadOp::LOAD, vk::AttachmentStoreOp::STORE);
         let layout = match inputs {
-            true => vk::ImageLayout::GENERAL,
-            false => vk::ImageLayout::ATTACHMENT_OPTIMAL,
+            0 => vk::ImageLayout::ATTACHMENT_OPTIMAL,
+            _ => vk::ImageLayout::GENERAL,
         };
         let colors: Vec<Option<u32>> = (form.colors.iter())
             .map(|&format| {
@@ -201,7 +200,7 @@ impl Shape {
                 })
             })
             .collect();
-        let inputs = inputs.then(|| colors[..colors.len().min(IN_PLACE_COLORS as usize)].to_vec());
+        let inputs = (inputs > 0).then(|| colors[..colors.len().min(inputs as usize)].to_vec());
         let format = match form.depth {
             vk::Format::UNDEFINED => form.stencil,
             depth => depth,
@@ -277,7 +276,7 @@ impl Shape {
     }
 
     /// The attachments the second subpass preserves: each one its inputs do not name, so the
-    /// depth and stencil attachment and the colours at [`IN_PLACE_COLORS`] and past. The contents
+    /// depth and stencil attachment and the colours past its inputs. The contents
     /// of an attachment an earlier subpass uses "become undefined at the start of a subpass" that
     /// depends on it, where "the attachment is not used or preserved in subpass S" (vkspec 1.4.366,
     /// `VkSubpassDescription`), and the pass stores them.
@@ -683,7 +682,8 @@ impl RenderPasses {
             return Ok(held);
         }
         // Made with no lock held, and dropped past it where another thread's is held by now.
-        let made = Shape::of(form, inputs).make(core)?;
+        let count = u32::from(inputs) * core.capabilities.in_place_colors;
+        let made = Shape::of(form, count).make(core)?;
         let mut compat = lock(&self.compat);
         if let Some(held) = of(&compat) {
             return Ok(held);
@@ -751,7 +751,7 @@ impl Shape {
     }
 }
 
-/// Whether `t`, a colour attachment below [`IN_PLACE_COLORS`], is its subpass's own input
+/// Whether `t`, a colour attachment below [`Capabilities::in_place_colors`], is its subpass's own input
 /// attachment in a pass of the own inputs form: its view takes the input attachment usage, and the
 /// pass renders it in place, not through a stand-in.
 pub(crate) fn own_input(t: &Target) -> bool {
@@ -761,10 +761,11 @@ pub(crate) fn own_input(t: &Target) -> bool {
 }
 
 /// Whether `pass` renders through the own inputs form: each colour attachment (including any
-/// second plane) below [`IN_PLACE_COLORS`] is its own input ([`own_input`]), and the driver reads
+/// second plane) below [`Capabilities::in_place_colors`] is its own input ([`own_input`]), and the driver reads
 /// an input at the layer the fragment renders (`DriverBug::LayeredInputReads`).
 pub(crate) fn own_inputs(core: &Core, pass: &Pass) -> bool {
-    pass.input_colors().flatten().all(own_input)
+    let count = core.capabilities.in_place_colors;
+    pass.input_colors(count).flatten().all(own_input)
         && (pass.layers == 1 || !core.has_bug(crate::floor::DriverBug::LayeredInputReads))
 }
 
@@ -1137,7 +1138,7 @@ pub(crate) fn begun(core: &Arc<Core>, pass: &Pass, defer: bool) -> Result<Begun,
     });
     // Of the own inputs form, each colour attachment (and second plane) below the bound is its own input.
     let inputs = own_inputs(core, pass);
-    let bound = colors.len().min(IN_PLACE_COLORS as usize);
+    let bound = (colors.len()).min(core.capabilities.in_place_colors as usize);
     let input_refs = inputs.then(|| colors[..bound].to_vec());
     let mut shape = Shape {
         attachments: laid.iter().map(|l| l.described).collect(),

@@ -266,7 +266,7 @@ fn float_shader_blend(
 ) -> Option<[Option<ChannelWrite>; 4]> {
     use metal::{BlendFactor as F, BlendOperation as O, ColorWriteMask as M, PixelFormat as P};
 
-    if !c.blending_enabled || attachment >= crate::pipeline::IN_PLACE_COLORS {
+    if !c.blending_enabled {
         return None;
     }
     let (vk_fmt, format_mask, has_alpha) = match c.pixel_format {
@@ -763,7 +763,7 @@ fn word_channels(word: metal::format::WordAttachment) -> metal::ColorWriteMask {
 /// The colour attachments of a render pipeline whose color attachments are `colors` (covering by
 /// alpha where `alpha_to_coverage`) on `p` that its render pass object takes as input attachments
 /// of their own index, with the numeric class each one's image reads as
-/// (`LoweringInputs::input_attachments`): those below `IN_PLACE_COLORS` whose image is of its
+/// (`LoweringInputs::input_attachments`): those whose image is of its
 /// pixel format's own class, so no word attachment ([`word_color`]), no extended-range or bfloat
 /// format (held raw in an integer format), and no format of two planes or of YCbCr codes.
 pub(crate) fn input_attachments(
@@ -771,8 +771,7 @@ pub(crate) fn input_attachments(
     alpha_to_coverage: bool,
     p: &DeviceProfile,
 ) -> BTreeMap<u32, crate::pipeline::sym::SampledType> {
-    let bound = crate::pipeline::IN_PLACE_COLORS as usize;
-    (colors.iter().enumerate().take(bound))
+    (colors.iter().enumerate())
         .filter_map(|(i, c)| {
             let c = c.as_ref()?;
             let pf = c.pixel_format;
@@ -788,13 +787,13 @@ pub(crate) fn input_attachments(
         .collect()
 }
 
-/// The extra inputs of a subpass that takes both planes of a two-plane colour.
-/// Both must fit the descriptor set. They are never tile-image inputs.
-pub(crate) fn add_plane_inputs(inputs: &mut crate::pipeline::LoweringInputs) {
+/// The extra inputs of a subpass that takes both planes of a two-plane colour among its first
+/// `count` attachments, its inputs. They are never tile-image inputs.
+pub(crate) fn add_plane_inputs(inputs: &mut crate::pipeline::LoweringInputs, count: u32) {
     use crate::pipeline::sym::SampledType;
     for (&color, held) in &inputs.held_colors {
         let plane = held.unorm().and_then(|e| e.plane);
-        if let Some(plane) = plane.filter(|&i| i < crate::pipeline::IN_PLACE_COLORS) {
+        if let Some(plane) = plane.filter(|&i| i < count) {
             inputs.input_attachments.insert(color, SampledType::Float);
             inputs.input_attachments.insert(plane, SampledType::Float);
         }

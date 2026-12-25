@@ -194,8 +194,8 @@ fn float_32_bit_attachments_use_shader_blend_without_native_blend_support() {
     chk(att(RG32, M::ALL, F::BlendColor, omsa, O::Add), ff, rg_d);
     let s1c = F::OneMinusSource1Color;
     chk(att(RG32, M::ALL, s1c, omsa, O::Add), ff, rg_d);
-    let mut s4 = [None; 8];
-    s4[4] = Some(rg);
-    let past = held_colors(&s4, (false, false, tz), mali.profile());
-    assert!(past.is_empty(), "past the attachments read in place");
+    let mut last = [None; 8];
+    last[7] = Some(rg);
+    let held = held_colors(&last, (false, false, tz), mali.profile());
+    assert_eq!(held.get(&7).map(|h| h.rules), Some(rg_fb), "the last color");
 }

@@ -441,7 +441,7 @@ const-value	metal2vulkan::pipeline::DEEP_THREADGROUP	64
 const-value	metal2vulkan::pipeline::GRID_TILE_THREADS	256
 const-value	metal2vulkan::pipeline::INPUT_ATTACHMENT_SET	3
 const-value	metal2vulkan::pipeline::IN_PLACE	1 <<31
-const-value	metal2vulkan::pipeline::IN_PLACE_COLORS	4
+const-value	metal2vulkan::pipeline::IN_PLACE_COLORS	8
 const-value	metal2vulkan::pipeline::IN_PLACE_COLOR_SHIFT	24
 const-value	metal2vulkan::pipeline::NONUNIFORM	1
 const-value	metal2vulkan::pipeline::SECOND_PLANE_SET	2
@@ -1697,6 +1697,7 @@ field	metal2vulkan-runtime::floor::Capabilities.features	pub features: Features
 field	metal2vulkan-runtime::floor::Capabilities.feedback_loop	pub feedback_loop: bool
 field	metal2vulkan-runtime::floor::Capabilities.float16	pub float16: bool
 field	metal2vulkan-runtime::floor::Capabilities.float64	pub float64: bool
+field	metal2vulkan-runtime::floor::Capabilities.in_place_colors	pub in_place_colors: u32
 field	metal2vulkan-runtime::floor::Capabilities.indirect_commands	pub indirect_commands: Option<IndirectCommandForm>
 field	metal2vulkan-runtime::floor::Capabilities.maximal_reconvergence	pub maximal_reconvergence: bool
 field	metal2vulkan-runtime::floor::Capabilities.memory	pub memory: vk::PhysicalDeviceMemoryProperties
@@ -1812,7 +1813,7 @@ field	metal2vulkan::cache::VariantKey.depth_range_fold	pub depth_range_fold: boo
 field	metal2vulkan::cache::VariantKey.emulated_simdgroups	pub emulated_simdgroups: bool
 field	metal2vulkan::cache::VariantKey.extended_range	pub extended_range: BTreeMap<SlotRef, crate::metal::format::ExtendedRange>
 field	metal2vulkan::cache::VariantKey.indirect_records	pub indirect_records: bool
-field	metal2vulkan::cache::VariantKey.input_attachments	pub input_attachments: bool
+field	metal2vulkan::cache::VariantKey.input_attachments	pub input_attachments: u8
 field	metal2vulkan::cache::VariantKey.partial_threadgroups	pub partial_threadgroups: bool
 field	metal2vulkan::cache::VariantKey.pulled_attributes	pub pulled_attributes: bool
 field	metal2vulkan::cache::VariantKey.region_viewports	pub region_viewports: bool

@@ -2831,7 +2831,9 @@ pub(crate) fn lowered_content(
     variant.viewport_fold = fold.viewport();
     variant.pulled_attributes = fold.pulled();
     variant.indirect_records = reads_records(core, descriptor);
-    variant.input_attachments = inputs && !core.capabilities.feedback_loop;
+    if inputs && !core.capabilities.feedback_loop {
+        variant.input_attachments = core.capabilities.in_place_colors as u8;
+    }
     variant.tile_image_attachments = core.capabilities.tile_image_color_read;
     let mut stages = translating(core, TranslatorCall::Render, |budget| {
         (core.translator).render_stage_inputs(descriptor, &variant, budget, entries)

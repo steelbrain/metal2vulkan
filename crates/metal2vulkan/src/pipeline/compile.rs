@@ -2589,14 +2589,16 @@ pub(crate) fn fragment_inputs(
         d.texture_write_rounding_mode,
     );
     out.held_colors = crate::pipeline::color_writes::held_colors(d.color_attachments, modes, p);
-    if v.input_attachments || v.tile_image_attachments {
+    let inputs = u32::from(v.input_attachments);
+    if inputs > 0 || v.tile_image_attachments {
         out.input_attachments = crate::pipeline::color_writes::input_attachments(
             d.color_attachments,
             d.alpha_to_coverage,
             p,
         );
         if !v.tile_image_attachments {
-            crate::pipeline::color_writes::add_plane_inputs(&mut out);
+            out.input_attachments.retain(|&color, _| color < inputs);
+            crate::pipeline::color_writes::add_plane_inputs(&mut out, inputs);
         }
         out.tile_image_attachments = v.tile_image_attachments;
     }

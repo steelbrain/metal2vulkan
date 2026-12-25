@@ -324,8 +324,9 @@ pub(crate) struct TextureInner {
     /// its buffer; `None` for any other texture, and for a view.
     rows: Option<TexelRows>,
     /// Lazy non-transient fallback state for a standalone transient `Memoryless` colour target
-    /// whose index's second element an attachment read past `IN_PLACE_COLORS` or without
-    /// `own_inputs` may need (`Pass::floats`).
+    /// whose index's second element an attachment read past the colours the device reads in place
+    /// (`floor::Capabilities::in_place_colors`) or without `own_inputs` may need
+    /// (`Pass::floats`).
     transient_fetch: Option<TransientFetch>,
     /// A function's sampled image reads it as itself, through its resource ID alone, and binding it
     /// asks nothing of a draw beside that ([`reads_plain`](Self::reads_plain)), decided at its
@@ -3982,7 +3983,7 @@ pub(crate) struct Plan {
     /// features hold the colour attachment and its image format query makes the linear image with
     /// it at the texture's extent ([`check_over`]). Where the image with it does not lie as the
     /// texture's bytes do, it is made without it, in place, and a pass that attaches it below
-    /// `IN_PLACE_COLORS` takes the no inputs form.
+    /// `floor::Capabilities::in_place_colors` takes the no inputs form.
     linear_inputs: bool,
     /// The second plane of a texture a pass renders, `RGB10A8_2P_XR10`'s alpha plane, is at home
     /// in the attachment feedback layout and sampled there through its set-2 element
@@ -13589,8 +13590,8 @@ impl Texture {
     }
 
     /// Whether this texture is a standalone transient `Memoryless` colour target that lazily
-    /// materialises a non-transient fallback when attached past `IN_PLACE_COLORS` or without
-    /// `own_inputs`.
+    /// materialises a non-transient fallback when attached past the colours the device reads in place
+    /// or without `own_inputs`.
     pub(crate) fn needs_transient_fetch(&self) -> bool {
         matches!(self.inner.transient_fetch, Some(TransientFetch::Parent(_)))
     }

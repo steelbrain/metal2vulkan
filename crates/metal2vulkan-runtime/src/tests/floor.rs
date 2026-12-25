@@ -2733,6 +2733,24 @@ fn shader_tile_image_color_read_requires_feedback_loop_and_coherent_acceleration
     assert!(!no_loop.tile_image_color_read);
 }
 
+/// A device reads in place as many colours as its input attachment limits take, at most Metal's
+/// eight.
+#[test]
+fn in_place_colors_follow_the_input_attachment_limits() {
+    let colors = |stage: u32, set: u32| {
+        let mut device = at_the_floor();
+        let limits = &mut device.properties.limits;
+        limits.max_per_stage_descriptor_input_attachments = stage;
+        limits.max_descriptor_set_input_attachments = set;
+        (decide(&device).expect("above the floor")).in_place_colors
+    };
+    assert_eq!(colors(4, 4), 4);
+    assert_eq!(colors(7, 64), 7);
+    assert_eq!(colors(1 << 20, 7), 7);
+    assert_eq!(colors(8, 8), 8);
+    assert_eq!(colors(1 << 20, 1 << 20), 8);
+}
+
 #[test]
 fn fetch_elements_follows_available_descriptor_headroom() {
     use crate::floor::{
@@ -2752,12 +2770,9 @@ fn fetch_elements_follows_available_descriptor_headroom() {
     };
     let colors = at_the_floor().properties.limits.max_color_attachments;
     let base = at_the_floor();
-    assert_eq!(fetch_elements(&base.vulkan12, colors, false, 0, false), 0);
+    assert_eq!(fetch_elements(&base.vulkan12, colors, false, 0, 0), 0);
     let exact_set2 = with_limits(3 * TEXTURES + PLANE_ELEMENTS, colors);
-    assert_eq!(
-        fetch_elements(&exact_set2.vulkan12, colors, true, 0, false),
-        0
-    );
+    assert_eq!(fetch_elements(&exact_set2.vulkan12, colors, true, 0, 0), 0);
 
     let drop_each: [fn(&mut vk::PhysicalDeviceVulkan12Properties); 4] = [
         |v| v.max_per_stage_descriptor_update_after_bind_sampled_images -= 1,
@@ -2769,43 +2784,43 @@ fn fetch_elements_follows_available_descriptor_headroom() {
         let fetched = sampled + FETCH_ELEMENTS;
         let fit = with_limits(fetched, colors);
         assert_eq!(
-            fetch_elements(&fit.vulkan12, colors, tp, 0, false),
+            fetch_elements(&fit.vulkan12, colors, tp, 0, 0),
             FETCH_ELEMENTS
         );
         for drop_one in drop_each {
             let mut tight = with_limits(fetched, colors);
             drop_one(&mut tight.vulkan12);
-            assert_eq!(fetch_elements(&tight.vulkan12, colors, tp, 0, false), 0);
+            assert_eq!(fetch_elements(&tight.vulkan12, colors, tp, 0, 0), 0);
         }
     }
 
     // Set 3 input attachments (`IN_PLACE_COLORS`) count against fragment per-stage resources.
     let mut with_inputs = with_limits(3 * TEXTURES + FETCH_ELEMENTS, colors + IN_PLACE_COLORS);
     assert_eq!(
-        fetch_elements(&with_inputs.vulkan12, colors, false, 0, true),
+        fetch_elements(&with_inputs.vulkan12, colors, false, 0, IN_PLACE_COLORS),
         FETCH_ELEMENTS
     );
     with_inputs
         .vulkan12
         .max_per_stage_update_after_bind_resources -= 1;
     assert_eq!(
-        fetch_elements(&with_inputs.vulkan12, colors, false, 0, true),
+        fetch_elements(&with_inputs.vulkan12, colors, false, 0, IN_PLACE_COLORS),
         0
     );
     assert_eq!(
-        fetch_elements(&with_inputs.vulkan12, colors, false, 0, false),
+        fetch_elements(&with_inputs.vulkan12, colors, false, 0, 0),
         FETCH_ELEMENTS
     );
 
     let bufs = 2 * KERNEL_BUFFER_BINDINGS;
     let mut with_bufs = with_limits(3 * TEXTURES + FETCH_ELEMENTS, bufs);
     assert_eq!(
-        fetch_elements(&with_bufs.vulkan12, colors, false, bufs, true),
+        fetch_elements(&with_bufs.vulkan12, colors, false, bufs, IN_PLACE_COLORS),
         FETCH_ELEMENTS
     );
     with_bufs.vulkan12.max_per_stage_update_after_bind_resources -= 1;
     assert_eq!(
-        fetch_elements(&with_bufs.vulkan12, colors, false, bufs, true),
+        fetch_elements(&with_bufs.vulkan12, colors, false, bufs, IN_PLACE_COLORS),
         0
     );
 }

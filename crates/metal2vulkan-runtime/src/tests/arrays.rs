@@ -476,7 +476,10 @@ mod on_device {
                 false => 0,
             };
             let planes = core.translator.profile().second_planes();
-            let inputs = !core.capabilities.feedback_loop;
+            let inputs = match core.capabilities.feedback_loop {
+                true => 0,
+                false => core.capabilities.in_place_colors,
+            };
             let made = (buffers, planes, inputs, core.arrays.fetch_elements);
             let second = unsafe { Arrays::new(&core.device, &counters, made) }
                 .unwrap_or_else(|error| panic!("{name}: a second set 1: {error}"));

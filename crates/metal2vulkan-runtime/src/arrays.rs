@@ -427,7 +427,7 @@ impl Arrays {
     pub(crate) unsafe fn new(
         device: &ash::Device,
         counters: &Counters,
-        args: (u32, bool, bool, u32),
+        args: (u32, bool, u32, u32),
     ) -> Result<Arrays, Error> {
         let mut made = Made::default();
         // SAFETY: the caller's contract; what was made is destroyed where a later step fails.
@@ -1342,7 +1342,7 @@ impl Made {
         &mut self,
         device: &ash::Device,
         counters: &Counters,
-        (buffers, planes, inputs, mut fetch_elements): (u32, bool, bool, u32),
+        (buffers, planes, inputs, mut fetch_elements): (u32, bool, u32, u32),
     ) -> Result<Arrays, Error> {
         let bindings = buffer_bindings(buffers);
         let first = vk::DescriptorSetLayoutCreateInfo::default().bindings(&bindings);
@@ -1385,10 +1385,10 @@ impl Made {
             }?;
         }
         // Set 3's layout and, where the device made no set 2 layout, an empty one for set 2.
-        if inputs {
+        if inputs > 0 {
             // SAFETY: the device is live.
             let made = unsafe {
-                with_inputs_layout(|info| {
+                with_inputs_layout(inputs, |info| {
                     supported(device, info, INPUT_ATTACHMENT_SET)?;
                     device
                         .create_descriptor_set_layout(info, None)
@@ -1552,13 +1552,13 @@ pub(crate) fn with_arrays_layout<R>(
             .descriptor_count(counts[index])
             .stage_flags(vk::ShaderStageFlags::ALL)
     });
-    with_partial_layout(bindings, true, f)
+    with_partial_layout(&bindings, true, f)
 }
 
 /// Runs `f` with the layout of `bindings`, each partially bound, and, where `late`, updated after
 /// bind, also while work that uses the set is pending.
-fn with_partial_layout<const N: usize, R>(
-    bindings: [vk::DescriptorSetLayoutBinding; N],
+fn with_partial_layout<R>(
+    bindings: &[vk::DescriptorSetLayoutBinding],
     late: bool,
     f: impl FnOnce(&vk::DescriptorSetLayoutCreateInfo) -> R,
 ) -> R {
@@ -1571,12 +1571,12 @@ fn with_partial_layout<const N: usize, R>(
         ),
         false => (B::empty(), L::empty()),
     };
-    let each = [B::PARTIALLY_BOUND | updates; N];
+    let each = vec![B::PARTIALLY_BOUND | updates; bindings.len()];
     let mut binding_flags =
         vk::DescriptorSetLayoutBindingFlagsCreateInfo::default().binding_flags(&each);
     let info = vk::DescriptorSetLayoutCreateInfo::default()
         .flags(flags)
-        .bindings(&bindings)
+        .bindings(bindings)
         .push_next(&mut binding_flags);
     f(&info)
 }
@@ -1613,24 +1613,30 @@ pub(crate) fn with_planes_layout<R>(f: impl FnOnce(&vk::DescriptorSetLayoutCreat
         .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
         .descriptor_count(PLANE_ELEMENTS)
         .stage_flags(vk::ShaderStageFlags::ALL)];
-    with_partial_layout(bindings, true, f)
+    with_partial_layout(&bindings, true, f)
 }
 
 /// Runs `f` with set 3's layout, the input attachments' ([`INPUT_ATTACHMENT_SET`]): binding `c`
-/// the input attachment of colour attachment `c`, for each `c` below [`IN_PLACE_COLORS`], at the
+/// the input attachment of colour attachment `c`, for each `c` below `count`
+/// (`floor::Capabilities::in_place_colors`), at the
 /// fragment stage, partially bound, so a pass writes those of its colours that are their own
 /// inputs alone (`crate::render_pass`). Input attachments are not updated after bind: a pass
 /// writes its set before its first draw that reads it, and its command buffer keeps the set until
 /// it retires (`crate::bound`).
-pub(crate) fn with_inputs_layout<R>(f: impl FnOnce(&vk::DescriptorSetLayoutCreateInfo) -> R) -> R {
-    let bindings: [_; IN_PLACE_COLORS as usize] = std::array::from_fn(|binding| {
-        vk::DescriptorSetLayoutBinding::default()
-            .binding(binding as u32)
-            .descriptor_type(vk::DescriptorType::INPUT_ATTACHMENT)
-            .descriptor_count(1)
-            .stage_flags(vk::ShaderStageFlags::FRAGMENT)
-    });
-    with_partial_layout(bindings, false, f)
+pub(crate) fn with_inputs_layout<R>(
+    count: u32,
+    f: impl FnOnce(&vk::DescriptorSetLayoutCreateInfo) -> R,
+) -> R {
+    let bindings: Vec<_> = (0..count.min(IN_PLACE_COLORS))
+        .map(|binding| {
+            vk::DescriptorSetLayoutBinding::default()
+                .binding(binding)
+                .descriptor_type(vk::DescriptorType::INPUT_ATTACHMENT)
+                .descriptor_count(1)
+                .stage_flags(vk::ShaderStageFlags::FRAGMENT)
+        })
+        .collect();
+    with_partial_layout(&bindings, false, f)
 }
 
 /// Set 2's pool and its one set, of `layout` ([`with_planes_layout`]), every element written a

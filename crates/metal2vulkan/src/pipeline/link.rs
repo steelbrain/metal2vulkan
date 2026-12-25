@@ -835,10 +835,11 @@ pub const SECOND_PLANE_SET: u32 = 2;
 pub const INPUT_ATTACHMENT_SET: u32 = 3;
 
 /// The colour attachments a render pass object takes as input attachments of their own index
-/// (`VariantKey::input_attachments`): colours 0 to 3. Four is Vulkan's least
-/// `maxPerStageDescriptorInputAttachments` and `maxDescriptorSetInputAttachments`, so every device
-/// holds them and no limit decides it; a colour past them is read as without the input.
-pub const IN_PLACE_COLORS: u32 = 4;
+/// (`VariantKey::input_attachments`), at the most: every colour of a Metal render pass,
+/// `[[color(0)]]` to `[[color(7)]]`, and a two-plane colour's alpha plane below 8. A device whose
+/// `maxPerStageDescriptorInputAttachments` or `maxDescriptorSetInputAttachments` is less takes as
+/// many as that.
+pub const IN_PLACE_COLORS: u32 = 8;
 
 /// Bit 31 of a word a consumer pushes for an in-place read (`StageInterface::in_place_colors`,
 /// `StageInterface::in_place_textures`): set, the read takes the input attachment of its colour
