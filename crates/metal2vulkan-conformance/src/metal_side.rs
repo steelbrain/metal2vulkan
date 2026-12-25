@@ -12,6 +12,8 @@
 //! Metal announces no degrade notice, so this side announces none: a notice in a transcript is
 //! ours, and a case that holds one must name what justifies it.
 mod api_probes;
+mod consumers_calls;
+mod consumers_objects;
 mod memory_probes;
 mod open_cl;
 mod reflected_programs;
@@ -3511,6 +3513,13 @@ impl Side for MetalSide {
             };
             Ok(EncodersTime::of(held, paused))
         })
+    }
+
+    fn consumers_call(
+        &mut self,
+        call: crate::consumers_calls::ConsumersCall,
+    ) -> Answer<crate::api_probes::Facts> {
+        self.answer_consumers_call(call)
     }
 
     fn static_threadgroup_memory_length(&mut self, pipeline: Handle) -> Answer<u64> {

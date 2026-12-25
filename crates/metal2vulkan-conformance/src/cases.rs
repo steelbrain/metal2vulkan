@@ -81,6 +81,7 @@ pub mod compute_orders;
 pub mod compute_pipeline_descriptors;
 pub mod compute_render_chains;
 pub mod compute_threadgroups;
+pub mod consumers_calls;
 pub mod copy_out_strides;
 pub mod debug_info_library;
 pub mod denormal_word_fetches;
@@ -542,6 +543,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(queue_orders::all()),
         boxed(memory_probes::all()),
         boxed(api_probes::all()),
+        boxed(consumers_calls::all()),
         attribute_strides::all(),
         vertex_attribute_strides::all(),
         vertex_stride_binds::all(),

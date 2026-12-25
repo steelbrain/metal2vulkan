@@ -55,6 +55,7 @@ pub mod command_buffer_facts;
 pub mod compare;
 pub mod compute_descriptors;
 pub mod compute_pass;
+pub mod consumers_calls;
 pub mod degradation;
 mod descriptor_reads;
 pub mod device;

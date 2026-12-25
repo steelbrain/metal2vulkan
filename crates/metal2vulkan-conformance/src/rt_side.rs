@@ -2077,6 +2077,13 @@ impl Side for RtSide<'_> {
         self.encoders_time_probe()
     }
 
+    fn consumers_call(
+        &mut self,
+        call: crate::consumers_calls::ConsumersCall,
+    ) -> Answer<crate::api_probes::Facts> {
+        Err(call.refusal())
+    }
+
     fn argument_buffer(&mut self, slots: &[ArgumentSlot]) -> Answer<Handle> {
         let mut words = Vec::with_capacity(slots.len() * 8);
         let mut named = Vec::new();

@@ -2537,6 +2537,12 @@ side! { pub trait Side {
     /// ([`crate::queue_orders::EncodersTime`]).
     fn encoders_time(&mut self) -> Answer<crate::queue_orders::EncodersTime>;
 
+    /// One of [`crate::consumers_calls`]' programs over calls the runtime does not have.
+    fn consumers_call(
+        &mut self,
+        call: crate::consumers_calls::ConsumersCall,
+    ) -> Answer<crate::api_probes::Facts>;
+
     /// `newHeapWithDescriptor:` of the automatic or placement heap `spec` names
     /// ([`crate::heap_query::HeapSpec`]).
     ///

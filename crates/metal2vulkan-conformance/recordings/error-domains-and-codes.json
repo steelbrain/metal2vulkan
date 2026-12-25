@@ -1,0 +1,498 @@
+{
+  "format": 1,
+  "case": "error-domains-and-codes",
+  "suite_version": 1,
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "source",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "621006a862712cd964f3062ca34e790feb30606865084eacb61d90bddb7cc735"
+                        }
+                      }
+                    },
+                    {
+                      "name": "source-2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "114713a428a4201f1a7efdd83ca0791519251b93d827a6d88108dba2be08c137"
+                        }
+                      }
+                    },
+                    {
+                      "name": "numbers",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b3f1ebf93cece0185550adba49cd605683747a81c91381b6150623e32f3ae8f7"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "call",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "source-of-an-undeclared-name/refused",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "source-of-an-undeclared-name/domain",
+                      "observed": {
+                        "value": {
+                          "lines": [
+                            "MTLLibraryErrorDomain"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "source-of-an-undeclared-name/code",
+                      "observed": {
+                        "value": {
+                          "uint": 3
+                        }
+                      }
+                    },
+                    {
+                      "name": "library-at-no-file/refused",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "library-at-no-file/domain",
+                      "observed": {
+                        "value": {
+                          "lines": [
+                            "MTLLibraryErrorDomain"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "library-at-no-file/code",
+                      "observed": {
+                        "value": {
+                          "uint": 6
+                        }
+                      }
+                    },
+                    {
+                      "name": "library-of-zeros/refused",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "library-of-zeros/domain",
+                      "observed": {
+                        "value": {
+                          "lines": [
+                            "MTLLibraryErrorDomain"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "library-of-zeros/code",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    },
+                    {
+                      "name": "default-library-of-a-bundle-without-one/refused",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "default-library-of-a-bundle-without-one/domain",
+                      "observed": {
+                        "value": {
+                          "lines": [
+                            "MTLLibraryErrorDomain"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "default-library-of-a-bundle-without-one/code",
+                      "observed": {
+                        "value": {
+                          "uint": 6
+                        }
+                      }
+                    },
+                    {
+                      "name": "function-the-library-lacks/is-nil",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "function-the-library-lacks/with-constants/refused",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "function-the-library-lacks/with-constants/domain",
+                      "observed": {
+                        "value": {
+                          "lines": [
+                            "MTLLibraryErrorDomain"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "function-the-library-lacks/with-constants/code",
+                      "observed": {
+                        "value": {
+                          "uint": 5
+                        }
+                      }
+                    },
+                    {
+                      "name": "function-the-library-lacks/by-descriptor/refused",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "function-the-library-lacks/by-descriptor/domain",
+                      "observed": {
+                        "value": {
+                          "lines": [
+                            "MTLLibraryErrorDomain"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "function-the-library-lacks/by-descriptor/code",
+                      "observed": {
+                        "value": {
+                          "uint": 5
+                        }
+                      }
+                    },
+                    {
+                      "name": "constant/of-another-type/refused",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "constant/of-another-type/domain",
+                      "observed": {
+                        "value": {
+                          "lines": [
+                            "MTLLibraryErrorDomain"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "constant/of-another-type/code",
+                      "observed": {
+                        "value": {
+                          "uint": 3
+                        }
+                      }
+                    },
+                    {
+                      "name": "constant/of-its-type/refused",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "constant/of-no-value/refused",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "argument/at-an-index-no-constant-decides/refused",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "argument/at-an-index-no-constant-decides/domain",
+                      "observed": {
+                        "value": {
+                          "lines": [
+                            "MTLLibraryErrorDomain"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "argument/at-an-index-no-constant-decides/code",
+                      "observed": {
+                        "value": {
+                          "uint": 3
+                        }
+                      }
+                    },
+                    {
+                      "name": "argument/at-anothers-index/refused",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "argument/at-anothers-index/domain",
+                      "observed": {
+                        "value": {
+                          "lines": [
+                            "MTLLibraryErrorDomain"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "argument/at-anothers-index/code",
+                      "observed": {
+                        "value": {
+                          "uint": 3
+                        }
+                      }
+                    },
+                    {
+                      "name": "argument/at-an-index-of-its-own/refused",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "dynamic-library/of-an-executable-one/refused",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "dynamic-library/of-an-executable-one/domain",
+                      "observed": {
+                        "value": {
+                          "lines": [
+                            "MTLBinaryArchiveDomain"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "dynamic-library/of-an-executable-one/code",
+                      "observed": {
+                        "value": {
+                          "uint": 5
+                        }
+                      }
+                    },
+                    {
+                      "name": "dynamic-library/at-no-file/refused",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "dynamic-library/at-no-file/domain",
+                      "observed": {
+                        "value": {
+                          "lines": [
+                            "NSCocoaErrorDomain"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "dynamic-library/at-no-file/code",
+                      "observed": {
+                        "value": {
+                          "uint": 260
+                        }
+                      }
+                    },
+                    {
+                      "name": "archive/at-no-file/refused",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "archive/at-no-file/domain",
+                      "observed": {
+                        "value": {
+                          "lines": [
+                            "MTLBinaryArchiveDomain"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "archive/at-no-file/code",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    },
+                    {
+                      "name": "archive/takes-a-kernel",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "archive/written-to-no-directory/refused",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "archive/written-to-no-directory/domain",
+                      "observed": {
+                        "value": {
+                          "lines": [
+                            "MTLBinaryArchiveDomain"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "archive/written-to-no-directory/code",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipeline-not-in-its-archives/refused-with-an-error",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipeline-of-stages-that-do-not-meet/refused-with-an-error",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

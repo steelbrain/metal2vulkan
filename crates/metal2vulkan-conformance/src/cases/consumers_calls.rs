@@ -1,0 +1,136 @@
+//! What a program sees of calls metal2vulkan-runtime does not have, which are left to the program
+//! that uses it ([`crate::consumers_calls`]): Metal's answers, for whoever implements them. The
+//! runtime's side of each case is a refusal the ledger holds.
+//!
+//! | case | what it holds |
+//! |---|---|
+//! | [`FAMILIES`] | what one answer of a device says of the others: an Apple, Common or Metal family holds the ones below it; what every device of family Mac2, Apple6 or Apple7 answers of its feature queries; the least a limit is; `currentAllocatedSize` rises by a buffer's length; `MTLCopyAllDevices` lists the default device once |
+//! | [`RESIDENCY`] | a residency set's count, members and size through adds, a second add of a member, removes and commits, and a kernel that reads a buffer by its address alone, made resident by its queue's set, its command buffer's set, or a set of the buffer's heap |
+//! | [`ERRORS`] | the domain and the code of a refused source, a missing file, bytes that are no library, a function the library lacks, a function constant of another type or of none, an argument whose index no constant decides, two arguments at one index, a dynamic library of an executable one, an archive and a dynamic library at no file; and that a pipeline refused for its archives or its stages comes with an error, whose domain is the driver's own |
+//! | [`SOURCE_OPTIONS`] | what a kernel compiled by `newLibraryWithSource:options:error:` tells of its options: a macro's value, a macro not given, the language version, and a call into the dynamic library `libraries` names |
+//! | [`LIBRARY_URLS`] | `newLibraryWithURL:error:` opens the file at the URL's path, whatever the scheme, one of none and a path of a percent-encoded space included |
+//! | [`PURGED`] | `setPurgeableState:` of a buffer and a texture of 1 MiB through `Empty` and back to `NonVolatile`: the state each call answers, and what a copy reads of the words written after |
+//! | [`ROUNDING`] | private: `supportsTextureWriteRoundingMode:`, and the half floats a colour attachment and a texture write store under each mode the device takes: the default rounds toward zero, mode 2 to the nearest even |
+//! | [`STITCHED`] | `newLibraryWithStitchedDescriptor:error:` of a graph of three calls of two `[[stitchable]]` functions, whose function a kernel calls by name |
+//! | [`COUNTERS`] | the timestamp counter set, and the timestamps of two passes, the second reading what the first wrote, sampled where the device samples: each pass ends no earlier than it starts, the second starts and ends no earlier than the first, a later command buffer's blit resolves what the host reads, and `sampleTimestamps:gpuTimestamp:` does not fall |
+//! | [`SUBMISSION`] | private: `commitAndWaitUntilSubmitted` returns with its buffer committed; `finish` returns with every committed buffer complete and its handler run; `setCompletionQueue:` names the dispatch queue the handlers run on; and `encodeSignalEventScheduled:value:` has signalled its event before the buffer's scheduled handler runs |
+//! | [`PRIORITIES`] | private: a queue's `getGPUPriority` and `getBackgroundGPUPriority` as made and after each setter, and its work completes under each |
+//! | [`STATE_MEMBER`] | a depth-stencil state's place in a kernel's reflection, and the buffer beside it, which the kernel reads whether the state is set, nil or left out |
+//! | [`PURGEABLE_KINDS`] | what each `setPurgeableState:` answers of a buffer over the program's own pages, a texture's view, a texture over a buffer and an indirect command buffer, through `Volatile` and `Empty` |
+//! | [`ARCHIVED`] | a stitched library is found in a binary archive by its graph and its functions, in either order; a graph of another name, other arguments or another attribute is missed, and so is every one before the add, each with an error |
+//! | [`PROGRESS`] | what a compute descriptor answers of `forwardProgressUsage`, `contentionRelief` and `optimizeForPersistentKernel` as made, set and reset; what a pipeline of each answers of its progress, and the words it writes, which are the same |
+//! | [`DRAWABLE`] | private: `isFramebufferOnly` and `isDrawable` of a texture over a surface as its descriptor's private setters say, and of its views, which answer their texture's |
+//! | [`LINEAR_ARRAY`] | private: where the slices of a 2D array over a buffer lie, each behind the rows of the one before, rounded up to 128 bytes, whatever `bytesPerImage` says; written by the host and read by a blit, whole and through a view of one slice |
+//! | [`FUNCTION_ARRAY`] | private: a library of two functions names both and hands out the very functions it was given, refuses a name it lacks and one name twice, and is no file |
+//! | [`ARCHITECTURE`] | private: a device answers one architecture object, of a CPU type |
+//! | [`SURFACE_ORDER`] | private: once `commitAndWaitUntilSubmitted` of a queue's command buffer returned, another queue's command buffer reads through another texture of the same surface what the first one wrote |
+//!
+//! A residency set's label is not told: Metal's documentation gives it the descriptor's, and an
+//! Apple GPU's set answers nil. The order of `allAllocations` is each run's own.
+
+use crate::case::{Abort, Case, Input, MetalSource, Side};
+use crate::consumers_calls::{rounded_texels, ConsumersCall, COUNT, STEP, VERSIONS, WORDS};
+use crate::recording::ShaderRef;
+use crate::transcript::{Node, Observed, Sites};
+
+pub const FAMILIES: &str = "device-families-and-limits";
+pub const RESIDENCY: &str = "residency-set-bookkeeping";
+pub const ERRORS: &str = "error-domains-and-codes";
+pub const SOURCE_OPTIONS: &str = "library-source-options";
+pub const LIBRARY_URLS: &str = "library-urls-of-every-scheme";
+pub const PURGED: &str = "purgeable-contents-taken-back";
+pub const STITCHED: &str = "stitched-function";
+pub const COUNTERS: &str = "counter-samples-of-two-passes";
+pub const SUBMISSION: &str = "private-queue-submission";
+pub const PRIORITIES: &str = "private-queue-priorities";
+pub const ROUNDING: &str = "private-texture-write-rounding";
+pub const STATE_MEMBER: &str = "argument-buffer-depth-stencil-state";
+pub const PURGEABLE_KINDS: &str = "purgeable-states-of-other-kinds";
+pub const ARCHIVED: &str = "stitched-library-in-an-archive";
+pub const PROGRESS: &str = "compute-progress-and-relief";
+pub const DRAWABLE: &str = "private-drawable-textures";
+pub const LINEAR_ARRAY: &str = "private-linear-array-over-buffer";
+pub const FUNCTION_ARRAY: &str = "private-function-array-library";
+pub const ARCHITECTURE: &str = "private-target-architecture";
+pub const SURFACE_ORDER: &str = "private-surface-of-two-queues";
+
+/// The site every case's node sits at.
+const AT: &str = "call";
+
+/// A case of the family.
+pub struct ConsumersCalls {
+    name: &'static str,
+    call: ConsumersCall,
+}
+
+/// The family.
+pub fn all() -> [ConsumersCalls; 20] {
+    [
+        (FAMILIES, ConsumersCall::FamiliesAndLimits),
+        (RESIDENCY, ConsumersCall::ResidencySet),
+        (ERRORS, ConsumersCall::Errors),
+        (SOURCE_OPTIONS, ConsumersCall::SourceOptions),
+        (LIBRARY_URLS, ConsumersCall::LibraryUrls),
+        (PURGED, ConsumersCall::PurgeableContents),
+        (ROUNDING, ConsumersCall::WriteRounding),
+        (STITCHED, ConsumersCall::StitchedFunction),
+        (COUNTERS, ConsumersCall::CounterSamples),
+        (SUBMISSION, ConsumersCall::Submission),
+        (PRIORITIES, ConsumersCall::QueuePriorities),
+        (STATE_MEMBER, ConsumersCall::DepthStencilMember),
+        (PURGEABLE_KINDS, ConsumersCall::PurgeableKinds),
+        (ARCHIVED, ConsumersCall::StitchedInArchive),
+        (PROGRESS, ConsumersCall::ProgressAndRelief),
+        (DRAWABLE, ConsumersCall::DrawableTextures),
+        (LINEAR_ARRAY, ConsumersCall::LinearArray),
+        (FUNCTION_ARRAY, ConsumersCall::FunctionArray),
+        (ARCHITECTURE, ConsumersCall::TargetArchitecture),
+        (SURFACE_ORDER, ConsumersCall::SurfaceOfTwoQueues),
+    ]
+    .map(|(name, call)| ConsumersCalls { name, call })
+}
+
+impl Case for ConsumersCalls {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+
+    fn metal_source(&self) -> MetalSource {
+        MetalSource::Run
+    }
+
+    fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
+        Ok(Vec::new())
+    }
+
+    fn inputs(&self) -> Result<Vec<Input>, String> {
+        let mut inputs: Vec<Input> = (self.call.sources().iter().enumerate())
+            .map(|(at, source)| match at {
+                0 => Input::bytes("source", source.as_bytes()),
+                _ => Input::bytes(format!("source-{}", at + 1), source.as_bytes()),
+            })
+            .collect();
+        let numbers: Vec<u8> = (STEP
+            .into_iter()
+            .chain([WORDS as u32, COUNT])
+            .chain(VERSIONS))
+        .flat_map(u32::to_le_bytes)
+        .collect();
+        inputs.push(Input::bytes("numbers", &numbers));
+        if self.call == ConsumersCall::WriteRounding {
+            let texels: Vec<u8> = (rounded_texels().into_iter())
+                .flat_map(u32::to_le_bytes)
+                .collect();
+            inputs.push(Input::bytes("texels", &texels));
+        }
+        Ok(inputs)
+    }
+
+    fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
+        match side.consumers_call(self.call) {
+            Ok(facts) => sites.push(facts.node(AT)),
+            Err(failure) => sites.push(Node::leaf(AT, Observed::value(failure.recorded()))),
+        }
+        Ok(())
+    }
+}

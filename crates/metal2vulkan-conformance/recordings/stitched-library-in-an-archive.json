@@ -1,0 +1,300 @@
+{
+  "format": 1,
+  "case": "stitched-library-in-an-archive",
+  "suite_version": 1,
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "source",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "682634ab2b258ae98224e8452c2f88e2021416be578571ba800700a06eff461a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "numbers",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b3f1ebf93cece0185550adba49cd605683747a81c91381b6150623e32f3ae8f7"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "call",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "before-the-add/refused",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "before-the-add/domain",
+                      "observed": {
+                        "value": {
+                          "lines": [
+                            "MTLLibraryErrorDomain"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "before-the-add/code",
+                      "observed": {
+                        "value": {
+                          "uint": 3
+                        }
+                      }
+                    },
+                    {
+                      "name": "add/answered",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "found/functions",
+                      "observed": {
+                        "value": {
+                          "lines": [
+                            "cc_graph"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "found/status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "found/words",
+                      "observed": {
+                        "value": {
+                          "bytes": "HAAAAB8AAAAiAAAAJQAAACgAAAArAAAALgAAADEAAAA0AAAANwAAADoAAAA9AAAAQAAAAEMAAABGAAAASQAAAEwAAABPAAAAUgAAAFUAAABYAAAAWwAAAF4AAABhAAAAZAAAAGcAAABqAAAAbQAAAHAAAABzAAAAdgAAAHkAAAB8AAAAfwAAAIIAAACFAAAAiAAAAIsAAACOAAAAkQAAAJQAAACXAAAAmgAAAJ0AAACgAAAAowAAAKYAAACpAAAArAAAAK8AAACyAAAAtQAAALgAAAC7AAAAvgAAAMEAAADEAAAAxwAAAMoAAADNAAAA0AAAANMAAADWAAAA2QAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "found-functions-turned/functions",
+                      "observed": {
+                        "value": {
+                          "lines": [
+                            "cc_graph"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "found-functions-turned/status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "found-functions-turned/words",
+                      "observed": {
+                        "value": {
+                          "bytes": "HAAAAB8AAAAiAAAAJQAAACgAAAArAAAALgAAADEAAAA0AAAANwAAADoAAAA9AAAAQAAAAEMAAABGAAAASQAAAEwAAABPAAAAUgAAAFUAAABYAAAAWwAAAF4AAABhAAAAZAAAAGcAAABqAAAAbQAAAHAAAABzAAAAdgAAAHkAAAB8AAAAfwAAAIIAAACFAAAAiAAAAIsAAACOAAAAkQAAAJQAAACXAAAAmgAAAJ0AAACgAAAAowAAAKYAAACpAAAArAAAAK8AAACyAAAAtQAAALgAAAC7AAAAvgAAAMEAAADEAAAAxwAAAMoAAADNAAAA0AAAANMAAADWAAAA2QAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "another-name/refused",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "another-name/domain",
+                      "observed": {
+                        "value": {
+                          "lines": [
+                            "MTLLibraryErrorDomain"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "another-name/code",
+                      "observed": {
+                        "value": {
+                          "uint": 3
+                        }
+                      }
+                    },
+                    {
+                      "name": "other-arguments/refused",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "other-arguments/domain",
+                      "observed": {
+                        "value": {
+                          "lines": [
+                            "MTLLibraryErrorDomain"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "other-arguments/code",
+                      "observed": {
+                        "value": {
+                          "uint": 3
+                        }
+                      }
+                    },
+                    {
+                      "name": "another-attribute/refused",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "another-attribute/domain",
+                      "observed": {
+                        "value": {
+                          "lines": [
+                            "MTLLibraryErrorDomain"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "another-attribute/code",
+                      "observed": {
+                        "value": {
+                          "uint": 3
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}
