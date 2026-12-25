@@ -115,7 +115,7 @@ pub(super) fn drawing(
 }
 
 /// The pipeline of `tob_rect` that writes depth alone, into `format`.
-fn depth_alone(b: &mut Bench<'_>, format: PixelFormat) -> Result<Handle, Abort> {
+pub(super) fn depth_alone(b: &mut Bench<'_>, format: PixelFormat) -> Result<Handle, Abort> {
     let spec = RenderPipelineSpec::of(StageFunction::named("tob_rect"), None, &[])
         .depth_stencil(Some(format), None);
     b.pipeline(FIXTURE, &spec)

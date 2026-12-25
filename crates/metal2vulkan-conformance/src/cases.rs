@@ -126,6 +126,7 @@ pub mod format_copies;
 pub mod format_footprints;
 pub mod fragment_imageblock_reflection;
 pub mod frame_chains;
+pub mod frame_queues;
 pub mod frame_rounds;
 pub mod frame_steps;
 pub mod frame_targets;
