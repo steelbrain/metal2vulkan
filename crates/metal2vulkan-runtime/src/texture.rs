@@ -2290,6 +2290,9 @@ impl Drop for TextureInner {
         let mut kept = false;
         // A view's id and image are its parent's, which it keeps.
         if self.view.is_none() {
+            if let Some(block) = self.copied_from() {
+                core.copied_by_block.release(block);
+            }
             if let Some(named) =
                 (self.named.as_ref()).filter(|named| matches!(named.form, Form::Copied(_)))
             {
@@ -3780,6 +3783,9 @@ impl Device {
             inner: Arc::new(inner),
             device: self.clone(),
         };
+        if let Some(block) = texture.inner.copied_from() {
+            core.copied_by_block.hold(block, &texture.inner);
+        }
         // In place over host memory's import, its move home, between the save of the bytes under it
         // and their write-back, runs in the submit thread's next submission, the runtime's own or,
         // in a batch of its own ahead of the group's command buffers (a part of its own, where an
@@ -8353,6 +8359,16 @@ impl TextureInner {
             Some(Under::Heap { block, .. }) => Some(block.memory.id),
             _ => None,
         }
+    }
+
+    /// Of a texture, not a view, over a buffer placed in a heap, whose texels lie in an image of its
+    /// own that copies fill (`crate::over`, `crate::tiled`): the heap's block, by which its
+    /// declaration finds the texture (`Core::copied_by_block`).
+    fn copied_from(&self) -> Option<BlockId> {
+        let named = (self.named.as_ref())
+            .filter(|named| matches!(named.form, Form::Copied(_) | Form::Tiled))
+            .filter(|named| named.buffer.heap().is_some())?;
+        Some(named.buffer.held().0.memory.id)
     }
 
     /// Its image's placement in its heap, where it was placed in one (`crate::alias`), or, over a

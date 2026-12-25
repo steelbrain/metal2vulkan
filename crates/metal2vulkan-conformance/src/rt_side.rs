@@ -1177,11 +1177,10 @@ impl Side for RtSide<'_> {
         let Some(offset) = spec.offset.filter(|_| held.placement) else {
             return Err(heap_is_the_consumers());
         };
-        let at = held.range.offset + offset;
         let buffer = (self
             .on
             .device
-            .new_buffer(held.range.block, at, spec.length, None))
+            .new_heap_buffer(held.range, offset, spec.length))
         .map_err(|error| Failure::of_rt(&error))?;
         let block = held.block.clone();
         Ok(keep(&mut self.buffers, (buffer, block)))

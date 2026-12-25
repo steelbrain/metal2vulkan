@@ -11,6 +11,12 @@
 //!   placement heap, a reader declaring the heap alone (`useHeap:`), which orders it behind the
 //!   writes of the heap's resources.
 //!
+//! - `argument-buffers-of-a-texture-over-a-heap-s-buffer`: words and a texture over the bytes behind
+//!   them, all one buffer of a tracked heap, which a copy or a kernel writes and a kernel or a draw
+//!   reads through an argument buffer, declared as resources or by their heap, in each call that
+//!   declares one (`useHeap:`, `useHeaps:count:`, and a render encoder's two with stages and two
+//!   without). The texture's rows follow one another, or have 256 bytes between them.
+//!
 //! A writer leaves a number in each of 65,536 words and texels, a reader counts those that hold it
 //! and those that hold the number of the writer before, and the two take three turns. So a reader
 //! that ran ahead of its writer counts old numbers, and a writer that ran ahead of the reader before
@@ -28,6 +34,7 @@
 //! A command is at most 65,536 threads or pixels of under 200 rounds each, every index lies inside its
 //! buffer by the fixture's constants, and nothing waits on a value the GPU writes.
 
+use super::frame_steps::over_words;
 use super::frame_targets::pass;
 use crate::case::{Abort, ArgumentSlot, Handle};
 use crate::compute_pass::{
@@ -35,8 +42,8 @@ use crate::compute_pass::{
 };
 use crate::heap_query::HeapSpec;
 use crate::render::{
-    ColorState, PassColor, Queued, RenderPipelineSpec, RenderStep, RenderWork, StepResource,
-    TargetSpec,
+    ColorState, OverBuffer, PassColor, Queued, RenderPipelineSpec, RenderStep, RenderWork,
+    StepResource, TargetSpec,
 };
 use crate::scene::{draw, Bench, Scene};
 use crate::texture_query::Storage;
@@ -60,6 +67,10 @@ pub fn all() -> Vec<Scene> {
                 b.render(&turns.into_iter().flatten().collect::<Vec<_>>())
             });
         }),
+        Scene::new(
+            "argument-buffers-of-a-texture-over-a-heap-s-buffer",
+            over_a_buffer,
+        ),
         Scene::new("argument-buffers-in-turn-between-command-buffers", |b| {
             between(b, false, |b, turns| {
                 let queued: Vec<Queued> = (turns.into_iter())
@@ -169,18 +180,25 @@ struct Things {
     outer: Handle,
     /// The four counts of each turn's reader.
     counts: Handle,
-    /// The heap both lie in, which a reader declares in their place.
-    heap: Option<Handle>,
+    /// The heap both lie in, which a reader declares in their place, and how.
+    heap: Option<(Handle, Heaps)>,
+}
+
+/// The call that declares a heap.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Heaps {
+    /// `useHeap:`, and `useHeap:stages:` of a render encoder.
+    One,
+    /// `useHeaps:count:`, and `useHeaps:count:stages:`.
+    Several,
+    /// A render encoder's calls without stages.
+    OneWithoutStages,
+    SeveralWithoutStages,
 }
 
 impl Things {
     fn new(b: &mut Bench<'_>, in_a_heap: bool) -> Result<Self, Abort> {
-        let heap = match in_a_heap {
-            true => Some(b.heap(
-                &HeapSpec::placement(HEAP, Storage::Private).tracked(HazardTrackingMode::Tracked),
-            )?),
-            false => None,
-        };
+        let heap = in_a_heap.then(|| tracked_heap(b)).transpose()?;
         let (words, texture) = match heap {
             Some(heap) => (
                 b.heap_buffer(heap, 0, 4 * WORDS as u64)?,
@@ -188,6 +206,16 @@ impl Things {
             ),
             None => (b.private(4 * WORDS)?, texture(b)?),
         };
+        Self::of(b, words, texture, heap.map(|heap| (heap, Heaps::One)))
+    }
+
+    /// These two, `heap` the one they lie in and the call that declares it.
+    fn of(
+        b: &mut Bench<'_>,
+        words: Handle,
+        texture: Handle,
+        heap: Option<(Handle, Heaps)>,
+    ) -> Result<Self, Abort> {
         let held = b.arguments(&[
             ArgumentSlot::Address {
                 buffer: words,
@@ -223,7 +251,8 @@ impl Things {
         let mut steps = Vec::new();
         if reach != Reach::Slots {
             steps.push(match self.heap.filter(|_| usage == USAGE_READ) {
-                Some(heap) => ComputeStep::UseHeap { heap },
+                Some((heap, Heaps::One | Heaps::OneWithoutStages)) => ComputeStep::UseHeap { heap },
+                Some((heap, _)) => ComputeStep::UseHeaps { heaps: vec![heap] },
                 None => ComputeStep::UseResources {
                     resources: self.resources(),
                     usage,
@@ -289,6 +318,10 @@ impl Things {
         b.shows("counts", bytes, Element::U32, 4);
         Ok(())
     }
+}
+
+fn tracked_heap(b: &mut Bench<'_>) -> Result<Handle, Abort> {
+    b.heap(&HeapSpec::placement(HEAP, Storage::Private).tracked(HazardTrackingMode::Tracked))
 }
 
 fn texture(b: &mut Bench<'_>) -> Result<Handle, Abort> {
@@ -410,16 +443,9 @@ fn written(
             vec![pass(vec![color], None, steps)]
         }
         Writer::Blit => {
-            let words: Vec<u32> = (0..WORDS as u32).map(|at| left_by(turn, at)).collect();
-            let from = b.words(&words)?;
+            let from = b.words(&numbers(turn))?;
             vec![
-                RenderWork::CopyBuffer {
-                    from,
-                    from_offset: 0,
-                    into: things.words,
-                    into_offset: 0,
-                    length: 4 * WORDS as u64,
-                },
+                copied(from, things.words, WORDS),
                 RenderWork::WriteTexture {
                     from,
                     offset: 0,
@@ -452,13 +478,17 @@ fn read(
             )];
             let spec = RenderPipelineSpec::new("at_cover_fresh", "at_tell", &colors);
             let number = b.words(&[turn])?;
+            let stages = RenderStages::VERTEX | RenderStages::FRAGMENT;
             let steps = vec![
                 RenderStep::Pipeline(b.pipeline(TURNS, &spec)?),
                 match things.heap {
-                    Some(heap) => RenderStep::UseHeapInStages {
-                        heap,
-                        stages: RenderStages::VERTEX | RenderStages::FRAGMENT,
+                    Some((heap, Heaps::One)) => RenderStep::UseHeapInStages { heap, stages },
+                    Some((heap, Heaps::Several)) => RenderStep::UseHeapsInStages {
+                        heaps: vec![heap],
+                        stages,
                     },
+                    Some((heap, Heaps::OneWithoutStages)) => RenderStep::UseHeap(heap),
+                    Some((heap, Heaps::SeveralWithoutStages)) => RenderStep::UseHeaps(vec![heap]),
                     None => RenderStep::UseResources {
                         resources: vec![
                             StepResource::Buffer(things.words),
@@ -488,13 +518,7 @@ fn read(
                 ..*things
             };
             let copies = vec![
-                RenderWork::CopyBuffer {
-                    from: things.words,
-                    from_offset: 0,
-                    into: kept.words,
-                    into_offset: 0,
-                    length: 4 * WORDS as u64,
-                },
+                copied(things.words, kept.words, WORDS),
                 RenderWork::CopyTexture {
                     from: things.texture,
                     from_origin: [0, 0],
@@ -538,5 +562,83 @@ fn between(
                 things.shows(b)
             });
         }
+    }
+}
+
+fn over_a_buffer(b: &mut Bench<'_>) {
+    const TEXELS: usize = 4 * WORDS;
+    let readers = [
+        ("a-kernel", Reader::Kernel(Reach::Held)),
+        ("a-draw", Reader::Draw),
+    ];
+    let declarations = [
+        ("the-resources", None),
+        ("the-heap", Some(Heaps::One)),
+        ("the-heaps", Some(Heaps::Several)),
+        ("the-heap-without-stages", Some(Heaps::OneWithoutStages)),
+        (
+            "the-heaps-without-stages",
+            Some(Heaps::SeveralWithoutStages),
+        ),
+    ];
+    for (declared, by_heap) in declarations {
+        for (rows, row) in [("rows-in-turn", SIDE as usize), ("rows-apart", 320)] {
+            for writer in ["a-copy", "a-kernel"] {
+                for (reader_name, reader) in readers {
+                    // A compute encoder's calls state no stages.
+                    let without_stages = matches!(
+                        by_heap,
+                        Some(Heaps::OneWithoutStages | Heaps::SeveralWithoutStages)
+                    );
+                    if without_stages && reader != Reader::Draw {
+                        continue;
+                    }
+                    b.row(&format!("{declared}/{rows}/{writer}/{reader_name}"), |b| {
+                        let words = WORDS + row * SIDE as usize;
+                        let heap = tracked_heap(b)?;
+                        let into = b.heap_buffer(heap, 0, 4 * words as u64)?;
+                        let row_bytes = 4 * u64::from(SIDE);
+                        let over = OverBuffer::new(into, TEXELS as u64, 4 * row as u64, row_bytes);
+                        let spec = TargetSpec::read(PixelFormat::R32Uint, SIZE).over_buffer(over);
+                        let texture = b.target(&spec)?;
+                        let things =
+                            Things::of(b, into, texture, by_heap.map(|call| (heap, call)))?;
+                        let copies = b.kernel("compute_orders", "copy_words")?;
+                        let mut work = Vec::new();
+                        for turn in 1..=TURN_COUNT {
+                            let mut left = numbers(turn);
+                            for y in 0..SIDE as usize {
+                                left.extend_from_within(y * SIDE as usize..(y + 1) * SIDE as usize);
+                                left.resize(WORDS + (y + 1) * row, 0);
+                            }
+                            let from = b.words(&left)?;
+                            work.push(match writer {
+                                "a-copy" => copied(from, into, words),
+                                _ => over_words(copies, vec![(from, 0), (into, 0)], words as u32),
+                            });
+                            work.extend(read(b, &things, reader, turn)?.concat());
+                        }
+                        b.render(&work)?;
+                        things.shows(b)
+                    });
+                }
+            }
+        }
+    }
+}
+
+/// The numbers of `turn`, a word an element.
+fn numbers(turn: u32) -> Vec<u32> {
+    (0..WORDS as u32).map(|at| left_by(turn, at)).collect()
+}
+
+/// The copy of the first `words` words of `from` into `into`.
+fn copied(from: Handle, into: Handle, words: usize) -> RenderWork {
+    RenderWork::CopyBuffer {
+        from,
+        from_offset: 0,
+        into,
+        into_offset: 0,
+        length: 4 * words as u64,
     }
 }

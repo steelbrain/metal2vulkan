@@ -432,6 +432,8 @@ pub(crate) struct Core {
     /// The live textures over a buffer in an image of their own (`crate::over`): while there are
     /// any, the commands track what they write.
     pub(crate) copied_overs: AtomicUsize,
+    /// The textures over buffers placed in heaps that take copies, by the heap's block.
+    pub(crate) copied_by_block: crate::over::ByBlock,
     /// The device's compute limits.
     pub(crate) limits: EncoderLimits,
     /// A kernel the runtime lowers reads its constant-space arguments through uniform buffers of
@@ -1105,6 +1107,7 @@ impl Device {
             facts: crate::facts::Facts::new(),
             texels,
             copied_overs: AtomicUsize::new(0),
+            copied_by_block: crate::over::ByBlock::default(),
             limits,
             constant_views,
             bases: crate::encoder::Bases::of(translator.profile(), ring.align()),

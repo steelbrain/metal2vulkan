@@ -4855,7 +4855,8 @@ impl RenderCommandEncoder {
     /// [`HeapRange`](crate::HeapRange)'s block, or the block a placement heap's buffers sit in.
     /// The command buffer keeps the block until it retires, as
     /// [`ComputeCommandEncoder::use_heap`](crate::ComputeCommandEncoder::use_heap) does. It
-    /// records nothing and declares no access, and the stages are not read: the pass's barriers
+    /// records nothing and declares no access but the reads below, and the stages are not read: the
+    /// pass's barriers
     /// order its draws after every earlier command and before every later one. A later draw that
     /// may read beyond its slots while an attachment of the pass in the heap is out of its home
     /// layout counts in [`Metrics::unslotted_attachment_reads`](crate::Metrics::unslotted_attachment_reads), as Vulkan leaves
@@ -4864,6 +4865,8 @@ impl RenderCommandEncoder {
     /// (`crate::alias`), which a draw may reach next through an address: its move goes at the
     /// head of the pass's segment, which ends first where an earlier command of it used the same
     /// bytes.
+    /// It is a declared read, too, of each texture made before it over a buffer placed in the heap
+    /// that takes copies of the buffer's bytes, as in a compute encoder.
     ///
     /// Err: [`Error::NoSuchBlock`] for a number no handle names.
     pub fn use_heap(&mut self, heap: BlockId) -> Result<(), Error> {
@@ -4876,6 +4879,17 @@ impl RenderCommandEncoder {
             // An attachment in the heap that the pass holds out of its home layout.
             self.declared.held |= (self.pass.held())
                 .any(|attachment| TextureObject::object(attachment).heap_block() == Some(heap));
+        }
+        let building = recording(&mut self.building);
+        // SAFETY: as in `use_resource`.
+        let (changed, managed) = unsafe { self.declared.all.add_heap(building, heap) };
+        if changed {
+            // An attachment over a buffer of the heap that the pass holds out of its home layout.
+            let held = (self.pass.held()).any(|attachment| self.declared.reads(attachment));
+            self.declared.held |= held;
+            if managed {
+                self.changed();
+            }
         }
         Ok(())
     }

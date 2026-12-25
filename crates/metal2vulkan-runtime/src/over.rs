@@ -216,6 +216,48 @@ pub(crate) fn copied(texture: &Arc<TextureInner>) -> bool {
     texture.copied_shared() || (texture.plane_texture()).is_some_and(|plane| plane.copied_shared())
 }
 
+/// The device's live textures over buffers placed in heaps whose texels lie in images of their own
+/// that copies fill, this module's and the tiled ones (`crate::tiled`), by the heap's block: what a
+/// heap's declaration alone names (`DeclaredResources::add_heap`). Each is held weakly and leaves as
+/// it drops.
+#[derive(Default)]
+pub(crate) struct ByBlock {
+    /// How many there are: while none is, a `useHeap:` looks for none.
+    live: AtomicUsize,
+    textures: Mutex<HashMap<BlockId, Vec<Weak<TextureInner>>>>,
+}
+
+impl ByBlock {
+    /// `texture`, just made over a heap's buffer in `block`, is one.
+    pub(crate) fn hold(&self, block: BlockId, texture: &Arc<TextureInner>) {
+        (lock(&self.textures).entry(block).or_default()).push(Arc::downgrade(texture));
+        self.live.fetch_add(1, Relaxed);
+    }
+
+    /// One over a heap's buffer in `block` is dropping: its last handle is gone.
+    pub(crate) fn release(&self, block: BlockId) {
+        self.live.fetch_sub(1, Relaxed);
+        let mut textures = lock(&self.textures);
+        if let Some(held) = textures.get_mut(&block) {
+            held.retain(|texture| texture.strong_count() > 0);
+            if held.is_empty() {
+                textures.remove(&block);
+            }
+        }
+    }
+
+    /// Those over the heaps' buffers in `block`.
+    pub(crate) fn within(&self, block: BlockId) -> Vec<Arc<TextureInner>> {
+        if self.live.load(Relaxed) == 0 {
+            return Vec::new();
+        }
+        let textures = lock(&self.textures);
+        (textures.get(&block).into_iter().flatten())
+            .filter_map(Weak::upgrade)
+            .collect()
+    }
+}
+
 /// What a segment does to its textures over a buffer in an image of their own. Once it has
 /// ended ([`Overs::end`]), what the submit thread reads of it: the copies the leading copy makes,
 /// and the buffers it wrote.

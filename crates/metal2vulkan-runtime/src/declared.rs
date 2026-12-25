@@ -11,6 +11,7 @@ use crate::encoder::{Resource, ResourceUsage};
 use crate::error::{Error, Refusal};
 use crate::hazard::{Access, OVER};
 use crate::kept::{AddressHasher, Lent};
+use crate::memory::BlockId;
 use crate::over::{self, Reached, Through};
 use crate::texture::{StorageGap, Texture, TextureObject};
 use std::collections::HashMap;
@@ -314,8 +315,22 @@ impl DeclaredResources {
                 self.unstored_write = unstored;
             }
         }
-        self.apart.placed |= place.is_some();
-        let (at, more, first) = self.join((id, access, texture, buffer, place));
+        let (more, managed) = self.declare((id, access, texture, buffer, place), changed);
+        Ok(Some(Added {
+            resource: (id[0], access),
+            changed: more,
+            managed,
+        }))
+    }
+
+    /// Declares `one`, whose access already adds to the declarations where `changed`: whether they
+    /// say more than they did, and, where so, whether the resource is a Managed buffer with a device
+    /// copy or a texture over one ([`Added::managed`]).
+    #[inline(always)]
+    fn declare(&mut self, one: Declared, mut changed: bool) -> (bool, bool) {
+        let access = one.1;
+        self.apart.placed |= one.4.is_some();
+        let (at, more, first) = self.join(one);
         changed |= more;
         if let (true, Some(texture)) = (first, self.each[at].2.as_deref()) {
             self.copied |= over::copied(texture);
@@ -332,11 +347,33 @@ impl DeclaredResources {
             self.images |= images;
             managed |= images;
         }
-        Ok(Some(Added {
-            resource: (id[0], access),
-            changed,
-            managed,
-        }))
+        (changed, managed)
+    }
+
+    /// `useHeap:` of the heap whose memory is block `heap`, in the encoder of `building`: a read of
+    /// each texture over the heap's buffers that takes copies of their bytes, which nothing else
+    /// names where a function reaches it through a handle. Whether the declarations say more than
+    /// they did, and, where so, whether one is over a Managed buffer's device copy.
+    ///
+    /// # Safety
+    ///
+    /// As [`add`](Self::add).
+    pub(crate) unsafe fn add_heap(
+        &mut self,
+        building: &mut Building,
+        heap: BlockId,
+    ) -> (bool, bool) {
+        let (mut changed, mut managed) = (false, false);
+        for texture in building.device.core().copied_by_block.within(heap) {
+            // SAFETY: the caller's.
+            let lent = unsafe { building.lend_texture_object(&texture) };
+            let ids = [texture.hazard_id(), texture.tracked_id()];
+            let place = texture.placement().cloned();
+            let added = self.declare((ids, Access::Read, Some(lent), None, place), false);
+            changed |= added.0;
+            managed |= added.1;
+        }
+        (changed, managed)
     }
 
     /// The access `access` of `resource`, just declared ([`add`](Self::add)), is one of each older

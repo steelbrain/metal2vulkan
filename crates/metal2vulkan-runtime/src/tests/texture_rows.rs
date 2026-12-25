@@ -27,7 +27,10 @@
 //! (`Metrics::over_copies`) are counted with its read-back: none for a use that takes the rows
 //! but over a Managed buffer's device copy, whose capture of a `did_modify_range` copies every
 //! texture over the range in, one copy in for a copied use that reads, and a copy back too for one
-//! that writes. The kernels run once more on each device as one that writes and reads no storage
+//! that writes. A texture over a heap's buffer that a kernel reaches through a handle under
+//! `use_heap` alone takes one copy in after each write of a Private buffer and none in a command
+//! buffer behind which nothing wrote it, and over a Shared one a copy in each command buffer.
+//! The kernels run once more on each device as one that writes and reads no storage
 //! texel buffer without a format answers, as the UHD Graphics 630's Windows driver does: a use
 //! that writes takes the copies there.
 
@@ -58,7 +61,7 @@ mod on_device {
     /// memory alignment and every texel-buffer offset alignment.
     const REGION: u64 = 65_536;
     /// The regions of each block.
-    const REGIONS: u64 = 16;
+    const REGIONS: u64 = 18;
     /// What every byte of a buffer outside its texture's texels holds, before and after.
     const SENTINEL: u8 = 0xC3;
     /// The coordinates `rows_oob_read` reads at and `rows_oob_write` writes at, in and out of
@@ -587,6 +590,65 @@ mod on_device {
             assert!(run.bytes(&bytes) == expected, "{name}: {what}: the bytes");
         });
         beside(run, &states.beside, &results);
+        by_heap(run, &states.beside, &results);
+    }
+
+    /// `rows_beside_handle` over a texture at a slot and one over a heap's buffer through a handle,
+    /// with the heap alone declared: the handle's takes one copy in a command buffer. Over a Private
+    /// buffer that is one after each write of the buffer alone, so none in a second command buffer;
+    /// over a Shared one, whose bytes the host may write unseen, each command buffer's.
+    fn by_heap(run: &Run<'_>, state: &ComputePipelineState, results: &Buffer) {
+        if run.class == Class::Managed {
+            return;
+        }
+        let name = &run.name;
+        let other = |x: u32, y: u32| texel(WIDTH - 1 - x, HEIGHT - 1 - y);
+        let usage = TextureUsage::SHADER_READ;
+        let bytes = run.buffer(&laid(run.pitch, texel));
+        let slot = run.over(&bytes, PixelFormat::RGBA8Unorm, usage);
+        let bytes = run.placed(&laid(run.pitch, texel), true);
+        let handle = run.over(&bytes, PixelFormat::RGBA8Unorm, usage);
+        let held = run.shared_at(3);
+        write(&held, &handle.gpu_resource_id().to_bits().to_le_bytes());
+        let [at_slot, by_handle] = [(&slot, true), (&handle, false)]
+            .map(|(texture, rows)| run.copies(texture, (true, false), rows));
+        let private = run.class == Class::Private;
+        for (what, written) in [
+            ("a heap's texture by its declaration, first", true),
+            ("a heap's texture by its declaration, again", false),
+            ("a heap's texture by its declaration, written since", true),
+        ] {
+            let again = what.ends_with("since");
+            if again {
+                run.blit(&run.staged(&laid(run.pitch, other)), &bytes);
+            }
+            let copies = match private {
+                // The slot's buffer is written before its first use alone.
+                true => u64::from(written) * by_handle + u64::from(written && !again) * at_slot,
+                false => at_slot + by_handle,
+            };
+            write(results, &[0; 4096]);
+            let dispatch = Dispatch {
+                what,
+                state,
+                textures: &[&slot],
+                buffers: &[&held, results],
+                sampler: None,
+                declared: None,
+                heap: Some(bytes.block()),
+                grid: ([WIDTH, HEIGHT, 1], [4, 4, 1]),
+                copies,
+            };
+            run.dispatch(dispatch, || {});
+            let got = floats(&read(results, 64 * 16 * HEIGHT as usize));
+            for (x, y) in (0..HEIGHT).flat_map(|y| (0..WIDTH).map(move |x| (x, y))) {
+                let (s, h) = (texel(x, y), if again { other(x, y) } else { texel(x, y) });
+                let expected: Vec<f32> = (0..4).map(|c| unorm(s[c]) + unorm(h[c])).collect();
+                let at = (y * 64 + x) as usize * 4;
+                let texel = format!("{what} at ({x}, {y})");
+                assert_close(name, &texel, &got[at..at + 4], &expected);
+            }
+        }
     }
 
     /// `rows_beside_handle` over a texture at a slot and another through a handle, declared through

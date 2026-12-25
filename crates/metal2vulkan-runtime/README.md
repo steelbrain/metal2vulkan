@@ -4388,15 +4388,14 @@ same colour with the larger mantissas.
   contents (the conformance crate's probe `linear_texture_pitches.m`, group `tiledlevels`, on an AMD
   Radeon Pro 5300M and an Intel UHD Graphics 630): the runtime does not copy that.
 - A tiled texture over a Shared buffer placed in a heap is made as over any other Shared buffer,
-  and takes the fill it owes in a command buffer that names it: a slot, a blit, a render pass or
-  `use_resource`. `use_heap` of its heap names none of the heap's tiled textures, so a use that
-  reaches one only through that declaration (an argument buffer, with no slot or `use_resource`
-  of it) takes no fill. Noting a heap's tiled textures at `use_heap` is not built; Metal's answer
-  for such a use is not measured.
+  and takes the fill it owes in a command buffer that names it: a slot, a blit, a render pass,
+  `use_resource`, or a `use_heap` of its heap after it was made. Metal's answer for a use that
+  the heap's declaration alone names is not measured.
 - A texture over a buffer placed in a heap, in an image of its own, takes its copies in a command
-  buffer that names it: a slot, a blit, a render pass or `use_resource`. `use_heap` of its heap names
-  none of them, so a function that reaches such a texture through an argument buffer with that
-  declaration alone reads the texels of its last copy, or undefined ones before the first.
+  buffer that names it: a slot, a blit, a render pass, `use_resource` or `use_heap` of its heap. One
+  made after the encoder's `use_heap` is not named by it, so a function that reaches it through an
+  argument buffer with that declaration alone reads the texels of its last copy, or undefined ones
+  before the first.
 - A texture over a buffer that shaders write through a view of another format the device stores,
   whose own format it does not store (`PixelFormatView` with `ShaderWrite`, or an 8-bit sRGB
   texture with `ShaderWrite` through its unorm sibling), is copied between the buffer and an image
@@ -5910,7 +5909,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   stays valid under it. It declares no access (Metal states no retention for it; keeping is the
   safe reading). It is a first use of each texture of the heap placed over another resource's
   bytes and not yet moved from undefined (Textures), which a kernel may reach next through an
-  address: those move there.
+  address: those move there. It is a declared read of each texture over a buffer of the heap that
+  takes copies of the buffer's bytes (Textures).
 - A dispatch of a kernel that writes no memory (the translator's `PipelineInterface::writes_memory`:
   no store to a buffer or through a device address, no texture write and no atomic update, in the
   kernel or any function it calls) records nothing, binds nothing and reads no indirect buffer,

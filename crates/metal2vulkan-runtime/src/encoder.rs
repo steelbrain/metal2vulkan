@@ -1259,14 +1259,18 @@ impl ComputeCommandEncoder {
     /// The command buffer keeps the block until it retires, as it keeps a buffer, and so its
     /// block, for [`use_resource`](Self::use_resource), so a heap the consumer gives back while the work
     /// runs stays valid under it. Metal states no retention for `useHeap:`; keeping is the safe
-    /// reading. It declares no access: a dispatch touches its bound slots and the `use_resource`
+    /// reading. It declares no access of its resources but the reads below: a dispatch touches its bound slots and the `use_resource`
     /// declarations, and a kernel that reaches a heap's resources through addresses outside its
     /// slots already orders against every write since the last barrier, and every dispatch that
     /// writes after it before the next barrier orders against it. It is a read of each texture
     /// of the heap placed over another resource's bytes and not yet moved from the undefined
     /// layout it is made in (`crate::alias`), which a kernel may reach next through an address:
     /// its move goes here, after every earlier command of the command buffer that read the bytes
-    /// it may change.
+    /// it may change. It is a declared read, too, of each texture made before it over a buffer
+    /// placed in the heap ([`Device::new_heap_buffer`](crate::Device::new_heap_buffer)) that takes
+    /// copies of the buffer's bytes, one in an image of its own
+    /// ([`Buffer::new_texture`](crate::Buffer::new_texture)) or a tiled one, so the dispatches after
+    /// it find the bytes there.
     ///
     /// Err: [`Error::NoSuchBlock`] for a number no handle names.
     pub fn use_heap(&mut self, heap: BlockId) -> Result<(), Error> {
@@ -1275,6 +1279,11 @@ impl ComputeCommandEncoder {
         building.keep_block(&block);
         building.declare_heap(heap)?;
         self.heaps = true;
+        let building = recording(&mut self.building);
+        // SAFETY: as in `use_resource`.
+        if unsafe { self.declared.add_heap(building, heap) }.0 {
+            self.changed();
+        }
         Ok(())
     }
 
