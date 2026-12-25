@@ -1384,7 +1384,9 @@ fn place_slots(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<Vec<Option<SlotCh
 }
 
 /// The alignment (2, 4, 8 or 16) the consumer holds a device-address slot's address to under the
-/// identity domains: its argument's `air.arg_type_align_size`, at most 16. Metal's API validation
+/// identity domains: its argument's `air.arg_type_align_size`, at most 16, or what its accesses
+/// state where that is wider and the function holds it to that ([`SelectCx::holds_stated`]).
+/// Metal's API validation
 /// refuses a buffer bound at an offset that is not a multiple of its argument type's alignment
 /// ("must be a multiple of 4 but was set to 2" for a `uint *` argument, "of 16 ... 8" for a
 /// `float4 *`, "of 2 ... 1" for a `ushort *`; `probes/vector_access_placement.m` in the conformance
@@ -1399,9 +1401,10 @@ fn address_alignment(cx: &SelectCx<'_>, plan: &SlotPlan) -> Option<u32> {
     if plan.element.is_some() || plan.argument_buffer {
         return None;
     }
-    let twos = cx
-        .memory
-        .base_twos(cx.entry, Root::Param(plan.param))
+    // A slot bound below what its accesses state is held to its argument's.
+    let stated = cx.holds_stated() && !cx.inputs.word_bound_buffers.contains(&plan.slot);
+    let twos = (cx.memory)
+        .base_twos(cx.entry, Root::Param(plan.param), stated)
         .min(4);
     Some(1 << twos)
 }
@@ -1806,7 +1809,7 @@ fn select_access(
 ) -> Result<Access, Error> {
     let roots = blob_roots(cx, ptr, value.is_some(), m)?;
     let align = align.map_or(1, |a| a.bytes());
-    let proven = cx.memory.proven_align(cx.entry, ptr);
+    let proven = cx.proven_align(ptr);
     let leaf = leaf::leaf_of(cx.entry, cx.profile, &cx.memory.layouts, ty, align, proven)?;
     let access = access_with_leaf(cx, ptr, leaf, roots, (value.is_some(), speculative))?;
     Ok(Access {

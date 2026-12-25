@@ -549,6 +549,18 @@ pub struct LoweringInputs {
     /// held to its alignment, is ignored.
     #[cfg_attr(feature = "serde", serde(default))]
     pub word_bound_buffers: BTreeSet<SlotRef>,
+    /// Whether a kernel on a device that binds its buffers
+    /// (`DeviceProfile::binds_kernel_buffers`) holds a buffer argument's bind address to the
+    /// alignment its loads and stores of 8 or 16 bytes state where that is wider than the
+    /// argument's own (4 or 8): a `float *` read through a `float4 *`. Such an access is then one
+    /// of 16 bytes, not four of a word, and the slot's `RuntimeFact::AddressAlignment` is that
+    /// wider alignment. A bind address Metal takes may miss it, at a multiple of 4: a consumer that
+    /// asks for this runs, for a dispatch that binds one so, the kernel lowered again with that
+    /// slot in [`word_bound_buffers`](Self::word_bound_buffers), which needs the function. False
+    /// (the default), and for every other function: each address is held to its argument's
+    /// alignment.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub stated_alignments: bool,
     /// Whether a kernel reads its constant-space buffer arguments through uniform buffers of set
     /// 0 where the device binds them so (`DeviceProfile::binds_constant_buffers`): each one the
     /// kernel only reads, in units of 32 bits or wider, with no ordered or atomic access, that no

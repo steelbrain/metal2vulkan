@@ -1323,7 +1323,7 @@ pub(crate) fn access(
         writable(cx, arena)?;
     }
     let align = align.map_or(1, |a| a.bytes());
-    let proven = cx.memory.proven_align(cx.entry, ptr);
+    let proven = cx.proven_align(ptr);
     let leaf = leaf::leaf_of(cx.entry, cx.profile, &cx.memory.layouts, ty, align, proven)?;
     let ptr = access_ptr(cx, ptr, arena, u64::from(leaf.bytes))?;
     if arena == Arena::Threadgroup {

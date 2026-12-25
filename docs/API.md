@@ -474,6 +474,14 @@ the runtime's, the command line's, the compile worker's and every validation too
   `maxStorageBufferRange` at least `IDENTITY_BUFFER_BYTES` (2^31) plus the base alignment less
   1. The last limit that layout reaches, `maxPerStageUpdateAfterBindResources`, counts the set 1
   a runtime makes beside it, which the runtime checks before it enables `pipelineRobustness`.
+  Where the lowering inputs ask for it (`LoweringInputs::stated_alignments`, false by default; a
+  runtime that can lower a kernel again per dispatch sets it), such a kernel's buffer argument of
+  alignment 4 or 8 is held to the 8 or 16 its loads and stores state, where each lies at a multiple
+  of it from the bind address: a `float *`, or a structure of `float`s, read through a `float4 *`. Each such access is then one `uvec4` or `uvec2`,
+  where it is four words or two otherwise, and `RuntimeFact::AddressAlignment` states the wider
+  alignment. A bind below it, at a multiple of 4, takes the kernel lowered again with the slot
+  in `LoweringInputs::word_bound_buffers`. A `packed_float4 *` and a `vload4` state their element's
+  alignment and stay words.
   Four kinds of slot keep their device address by structure, on every device: a slot a wide
   pointer may reach (a pointer the function stores, converts to an integer, or merges with one
   loaded from memory or made from an integer), a slot a typed atomic reaches, a slot the
@@ -4343,7 +4351,9 @@ named states the rule in full.
   refused: that rule reaches each of its elements at its own address, and the dispatch runs a
   variant of the kernel that reaches them there (section 1, `LoweringInputs::word_bound_buffers`),
   though Metal's API validation refuses that bind offset too; a draw's vertex or fragment
-  function bound so runs the state's content lowered the same way. Such a buffer that a 64-bit
+  function bound so runs the state's content lowered the same way. So does an argument of alignment 4
+  that a kernel reads through a `float4 *`, whose accesses state 16, on a device that binds its
+  buffers (`LoweringInputs::stated_alignments`), where it is bound off a multiple of 16. Such a buffer that a 64-bit
   atomic may reach off a multiple of 8, and a consumer-compiled function's, are still refused.
 - **A bound kernel buffer's out-of-bounds reach is its descriptor's, a few bytes wider than the
   buffer** on a device that binds a kernel's buffers (section 1,

@@ -465,6 +465,23 @@ pub struct SelectCx<'a> {
 }
 
 impl<'a> SelectCx<'a> {
+    /// Whether the function holds its buffers to what its accesses state
+    /// (`LoweringInputs::stated_alignments`): a kernel on a device that binds its buffers, where
+    /// the view of a bound buffer has one element size, so an access of 16 bytes is one only where
+    /// its address is proven a multiple of 16.
+    pub fn holds_stated(&self) -> bool {
+        self.inputs.stated_alignments
+            && stage_of(self.entry) == Stage::Kernel
+            && self.profile.binds_kernel_buffers()
+    }
+
+    /// The alignment proven for every byte offset at which pointer value `v` reaches its word
+    /// memory ([`MemoryPlan::proven_align`]), a buffer's bind address held to what its accesses
+    /// state where [`holds_stated`](Self::holds_stated).
+    pub fn proven_align(&self, v: Value) -> u64 {
+        (self.memory).proven_align(self.entry, v, self.holds_stated())
+    }
+
     /// The workgroup uniformity of the entry's body, which no selection changes: worked out where
     /// it is first asked for, and on the ledger until the selection ends.
     pub(crate) fn uniformity(&self, m: &mut Meter) -> Result<&'a Uniformity, Error> {

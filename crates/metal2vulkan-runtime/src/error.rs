@@ -725,7 +725,9 @@ pub enum Refusal {
     /// conformance crate), which is not emulated. At a multiple of 4 that is each element's own
     /// address, which the dispatch or draw reaches through a variant of its functions that holds
     /// the buffer to 4 (`LoweringInputs::word_bound_buffers`); a function the consumer compiled
-    /// has no such variant.
+    /// has no such variant. A kernel's argument of 4 whose accesses state 16, a `float *` read
+    /// through a `float4 *`, is held to 16 the same way where the device binds a kernel's buffers
+    /// (`LoweringInputs::stated_alignments`).
     ///
     /// Basis: metal-documented (Metal's API validation refuses the bind offset: "must be a
     /// multiple of 4 but was set to 2" for a `uint *` argument bound at offset 2, an Apple M3 Max,

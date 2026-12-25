@@ -534,15 +534,11 @@ pub fn select(
         Some(endpoint(cx, arg(cx, 1)?, false, m)?.with_volatile(volatile))
     };
     let unit = unit_of(
-        (
-            &dst,
-            arg_align(call, 0),
-            cx.memory.proven_align(cx.entry, d),
-        ),
+        (&dst, arg_align(call, 0), cx.proven_align(d)),
         from.as_ref()
             .map(|f| -> Result<_, Error> {
                 let s = arg(cx, 1)?;
-                Ok((f, arg_align(call, 1), cx.memory.proven_align(cx.entry, s)))
+                Ok((f, arg_align(call, 1), cx.proven_align(s)))
             })
             .transpose()?,
         &span,

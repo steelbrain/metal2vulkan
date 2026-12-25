@@ -97,12 +97,14 @@ pub enum RuntimeFact {
     RegionViewports,
     /// Under the identity domains, the buffer slot's address, its buffer's `gpuAddress` plus the
     /// bind offset, is a multiple of `align` (2, 4, 8 or 16): its argument's alignment
-    /// (`air.arg_type_align_size`, at most 16). Metal's API validation refuses a bind offset that
-    /// is not a multiple of it ("must be a multiple of 4 but was set to 2" for a `uint *` argument,
-    /// `probes/vector_access_placement.m` in the conformance crate), and the runtime refuses a
-    /// dispatch at such an address. Where `align` is at least 4 the function reaches the slot from
-    /// that address as it is: no access rounds it to a word, and an 8- or 16-byte access at an
-    /// offset proven a multiple of its size is one `uvec2` or `uvec4`.
+    /// (`air.arg_type_align_size`, at most 16), or the wider one its accesses state
+    /// (`LoweringInputs::stated_alignments`). Metal's API validation refuses a bind offset that is
+    /// not a multiple of the argument's ("must be a multiple of 4 but was set to 2" for a `uint *`
+    /// argument, `probes/vector_access_placement.m` in the conformance crate). The runtime runs a
+    /// dispatch at an address off `align` but at a multiple of 4 through the function lowered for
+    /// it (`LoweringInputs::word_bound_buffers`) and refuses any other. Where `align` is at least 4
+    /// the function reaches the slot from that address as it is: no access rounds it to a word, and
+    /// an 8- or 16-byte access at an offset proven a multiple of its size is one `uvec2` or `uvec4`.
     AddressAlignment { slot: SlotRef, align: u32 },
     /// The kernel's partial-threadgroups variant (`VariantKey::partial_threadgroups`) runs its
     /// grid in tiles: a kernel that does not observe its threadgroup partition, on a profile that

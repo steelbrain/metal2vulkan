@@ -5889,7 +5889,11 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   address there, and the dispatch runs the state's variant that holds those buffers to 4
   (`LoweringInputs::word_bound_buffers`), lowered at its first such dispatch and kept in the
   device's map of contents under the state's key with the mask of those slots, and by the state
-  among the last two it took. The variant
+  among the last two it took. On a device that binds a kernel's
+  buffers, an argument of alignment 4 that the kernel reads or writes through a `float4 *` is held
+  to the 16 those accesses state, each one access of 16 bytes
+  (`LoweringInputs::stated_alignments`), and one bound off a multiple of 16 runs that variant too.
+  The variant
   holds a buffer a 64-bit atomic may reach to 8, and refuses it off a multiple of 8. A kernel the
   consumer compiled has no variant and refuses such a bind. A draw takes such a bind of its
   vertex or fragment function the same way (render encoders).

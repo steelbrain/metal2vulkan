@@ -648,7 +648,7 @@ pub fn select(
                 &cx.memory.layouts,
                 inst.ty,
                 align_of(*align),
-                cx.memory.proven_align(cx.entry, *ptr),
+                cx.proven_align(*ptr),
             )?;
             DynStrategy::Load(WideAccess::of(cx, *ptr, leaf)?)
         }
@@ -671,7 +671,7 @@ pub fn select(
                 &cx.memory.layouts,
                 ty,
                 align_of(*align),
-                cx.memory.proven_align(cx.entry, *ptr),
+                cx.proven_align(*ptr),
             )?;
             let value = cx.value_operand(*val)?;
             DynStrategy::Store(WideAccess {
@@ -719,7 +719,7 @@ fn speculative_load(
             &cx.memory.layouts,
             inst.ty,
             align_of(*align),
-            cx.memory.proven_align(cx.entry, *ptr),
+            cx.proven_align(*ptr),
         )?,
         (false, true) => return Ok(None),
     };
@@ -782,7 +782,7 @@ fn coherent(
     };
     // The intrinsic states no alignment: the value's natural (ABI) one.
     let align = cx.memory.layouts.abi_align(ty).unwrap_or(1);
-    let proven = cx.memory.proven_align(cx.entry, ptr);
+    let proven = cx.proven_align(ptr);
     let leaf = leaf::leaf_of(cx.entry, cx.profile, &cx.memory.layouts, ty, align, proven)?;
     let value = match value {
         Some(v) => Some(cx.value_operand(v)?),

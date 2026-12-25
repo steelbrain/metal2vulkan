@@ -35,8 +35,8 @@ use crate::spirv::testing::committed_profiles;
 use crate::spirv_binary::{parse_bytes, Operand};
 use crate::spv::{Op, StorageClass};
 use metal2vulkan_devtools::vector_word_phases::{
-    answer, answer_at, inputs, vec16_offsets, FIXTURE, OFFSETS, THREADS, VEC16, VEC16_AT_WORDS,
-    WORDS,
+    answer, answer_at, inputs, vec16_offsets, FIXTURE, OFFSETS, PACKED, STATED, STATED_FIXTURE,
+    THREADS, VEC16, VEC16_AT_WORDS, WORDS,
 };
 
 /// `MemoryAccess`'s `Aligned` bit.
@@ -115,7 +115,7 @@ fn proven(bc: &[u8], name: &str, p: &DeviceProfile) -> BTreeSet<u64> {
         .iter()
         .filter_map(|(_, inst)| match &inst.kind {
             InstKind::Load { ptr, .. } | InstKind::Store { ptr, .. } => {
-                Some(memory.proven_align(&e, *ptr))
+                Some(memory.proven_align(&e, *ptr, false))
             }
             _ => None,
         })
@@ -385,6 +385,117 @@ fn vec16_answers_metal_bound_at_a_multiple_of_4() {
             assert!(
                 got.len() == want.len() && first.is_none(),
                 "{what}: {buffer} differs from Metal's words first at word {first:?}"
+            );
+        }
+    }
+}
+
+/// [`LowerInputs`] of a consumer that lowers a function again for a bind off what its accesses state.
+fn stated() -> LowerInputs {
+    let mut inputs = LowerInputs::new();
+    inputs.stated_alignments = true;
+    inputs
+}
+
+/// The loads and stores of serialized module `words` through a storage buffer's pointer or a device
+/// address.
+fn memory_accesses(words: &[u32]) -> usize {
+    let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let module = parse_bytes(&bytes).expect("parse");
+    let classes = [
+        StorageClass::PhysicalStorageBuffer as u32,
+        StorageClass::StorageBuffer as u32,
+    ];
+    let pointers: BTreeSet<u32> = (module.instructions.iter())
+        .filter(|i| i.opcode == Op::TypePointer)
+        .filter(|i| matches!(i.operands.first(), Some(Operand::Word(c)) if classes.contains(c)))
+        .filter_map(|i| i.result_id)
+        .collect();
+    let held: BTreeSet<u32> = (module.instructions.iter())
+        .filter(|i| i.result_type.is_some_and(|t| pointers.contains(&t)))
+        .filter_map(|i| i.result_id)
+        .collect();
+    (module.instructions.iter())
+        .filter(|i| matches!(i.opcode, Op::Load | Op::Store))
+        .filter(|i| matches!(i.operands.first(), Some(Operand::IdRef(p)) if held.contains(p)))
+        .count()
+}
+
+/// The alignments `facts` hold the buffers' addresses to.
+fn address_alignments(facts: &[RuntimeFact]) -> Vec<u32> {
+    (facts.iter())
+        .filter_map(|f| match f {
+            RuntimeFact::AddressAlignment { align, .. } => Some(*align),
+            _ => None,
+        })
+        .collect()
+}
+
+/// `sal_vec16` takes `float` buffers and reads and writes them through `float4 *`. Where the
+/// consumer takes it (`LoweringInputs::stated_alignments`), a kernel on a device that binds its
+/// buffers holds each to the 16 those accesses state, and each of its seven is one access of 16
+/// bytes, where it is four of a word without that. The variant for a bind off a multiple of 16
+/// ([`word_bound`]) is the same module with it and without, held to 4. Nothing else changes: not
+/// the kernel on a device that binds none, whose accesses are one each at the device address, not a
+/// vertex or a fragment function, not `sal_packed`, whose accesses state 4, and not `vwp_words`,
+/// whose accesses state 16 at offsets that are no multiple of it. Each module passes L3.
+#[test]
+fn a_buffer_is_held_to_what_its_accesses_state() {
+    let (bc, phases) = (
+        llvm_assemble(&engine_dir().join(format!("{STATED_FIXTURE}.ll"))),
+        bitcode(),
+    );
+    let variant = LowerInputs {
+        stated_alignments: true,
+        ..word_bound()
+    };
+    for (stem, p) in &bound_identity_profiles() {
+        let bound = p.binds_kernel_buffers();
+        let what = |name: &str| format!("{name} on {stem}, bound {bound}");
+        let module = |bc: &[u8], name: &str, inputs: &LowerInputs| {
+            let a =
+                compile_with(bc, name, p, inputs).unwrap_or_else(|e| panic!("{}: {e}", what(name)));
+            link_and_validate(&a, p).unwrap_or_else(|e| panic!("{}: L3: {e}", what(name)));
+            a
+        };
+        let plain = module(&bc, STATED, &LowerInputs::new());
+        let held = module(&bc, STATED, &stated());
+        let (align, accesses) = if bound { (16, 28) } else { (4, 7) };
+        assert_eq!(address_alignments(&plain.facts), [4; 2], "{}", what(STATED));
+        assert_eq!(
+            address_alignments(&held.facts),
+            [align; 2],
+            "{}",
+            what(STATED)
+        );
+        assert_eq!(
+            memory_accesses(&plain.module.words),
+            accesses,
+            "{}",
+            what(STATED)
+        );
+        assert_eq!(memory_accesses(&held.module.words), 7, "{}", what(STATED));
+        let off = module(&bc, STATED, &variant);
+        assert_eq!(address_alignments(&off.facts), [4; 2], "{}", what(STATED));
+        assert_eq!(
+            off.module.words,
+            module(&bc, STATED, &word_bound()).module.words,
+            "{}: the variant for a bind off a multiple of 16",
+            what(STATED)
+        );
+        let kept = [
+            (&bc, STATED),
+            (&bc, "sal_vertex"),
+            (&bc, "sal_fragment"),
+            (&bc, PACKED),
+            (&phases, WORDS),
+        ];
+        for (bc, name) in &kept[usize::from(bound)..] {
+            assert_eq!(
+                module(bc, name, &LowerInputs::new()).module.words,
+                module(bc, name, &stated()).module.words,
+                "{}: another module",
+                what(name)
             );
         }
     }

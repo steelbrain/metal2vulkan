@@ -13,6 +13,14 @@ pub const FIXTURE: &str = "vector_word_phases";
 pub const WORDS: &str = "vwp_words";
 /// The kernel over two `float4` buffers bound at a multiple of 16, or of 4 ([`VEC16_AT_WORDS`]).
 pub const VEC16: &str = "vwp_vec16";
+/// The owned fixture whose kernels take [`VEC16`]'s buffers as `float *` and read them through
+/// `float4 *`.
+pub const STATED_FIXTURE: &str = "stated_alignments";
+/// The kernel that does what [`VEC16`] does over two `float` buffers, whose accesses alone state 16:
+/// Metal binds them at any multiple of 4, and its API validation refuses none.
+pub const STATED: &str = "sal_vec16";
+/// The kernel that does what [`STATED`] does through `packed_float4 *`, whose accesses state 4.
+pub const PACKED: &str = "sal_packed";
 /// Threads of each kernel's grid, in one threadgroup.
 pub const THREADS: u32 = 64;
 /// The bind offset of both of [`WORDS`]'s buffers in each run: each word phase.

@@ -349,6 +349,10 @@ pub struct MemoryPlan {
     /// The offset range of every pointer value and the base-2 logarithm of the alignment its
     /// offset is known to have (`PtrFact::align`), sorted by value.
     pub offsets: Vec<(ValueId, OffsetRange, u8)>,
+    /// Buffer parameters some access of the function states a wider alignment for than their
+    /// argument's, by parameter, each with that alignment's base-2 logarithm
+    /// ([`stated_alignments`]).
+    pub stated: Vec<(u32, u8)>,
     /// The device and constant pointer values whose offset is a constant plus a dynamic multiple of
     /// each of some strides (`Shape::Strided`: one dynamic index a nested array level), with that
     /// base and those strides, sorted by value.
@@ -461,16 +465,20 @@ impl MemoryPlan {
     /// - an arena object's or a blob constant's, its offset;
     /// - the null root's, the cap: nothing is accessed there;
     /// - any other root's (a buffer table's element, a dynamic or an intrinsic's root), 0.
-    pub fn base_twos(&self, e: &Entry, r: Root) -> u8 {
+    ///
+    /// Where `stated` (`LoweringInputs::stated_alignments`), a buffer parameter's is at least the
+    /// alignment its accesses state ([`MemoryPlan::stated`]).
+    pub fn base_twos(&self, e: &Entry, r: Root, stated: bool) -> u8 {
         match r {
             Root::Null => ALIGN_LOG_CAP,
             Root::Param(p) => match self.tg_arena.dynamic.iter().find(|d| d.param == p) {
                 Some(d) => twos(i128::from(d.align)),
-                None => self
-                    .abi
-                    .binding(e, p)
-                    .and_then(|b| b.ty.align)
-                    .map_or(0, |a| twos(i128::from(a))),
+                None => {
+                    let access = (self.stated.iter())
+                        .find(|&&(param, _)| stated && param == p)
+                        .map_or(0, |&(_, twos)| twos);
+                    argument_twos(&self.abi, e, p).max(access)
+                }
             },
             Root::Global(g) => {
                 let object = ArenaObject::Global(g);
@@ -496,12 +504,13 @@ impl MemoryPlan {
     /// reaches its word memory: the least over its roots' bases ([`MemoryPlan::base_twos`]) and
     /// its offset from them ([`MemoryPlan::offset_twos`]). An access's own `align` is not a proof:
     /// Metal places a `float4` whose address is a multiple of 4 and not of 16 at that address,
-    /// though its AIR states `align 16`.
-    pub fn proven_align(&self, e: &Entry, v: Value) -> u64 {
+    /// though its AIR states `align 16`; where `stated`, it is one for its buffer's bind address,
+    /// which the consumer then holds to it ([`MemoryPlan::base_twos`]).
+    pub fn proven_align(&self, e: &Entry, v: Value, stated: bool) -> u64 {
         let roots = self.roots_of(v).unwrap_or(&[]);
         let base = roots
             .iter()
-            .map(|r| self.base_twos(e, *r))
+            .map(|r| self.base_twos(e, *r, stated))
             .min()
             .unwrap_or(0);
         1 << base.min(self.offset_twos(v))
@@ -577,6 +586,7 @@ impl MemoryPlan {
     pub fn retained_bytes(&self) -> usize {
         self.repr.capacity() * std::mem::size_of::<Option<Repr>>()
             + self.offsets.capacity() * std::mem::size_of::<(ValueId, OffsetRange, u8)>()
+            + self.stated.capacity() * std::mem::size_of::<(u32, u8)>()
             + self.strided.capacity() * std::mem::size_of::<(ValueId, i64, Strides)>()
             + self.shapes.capacity() * std::mem::size_of::<(ValueId, alloca::Shape)>()
             + self.root_sets.capacity() * std::mem::size_of::<(ValueId, RootSetId)>()
@@ -627,6 +637,68 @@ fn not_lowered(cause: AccessCause) -> Error {
 
 fn too_large() -> Error {
     Unsupported::not_representable(Feature::ThreadgroupMemorySize).into()
+}
+
+/// The base-2 logarithm of the alignment buffer parameter `param` of `e` states
+/// (`air.arg_type_align_size`), at most `ALIGN_LOG_CAP`; 0 where it states none.
+fn argument_twos(abi: &AbiIndex, e: &Entry, param: u32) -> u8 {
+    abi.binding(e, param)
+        .and_then(|b| b.ty.align)
+        .map_or(0, |a| twos(i128::from(a)))
+}
+
+/// The buffer parameters whose memory a load or store of 8 or 16 bytes reaches whole at an
+/// alignment past their argument's, each with the widest such alignment's base-2 logarithm
+/// ([`MemoryPlan::stated`]), sorted by parameter: a kernel that takes a `float *`, or a structure of
+/// `float`s, and reads it through a `float4 *`. The program states that alignment (AIR's `align` on
+/// the access, a vector's own in MSL and in OpenCL C; a `packed_float4` or a `vload4` states its
+/// element's), and the access lies at a multiple of it from the buffer's bind address, so a bind
+/// address that is a multiple of it is the only one at which the access is where it says it is.
+///
+/// An argument of an alignment below 4 is left out: its buffer may be bound at any byte, and no
+/// variant reaches one bound off a multiple of 4 at its words
+/// (`LoweringInputs::word_bound_buffers`). One work unit per instruction.
+fn stated_alignments(e: &Entry, plan: &MemoryPlan, m: &mut Meter) -> Result<Vec<(u32, u8)>, Error> {
+    let mut out: Vec<(u32, u8)> = Vec::new();
+    let Some(body) = e.module.func(e.func).and_then(|f| f.body.as_ref()) else {
+        return Ok(out);
+    };
+    for (_, inst) in body.insts.iter() {
+        m.tick(1)?;
+        let (ptr, ty, align) = match &inst.kind {
+            InstKind::Load { ptr, align, .. } => (*ptr, Some(inst.ty), *align),
+            InstKind::Store {
+                ptr, val, align, ..
+            } => (*ptr, e.module.value_ty(e.func, *val), *align),
+            _ => continue,
+        };
+        let width: u8 = match ty.and_then(|t| plan.layouts.store_size(t)) {
+            Some(8) => 3,
+            Some(16) => 4,
+            _ => continue,
+        };
+        if align.map_or(1, |a| a.bytes()) < 1 << width || plan.offset_twos(ptr) < width {
+            continue;
+        }
+        for root in plan.roots_of(ptr).unwrap_or(&[]) {
+            let Root::Param(param) = *root else { continue };
+            if !(2..width).contains(&argument_twos(&plan.abi, e, param)) {
+                continue;
+            }
+            match out.binary_search_by_key(&param, |&(p, _)| p) {
+                Ok(at) => {
+                    if let Some((_, twos)) = out.get_mut(at) {
+                        *twos = width.max(*twos);
+                    }
+                }
+                Err(at) => {
+                    grow(&mut out, 1, m)?;
+                    out.insert(at, (param, width));
+                }
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// Each slot's root with its index ([`MemoryPlan::slot_roots`]), sorted by root: of equal roots
@@ -841,13 +913,16 @@ impl Planner<'_> {
         )?;
         let slot_roots = slot_roots(&slots, m)?;
         let const_index = const_index(&const_globals, m)?;
-        let Planner { prov, layouts, .. } = self;
-        Ok(MemoryPlan {
+        let Planner {
+            e, prov, layouts, ..
+        } = self;
+        let mut plan = MemoryPlan {
             values: prov.values,
             layouts,
             repr,
             sets: prov.sets.into_table(),
             offsets,
+            stated: Vec::new(),
             strided,
             shapes,
             root_sets,
@@ -867,7 +942,9 @@ impl Planner<'_> {
             array_geps: prov.array_geps,
             words: prov.words,
             fragment_values,
-        })
+        };
+        plan.stated = stated_alignments(e, &plan, m)?;
+        Ok(plan)
     }
 
     /// The private arena, the typed allocas, the `<64 x T>` instructions that are fragments

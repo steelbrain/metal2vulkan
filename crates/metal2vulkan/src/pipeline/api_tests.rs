@@ -269,6 +269,7 @@ mod serde_round_trips {
             indirect_records: true,
             push_base: 24,
             word_bound_buffers: BTreeSet::from([slot(Stage::Kernel, SlotClass::Buffer, 2)]),
+            stated_alignments: true,
             uniform_constant_buffers: true,
             storage_constant_buffers: BTreeSet::from([slot(Stage::Kernel, SlotClass::Buffer, 3)]),
             arrayed_fetches: BTreeSet::from([1]),

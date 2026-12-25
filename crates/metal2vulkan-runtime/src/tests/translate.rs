@@ -3423,6 +3423,8 @@ attributes #1 = { convergent nounwind willreturn }
                 // device binds them so (`Core::constant_views`), as the state sets them.
                 let mut inputs = descriptor.lowering_inputs();
                 inputs.uniform_constant_buffers = second.core().constant_views;
+                // Each buffer held to what its accesses state, as the state sets it.
+                inputs.stated_alignments = true;
                 // No texture whose codes need the map has been made on the device.
                 (inputs.no_extended_slots, inputs.no_extended_handles) = (true, true);
                 let plain = translator
@@ -4632,98 +4634,108 @@ attributes #1 = { convergent nounwind willreturn }
     /// and with `a` alone 4 bytes past one and `b` at 0, all four buffers hold Metal's words
     /// afterwards, byte for byte from their first byte: the conformance crate's
     /// `vector-word-phases-*` cases hold the answer an Apple M3 Max recorded equal to the same
-    /// words. Each run prints how many of its two dispatches ran with their buffers bound
-    /// (`Metrics::bound_dispatches`, on a device whose profile binds kernel buffers) and how many
-    /// at their addresses (`Metrics::address_dispatches`).
+    /// words. So does `sal_vec16` in `vwp_vec16`'s place, whose `float *` arguments' alignment is 4
+    /// and whose accesses state 16: on a device that binds a
+    /// kernel's buffers its state holds them to 16 (`LoweringInputs::stated_alignments`), and it
+    /// too lowers a variant at the binds off one alone; on another it lowers none. Each run prints
+    /// how many of its two dispatches ran with their buffers bound (`Metrics::bound_dispatches`, on
+    /// a device whose profile binds kernel buffers) and how many at their addresses (`Metrics::address_dispatches`).
     #[test]
     fn every_device_places_each_vector_access_at_its_own_address() {
         use metal2vulkan_devtools::vector_word_phases::{
-            answer_at, inputs, vec16_offsets, FIXTURE, OFFSETS, THREADS, VEC16, VEC16_AT_WORDS,
-            WORDS,
+            answer_at, inputs, vec16_offsets, FIXTURE, OFFSETS, STATED, STATED_FIXTURE, THREADS,
+            VEC16, VEC16_AT_WORDS, WORDS,
         };
-        let (phased, aligned) = (descriptor_of(FIXTURE, WORDS), descriptor_of(FIXTURE, VEC16));
+        let phased = descriptor_of(FIXTURE, WORDS);
+        let aligned = [
+            descriptor_of(FIXTURE, VEC16),
+            descriptor_of(STATED_FIXTURE, STATED),
+        ];
         each_device(|name, _, device| {
-            let before = inputs();
-            let (phased, aligned) = (
-                state(name, &device, &phased),
-                state(name, &device, &aligned),
-            );
-            let mut buffers = Buffers::new(&device, 64 * 1024);
-            let held: Vec<(Buffer, Vec<u8>)> = [before.src, before.dst, before.a, before.b]
-                .into_iter()
-                .map(|bytes| (buffers.buffer(bytes.len() as u64), bytes))
-                .collect();
-            let queue = device.new_command_queue(4).expect("a queue");
-            let lowered = || device.counters().metrics().translations;
-            let runs: Vec<(u64, (u64, u64))> = (OFFSETS.into_iter())
-                .map(|offset| (offset, vec16_offsets(offset)))
-                .chain([(0, VEC16_AT_WORDS), (0, (VEC16_AT_WORDS.0, 0))])
-                .collect();
-            let mut forms = Vec::new();
-            for &(offset, (a_at, b_at)) in &runs {
-                for (buffer, bytes) in &held {
-                    write(buffer, 0, bytes);
-                }
-                let start = lowered();
-                let counted = device.counters().metrics();
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = command_buffer
-                    .compute_command_encoder(DispatchType::Serial)
-                    .expect("an encoder");
-                for (state, binds) in [
-                    (&phased, [(0, offset), (1, offset)]),
-                    (&aligned, [(2, a_at), (3, b_at)]),
-                ] {
-                    encoder.set_compute_pipeline_state(state).expect("a state");
-                    for (index, (buffer, at)) in binds.into_iter().enumerate() {
-                        encoder
-                            .set_buffer(Some(&held[buffer].0), at, index as u32)
-                            .expect("a buffer");
+            for (second, aligned) in [VEC16, STATED].into_iter().zip(&aligned) {
+                let name = &format!("{name}, {second}");
+                let binds = device.translator().profile().binds_kernel_buffers();
+                let held_to_16 = second == VEC16 || binds;
+                let before = inputs();
+                let (phased, aligned) =
+                    (state(name, &device, &phased), state(name, &device, aligned));
+                let mut buffers = Buffers::new(&device, 64 * 1024);
+                let held: Vec<(Buffer, Vec<u8>)> = [before.src, before.dst, before.a, before.b]
+                    .into_iter()
+                    .map(|bytes| (buffers.buffer(bytes.len() as u64), bytes))
+                    .collect();
+                let queue = device.new_command_queue(4).expect("a queue");
+                let lowered = || device.counters().metrics().translations;
+                let runs: Vec<(u64, (u64, u64))> = (OFFSETS.into_iter())
+                    .map(|offset| (offset, vec16_offsets(offset)))
+                    .chain([(0, VEC16_AT_WORDS), (0, (VEC16_AT_WORDS.0, 0))])
+                    .collect();
+                let mut forms = Vec::new();
+                for &(offset, (a_at, b_at)) in &runs {
+                    for (buffer, bytes) in &held {
+                        write(buffer, 0, bytes);
                     }
-                    encoder
-                        .dispatch_threadgroups([1, 1, 1], [THREADS, 1, 1])
-                        .expect("a dispatch");
-                }
-                encoder.end_encoding();
-                ran(name, &command_buffer);
-                // Only the binds off a multiple of 16 run a variant, lowered at their dispatch.
-                assert_eq!(
-                    lowered() > start,
-                    a_at % 16 != 0,
-                    "{name}: vec16 at {a_at} and {b_at}: a variant lowered"
-                );
-                let after = device.counters().metrics();
-                forms.push((
-                    (offset, (a_at, b_at)),
-                    after.bound_dispatches - counted.bound_dispatches,
-                    after.address_dispatches - counted.address_dispatches,
-                ));
-                let want = answer_at(offset, (a_at, b_at));
-                for ((buffer, bytes), (which, want)) in held.iter().zip([
-                    ("src", &want.src),
-                    ("dst", &want.dst),
-                    ("a", &want.a),
-                    ("b", &want.b),
-                ]) {
-                    let got = words(buffer, 0, bytes.len() / 4);
-                    let want: Vec<u32> = want
-                        .as_chunks::<4>()
-                        .0
-                        .iter()
-                        .map(|w| u32::from_le_bytes(*w))
-                        .collect();
-                    let first = got.iter().zip(&want).position(|(x, y)| x != y);
+                    let start = lowered();
+                    let counted = device.counters().metrics();
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut encoder = command_buffer
+                        .compute_command_encoder(DispatchType::Serial)
+                        .expect("an encoder");
+                    for (state, binds) in [
+                        (&phased, [(0, offset), (1, offset)]),
+                        (&aligned, [(2, a_at), (3, b_at)]),
+                    ] {
+                        encoder.set_compute_pipeline_state(state).expect("a state");
+                        for (index, (buffer, at)) in binds.into_iter().enumerate() {
+                            encoder
+                                .set_buffer(Some(&held[buffer].0), at, index as u32)
+                                .expect("a buffer");
+                        }
+                        encoder
+                            .dispatch_threadgroups([1, 1, 1], [THREADS, 1, 1])
+                            .expect("a dispatch");
+                    }
+                    encoder.end_encoding();
+                    ran(name, &command_buffer);
+                    // Only the binds off a multiple of 16 run a variant, lowered at their dispatch.
                     assert_eq!(
-                        first, None,
-                        "{name}: offset {offset}, vec16 at {a_at} and {b_at}: {which} differs \
-                         from Metal's words"
+                        lowered() > start,
+                        a_at % 16 != 0 && held_to_16,
+                        "{name}: vec16 at {a_at} and {b_at}: a variant lowered"
                     );
+                    let after = device.counters().metrics();
+                    forms.push((
+                        (offset, (a_at, b_at)),
+                        after.bound_dispatches - counted.bound_dispatches,
+                        after.address_dispatches - counted.address_dispatches,
+                    ));
+                    let want = answer_at(offset, (a_at, b_at));
+                    for ((buffer, bytes), (which, want)) in held.iter().zip([
+                        ("src", &want.src),
+                        ("dst", &want.dst),
+                        ("a", &want.a),
+                        ("b", &want.b),
+                    ]) {
+                        let got = words(buffer, 0, bytes.len() / 4);
+                        let want: Vec<u32> = want
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
+                            .map(|w| u32::from_le_bytes(*w))
+                            .collect();
+                        let first = got.iter().zip(&want).position(|(x, y)| x != y);
+                        assert_eq!(
+                            first, None,
+                            "{name}: offset {offset}, vec16 at {a_at} and {b_at}: {which} differs \
+                         from Metal's words"
+                        );
+                    }
                 }
-            }
-            println!(
+                println!(
                 "{name}: Metal's words at bind offsets, with the dispatches bound and at addresses: \
                  {forms:?}"
             );
+            }
         });
     }
 

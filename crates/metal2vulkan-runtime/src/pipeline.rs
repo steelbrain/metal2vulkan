@@ -1512,6 +1512,10 @@ impl Compiled {
                 // it (`LoweringInputs::uniform_constant_buffers`); the slots no uniform range
                 // holds, in the high half (`LoweringInputs::storage_constant_buffers`).
                 inputs.uniform_constant_buffers = core.constant_views;
+                // Each buffer held to what its accesses state, which this state can lower again for
+                // a dispatch that binds one at a multiple of 4 below it
+                // (`LoweringInputs::stated_alignments`).
+                inputs.stated_alignments = true;
                 inputs.storage_constant_buffers =
                     bound_slots(Stage::Kernel, SlotClass::Buffer, made_for.words >> 32);
                 let plain = translating(&core, TranslatorCall::Kernel, |budget| {
