@@ -69,8 +69,8 @@ use crate::pipeline_limits::{
 use crate::pipeline_option_reflection::UnderOptions;
 use crate::pipeline_options::{OptionOutcome, FRAGMENT_STAGE, KERNEL_STAGE, VERTEX_STAGE};
 use crate::queue_orders::{
-    DuringAHandler, EncodersTime, EnqueueOrder, FarEventValues, HeldTimes, Told, BOUND,
-    ENCODER_BYTES, FAR_VALUES, FILL, FILLS, FILLS_AHEAD, RUNNING_BYTES, RUNNING_FILLS,
+    DuringAHandler, EncodersTime, EnqueueOrder, FarEventValues, HeldTimes, Met, Told, BOUND,
+    ENCODERS, FAR_VALUES, FILL, FILLS, FILLS_AHEAD, PAUSE, RUNNING_BYTES, RUNNING_FILLS,
     RUNNING_TRIES,
 };
 use crate::queue_slots::QueueSlots;
@@ -3349,23 +3349,55 @@ impl Side for MetalSide {
     }
 
     fn encoders_time(&mut self) -> Answer<EncodersTime> {
+        use crate::event_orders::{COMPLETION, HELD_FOR};
+        type Buffer = Retained<ProtocolObject<dyn MTLCommandBuffer>>;
         objc2::rc::autoreleasepool(|_| {
             let queue = new_queue(&self.device)?;
-            let bytes = self.probe_buffer(ENCODER_BYTES, MTLResourceOptions::StorageModePrivate)?;
-            crate::queue_orders::encoders_time(|encoders, between| {
-                let command_buffer = command_buffer_of(&queue)?;
-                for encoder in 0..encoders {
-                    if encoder > 0 && !between.is_zero() {
-                        std::thread::sleep(between);
-                    }
-                    fill_range(&command_buffer, &bytes, 0..ENCODER_BYTES, 1)?;
-                }
-                let done = completion_channel(&command_buffer);
-                command_buffer.commit();
-                settled(&done, &command_buffer);
-                let ran = command_buffer.GPUEndTime() - command_buffer.GPUStartTime();
-                Ok(std::time::Duration::from_secs_f64(ran.max(0.0)))
-            })
+            let bytes = self.probe_buffer(FILL, MTLResourceOptions::StorageModePrivate)?;
+            let half = |command_buffer: &Buffer| -> Answer<()> {
+                (0..ENCODERS / 2).try_for_each(|_| fill_range(command_buffer, &bytes, 0..FILL, 1))
+            };
+            let moment_amid = |pause| {
+                std::thread::sleep(pause);
+                let moment = host_nanos();
+                std::thread::sleep(pause);
+                moment
+            };
+            let nanos = |seconds: f64| (seconds * 1e9) as u64;
+            let new_event = || {
+                (self.device.newSharedEvent())
+                    .ok_or_else(|| Failure::named("NewSharedEvent", "returned nil"))
+            };
+            let (reached, go_on) = (new_event()?, new_event()?);
+            let held: Buffer = command_buffer_of(&queue)?;
+            half(&held)?;
+            held.encodeSignalEvent_value(ProtocolObject::from_ref(&*reached), 1);
+            held.encodeWaitForEvent_value(ProtocolObject::from_ref(&*go_on), 1);
+            half(&held)?;
+            let done = completion_channel(&held);
+            held.commit();
+            reached.waitUntilSignaledValue_timeoutMS(1, COMPLETION.as_millis() as u64);
+            let moment = moment_amid(HELD_FOR / 2);
+            go_on.setSignaledValue(1);
+            settled(&done, &held);
+            let held = Met {
+                start: nanos(held.GPUStartTime()),
+                end: nanos(held.GPUEndTime()),
+                moment,
+            };
+            let paused: Buffer = command_buffer_of(&queue)?;
+            half(&paused)?;
+            let moment = moment_amid(PAUSE);
+            half(&paused)?;
+            let done = completion_channel(&paused);
+            paused.commit();
+            settled(&done, &paused);
+            let paused = Met {
+                start: nanos(paused.GPUStartTime()),
+                end: nanos(paused.GPUEndTime()),
+                moment,
+            };
+            Ok(EncodersTime::of(held, paused))
         })
     }
 
@@ -12897,6 +12929,17 @@ fn shared_bytes(buffer: &ProtocolObject<dyn MTLBuffer>, length: u64) -> Vec<u8> 
     let contents = buffer.contents().as_ptr().cast::<u8>();
     // SAFETY: the probe made the buffer at least `length` bytes long in Shared storage.
     unsafe { std::slice::from_raw_parts(contents, length as usize) }.to_vec()
+}
+
+/// The host's clock now, in nanoseconds: `mach_absolute_time`'s, which `GPUStartTime` counts in.
+fn host_nanos() -> u64 {
+    let mut now = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `now` is a valid timespec for the call to fill.
+    unsafe { libc::clock_gettime(libc::CLOCK_UPTIME_RAW, &mut now) };
+    now.tv_sec as u64 * 1_000_000_000 + now.tv_nsec as u64
 }
 
 /// Which of the command buffer's four times are above 0.

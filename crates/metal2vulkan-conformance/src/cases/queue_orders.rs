@@ -12,18 +12,18 @@
 //! - [`HELD_TIMES`]: what the four times of a command buffer tell while it waits for an event the
 //!   host has not signalled, and what a long one's tell in its scheduled handler and while the GPU
 //!   still runs it;
-//! - [`ENCODERS_TIME`]: `GPUEndTime` less `GPUStartTime` of a command buffer of eight encoders is
-//!   the time the same encoders take in a command buffer each, summed, and holds nothing of the
-//!   time the host takes between them to encode the next.
+//! - [`ENCODERS_TIME`]: `GPUStartTime` to `GPUEndTime` of a command buffer of several encoders
+//!   spans them all, with a wait for the host between them, and nothing of the time the host takes
+//!   to encode them.
 //!
 //! Each probe fills a few bytes, the long command buffers 1 GiB and 4 GiB in 16 and 64 fills of one
-//! buffer, and [`ENCODERS_TIME`]'s nine runs 512 MiB each; a command buffer the host holds back is
-//! released before the probe returns, and every wait of the probe's own has a bound.
+//! buffer; a command buffer the host holds back is released before the probe returns, and every
+//! wait of the probe's own has a bound.
 
 use crate::case::{Abort, Answer, Case, Input, MetalSource, Side};
 use crate::event_orders::HELD_FOR;
 use crate::queue_orders::{
-    BOUND, ENCODERS, ENCODER_BYTES, FAR_VALUES, FILL, FILLS_AHEAD, RUNNING_BYTES, RUNNING_FILLS,
+    BOUND, FAR_VALUES, FILL, FILLS_AHEAD, PAUSE, RUNNING_BYTES, RUNNING_FILLS,
 };
 use crate::transcript::{Node, Observed, Sites};
 
@@ -90,11 +90,13 @@ impl Case for QueueOrders {
         let running = match self.name {
             HELD_TIMES => RUNNING_BYTES * u64::from(RUNNING_FILLS),
             WAITS_DURING_A_HANDLER => RUNNING_BYTES * u64::from(FILLS_AHEAD),
-            ENCODERS_TIME => ENCODER_BYTES * ENCODERS as u64,
             _ => 0,
         };
         if running > 0 {
             inputs.push(Input::bytes("running-bytes", &running.to_le_bytes()));
+        }
+        if self.name == ENCODERS_TIME {
+            inputs.push(Input::bytes("pause-millis", &millis(PAUSE)));
         }
         Ok(inputs)
     }

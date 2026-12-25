@@ -5,13 +5,13 @@ use super::{waited_for, RtSide};
 use crate::case::Answer;
 use crate::event_orders::{Status, COMPLETION, HELD_FOR};
 use crate::queue_orders::{
-    encoders_time, DuringAHandler, EncodersTime, EnqueueOrder, FarEventValues, HeldTimes, Told,
-    BOUND, ENCODER_BYTES, FAR_VALUES, FILL, FILLS, FILLS_AHEAD, RUNNING_BYTES, RUNNING_FILLS,
+    DuringAHandler, EncodersTime, EnqueueOrder, FarEventValues, HeldTimes, Met, Told, BOUND,
+    ENCODERS, FAR_VALUES, FILL, FILLS, FILLS_AHEAD, PAUSE, RUNNING_BYTES, RUNNING_FILLS,
     RUNNING_TRIES,
 };
 use metal2vulkan_runtime as rt;
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 /// Which of the command buffer's four times are above 0.
 fn told(command_buffer: &rt::CommandBuffer) -> Told {
@@ -187,23 +187,42 @@ impl RtSide<'_> {
     /// [`crate::case::Side::encoders_time`].
     pub(super) fn encoders_time_probe(&mut self) -> Answer<EncodersTime> {
         let queue = self.own_queue()?;
-        let bytes = self.scratch(rt::MemoryClass::Private, ENCODER_BYTES)?;
-        let ran = |encoders: usize, between: Duration| -> Answer<Duration> {
-            let command_buffer = queue.command_buffer().map_err(of_rt)?;
-            for encoder in 0..encoders {
-                if encoder > 0 && !between.is_zero() {
-                    std::thread::sleep(between);
-                }
-                fill(&command_buffer, &bytes, 0..ENCODER_BYTES, 1)?;
-            }
-            command_buffer.commit().map_err(of_rt)?;
-            settled(&command_buffer, COMPLETION);
-            let (start, end) = (
-                command_buffer.gpu_start_time(),
-                command_buffer.gpu_end_time(),
-            );
-            Ok(Duration::from_nanos(end.saturating_sub(start)))
+        let bytes = self.scratch(rt::MemoryClass::Private, FILL)?;
+        let half = |command_buffer: &rt::CommandBuffer| -> Answer<()> {
+            (0..ENCODERS / 2).try_for_each(|_| fill(command_buffer, &bytes, 0..FILL, 1))
         };
-        encoders_time(ran)
+        let moment_amid = |pause| {
+            std::thread::sleep(pause);
+            let moment = rt::host_time();
+            std::thread::sleep(pause);
+            moment
+        };
+        let met = |command_buffer: &rt::CommandBuffer, moment| {
+            settled(command_buffer, COMPLETION);
+            Met {
+                start: command_buffer.gpu_start_time(),
+                end: command_buffer.gpu_end_time(),
+                moment,
+            }
+        };
+        let reached = self.on.device.new_shared_event().map_err(of_rt)?;
+        let go_on = self.on.device.new_shared_event().map_err(of_rt)?;
+        let held = queue.command_buffer().map_err(of_rt)?;
+        half(&held)?;
+        (held.encode_signal_event(reached.as_event(), 1)).map_err(of_rt)?;
+        (held.encode_wait_for_event(go_on.as_event(), 1)).map_err(of_rt)?;
+        half(&held)?;
+        held.commit().map_err(of_rt)?;
+        let raise = Raise(&go_on);
+        (reached.wait_until_signaled_value(1, COMPLETION)).map_err(of_rt)?;
+        let moment = moment_amid(HELD_FOR / 2);
+        drop(raise);
+        let held = met(&held, moment);
+        let paused = queue.command_buffer().map_err(of_rt)?;
+        half(&paused)?;
+        let moment = moment_amid(PAUSE);
+        half(&paused)?;
+        paused.commit().map_err(of_rt)?;
+        Ok(EncodersTime::of(held, met(&paused, moment)))
     }
 }
