@@ -157,6 +157,7 @@ pub mod imageblock_cells;
 pub mod imageblock_sizes;
 pub mod imageblock_slice_past_grid;
 pub mod indirect_command_depth;
+pub mod indirect_command_states;
 pub mod indirect_commands;
 pub mod indirect_private_types;
 pub mod indirect_ranges;
@@ -617,6 +618,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(many_draws::all()),
         boxed(frame_queues::all()),
         boxed(frame_rounds::all()),
+        boxed(indirect_command_states::all()),
         boxed(frame_steps::all()),
         boxed(frame_targets::all()),
         boxed(pass_company::all()),

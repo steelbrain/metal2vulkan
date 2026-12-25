@@ -1,0 +1,361 @@
+{
+  "format": 1,
+  "case": "indirect-commands-between-binding-changes",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "tob_renders.ll",
+      "entry": "tob_rect",
+      "source_sha256": "41c076b9a59d34aa65706f301ddba9ed60c4ad8f0beae55f2679df50495f8b48"
+    },
+    {
+      "fixture": "tob_renders.air.ll",
+      "entry": "tob_rect",
+      "source_sha256": "62c34fb6d65ce1e8a577788317d44e0dee58bf8b45d4c5bb5e4c2ef1ca9e40bc"
+    },
+    {
+      "fixture": "tob_renders.ll",
+      "entry": "tob_solid",
+      "source_sha256": "41c076b9a59d34aa65706f301ddba9ed60c4ad8f0beae55f2679df50495f8b48"
+    },
+    {
+      "fixture": "tob_renders.air.ll",
+      "entry": "tob_solid",
+      "source_sha256": "62c34fb6d65ce1e8a577788317d44e0dee58bf8b45d4c5bb5e4c2ef1ca9e40bc"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:tob_renders",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "41c076b9a59d34aa65706f301ddba9ed60c4ad8f0beae55f2679df50495f8b48"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:tob_renders",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "62c34fb6d65ce1e8a577788317d44e0dee58bf8b45d4c5bb5e4c2ef1ca9e40bc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffers-inherited/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "33a7045f6f4001def8571227bd3070c78b2dc0894343c9fe2a3f1d80316cc161"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffers-inherited/1:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "085062a6e54aa50dcbc45e336f171dead388052ab379b3cfcba4b33525db2604"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffers-inherited/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f7929626ed91530926acc824f8f4bcf50c4cb98698e6267e5dff6f01dec8d505"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffers-inherited/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fd7adfa9d489a9e09f6dd847ce355d19dabaf3f808cedc4ef14563bc9a06af87"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffers-inherited/4:indirect-commands",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "17caf1202ec6829c79102fe08adab8c302bd0690fb40541ad5d8034dcf49c640"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffers-inherited/5:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d5fb1ef24c2c1fe5d88edc8b1a63e24073bf239d29f56365f919b46f4449b8a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffers-inherited/6:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "87abb1cbd5fc75f221649006f07581872d6b1c1456a8cdc46e02c6618b468fec"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffers-inherited/7:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffers-inherited/8:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3437f599519de0b01d4e8d8dfc39759f86b261b5b28a49b50ad98542cdb05b1a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipeline-inherited/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "33a7045f6f4001def8571227bd3070c78b2dc0894343c9fe2a3f1d80316cc161"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipeline-inherited/1:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "085062a6e54aa50dcbc45e336f171dead388052ab379b3cfcba4b33525db2604"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipeline-inherited/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f7929626ed91530926acc824f8f4bcf50c4cb98698e6267e5dff6f01dec8d505"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipeline-inherited/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fd7adfa9d489a9e09f6dd847ce355d19dabaf3f808cedc4ef14563bc9a06af87"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipeline-inherited/4:indirect-commands",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3aabcf9beff71c474ad1d3ab0f30c15ee0035b75b9cd999a90db764a511f0425"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipeline-inherited/5:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d5fb1ef24c2c1fe5d88edc8b1a63e24073bf239d29f56365f919b46f4449b8a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipeline-inherited/6:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b4d953c525c9314189e6fdb1ddba3c38af0f972a6f47dc62e9fc7891df03db42"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipeline-inherited/7:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipeline-inherited/8:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3437f599519de0b01d4e8d8dfc39759f86b261b5b28a49b50ad98542cdb05b1a"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "buffers-inherited",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "screen",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "pipeline-inherited",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "screen",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "render",
+          "message": "Set Render Pipeline State Validation\nredundant setRenderPipelineState.\nprevious setRenderPipelineState was unused.\nSet Vertex Buffer Validation\nunused vertex binding in render encoder at Buffer index 0.\nSet Fragment Bytes Validation\nunused fragment binding in render encoder at Buffer index 0.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nprevious setRenderPipelineState was unused.\nSet Vertex Buffer Validation\nunused vertex binding in render encoder at Buffer index 0.\nSet Fragment Bytes Validation\nunused fragment binding in render encoder at Buffer index 0.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nprevious setRenderPipelineState was unused.\nSet Vertex Buffer Validation\nunused vertex binding in render encoder at Buffer index 0.\nSet Fragment Bytes Validation\nunused fragment binding in render encoder at Buffer index 0.\nSet Vertex Buffer Validation\nunused vertex binding in render encoder at Buffer index 0.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 256\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Fragment Bytes Validation\nunused fragment binding in render encoder at Buffer index 0.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 256\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nSet Vertex Buffer Validation\nunused vertex binding in render encoder at Buffer index 0.\nSet Fragment Bytes Validation\nunused fragment binding in render encoder at Buffer index 0.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nSet Vertex Buffer Validation\nunused vertex binding in render encoder at Buffer index 0.\nSet Fragment Bytes Validation\nunused fragment binding in render encoder at Buffer index 0.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nSet Vertex Buffer Validation\nunused vertex binding in render encoder at Buffer index 0.\nSet Fragment Bytes Validation\nunused fragment binding in render encoder at Buffer index 0.\nEnd Encoding Validation\nunused vertex binding in render encoder at Buffer index 0.\nunused fragment binding in render encoder at Buffer index 0."
+        }
+      }
+    }
+  ]
+}

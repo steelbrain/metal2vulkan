@@ -40,8 +40,8 @@ Its limits, measured rather than asserted:
 | of those exercised, recorded and refused by our side in every such case | 9 |
 | of those exercised, no case reaching it loosens anything | 378 |
 | of those exercised, a case reaching it loosens some site | 344 |
-| case modules | 331 |
-| committed recordings | 2572 |
+| case modules | 332 |
+| committed recordings | 2575 |
 | of those, our side answers nothing of the case on any venue | 144 |
 | distinct SDK items the Metal leg reaches, of any status | 984 |
 | of those, reached only where this cannot name the family | 0 |
@@ -384,13 +384,13 @@ An implemented container no case's Metal leg touches. These are the families of 
 
 | | |
 |---|---|
-| case modules | 331 |
-| committed recordings | 2572 |
+| case modules | 332 |
+| committed recordings | 2575 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
 | cases whose recording holds more than one outcome | 0 |
-| cases running a committed shader fixture | 2026 |
-| cases whose Metal answer is `metal_run` | 2458 |
+| cases running a committed shader fixture | 2029 |
+| cases whose Metal answer is `metal_run` | 2461 |
 | cases whose Metal answer is `carried` | 110 |
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 29 |
@@ -406,7 +406,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 | Metal call sites in the leg | 2879 |
 | distinct selectors the leg sends | 839 |
 | of those, resolved to an item of the coverage map | 787 |
-| oracles the recordings name | `apple-m3-max` ×2572 |
+| oracles the recordings name | `apple-m3-max` ×2575 |
 
 ## By family
 
@@ -536,6 +536,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `imageblock_sizes` | 1 | 1 | 0 | every field | 26 |
 | `imageblock_slice_past_grid` | 1 | 1 | 0 | every field | 29 |
 | `indirect_command_depth` | 6 | 6 | 0 | every field | 178 |
+| `indirect_command_states` | 3 | 3 | 0 | every field | 0 |
 | `indirect_commands` | 9 | 9 | 0 | every field | 186 |
 | `indirect_private_types` | 1 | 0 | 0 | every field | 0 |
 | `indirect_ranges` | 28 | 28 | 0 | every field | 110 |
