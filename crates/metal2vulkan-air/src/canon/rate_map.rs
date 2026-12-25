@@ -23,8 +23,9 @@
 //! the entry of granule `c >> 5` and the bits of `(0 - offset) · reciprocal`, the coordinate's
 //! value not read, as Apple's GPU answers. `0 - offset` is decided on the offset's bits
 //! ([`Sink::zero_minus`]), not left to an `fsub`: it is `+0` for an offset of zero, whose granule's
-//! answer is then the word 0, and NVIDIA's driver computes `0 - x` as `-x`, whose `-0` is the word
-//! `0x80000000` there, though the module lets no device drop a zero's sign.
+//! answer is then the word 0. NVIDIA's driver folds such an `fsub` into the product that takes it,
+//! `-x` times the reciprocal, whose zero is the word `0x80000000` there, though the module lets no
+//! device rearrange the two or drop a zero's sign.
 
 use crate::budget::Meter;
 use crate::error::Error;

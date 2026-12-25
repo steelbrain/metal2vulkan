@@ -242,6 +242,7 @@ mod engine_workgroup_layout;
 mod engine_xr_srgb;
 mod engine_ycbcr_planes;
 mod engine_zero_factors;
+mod engine_zero_minus;
 mod engine_zeroed_threadgroup;
 mod env_registry;
 mod format_2_2_libraries;

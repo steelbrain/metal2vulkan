@@ -236,9 +236,9 @@ fn the_translated_integer_maps_answer_metals_recorded_answers() {
 }
 
 /// No `OpFSub` of either entry takes a constant zero from which it subtracts: NVIDIA's driver
-/// computes `0 - x` as `-x`, so the answer of a granule whose offset is 0 would be `-0`'s bits,
-/// `0x80000000`, where Metal's is 0 (the conformance case `rate-map-integer-decoder` on an RTX
-/// 5080).
+/// folds `0 - x` into the operation that takes it as `-x`, so the product of a granule whose offset
+/// is 0 would be `-0`'s bits, `0x80000000`, where Metal's is 0 (the conformance case
+/// `rate-map-integer-decoder` on an RTX 5080).
 #[test]
 fn no_answer_subtracts_from_zero() {
     let bc = fixture();

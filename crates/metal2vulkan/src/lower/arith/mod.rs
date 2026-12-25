@@ -80,6 +80,7 @@ pub mod output_precision;
 pub mod pack;
 pub mod srgb;
 pub mod texel_round;
+pub mod zero_minus;
 
 #[cfg(test)]
 mod tests;
@@ -189,6 +190,10 @@ pub enum ArithStrategy {
     },
     /// `fneg` on floats of `form`: the device's `OpFNegate`.
     FNeg {
+        form: Form,
+    },
+    /// An `fsub` from the constant `+0` that keeps its zero's sign ([`zero_minus`]).
+    ZeroMinus {
         form: Form,
     },
     IntCompare {
@@ -417,7 +422,9 @@ impl FamilyStrategy for ArithStrategy {
             }
             S::Float { form, .. } if form.is_narrow() => "arith.float.bfloat",
             S::F16 { .. } => ops::F16,
-            S::Float { .. } | S::FNeg { .. } | S::FloatCompare { .. } => "arith.float",
+            S::Float { .. } | S::FNeg { .. } | S::ZeroMinus { .. } | S::FloatCompare { .. } => {
+                "arith.float"
+            }
             S::FastDivide { .. } => FAST_DIVIDE,
             S::NativeDivide { .. } => divide::NATIVE,
             S::Cast { .. } => "arith.cast",
@@ -536,6 +543,7 @@ impl FamilyStrategy for ArithStrategy {
             S::NativeDivide { form } => divide::native_words(*form),
             // The bits' two conversions, the operation, and the mask's and its types' share.
             S::FNeg { .. } | S::Select => 8,
+            S::ZeroMinus { .. } => zero_minus::WORDS,
             S::Cast { from, to, .. } => 64 + conversion_words(*from, *to),
             S::Bitcast {
                 plan: BitcastPlan::Packed { .. } | BitcastPlan::Words { .. } | BitcastPlan::Lanes,
@@ -1362,6 +1370,10 @@ fn select_in(
                     {
                         let s = S::FastDivide { form: f, contract };
                         with_nan(cx, s, Some(nan::NanAnswer::Canonical))
+                    } else if zero_minus::takes(cx, *op, *fmf, f, *a) {
+                        // Metal's zero, and its denormals and its NaN the device's.
+                        leave_denormals(cx, f);
+                        with_nan(cx, S::ZeroMinus { form: f }, binop_answer(*op, fmt))
                     } else if f16_arithmetic(cx.profile, *op, f) {
                         // The device's own `half` arithmetic, its contraction the AIR's own as
                         // `float`'s is. Kept apart, it is Metal's under the float controls its
@@ -2764,6 +2776,10 @@ fn value(
         S::NativeDivide { form } => {
             let (p, q) = (a(cx, 0)?, a(cx, 1)?);
             divide::native(fb, *form, p, q)?
+        }
+        S::ZeroMinus { form } => {
+            let q = a(cx, 1)?;
+            zero_minus::emit(fb, *form, q)?
         }
         S::FNeg { .. } => {
             let p = a(cx, 0)?;

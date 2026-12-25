@@ -301,6 +301,56 @@ fn end_store_rows() -> Vec<Row> {
     )]
 }
 
+/// What `zero_signs_carried` and `zero_signs_summed` read: `x` and `y` of each thread. Each zero
+/// stands beside a `y` of either sign, and every sum, product and quotient of the others is exact.
+/// The first `x` is the one kernel's `z`, `+0`, the second the other's `m`, `-0`. No `x` is a
+/// denormal: a device may read one as a zero or not.
+const CARRIED: [[f32; 2]; 8] = [
+    [0.0, 2.0],
+    [-0.0, 2.0],
+    [0.0, -2.0],
+    [-0.0, -2.0],
+    [1.5, 0.5],
+    [-1.5, -4.0],
+    [1024.0, 0.25],
+    [-0.25, 8.0],
+];
+
+/// What `zero_signs_half` reads, as bits: `x` and `y` of each thread, both zeros beside 2 and -2,
+/// then 1.5, -1.5, 1024 and -0.25 beside 0.5, -4, 0.25 and 8. The second `x` is its `m`.
+const HALVES: [[u16; 8]; 2] = [
+    [0, 0x8000, 0, 0x8000, 0x3e00, 0xbe00, 0x6400, 0xb400],
+    [
+        0x4000, 0x4000, 0xc000, 0xc000, 0x3800, 0xc400, 0x3400, 0x4800,
+    ],
+];
+
+/// `values` as little-endian bytes.
+fn halves(values: [u16; 8]) -> Vec<u8> {
+    values.into_iter().flat_map(u16::to_le_bytes).collect()
+}
+
+/// Both zeros, and values of either sign no operation of the kernel rounds; then the same zeros
+/// taken by another operation at once, of `float`s and of `half`s.
+fn zero_sign_rows() -> Vec<Row> {
+    let xs = [0.0, -0.0, 1.5, -1.5, 3.0, -3.0, 1024.0, -0.25];
+    let carried = [0, 1]
+        .map(|of| floats(CARRIED.map(|pair| pair[of])))
+        .to_vec();
+    vec![
+        Row::new("zero_signs", 8, Element::U32, 4, vec![floats(xs)]),
+        Row::new("zero_signs_carried", 8, Element::U32, 4, carried.clone()),
+        Row::new("zero_signs_summed", 8, Element::U32, 4, carried),
+        Row::new(
+            "zero_signs_half",
+            8,
+            Element::U16,
+            8,
+            HALVES.map(halves).to_vec(),
+        ),
+    ]
+}
+
 fn own_memory_rows() -> Vec<Row> {
     let row = |entry, threads, static_length| Row {
         static_length,
@@ -361,6 +411,7 @@ pub fn all() -> Vec<KernelWords> {
             generic_atomic_rows,
         ),
         case("kernel-words-pooled-cells", "pooled_cells", pooled_rows),
+        case("kernel-words-zero-signs", "zero_signs", zero_sign_rows),
         bits(
             "kernel-words-pooled-spill",
             "pooled_cells",
