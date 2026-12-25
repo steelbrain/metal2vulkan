@@ -7,16 +7,18 @@
 //! device, the runtime creates a small compute pipeline ([`compile`]) that no cache holds: its
 //! shader's constant is new in each process, and its create names no `VkPipelineCache`, so the
 //! device's holds nothing of it either. The creations begun meanwhile wait for it. From then on a
-//! creation takes one load here, and every creation is one plain call, beside any other.
+//! creation takes one load here, and every creation is one call, beside any other. Measured with a C
+//! program on an RTX 5080 (615.71.09), 8 threads making a fragment library each at a process's start:
+//! 7 of 1,050 processes ended with SIGSEGV, and 0 of 1,050 that made this kernel first.
 //!
 //! No creation of the device's pipeline cache asks the driver to fail where it would compile
 //! (`VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT`), which would tell a cache's answer
-//! from a compile: Intel's Windows driver (101.2145) for the UHD Graphics 630 reads address 0 in a
+//! from a compile: Intel's Windows driver (101.2140) for the UHD Graphics 630 reads address 0 in a
 //! create with that flag where the device has a living pipeline of the same shader words that the
-//! cache the create names does not hold. A kernel past the stage bound alone is created so
-//! (`crate::stage`).
+//! cache the create names does not hold. A kernel past the stage bound alone is created so, through a
+//! cache made of the pipeline's own data (`crate::stage`), where that driver makes a second one beside
+//! the first.
 
-use crate::cache::Key;
 use crate::counters::Counters;
 use crate::device::{lock, Core};
 use ash::vk;
@@ -59,13 +61,10 @@ impl First {
     }
 }
 
-/// Before a creation of `key` on `core`'s device: the process's first compile, made here or waited
-/// for ([`First::before`]). A link of libraries, which has no key, and a library that takes no shader
-/// stage compile no shader, and pass.
-pub(crate) fn before(core: &Core, key: Option<Key>) {
-    if key.is_some_and(Key::takes_a_shader) {
-        FIRST.before(&core.counters, || compile(&core.device, unique()));
-    }
+/// Before a creation on `core`'s device that takes a shader: the process's first compile, made here
+/// or waited for ([`First::before`]).
+pub(crate) fn before(core: &Core) {
+    FIRST.before(&core.counters, || compile(&core.device, unique()));
 }
 
 /// Makes the process's next creation of a shader its first again, and holds that first compile, as

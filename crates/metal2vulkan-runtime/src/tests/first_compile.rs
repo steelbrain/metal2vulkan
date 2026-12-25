@@ -188,7 +188,11 @@ define void @unique_kernel(ptr addrspace(1) %out, i32 %t) {
                 assert!(waited > 0, "{name}: device {at}'s wait counted");
             }
             let [device, other] = &devices;
-            // A creation that finds no compile ended makes one, and its time is the wait counted.
+            // A creation that finds no compile ended makes one, and its time is the wait counted:
+            // with nothing else the devices make beside it, such as their blocks of memory.
+            devices
+                .iter()
+                .for_each(crate::tests::blit::on_device::settled);
             drop(hold());
             let before = counters[0].metrics();
             drop(made(name, device, &unique()));
@@ -218,7 +222,7 @@ define void @unique_kernel(ptr addrspace(1) %out, i32 %t) {
     /// where it keeps one, holds them once another device has made one; a fresh device's pipeline
     /// cache does not. Its two `VkPipeline`s, the first a living one as the second is made, are the
     /// process's first: in a create that asks to fail where it would compile, Intel's Windows driver
-    /// (101.2145) reads address 0 for the second.
+    /// (101.2140) reads address 0 for the second.
     #[test]
     fn two_living_pipelines_of_the_same_words_are_made_at_a_process_s_start() {
         let instance = crate::tests::validation::instance(&[]);

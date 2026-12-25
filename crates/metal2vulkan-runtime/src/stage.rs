@@ -634,6 +634,7 @@ pub(crate) fn made(
             });
         }
     };
+    crate::first_compile::before(core);
     let (created, ..) = timed_creation(core, origin, |feedback| make(cache, module, feedback));
     // SAFETY: the cache and the module are the device's, and the create that used them has
     // returned; a module may be destroyed while pipelines made of it are in use.

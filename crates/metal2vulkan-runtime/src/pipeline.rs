@@ -1977,7 +1977,10 @@ pub(crate) fn created_through_cache(
 ) -> Result<vk::Pipeline, Error> {
     let creation = cache::creation(core, key);
     let cache = creation.handle();
-    crate::first_compile::before(core, key);
+    // A link of libraries, which has no key, and a library that takes no shader stage compile none.
+    if key.is_some_and(Key::takes_a_shader) {
+        crate::first_compile::before(core);
+    }
     let (made, compiled, missed) = timed_creation(core, origin, |feedback| create(cache, feedback));
     creation.end(compiled, missed);
     Ok(made.map_err(|(_, result)| Error::Vulkan { call, result })?[0])

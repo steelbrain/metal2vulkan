@@ -1062,8 +1062,13 @@ pub(crate) mod on_device {
                 other => panic!("{name}: {:?}", other.err()),
             };
             fill(name, &instance, &device, &first);
+            // As the process's first pipeline, it waits for the process's first compile.
+            drop(crate::first_compile::hold());
+            let waits = || device.counters().metrics().pipeline_cache_lock_waits;
+            let before = waits();
             let state = make(&device)
                 .unwrap_or_else(|error| panic!("{name}: made again after its fill: {error}"));
+            assert_eq!(waits(), before + 1, "{name}: the first compile before it");
             let queue = device.new_command_queue(1).expect("a queue");
             let dispatch = |grid: [u32; 3]| {
                 let command_buffer = queue.command_buffer().expect("a command buffer");
