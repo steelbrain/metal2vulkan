@@ -3324,6 +3324,7 @@ impl Accesses<'_> {
     /// equal but for a resource that takes a shared id. A declaration of a buffer over an older
     /// one's bytes names the older one too, by its id and [`OVER`]; the slots' are
     /// [`older`](Self::older)'s.
+    #[cfg(debug_assertions)]
     pub(crate) fn each<'b>(
         &'b self,
         interface: &'b Interface,
