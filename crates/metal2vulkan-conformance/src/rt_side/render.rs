@@ -557,13 +557,26 @@ impl RtSide<'_> {
             .collect();
         let mut encoder = (command_buffer.render_command_encoder(&descriptor)).map_err(of_rt)?;
         notes.extend(descriptor.precision_notes());
-        let encoded = (pass.steps.iter()).try_for_each(|step| self.step(&mut encoder, step));
+        let mode = pass.opengl_mode;
+        // The runtime's descriptor holds no such mode: its encoder is told what lists do in it.
+        let started = match mode {
+            true => encoder.set_primitive_restart(rt::PrimitiveRestart::AllOnesInLists),
+            false => Ok(()),
+        };
+        let encoded = started.map_err(of_rt).and_then(|()| {
+            (pass.steps.iter()).try_for_each(|step| self.step(&mut encoder, step, mode))
+        });
         encoder.end_encoding();
         encoded
     }
 
-    /// One step of a pass on `encoder`.
-    fn step(&self, encoder: &mut rt::RenderCommandEncoder, step: &RenderStep) -> Answer<()> {
+    /// One step of a pass on `encoder`, the pass in OpenGL mode where `opengl_mode`.
+    fn step(
+        &self,
+        encoder: &mut rt::RenderCommandEncoder,
+        step: &RenderStep,
+        opengl_mode: bool,
+    ) -> Answer<()> {
         let buffer = |handle: Handle| self.held(handle);
         let texture = |handle: Handle| self.held_texture(handle);
         let resource = |held: &StepResource| match held {
@@ -609,12 +622,23 @@ impl RtSide<'_> {
             }
             RenderStep::PrimitiveRestartIndex(index) => {
                 // Metal reads the index's low 32 bits.
-                let restart = rt::PrimitiveRestart::Index(*index as u32);
+                let restart = match opengl_mode {
+                    true => rt::PrimitiveRestart::IndexInLists(*index as u32),
+                    false => rt::PrimitiveRestart::Index(*index as u32),
+                };
                 encoder.set_primitive_restart(restart).map_err(of_rt)
             }
-            // Of either `BOOL`.
-            RenderStep::PrimitiveRestart(_) => {
-                (encoder.set_primitive_restart(rt::PrimitiveRestart::AllOnes)).map_err(of_rt)
+            RenderStep::PrimitiveRestartOff(_) => {
+                (encoder.set_primitive_restart(rt::PrimitiveRestart::Never)).map_err(of_rt)
+            }
+            // Of either `BOOL`, but in a pass in OpenGL mode, where a `NO` restarts nothing.
+            RenderStep::PrimitiveRestart(enabled) => {
+                let restart = match (opengl_mode, enabled) {
+                    (true, true) => rt::PrimitiveRestart::AllOnesInLists,
+                    (true, false) => rt::PrimitiveRestart::Never,
+                    (false, _) => rt::PrimitiveRestart::AllOnes,
+                };
+                encoder.set_primitive_restart(restart).map_err(of_rt)
             }
             RenderStep::DrawMeshThreadgroups { groups, mesh } => {
                 (encoder.draw_mesh_threadgroups(*groups, [1; 3], *mesh)).map_err(of_rt)

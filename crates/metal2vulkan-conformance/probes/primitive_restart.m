@@ -16,9 +16,22 @@
 //   - After (NO, n) it restarts at n too. An Intel UHD Graphics 630 restarts at all ones there, so
 //     the answer to a NO is the device's.
 //   - After the call without an index, with YES or NO, it restarts at all ones, whatever was set
-//     before; so does a new encoder's.
-//   - A list does not restart. An indirect draw restarts as a direct one. A command of an indirect
-//     command buffer restarts at all ones, whatever the encoder that executes it set.
+//     before; so does a new encoder's. A NO is another thing in a pass in OpenGL mode, below.
+//   - In a pass whose descriptor has `setOpenGLModeEnabled:` YES, lists of triangles, of lines and of
+//     points restart as strips do: after (YES, n) at the lesser of n's low 32 bits and the index
+//     type's all ones, and at all ones after no call and after the call without an index with YES.
+//     After (NO, n), and after the call without an index with NO, nothing restarts there, no strip
+//     either. Strips are otherwise as in any pass.
+//   - In a pass without it no list restarts, whatever is set.
+//   - An indirect draw restarts as a direct one. A command of an indirect command buffer does
+//     neither with the encoder's restart nor with the pass's mode: its strips restart at all ones and
+//     its lists nowhere.
+//   - The lists and strips were read with 7 indices and 9, of 16 bits and 32, at 3 and at the all-ones
+//     index, through each of 384 ways to the draw: the pass's mode, a pipeline state with its topology
+//     class or without, in OpenGL mode (`setOpenGLModeEnabled:`) or not, the draw as a command or not,
+//     set before the restart or after it, the long draw call or the short one, a Managed or a Shared
+//     index buffer, and `setProvokingVertexMode:` not called, 0 or 1. Of these only the pass's mode and
+//     the command change where a draw restarts.
 //
 // Build it, then run it WITHOUT MTL_DEBUG_LAYER, with the Mac's GPU to itself:
 //
@@ -157,6 +170,240 @@ static void draw(const Row *row) {
   }
 }
 
+// The lists' part. A vertex lies on a circle at the place its index's low four bits give and carries
+// a one at that place of sixteen interpolated floats, so the floats a fragment finds past 0 name its
+// primitive's vertices; the fragments of a primitive gather them in the word of its flat vertex.
+static NSString *const kNamedSource =
+    @"#include <metal_stdlib>\n"
+     "using namespace metal;\n"
+     "struct Out { float4 position [[position]]; uint id [[flat]]; float4 a, b, c, d; };\n"
+     "struct Sized { float4 position [[position]]; uint id [[flat]]; float4 a, b, c, d;\n"
+     "  float size [[point_size]]; };\n"
+     "template <typename T> T placed(uint v) {\n"
+     "  uint i = v & 15u; float t = 0.392699 * float(i); T o;\n"
+     "  o.position = float4(0.9 * cos(t), 0.9 * sin(t), 0.0, 1.0); o.id = i;\n"
+     "  uint4 at = uint4(0u, 1u, 2u, 3u);\n"
+     "  o.a = float4(at == i); o.b = float4(at + 4u == i); o.c = float4(at + 8u == i);\n"
+     "  o.d = float4(at + 12u == i); return o;\n"
+     "}\n"
+     "vertex Out named(uint v [[vertex_id]]) { return placed<Out>(v); }\n"
+     "vertex Sized named_point(uint v [[vertex_id]]) {\n"
+     "  Sized o = placed<Sized>(v); o.size = 4.0; return o;\n"
+     "}\n"
+     "fragment float4 gather(Out in [[stage_in]], device atomic_uint *words [[buffer(0)]]) {\n"
+     "  uint4 bits = uint4(1u, 2u, 4u, 8u);\n"
+     "  uint4 held = uint4(dot(in.a, float4(in.a > 0.01) / max(in.a, 0.01) * float4(bits)) + 0.5,\n"
+     "                     dot(in.b, float4(in.b > 0.01) / max(in.b, 0.01) * float4(bits)) + 0.5,\n"
+     "                     dot(in.c, float4(in.c > 0.01) / max(in.c, 0.01) * float4(bits)) + 0.5,\n"
+     "                     dot(in.d, float4(in.d > 0.01) / max(in.d, 0.01) * float4(bits)) + 0.5);\n"
+     "  uint word = held.x | held.y << 4 | held.z << 8 | held.w << 12;\n"
+     "  atomic_fetch_or_explicit(words + in.id, word, memory_order_relaxed);\n"
+     "  return 1.0;\n"
+     "}\n";
+
+typedef struct {
+  const char *name;
+  BOOL ones;      // the index at place 3 is the type's all ones and no 3
+  int calls;      // 0 none, 1 (NO, at), 2 (YES, at), 3 YES alone, 4 (YES, at) then NO alone,
+                  // 5 (YES, at) of any width, 6 NO alone
+  uint32_t at;    // but for 5, UINT32_MAX for the type's all ones
+} Setting;
+
+// Every list and strip under every setting, each in all the ways an encoder can come to the draw.
+// It prints the primitives drawn, each as its vertices' places in hexadecimal digits, first the
+// flat one, and the number of ways that drew them, and names the ways where they differ.
+static int lists(void) {
+  NSError *error = nil;
+  id<MTLLibrary> library = [gDevice newLibraryWithSource:kNamedSource options:nil error:&error];
+  if (!library) return fprintf(stderr, "%s\n", error.localizedDescription.UTF8String), 1;
+  static const struct {
+    const char *name;
+    MTLPrimitiveType type;
+    MTLPrimitiveTopologyClass topology;
+  } kinds[] = {
+      {"triangles", MTLPrimitiveTypeTriangle, MTLPrimitiveTopologyClassTriangle},
+      {"lines", MTLPrimitiveTypeLine, MTLPrimitiveTopologyClassLine},
+      {"points", MTLPrimitiveTypePoint, MTLPrimitiveTopologyClassPoint},
+      {"triangle strip", MTLPrimitiveTypeTriangleStrip, MTLPrimitiveTopologyClassTriangle},
+      {"line strip", MTLPrimitiveTypeLineStrip, MTLPrimitiveTopologyClassLine},
+  };
+  static const Setting settings[] = {
+      {"no call", NO, 0, 0},
+      {"(NO, 3)", NO, 1, 3},
+      {"(YES, 3)", NO, 2, 3},
+      {"YES alone", NO, 3, 0},
+      {"(YES, 3), NO alone", NO, 4, 3},
+      {"ones: no call", YES, 0, 0},
+      {"ones: (NO, ones)", YES, 1, UINT32_MAX},
+      {"ones: (YES, ones)", YES, 2, UINT32_MAX},
+      {"ones: (YES, 7)", YES, 2, 7},
+      {"ones: YES alone", YES, 3, 0},
+      {"ones: NO alone", YES, 6, 0},
+      {"ones: (YES, 2^32 - 1)", YES, 5, 0xffffffff},
+      {"ones: (YES, 0x10003)", YES, 5, 0x10003},
+  };
+  MTLTextureDescriptor *td =
+      [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
+                                                         width:64
+                                                        height:64
+                                                     mipmapped:NO];
+  td.usage = MTLTextureUsageRenderTarget;
+  td.storageMode = MTLStorageModePrivate;
+  id<MTLTexture> target = [gDevice newTextureWithDescriptor:td];
+  MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
+  rp.colorAttachments[0].texture = target;
+  rp.colorAttachments[0].loadAction = MTLLoadActionClear;
+  rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+  // The pass in OpenGL mode, where its descriptor takes the word.
+  MTLRenderPassDescriptor *opengl = [rp copy];
+  const SEL mode = sel_registerName("setOpenGLModeEnabled:");
+  printf("a pass descriptor %s setOpenGLModeEnabled:\n",
+         [(NSObject *)opengl respondsToSelector:mode] ? "takes" : "does not take");
+  if ([(NSObject *)opengl respondsToSelector:mode])
+    ((void (*)(id, SEL, BOOL))objc_msgSend)(opengl, mode, YES);
+  enum { kWays = 384 };
+  id<MTLBuffer> words = [gDevice newBufferWithLength:kWays * 256 options:MTLResourceStorageModeShared];
+  for (int k = 0; k < 5; k++) {
+    // A state with and without its topology class, of commands too or not, in OpenGL mode or not.
+    id<MTLRenderPipelineState> states[8];
+    for (int s = 0; s < 8; s++) {
+      MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
+      BOOL point = kinds[k].type == MTLPrimitiveTypePoint;
+      d.vertexFunction = [library newFunctionWithName:point ? @"named_point" : @"named"];
+      d.fragmentFunction = [library newFunctionWithName:@"gather"];
+      d.colorAttachments[0].pixelFormat = MTLPixelFormatRGBA8Unorm;
+      if (s & 1) d.inputPrimitiveTopology = kinds[k].topology;
+      d.supportIndirectCommandBuffers = (s & 2) != 0;
+      ((void (*)(id, SEL, BOOL))objc_msgSend)(d, sel_registerName("setOpenGLModeEnabled:"),
+                                              (s & 4) != 0);
+      states[s] = [gDevice newRenderPipelineStateWithDescriptor:d error:&error];
+      if (!states[s])
+        return fprintf(stderr, "%s: %s\n", kinds[k].name, error.localizedDescription.UTF8String), 1;
+    }
+    for (int count = 7; count <= 9; count += 2) {
+      for (int wide = 0; wide < 2; wide++) {
+        const MTLIndexType width = wide ? MTLIndexTypeUInt32 : MTLIndexTypeUInt16;
+        const uint32_t ones = wide ? UINT32_MAX : 0xffff;
+        for (size_t s = 0; s < sizeof settings / sizeof settings[0]; s++) {
+          const Setting *setting = &settings[s];
+          id<MTLBuffer> held[2];
+          for (int managed = 0; managed < 2; managed++) {
+            held[managed] = [gDevice newBufferWithLength:64
+                                                 options:managed ? MTLResourceStorageModeManaged
+                                                                 : MTLResourceStorageModeShared];
+            for (int i = 0; i < count; i++) {
+              uint32_t index = setting->ones && i == 3 ? ones : (uint32_t)i;
+              if (wide) ((uint32_t *)held[managed].contents)[i] = index;
+              else ((uint16_t *)held[managed].contents)[i] = (uint16_t)index;
+            }
+            if (managed) [held[managed] didModifyRange:NSMakeRange(0, 64)];
+          }
+          memset(words.contents, 0, words.length);
+          id<MTLCommandBuffer> cb = [gQueue commandBuffer];
+          // Bits: the topology class, the draw as a command, the state's OpenGL mode, the long call,
+          // a managed buffer, the state set after the restart, the pass's OpenGL mode; then the
+          // provoking vertex: no call, 0 or 1.
+          for (int way = 0; way < kWays; way++) {
+            id<MTLRenderCommandEncoder> e = [cb renderCommandEncoderWithDescriptor:way & 64 ? opengl : rp];
+            const BOOL after = (way & 32) != 0;
+            if (!after) [e setRenderPipelineState:states[way & 7]];
+            const uint32_t at = setting->at == UINT32_MAX ? ones : setting->at;
+            if (setting->calls == 1) restart(e, NO, at);
+            if (setting->calls == 5) restart(e, YES, setting->at);
+            if (setting->calls == 2 || setting->calls == 4) restart(e, YES, at);
+            if (setting->calls == 3 || setting->calls == 4 || setting->calls == 6)
+              ((void (*)(id, SEL, BOOL))objc_msgSend)(
+                  e, sel_registerName("setPrimitiveRestartEnabled:"), setting->calls == 3);
+            if (after) [e setRenderPipelineState:states[way & 7]];
+            if (way / 128)
+              ((void (*)(id, SEL, NSUInteger))objc_msgSend)(
+                  e, sel_registerName("setProvokingVertexMode:"), (NSUInteger)(way / 128 - 1));
+            [e setFragmentBuffer:words offset:way * 256 atIndex:0];
+            id<MTLBuffer> indices = held[(way >> 4) & 1];
+            if (way & 2) {
+              // The draw as the one command of an indirect command buffer.
+              MTLIndirectCommandBufferDescriptor *cd = [MTLIndirectCommandBufferDescriptor new];
+              cd.commandTypes = MTLIndirectCommandTypeDrawIndexed;
+              cd.inheritPipelineState = YES;
+              cd.inheritBuffers = YES;
+              id<MTLIndirectCommandBuffer> commands =
+                  [gDevice newIndirectCommandBufferWithDescriptor:cd
+                                                  maxCommandCount:1
+                                                          options:MTLResourceStorageModeShared];
+              [[commands indirectRenderCommandAtIndex:0] drawIndexedPrimitives:kinds[k].type
+                                                                    indexCount:count
+                                                                     indexType:width
+                                                                   indexBuffer:indices
+                                                             indexBufferOffset:0
+                                                                 instanceCount:1
+                                                                    baseVertex:0
+                                                                  baseInstance:0];
+              [e useResource:indices usage:MTLResourceUsageRead stages:MTLRenderStageVertex];
+              [e executeCommandsInBuffer:commands withRange:NSMakeRange(0, 1)];
+            } else if (way & 8)
+              [e drawIndexedPrimitives:kinds[k].type
+                            indexCount:count
+                             indexType:width
+                           indexBuffer:indices
+                     indexBufferOffset:0
+                         instanceCount:1
+                            baseVertex:0
+                          baseInstance:0];
+            else
+              [e drawIndexedPrimitives:kinds[k].type
+                            indexCount:count
+                             indexType:width
+                           indexBuffer:indices
+                     indexBufferOffset:0];
+            [e endEncoding];
+          }
+          [cb commit];
+          [cb waitUntilCompleted];
+          printf("%s, %d of %d bits, %s%s\n", kinds[k].name, count, wide ? 32 : 16, setting->name,
+                 cb.error ? cb.error.localizedDescription.UTF8String : "");
+          char drawn[kWays][128];
+          for (int way = 0; way < kWays; way++) {
+            const uint32_t *of = (const uint32_t *)((const char *)words.contents + way * 256);
+            char *to = drawn[way];
+            for (int first = 0; first < 16; first++) {
+              if (!of[first]) continue;
+              *to++ = "0123456789abcdef"[first];
+              *to++ = ':';
+              for (int place = 0; place < 16; place++)
+                if (of[first] >> place & 1) *to++ = "0123456789abcdef"[place];
+              *to++ = ' ';
+            }
+            *to = 0;
+          }
+          for (int way = 0; way < kWays; way++) {
+            int like = 0, before = 0;
+            for (int other = 0; other < kWays; other++) {
+              const BOOL same = !strcmp(drawn[way], drawn[other]);
+              like += same;
+              before += same && other < way;
+            }
+            if (before) continue;
+            printf("    %-44s %d ways", drawn[way], like);
+            if (like < kWays) {
+              // What every way of these has in common, a bit each, and the vertex modes.
+              int all = 127, none = 127, modes = 0;
+              for (int other = 0; other < kWays; other++) {
+                if (strcmp(drawn[way], drawn[other])) continue;
+                all &= other & 127;
+                none &= ~other & 127;
+                modes |= 1 << (other / 128);
+              }
+              printf(", bits set in all %d, clear in all %d, vertex modes %d", all, none, modes);
+            }
+            printf("\n");
+          }
+        }
+      }
+    }
+  }
+  return 0;
+}
+
 int main(void) {
   @autoreleasepool {
     gDevice = MTLCreateSystemDefaultDevice();
@@ -237,6 +484,7 @@ int main(void) {
     for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
       if (answers || rows[i].enabled < 0) draw(&rows[i]);
     }
+    return answers ? lists() : 0;
   }
   return 0;
 }

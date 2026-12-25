@@ -10190,6 +10190,16 @@ impl MetalSide {
                 pass.visibility_type.raw() as isize
             ));
         }
+        if pass.opengl_mode {
+            require_selector(
+                &*descriptor,
+                objc2::sel!(setOpenGLModeEnabled:),
+                "setOpenGLModeEnabled:",
+            )?;
+            // SAFETY: the descriptor answers the selector, which takes one `BOOL` and returns
+            // nothing.
+            let () = unsafe { objc2::msg_send![&descriptor, setOpenGLModeEnabled: true] };
+        }
         // Written whatever it is, since 0 is Metal's own default and the property takes it.
         descriptor.setRenderTargetArrayLength(pass.array_length as usize);
         if let Some(size) = pass.size {
@@ -10275,7 +10285,8 @@ impl MetalSide {
                 let () =
                     unsafe { objc2::msg_send![encoder, setProvokingVertexMode: *mode as usize] };
             }
-            RenderStep::PrimitiveRestartIndex(index) => {
+            RenderStep::PrimitiveRestartIndex(index) | RenderStep::PrimitiveRestartOff(index) => {
+                let enabled = matches!(step, RenderStep::PrimitiveRestartIndex(_));
                 require_selector(
                     encoder,
                     objc2::sel!(setPrimitiveRestartEnabled:index:),
@@ -10286,7 +10297,7 @@ impl MetalSide {
                 let () = unsafe {
                     objc2::msg_send![
                         encoder,
-                        setPrimitiveRestartEnabled: true,
+                        setPrimitiveRestartEnabled: enabled,
                         index: *index as usize
                     ]
                 };

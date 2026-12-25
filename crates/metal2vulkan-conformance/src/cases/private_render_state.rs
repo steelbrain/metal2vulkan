@@ -17,6 +17,11 @@
 //!   and indirect draws, under both index types, past a new pipeline state, in lists, which never
 //!   restart, and in the commands of an indirect command buffer, which take no encoder's index. A
 //!   vertex is placed by the low four bits of its index, and no edge meets a pixel's centre.
+//! - `private-render-state-opengl-pass-restart`: the same in a render pass whose descriptor has
+//!   `setOpenGLModeEnabled:` with `YES`, where indexed lists of triangles, of lines and of points
+//!   restart as a strip does: at the all-ones index of an encoder that sets nothing, at the index set
+//!   with a `YES`, and nowhere after a `NO`, of any index or of none; under both index types, direct and
+//!   indirect. Every line is along a row and forward, its ends off the pixels' centres.
 //! - `private-render-state-sample-mask`: the samples of a 4-sample target a mask keeps, beside a
 //!   mask the fragment function writes, over a depth target with no fragment function, and at one
 //!   sample.
@@ -57,7 +62,7 @@ use crate::transcript::Element;
 use metal2vulkan::metal::state::DepthStencilDescriptor;
 use metal2vulkan::metal::{
     BlendFactor, ColorWriteMask, CompareFunction, CullMode, IndexType, IndirectCommandType,
-    PixelFormat, PrimitiveType, TriangleFillMode, Winding,
+    PixelFormat, PrimitiveTopologyClass, PrimitiveType, TriangleFillMode, Winding,
 };
 
 /// Every case of the family.
@@ -67,6 +72,10 @@ pub fn all() -> Vec<Box<dyn Case>> {
         Box::new(Scene::new(
             "private-render-state-primitive-restart",
             primitive_restart,
+        )),
+        Box::new(Scene::new(
+            "private-render-state-opengl-pass-restart",
+            opengl_pass_restart,
         )),
         Box::new(Scene::new("private-render-state-sample-mask", sample_mask)),
         Box::new(Scene::new("private-render-state-alpha-test", alpha_test)),
@@ -258,6 +267,7 @@ struct Drawn {
     index_type: IndexType,
     count: u32,
     indices: Handle,
+    base_vertex: i32,
 }
 
 impl Drawn {
@@ -278,6 +288,7 @@ impl Drawn {
             index_type,
             count: indices.len() as u32,
             indices: b.buffer(&bytes)?,
+            base_vertex: 0,
         })
     }
 
@@ -289,7 +300,7 @@ impl Drawn {
             indices: self.indices,
             offset: 0,
             instances: 1,
-            base_vertex: 0,
+            base_vertex: self.base_vertex,
             base_instance: 0,
         }
     }
@@ -300,7 +311,7 @@ impl Drawn {
             index_type: self.index_type,
             indices: self.indices,
             index_offset: 0,
-            arguments: b.words(&[self.count, 1, 0, 0, 0])?,
+            arguments: b.words(&[self.count, 1, 0, self.base_vertex as u32, 0])?,
             offset: 0,
         })
     }
@@ -318,7 +329,7 @@ impl Drawn {
             indices: self.indices,
             offset: 0,
             instances: 1,
-            base_vertex: 0,
+            base_vertex: self.base_vertex,
             base_instance: 0,
         }]);
         Ok([
@@ -340,15 +351,25 @@ impl Drawn {
 /// and emit one more than the place each pixel's triangle takes its flat values from, 0 where no
 /// triangle covers it.
 fn restarted(b: &mut Bench<'_>, passes: Vec<Vec<RenderStep>>) -> Result<(), Abort> {
+    let passes = passes.into_iter().map(|steps| (steps, false)).collect();
+    restarted_in(b, passes)
+}
+
+/// [`restarted`], each pass in OpenGL mode where its flag says so.
+fn restarted_in(b: &mut Bench<'_>, passes: Vec<(Vec<RenderStep>, bool)>) -> Result<(), Abort> {
     let size = [BAND[0], 2 * BAND[1]];
     let target = b.target(&TargetSpec::plain(PixelFormat::RGBA32Uint, size))?;
     let work: Vec<RenderWork> = (passes.into_iter().enumerate())
-        .map(|(at, steps)| {
+        .map(|(at, (steps, opengl_mode))| {
             let color = match at {
                 0 => PassColor::cleared(target, [0.0; 4]),
                 _ => PassColor::loaded(target),
             };
-            RenderWork::Pass(RenderPass::clearing(vec![color]).drawing(steps))
+            let pass = RenderPass::clearing(vec![color]).drawing(steps);
+            RenderWork::Pass(match opengl_mode {
+                true => pass.in_opengl_mode(),
+                false => pass,
+            })
         })
         .collect();
     b.render(&work)?;
@@ -509,6 +530,137 @@ fn primitive_restart(b: &mut Bench<'_>) {
             restarted(b, vec![steps])
         });
     }
+}
+
+/// In [`OPENGL`], the index a draw restarts at.
+const CUT: u32 = 0x8000_0000;
+/// The draws of a pass in OpenGL mode: the name, the primitive, the place at [`CUT`] beside the
+/// all-ones indices' 15, and the indices. Lines and points are drawn with a base vertex of -1: every
+/// index of theirs is odd, the all-ones ones too, so every place is on the band's first row.
+const OPENGL: [(&str, PrimitiveType, u32, &[u32]); 4] = [
+    (
+        "triangles",
+        PrimitiveType::Triangle,
+        3,
+        &[0, 1, 2, CUT, 4, 5, 6],
+    ),
+    ("lines", PrimitiveType::Line, 7, &[1, 3, 5, CUT, 9, 11]),
+    ("points", PrimitiveType::Point, 3, &[1, CUT, 5]),
+    (
+        "strip",
+        PrimitiveType::TriangleStrip,
+        9,
+        &[4, 5, 6, 7, CUT, 0, 1, 2],
+    ),
+];
+
+fn opengl_pass_restart(b: &mut Bench<'_>) {
+    use RenderStep::{PrimitiveRestart, PrimitiveRestartIndex, PrimitiveRestartOff};
+    /// What an encoder sets, with the draw's own index for [`CUT`].
+    #[derive(Clone, Copy)]
+    enum Sets {
+        Nothing,
+        On(u32),
+        Off(u32),
+        /// (YES, index), then the call without an index, of this `BOOL`.
+        Again(bool),
+        /// (YES, index) of an index of 32 bits, whatever the draw's type.
+        Wide(u32),
+    }
+    // A row's name, what its encoder sets, and whether the index drawn is the all-ones one.
+    let sets = [
+        ("unset-ones", Sets::Nothing, true),
+        ("unset", Sets::Nothing, false),
+        ("on", Sets::On(CUT), false),
+        ("on-ones", Sets::On(CUT), true),
+        ("off", Sets::Off(CUT), false),
+        ("off-at-0-ones", Sets::Off(0), true),
+        ("on-then-ones-again", Sets::Again(true), false),
+        ("on-then-ones-again-ones", Sets::Again(true), true),
+        ("on-then-no", Sets::Again(false), false),
+        ("on-then-no-ones", Sets::Again(false), true),
+        // Past 16 bits, where the draw's indices are of 16.
+        ("on-at-32-ones-ones", Sets::Wide(u32::MAX), true),
+        ("on-past-16-bits-ones", Sets::Wide(0x1_0003), true),
+    ];
+    let colors = [Some(ColorState::new(PixelFormat::RGBA32Uint))];
+    for (draw, primitive, place, indices) in OPENGL {
+        for (index_type, bits, all_ones) in [
+            (IndexType::UInt16, 16, 0xffff),
+            (IndexType::UInt32, 32, u32::MAX),
+        ] {
+            for (set, sets, ones) in sets {
+                b.row(&format!("{draw}-{bits}-{set}"), |b| {
+                    let functions = ("primitive_restart_place", "primitive_restart_shade");
+                    let mut spec = RenderPipelineSpec::new(functions.0, functions.1, &colors);
+                    // Of a function that writes no point size, Metal draws points under this class.
+                    if primitive == PrimitiveType::Point {
+                        spec.input_primitive_topology = PrimitiveTopologyClass::Point;
+                    }
+                    let state = b.pipeline(RESTARTS, &spec)?;
+                    let cut = if ones { all_ones } else { place };
+                    let indices: Vec<u32> = (indices.iter())
+                        .map(|&index| if index == CUT { cut } else { index })
+                        .collect();
+                    let on_a_row = matches!(primitive, PrimitiveType::Line | PrimitiveType::Point);
+                    let mut drawn = Drawn::of(b, primitive, index_type, &indices)?;
+                    if on_a_row {
+                        drawn.base_vertex = -1;
+                    }
+                    let own = |index| u64::from(if index == CUT { place } else { index });
+                    let mut steps = vec![RenderStep::Pipeline(state)];
+                    match sets {
+                        Sets::Nothing => {}
+                        Sets::On(index) => steps.push(PrimitiveRestartIndex(own(index))),
+                        Sets::Off(index) => steps.push(PrimitiveRestartOff(own(index))),
+                        Sets::Again(enabled) => {
+                            steps.push(PrimitiveRestartIndex(own(CUT)));
+                            steps.push(PrimitiveRestart(enabled));
+                        }
+                        Sets::Wide(index) => steps.push(PrimitiveRestartIndex(index.into())),
+                    }
+                    let over = |at| match on_a_row {
+                        true => row_band(at),
+                        false => band(at),
+                    };
+                    let indirect = drawn.indirect(b)?;
+                    steps.extend([over(0), drawn.direct(), over(1), indirect]);
+                    restarted_in(b, vec![(steps, true)])
+                });
+            }
+        }
+    }
+    // The mode is the pass's: a list after it, in a pass without it, takes the index as a vertex.
+    b.row("next-pass-without-the-mode", |b| {
+        let [state, _] = restart_states(b)?;
+        let list = [0, 1, 2, 3, 4, 5, 6];
+        let drawn = Drawn::of(b, PrimitiveType::Triangle, IndexType::UInt16, &list)?;
+        let steps = |at| {
+            let set = PrimitiveRestartIndex(3);
+            vec![state.clone(), set, band(at), drawn.direct()]
+        };
+        restarted_in(b, vec![(steps(0), true), (steps(1), false)])
+    });
+    // The strip at the all-ones index of 32 bits, its indices of 16, in a pass of either kind.
+    b.row("strip-16-at-32-ones-in-each-pass", |b| {
+        let [state, _] = restart_states(b)?;
+        let drawn = Drawn::of(b, PrimitiveType::TriangleStrip, IndexType::UInt16, ONES)?;
+        let steps = |at| {
+            let set = PrimitiveRestartIndex(u32::MAX.into());
+            vec![state.clone(), set, band(at), drawn.direct()]
+        };
+        restarted_in(b, vec![(steps(0), true), (steps(1), false)])
+    });
+}
+
+/// The viewport of band `at` for lines and points: the fixture's first row of places, which theirs
+/// all are, a sixteenth of a pixel off the centres of the band's first row of pixels. An Intel GPU
+/// does not draw the pixels on the far edge of a viewport like this one, where the last row's are.
+fn row_band(at: u32) -> RenderStep {
+    let [width, height] = BAND.map(f64::from);
+    let origin = [7.0 / 16.0, f64::from(at) * height + 7.0 / 16.0];
+    let size = [width, height - 7.0 / 8.0];
+    RenderStep::Viewports(vec![ViewportRect::new(origin, size)])
 }
 
 // ---- The sample mask -----------------------------------------------------------------------------

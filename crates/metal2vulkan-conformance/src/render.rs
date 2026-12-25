@@ -2243,9 +2243,14 @@ pub enum RenderStep {
     /// are read from, 0 a primitive's first and 1 its last.
     ProvokingVertexMode(value: u64) => "setProvokingVertexMode",
     /// `setPrimitiveRestartEnabled:index:` with `YES`, Apple SPI: the index the encoder's later
-    /// indexed strips restart at. The answer to a `NO` is the device's, so no step sends one.
+    /// indexed strips restart at, and its lists in a pass of [`RenderPass::opengl_mode`].
     PrimitiveRestartIndex(value: u64) => "setPrimitiveRestartEnabledIndex",
-    /// `setPrimitiveRestartEnabled:`, Apple SPI.
+    /// `setPrimitiveRestartEnabled:index:` with `NO` and this index, Apple SPI, in a pass of
+    /// [`RenderPass::opengl_mode`], where the encoder's later draws then restart nowhere. In any
+    /// other pass the answer is the device's, so no case sends it there.
+    PrimitiveRestartOff(value: u64) => "setPrimitiveRestartDisabledIndex",
+    /// `setPrimitiveRestartEnabled:`, Apple SPI: the all-ones index of either `BOOL`, but in a pass of
+    /// [`RenderPass::opengl_mode`], where the encoder's later draws restart nowhere after a `NO`.
     PrimitiveRestart(value: bool) => "setPrimitiveRestartEnabled",
     /// `setAlphaTestReferenceValue:`, Apple SPI: what a state of [`PrivateState::alpha_test`]
     /// compares color 0's alpha with, by its `f32` bits.
@@ -2386,6 +2391,9 @@ pub struct RenderPass {
     /// `defaultRasterSampleCount` of a pass that states its `size`, whose samples it is where the
     /// pass has no attachment.
     pub raster_samples: u32,
+    /// `setOpenGLModeEnabled:` of the pass's descriptor, Apple SPI, sent where it is true: the
+    /// indexed lists of its encoder restart as its strips do, and a `NO` turns restart off.
+    pub opengl_mode: bool,
 }
 
 impl RenderPass {
@@ -2402,6 +2410,7 @@ impl RenderPass {
             steps: Vec::new(),
             positions: Vec::new(),
             raster_samples: 1,
+            opengl_mode: false,
         }
     }
 
@@ -2418,6 +2427,13 @@ impl RenderPass {
     #[must_use]
     pub fn sampled(mut self, samples: u32) -> Self {
         self.raster_samples = samples;
+        self
+    }
+
+    /// The pass in OpenGL mode.
+    #[must_use]
+    pub fn in_opengl_mode(mut self) -> Self {
+        self.opengl_mode = true;
         self
     }
 
@@ -2536,6 +2552,9 @@ impl RenderPass {
         if self.raster_samples != 1 {
             bytes.extend(b"defaultRasterSampleCount");
             bytes.extend(self.raster_samples.to_le_bytes());
+        }
+        if self.opengl_mode {
+            bytes.extend(b"openGLModeEnabled");
         }
         bytes
     }
