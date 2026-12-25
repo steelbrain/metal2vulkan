@@ -75,6 +75,7 @@ pub mod color_hand_overs;
 pub mod color_write_masks;
 pub mod command_buffer_errors;
 pub mod command_buffer_facts;
+pub mod command_frames;
 pub mod command_pipelines;
 pub mod command_queues;
 pub mod compositor_frames;
@@ -713,6 +714,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(screen_video::all()),
         boxed(volume_frames::all()),
         boxed(many_command_buffers::all()),
+        boxed(command_frames::all()),
         boxed(drawn_shapes::all()),
         boxed(frame_queues::all()),
         boxed(frame_rounds::all()),
