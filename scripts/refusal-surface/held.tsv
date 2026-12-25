@@ -8,7 +8,6 @@ feature	DynamicCall	owed
 feature	Linking	owed
 feature	SimdWidth	host ?
 feature	PartialThreadgroups	owed
-feature	IrreducibleConvergent	owed
 feature	QuadOperations	host ?
 feature	SimdgroupMatrix	owed
 feature	SimdgroupMatrix16x16x16	host

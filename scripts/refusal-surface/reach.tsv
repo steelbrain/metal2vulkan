@@ -18,7 +18,6 @@ feature	InlineAsm	none	inline assembly other than the empty asm("") decode drops
 feature	Linking	rare	dynamic libraries and linked functions
 feature	SimdWidth	app	simdgroup functions on a device whose subgroups cannot run 32 wide for the use
 feature	PartialThreadgroups	app	a dispatchThreads grid that is not whole threadgroups, of a kernel whose partial-threadgroups variant cannot be made
-feature	IrreducibleConvergent	rare	irreducible loops around barriers or simd operations
 feature	ComputeDerivatives	none	derivatives in a kernel, which Metal's compiler refuses in every language version it takes (2.3 to 4.1)
 feature	QuadOperations	app	quad shuffles in kernels on devices without quad operations there
 feature	SimdgroupMatrix	rare	simdgroup matrix kernels

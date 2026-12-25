@@ -35,7 +35,7 @@
 use super::*;
 use crate::air::ir::{BlockId as AirBlock, InstId, ValueId};
 use crate::budget::{Budget, Meter};
-use crate::error::{Error, Feature};
+use crate::error::Error;
 use crate::spirv::ids::{DemoteTy, FuncId, ScalarTy, VarId};
 use crate::spirv::ir::AtomicOp;
 use crate::spirv::testing::{check_valid, committed_profiles};
@@ -1307,20 +1307,12 @@ fn kernel_forms(graphs: &[TestCfg]) -> Vec<TestCfg> {
         .collect()
 }
 
-/// [`check_all`] under a predicated `scheme`, where the only refusal allowed is a tangled
-/// irreducible region; returns the checked counts and the number of graphs refused.
-fn check_predicated(graphs: &[TestCfg], size: usize, scheme: Scheme) -> (Checked, usize) {
+/// [`check_all`] under a predicated `scheme`, where no graph is refused; returns the checked counts.
+fn check_predicated(graphs: &[TestCfg], size: usize, scheme: Scheme) -> Checked {
     let c = check_all(graphs, size, scheme);
-    for (i, e) in &c.refused {
-        assert!(
-            matches!(e, Error::Unsupported(u) if u.feature == Feature::IrreducibleConvergent),
-            "graph {:?}: {e:?}",
-            graphs[*i].successor_lists()
-        );
-    }
-    let refused = c.refused.len();
-    assert_eq!(c.ran + refused, graphs.len());
-    (c, refused)
+    assert!(c.refused.is_empty(), "refused: {:?}", c.refused);
+    assert_eq!(c.ran, graphs.len());
+    c
 }
 
 /// P8's predicated walk runs every tangled block (a synchronization) in workgroup-uniform control
@@ -1337,9 +1329,9 @@ fn small_graphs_run_predicated_like_the_source() {
         .chain((1..=2).flat_map(|n| canonical(n, generate::switch_choices(n))))
         .collect();
     let forms = kernel_forms(&graphs);
-    let (c, refused) = check_predicated(&forms, 200, Scheme::PREDICATED);
+    let c = check_predicated(&forms, 200, Scheme::PREDICATED);
     eprintln!(
-        "{} forms, {refused} refused, {} compared, {} diverged executions",
+        "{} forms, {} compared, {} diverged executions",
         forms.len(),
         c.converged,
         c.diverged
@@ -1360,7 +1352,7 @@ const UNIFORM_CLAIMS: [fn(u32) -> bool; 2] = [|_| true, |b| b % 2 == 1];
 fn check_uniform_claims(forms: &[TestCfg], size: usize) -> usize {
     let mut compared = 0;
     for claim in UNIFORM_CLAIMS {
-        let (c, _) = check_predicated(forms, size, Scheme::predicated_uniform(claim));
+        let c = check_predicated(forms, size, Scheme::predicated_uniform(claim));
         compared += c.converged;
     }
     compared
@@ -1398,9 +1390,9 @@ fn generated_families_run_predicated_like_the_source() {
         .chain(generated_families().into_iter().map(|(_, g)| g))
         .collect();
     let forms = kernel_forms(&graphs);
-    let (c, refused) = check_predicated(&forms, 100, Scheme::PREDICATED);
+    let c = check_predicated(&forms, 100, Scheme::PREDICATED);
     eprintln!(
-        "generated: {} forms, {refused} refused, {} compared, {} diverged executions",
+        "generated: {} forms, {} compared, {} diverged executions",
         forms.len(),
         c.converged,
         c.diverged

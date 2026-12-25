@@ -15,8 +15,7 @@
 //! the copies, which a call replaces. The function that saves most is shared (the first in the
 //! module's order of equals), and again, until none saves anything.
 //!
-//! The machine is a loop entered at many places, where threads that belong together no longer meet:
-//! lowering refuses an operation among them inside one (`Unsupported{IrreducibleConvergent}`). So
+//! The machine is a loop entered at many places, where threads that belong together no longer meet. So
 //! only a kernel shares, whose texture reads take no level from their neighbours, and only one
 //! without a [meeting](meets) in it: one with a barrier keeps every copy.
 //!

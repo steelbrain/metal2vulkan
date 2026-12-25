@@ -2,8 +2,7 @@
 //!
 //! The structurizer reads an entry's control-flow graph through [`CfgView`] and never touches the
 //! AIR instructions: blocks are opaque `Code(BlockId)` units, terminators are [`TermShape`]s, and
-//! the only per-block fact it needs besides the edges is whether the block holds a tangled
-//! (convergent) instruction. Demotion types come from the Plan.
+//! the edges are all it needs of one. Demotion types come from the Plan.
 //!
 //! # Passes
 //!
@@ -13,8 +12,7 @@
 //! - **P0** ([`prune`]): copy the reachable blocks into a [`cfg::StructCfg`], fold `CondBr(c,t,t)`
 //!   to `Br(t)`, group switch literals by target.
 //! - **P1** ([`irreducible`]): multi-entry dispatch until the graph is reducible,
-//!   refusing tangled irreducible regions (`IrreducibleConvergent`), nesting deeper than
-//!   `Limit::IrreducibleDepth`, and output above `Limit::OutputBlocks`.
+//!   refusing nesting deeper than `Limit::IrreducibleDepth`, and output above `Limit::OutputBlocks`.
 //! - **P2** ([`loops`]): the loops of the reducible graph, its natural loops.
 //! - No pass has the number P3. No loop-exit tail joins its loop: an Apple GPU runs a tail after
 //!   the loop it leaves, with every invocation that left through it, and so does P5's exit
@@ -62,7 +60,7 @@ mod structurizer_properties;
 
 use crate::air::ir::{BlockId, ValueId};
 use crate::budget::{output_blocks_cap, Meter};
-use crate::error::{Error, Limit, Location};
+use crate::error::{Error, Limit};
 use crate::graph::Graph;
 use crate::spirv::ids::DemoteTy;
 use crate::spirv::ir::Unrolling;
@@ -92,15 +90,10 @@ pub enum TermShape {
 pub trait CfgView: Graph<Node = BlockId> {
     /// The terminator shape of block `b`.
     fn terminator(&self, b: BlockId) -> TermShape;
-    /// Whether block `b` holds a tangled instruction (subgroup/quad op, derivative, implicit-LOD
-    /// sample, barrier).
-    fn has_tangled(&self, b: BlockId) -> bool;
     /// The values that cross blocks, with the Plan's demotion type. Read by P4.
     fn cross_block_values(&self) -> &[(ValueId, DemoteTy)];
     /// The phis, each with the demotion type of its incoming variable. Read by P4.
     fn phis(&self) -> &[(ValueId, DemoteTy)];
-    /// Where block `b` is, for typed refusals that name a block.
-    fn location(&self, b: BlockId) -> Location;
     /// What block `b`'s terminator asks of the driver's unrolling of the loop it closes (the
     /// AIR's `llvm.loop.unroll.*` on a latch): nothing by default.
     fn unrolling(&self, _b: BlockId) -> Unrolling {
@@ -129,7 +122,7 @@ impl Prepared {
 pub fn prepare(view: &impl CfgView, meter: &mut Meter) -> Result<Prepared, Error> {
     let mut sc = prune::prune(view, meter)?;
     let output_cap = output_blocks_cap(sc.len() as u64, sc.edge_count() as u64);
-    let prepared = irreducible::resolve_capped(&mut sc, view, meter, output_cap)
+    let prepared = irreducible::resolve_capped(&mut sc, meter, output_cap)
         .and_then(|graph| loops::Loops::of(&sc, graph, meter));
     match prepared {
         Ok(loops) => Ok(Prepared {

@@ -723,8 +723,6 @@ pub enum Feature {
     /// beside its static arena, or an object function asked for it. The
     /// kernel's dispatches keep the plain module's exact split.
     PartialThreadgroups,
-    /// An irreducible region containing a convergent instruction.
-    IrreducibleConvergent,
     /// A derivative outside a fragment function: in a kernel or a vertex function, where Metal's
     /// compiler refuses it, or in an object or mesh function.
     ComputeDerivatives,

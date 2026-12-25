@@ -27,9 +27,8 @@ use super::testkit::generate::{self, Rng};
 use super::testkit::interp::{check_trace_equivalence, describe};
 use super::testkit::TestCfg;
 use super::{prepare, Prepared};
-use crate::air::ir::BlockId;
 use crate::budget::{output_blocks_cap, Budget, Meter, IRREDUCIBLE_DEPTH};
-use crate::error::{Error, Feature, Limit, Needs};
+use crate::error::{Error, Limit};
 use crate::graph::{Cfg, DomTree, Graph, LoopForest};
 
 mod loop_exits_cases;
@@ -187,7 +186,7 @@ fn check(g: &TestCfg, seeds: Range<u64>) -> Result<(), Error> {
 
     let (n0, e0) = (sc.len() as u64, sc.edge_count() as u64);
     let depth = irreducible_depth(&sc);
-    if let Err(e) = irreducible::resolve(&mut sc, g, &mut m) {
+    if let Err(e) = irreducible::resolve(&mut sc, &mut m) {
         assert_eq!(
             m.ledger(),
             sc.ledger_bytes() as u64,
@@ -441,44 +440,20 @@ fn irreducible_nesting_beyond_the_cap_is_refused() {
 }
 
 #[test]
-fn tangled_irreducible_regions_are_refused_at_the_block() {
-    // bb0 -> {bb1, bb2}, bb1 <-> bb2, bb2 -> bb3.
-    let ladder = generate::irreducible_ladder(1);
-    for tangled in [1u32, 2] {
-        let g = ladder.clone().with_tangled(&[tangled]);
-        let err = check(&g, 0..1).unwrap_err();
-        let Error::Unsupported(u) = err else {
-            panic!("expected Unsupported, got {err:?}");
-        };
-        assert_eq!(u.feature, Feature::IrreducibleConvergent);
-        assert_eq!(u.needs, Needs::NotRepresentable);
-        let expected = super::CfgView::location(&g, BlockId::new(tangled));
-        assert_eq!(u.location, Some(expected));
-    }
-    // Tangled code outside the irreducible cycle is fine.
-    check_ok(&ladder.clone().with_tangled(&[0, 3]), 0..3);
-    // And tangled code in reducible loops is never refused by P1.
-    check_ok(
-        &generate::break_tail_ladder(3).with_tangled(&[0, 1, 2, 3]),
-        0..3,
-    );
-}
-
-#[test]
 fn output_cap_is_checked_before_allocating() {
     let g = generate::irreducible_ladder(3);
     let mut m = meter();
     let mut sc = prune::prune(&g, &mut m).unwrap();
     let (len, bytes) = (sc.len(), sc.ledger_bytes());
     assert_eq!(
-        irreducible::resolve_capped(&mut sc, &g, &mut m, len as u64 + 2).err(),
+        irreducible::resolve_capped(&mut sc, &mut m, len as u64 + 2).err(),
         Some(Error::LimitExceeded(Limit::OutputBlocks))
     );
     assert_eq!(sc.len(), len, "a refused round added nodes");
     assert_eq!(sc.ledger_bytes(), bytes);
     assert_eq!(m.ledger(), bytes as u64);
     // The standard cap is far above what dispatch needs.
-    irreducible::resolve(&mut sc, &g, &mut m).unwrap();
+    irreducible::resolve(&mut sc, &mut m).unwrap();
 }
 
 /// Run `prepare` under a sweep of ledger and work caps: every refusal leaves the ledger empty.

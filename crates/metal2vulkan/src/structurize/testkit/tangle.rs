@@ -7,7 +7,7 @@
 //! structurizer draws iteration boundaries, and each such boundary is a `Loop` node of the output.
 //!
 //! Irreducible inputs have no reference: P1's dispatch loops have no source-level iteration to
-//! compare with, and a tangled irreducible region is refused (`IrreducibleConvergent`).
+//! compare with.
 //!
 //! Both SIMT models compare against this: the tree-level one in `structurize::emit` tests and the
 //! SPIR-V interpreter's maximal reconvergence in `spirv::interp` tests.

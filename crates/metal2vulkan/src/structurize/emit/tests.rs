@@ -608,15 +608,9 @@ fn generated_families_emit_valid_spirv() {
     for k in 1..=8 {
         graphs.push(generate::nested_irreducible(k));
     }
-    // Tangled blocks: every reducible structured program with tangled markers everywhere.
-    for seed in 0..200 {
-        let g = generate::structured(seed, 2 + (seed % 4) as u32, 0);
-        let all: Vec<u32> = (0..g.blocks.len() as u32).collect();
-        graphs.push(g.with_tangled(&all));
-    }
     let total = graphs.len();
     let emitted = check_all(graphs, 1000, Depth::Full);
-    // Only depth refusals and tangled irreducible regions are skipped.
+    // Only depth refusals are skipped.
     assert!(emitted * 10 >= total * 9, "{emitted} of {total} emitted");
 }
 

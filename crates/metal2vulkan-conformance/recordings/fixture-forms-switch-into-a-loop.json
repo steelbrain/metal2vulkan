@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "fixture-forms-switch-into-a-loop",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/switch_into_a_loop.ll",
+      "entry": "switch_into_a_loop",
+      "source_sha256": "5f4b15c89a2530b4f86e6890cbc5f130e4e570b5a8a16568bcbc791599beb8b1"
+    },
+    {
+      "fixture": "forms/switch_into_a_loop.air.ll",
+      "entry": "switch_into_a_loop",
+      "source_sha256": "ce1f6e1d1833f40edd7b6f25c46bcfd68ccac2089df612f685768a38de03c8f4"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5f4b15c89a2530b4f86e6890cbc5f130e4e570b5a8a16568bcbc791599beb8b1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ce1f6e1d1833f40edd7b6f25c46bcfd68ccac2089df612f685768a38de03c8f4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a switch into a loop that runs simdgroup operations",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "42a94d6ff92c04b531cfb965f2c9463736a7299eaeb3d126d8b48dc63ff0084b"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a switch into a loop that runs simdgroup operations",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "uhMAABwSAACsEwAAthMAALoTAAAcEgAArBMAALYTAAC6EwAAHBIAAKwTAAC2EwAAuhMAABwSAACsEwAAthMAALoTAAAcEgAArBMAALYTAAC6EwAAHBIAAKwTAAC2EwAAuhMAABwSAACsEwAAthMAALoTAAAcEgAArBMAALYTAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

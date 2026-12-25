@@ -1,7 +1,6 @@
 //! [`TestCfg`]: a small AIR-shaped control-flow graph implementing [`CfgView`].
 
 use crate::air::ir::{BlockId, ValueId};
-use crate::error::{DiagName, Location};
 use crate::graph::Graph;
 use crate::spirv::ids::DemoteTy;
 use crate::structurize::{CfgView, TermShape};
@@ -70,14 +69,6 @@ impl TestCfg {
         }
     }
 
-    /// Mark `blocks` as holding a tangled instruction.
-    pub fn with_tangled(mut self, blocks: &[u32]) -> TestCfg {
-        for &b in blocks {
-            self.blocks[b as usize].tangled = true;
-        }
-        self
-    }
-
     /// The successor lists (as `u32`).
     pub fn successor_lists(&self) -> Vec<Vec<u32>> {
         self.blocks
@@ -125,19 +116,11 @@ impl CfgView for TestCfg {
         }
     }
 
-    fn has_tangled(&self, b: BlockId) -> bool {
-        self.blocks[b.raw() as usize].tangled
-    }
-
     fn cross_block_values(&self) -> &[(ValueId, DemoteTy)] {
         &self.cross
     }
 
     fn phis(&self) -> &[(ValueId, DemoteTy)] {
         &self.phis
-    }
-
-    fn location(&self, b: BlockId) -> Location {
-        Location::function(DiagName::new("testkit"), Some(b.raw()), None)
     }
 }

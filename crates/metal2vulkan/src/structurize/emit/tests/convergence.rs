@@ -20,7 +20,7 @@
 //! observe exactly this set).
 //!
 //! Irreducible inputs are skipped: P1's dispatch loops have no source-level iteration to compare
-//! with, and a tangled irreducible region is refused (`IrreducibleConvergent`).
+//! with.
 
 use std::collections::BTreeMap;
 
