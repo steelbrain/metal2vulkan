@@ -123,6 +123,7 @@ pub(super) fn visible(func: FuncId, name: &str) -> VisibleFunction {
         params: Vec::new(),
         outputs: Vec::new(),
         stitching: None,
+        user_annotation: None,
         name: DiagName::new(name),
     }
 }

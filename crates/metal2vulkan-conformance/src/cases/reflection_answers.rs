@@ -27,6 +27,8 @@
 //! | `reflection-function-addresses` | a kernel lists no constant of a visible function it calls or takes the address of, and lists those of a plain function it calls |
 //! | `reflection-function-kinds` | required and optional constants, and the attributes and patch of triangle and quad patches of 3, 16 and 32 points |
 //! | `reflection-leftovers` | explicit imageblocks of a tile function and a kernel, a fragment function's imageblock, pipeline states in an argument buffer, and indices a constant shifts or computes |
+//! | `reflection-linked-functions` | a visible and an intersection function, no stages of a pipeline, with a user annotation and without |
+//! | `reflection-open-patch` | a quad patch whose function states no count of control points |
 //! | `reflection-render` | a vertex descriptor's buffers beside the functions' own: undeclared attributes, shared buffers, buffer order, a dynamic stride, an instance step |
 //! | `reflection-specialized-inputs`, `-reads` | what a false constant leaves unread: a stage input, a patch's fields, control points, and a binding of each kind |
 //! | `reflection-stage-in` | a stage input descriptor's buffers, its orders and strides |
@@ -661,6 +663,21 @@ pub fn all() -> Vec<ReflectionAnswersCase> {
                 &["reflection_unread", "reflection_gated", "reflection_solid"],
             )
         },
+        of_functions(
+            "reflection-open-patch",
+            "reflection/patch_any",
+            &["types_quad_any"],
+        ),
+        of_functions(
+            "reflection-linked-functions",
+            "reflection/linked_annotations",
+            &[
+                "reflection_annotated_visible",
+                "reflection_unannotated_visible",
+                "reflection_annotated_intersection",
+                "reflection_unannotated_intersection",
+            ],
+        ),
     ]
 }
 

@@ -23,7 +23,8 @@
 //!
 //! - **Presence.** A metallib function answers only when the library carries its reflection (the
 //!   function's `RFLT` tag, which the compiler driver writes and `metallib` of `.air` files does
-//!   not); otherwise Metal answers nil. A visible function answers no bindings.
+//!   not); otherwise Metal answers nil. A visible or an intersection function answers no bindings, and its
+//!   user annotation.
 //! - **Order.** Bindings come in the order the function declares its arguments. A library lists
 //!   the ones function constants gate; a pipeline leaves out the ones its constants gate off. An
 //!   argument the function never references is listed with [`Binding::is_used`] false.
@@ -134,8 +135,9 @@ impl FunctionReflection {
 }
 
 /// The reflection of function `f` from its AIR (whether its library carries one is the caller's
-/// question): no bindings nor annotation for a visible function, else its entry's arguments and
-/// user annotation.
+/// question): its entry's arguments and user annotation, and of a visible or an intersection
+/// function, which is no stage, the annotation alone, as Metal answers (an M3 Max,
+/// `reflection-linked-functions`).
 pub(crate) fn function_reflection(
     f: &Function,
     m: &mut Meter,
@@ -146,11 +148,17 @@ pub(crate) fn function_reflection(
             user_annotation: ep.user_annotation.as_ref().map(ToString::to_string),
         })
     };
-    crate::pipeline::compile::guarded(|| match f.source()? {
-        FunctionSource::Visible => Ok(FunctionReflection {
+    let linked = crate::pipeline::compile::guarded(|| f.linked_annotation(m))?;
+    if let Some(user_annotation) = linked {
+        return Ok(FunctionReflection {
             bindings: Vec::new(),
-            user_annotation: None,
-        }),
+            user_annotation,
+        });
+    }
+    crate::pipeline::compile::guarded(|| match f.source()? {
+        FunctionSource::Visible => Err(crate::error::invariant(
+            "a visible function reflected as a stage",
+        )),
         FunctionSource::Module { bitcode, index } => {
             let decoded = air::decode(bitcode, m)?;
             let ep = decoded

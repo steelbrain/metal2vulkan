@@ -1,6 +1,6 @@
 //! `!air.visible`: the functions a module exports to the Metal linker.
 //!
-//! Each list entry is `!{ptr @fn, !outputs, !inputs[, !stitching]}`:
+//! Each list entry is `!{ptr @fn, !outputs, !inputs[, !stitching][, !annotation]}`:
 //!
 //! - `!outputs` holds at most one `!{!"air.visible_output", <attr>*}` node, the return value;
 //! - `!inputs` holds one node per LLVM parameter, `!{i32 <param>, !"air.visible_input",
@@ -13,7 +13,9 @@
 //!   with each helper a function or `null`;
 //! - a module of AIR 2.3 writes a stitching type as `!{!"air.stitching_type", i32 <size>,
 //!   i32 <alignment>, <helper>, <helper>, <helper>}`, and `!stitching` lists its arguments' types
-//!   themselves, without the `air.stitching_argument` node around each, so without a name.
+//!   themselves, without the `air.stitching_argument` node around each, so without a name;
+//! - `!annotation` is `!{!"air.user_annotation", !"<text>"}`, the string of the function's
+//!   `[[user_annotation("...")]]`.
 //!
 //! The recursive MSL type descriptor of a stitching type is only required to be a node: it
 //! describes the value for a stitching graph, which no translation reads (the helper functions
@@ -29,8 +31,7 @@ use super::{
     VisibleParamKind,
 };
 use crate::budget::Meter;
-use crate::error::AbiError;
-use crate::error::Error;
+use crate::error::{AbiError, DiagName, Error};
 use crate::ir::{FuncId, MdId, Module};
 
 /// Decode one `!air.visible` entry.
@@ -38,12 +39,18 @@ pub(super) fn function(m: &Module, id: MdId, meter: &mut Meter) -> Result<Visibl
     let key = Some("air.visible");
     let mut head = EntryHead::read(m, id, (key, key), meter)?;
     let n = &mut head.rest;
-    let stitching = if n.is_done() {
-        None
-    } else {
-        Some(stitching(m, n.child(key)?, &head.site, meter)?)
-    };
-    n.finish()?;
+    let (mut stitched, mut user_annotation) = (None, None);
+    while !n.is_done() {
+        meter.tick(1)?;
+        let id = n.child(key)?;
+        let again = match annotation(m, id, &head.site, meter)? {
+            Some(text) => user_annotation.replace(text).is_some(),
+            None => (stitched.replace(stitching(m, id, &head.site, meter)?)).is_some(),
+        };
+        if again {
+            return Err(head.site.err(AbiError::BadValue, key));
+        }
+    }
     let site = &head.site;
 
     let mut outputs = Vec::new();
@@ -84,9 +91,32 @@ pub(super) fn function(m: &Module, id: MdId, meter: &mut Meter) -> Result<Visibl
         func: head.func,
         params,
         outputs,
-        stitching,
+        stitching: stitched,
+        user_annotation,
         name: head.name,
     })
+}
+
+/// The text of node `id` where it is `!{!"air.user_annotation", !"<text>"}`; `None` for any other
+/// node.
+pub(super) fn annotation(
+    m: &Module,
+    id: MdId,
+    site: &Site,
+    meter: &mut Meter,
+) -> Result<Option<DiagName>, Error> {
+    let key = Some("air.user_annotation");
+    let mut n = Ops::node(m, id, site.clone())?;
+    if n.is_done() {
+        return Ok(None);
+    }
+    match n.next(key)? {
+        Tok::Str(b"air.user_annotation") => {}
+        _ => return Ok(None),
+    }
+    let text = n.diag(key, meter)?;
+    n.finish()?;
+    Ok(Some(text))
 }
 
 const STITCHING_INFO: &str = "air.stitching_info";

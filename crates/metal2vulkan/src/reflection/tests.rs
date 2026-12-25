@@ -432,6 +432,50 @@ fn a_metallib_function_answers_with_its_reflection_tag_only() {
     assert_eq!(reflect(&untagged, "reflection_visible"), None);
 }
 
+/// A visible and an intersection function answer their user annotation and no bindings, from a
+/// module and from a tagged metallib alike (Metal's answers: the conformance case
+/// `reflection-linked-functions`).
+#[test]
+fn a_linked_function_answers_its_annotation_alone() {
+    let bc = fixture("linked_annotations");
+    let module = Library::from_air(&bc).expect("a module of linked functions");
+    let functions = [
+        (
+            "reflection_annotated_visible",
+            4,
+            Some("visible annotation"),
+        ),
+        ("reflection_unannotated_visible", 4, None),
+        (
+            "reflection_annotated_intersection",
+            6,
+            Some("intersection annotation"),
+        ),
+        ("reflection_unannotated_intersection", 6, None),
+    ];
+    let metallib = Library::parse(&metallib(&functions.map(|(name, type_code, _)| {
+        MtlbFunction {
+            name,
+            type_code,
+            bitcode: wrap(&bc),
+            constants: vec![],
+            public: vec![],
+            tags: vec![(*b"RFLT", 0u64.to_le_bytes().to_vec())],
+        }
+    })))
+    .expect("metallib");
+    for (library, what) in [(&module, "module"), (&metallib, "metallib")] {
+        for (name, _, annotation) in functions {
+            let r = (library.function(name).expect("function"))
+                .reflection(&Budget::standard())
+                .unwrap_or_else(|e| panic!("{what}: {name}: {e:?}"))
+                .expect("an answer");
+            assert_eq!(r.user_annotation(), annotation, "{what}: {name}");
+            assert!(r.bindings().is_empty(), "{what}: {name}");
+        }
+    }
+}
+
 /// An argument of a type the MSL type grammar does not cover is refused, naming the type, never
 /// guessed.
 #[test]

@@ -901,6 +901,7 @@ field	metal2vulkan-air::abi::IndirectArg.role	pub role: ParamRole
 field	metal2vulkan-air::abi::IndirectArg.ty	pub ty: ArgTypeInfo
 field	metal2vulkan-air::abi::IntersectionFunction.func	pub func: FuncId
 field	metal2vulkan-air::abi::IntersectionFunction.name	pub name: DiagName
+field	metal2vulkan-air::abi::IntersectionFunction.user_annotation	pub user_annotation: Option<DiagName>
 field	metal2vulkan-air::abi::LinkageSignature.kind	pub kind: LinkageSignatureKind
 field	metal2vulkan-air::abi::LinkageSignature.operands	pub operands: u32
 field	metal2vulkan-air::abi::Member.array_len	pub array_len: u32
@@ -984,6 +985,7 @@ field	metal2vulkan-air::abi::VisibleFunction.name	pub name: DiagName
 field	metal2vulkan-air::abi::VisibleFunction.outputs	pub outputs: Vec<VisibleOutput>
 field	metal2vulkan-air::abi::VisibleFunction.params	pub params: Vec<VisibleParam>
 field	metal2vulkan-air::abi::VisibleFunction.stitching	pub stitching: Option<Stitching>
+field	metal2vulkan-air::abi::VisibleFunction.user_annotation	pub user_annotation: Option<DiagName>
 field	metal2vulkan-air::abi::VisibleFunctionRef.symbol	pub symbol: VisibleSymbol
 field	metal2vulkan-air::abi::VisibleFunctionRef.target	pub target: VisibleTarget
 field	metal2vulkan-air::abi::VisibleOutput.type_name	pub type_name: Option<DiagName>

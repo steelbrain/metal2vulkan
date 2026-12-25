@@ -1254,6 +1254,8 @@ pub struct VisibleFunction {
     pub outputs: Vec<VisibleOutput>,
     /// `air.stitching_info`: present for a `[[stitchable]]` function.
     pub stitching: Option<Stitching>,
+    /// `air.user_annotation`: the string `[[user_annotation("...")]]` passes.
+    pub user_annotation: Option<DiagName>,
     /// The function's name, for diagnostics.
     pub name: DiagName,
 }
@@ -1324,6 +1326,8 @@ pub struct StitchingType {
 pub struct IntersectionFunction {
     /// The function.
     pub func: FuncId,
+    /// `air.user_annotation`: the string `[[user_annotation("...")]]` passes.
+    pub user_annotation: Option<DiagName>,
     /// The function's name, for diagnostics.
     pub name: DiagName,
 }

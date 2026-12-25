@@ -3998,6 +3998,37 @@ fn visible_functions_decode() {
     );
 }
 
+/// A visible function's user annotation stands alone or beside its stitching info, in either
+/// order, and once.
+#[test]
+fn a_visible_functions_annotation_is_kept() {
+    const NOTE: &[O<'static>] = &[S("air.user_annotation"), S("note")];
+    const INFO: &[O<'static>] = &[S("air.stitching_info"), Z];
+    let of = |nodes: &[&'static [O<'static>]]| {
+        let nodes = nodes.to_vec();
+        visible_module(move |b, f, _| {
+            let mut ops = vec![F(f), N(visible_output(b)), N(visible_inputs(b))];
+            ops.extend(nodes.iter().map(|ops| N(node(b, ops))));
+            vec![node(b, &ops)]
+        })
+    };
+    for (nodes, annotated, stitched) in [
+        ([NOTE].as_slice(), true, false),
+        (&[INFO, NOTE], true, true),
+        (&[NOTE, INFO], true, true),
+        (&[INFO], false, true),
+        (&[], false, false),
+    ] {
+        let abi = of(nodes).unwrap();
+        let v = &abi.visible_functions[0];
+        let want = annotated.then(|| DiagName::new("note"));
+        assert_eq!(v.user_annotation, want);
+        assert_eq!(v.stitching.is_some(), stitched);
+    }
+    expect_abi(of(&[NOTE, NOTE]), AbiError::BadValue);
+    expect_abi(of(&[INFO, NOTE, INFO]), AbiError::BadValue);
+}
+
 #[test]
 fn visible_function_grammar_is_strict() {
     // Replace one input node.
@@ -4103,7 +4134,7 @@ fn visible_function_grammar_is_strict() {
         }),
         AbiError::SignatureMismatch,
     );
-    // Not a function, and an extra operand after the stitching info.
+    // Not a function, and the stitching info twice.
     expect_abi(
         visible_module(|b, _, _| {
             let outputs = node(b, &[]);
@@ -4119,7 +4150,7 @@ fn visible_function_grammar_is_strict() {
             let info = node(b, &[S("air.stitching_info"), Z]);
             vec![node(b, &[F(f), N(outputs), N(inputs), N(info), N(info)])]
         }),
-        AbiError::UnknownKey,
+        AbiError::BadValue,
     );
 }
 

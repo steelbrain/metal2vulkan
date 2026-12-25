@@ -17,7 +17,7 @@
 //! Anything else is an [`AbiError`], except an input of a role Apple's compiler writes and nothing
 //! here reads yet ([`UNREAD`]: a resource, the ray's payload, an argument a function constant
 //! gates): `Unsupported`, as any use of an intersection function is. Nothing lowers one, so only
-//! the function and its name are kept.
+//! the function, its name and its annotation are kept.
 
 use super::core_image::{attrs, NAMES, RESULT_NAMES};
 use super::keys::Key;
@@ -104,7 +104,7 @@ pub(super) fn function(
     if !PRIMITIVES.contains(&primitive) {
         return Err(tags.site.unknown(key, saw_str(primitive)));
     }
-    let (mut stated, mut annotated) = ([false; TAGS.len()], false);
+    let (mut stated, mut user_annotation) = ([false; TAGS.len()], None);
     while !tags.is_done() {
         meter.tick(1)?;
         let seen = match tags.next(key)? {
@@ -117,14 +117,15 @@ pub(super) fn function(
                 stated.get_mut(at)
             }
             Tok::Node(id) => {
-                let mut n = Ops::node(m, id, tags.site.clone())?;
-                let tag = n.string(key)?;
-                if tag != b"air.user_annotation" {
+                let Some(text) = super::visible::annotation(m, id, &tags.site, meter)? else {
+                    let mut n = Ops::node(m, id, tags.site.clone())?;
+                    let tag = n.string(key)?;
                     return Err(n.site.unknown(key, saw_str(tag)));
+                };
+                if user_annotation.replace(text).is_some() {
+                    return Err(bad);
                 }
-                n.string(key)?;
-                n.finish()?;
-                Some(&mut annotated)
+                continue;
             }
             _ => None,
         };
@@ -164,6 +165,7 @@ pub(super) fn function(
     super::check::intersection_function(m, &head, &params, meter)?;
     Ok(IntersectionFunction {
         func: head.func,
+        user_annotation,
         name: head.name,
     })
 }

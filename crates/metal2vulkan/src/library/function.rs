@@ -875,6 +875,37 @@ impl Function {
         })
     }
 
+    /// The user annotation of a visible or an intersection function, which is no stage, from its
+    /// AIR; `None` for any other function. What a dynamic library exports and a Core Image kernel
+    /// library's extern function are answered as visible functions without one.
+    pub(crate) fn linked_annotation(&self, m: &mut Meter) -> Result<Option<Option<String>>, Error> {
+        let e = self.entry()?;
+        let visible = match (&e.source, e.stage) {
+            (EntrySource::Metallib(_), FunctionStage::Exported | FunctionStage::Extern) => {
+                return Ok(Some(None))
+            }
+            (EntrySource::Metallib(_) | EntrySource::Visible { .. }, FunctionStage::Visible) => {
+                true
+            }
+            (_, FunctionStage::Intersection) => false,
+            _ => return Ok(None),
+        };
+        let decoded = crate::air::decode(self.bitcode(), m)?;
+        let abi = &decoded.abi;
+        let named = |name: &DiagName| name.to_string() == e.name;
+        let annotation = match visible {
+            true => (abi.visible_functions.iter())
+                .find(|v| named(&v.name))
+                .map(|v| &v.user_annotation),
+            false => (abi.intersection_functions.iter())
+                .find(|f| named(&f.name))
+                .map(|f| &f.user_annotation),
+        };
+        let annotation =
+            annotation.ok_or_else(|| invariant("a library function outside its module"))?;
+        Ok(Some(annotation.as_ref().map(ToString::to_string)))
+    }
+
     /// Whether the function is a post-tessellation vertex function, from what the library says
     /// without decoding its bitcode (a metallib function's `TESS` tag, a module entry's
     /// `air.patch`).
