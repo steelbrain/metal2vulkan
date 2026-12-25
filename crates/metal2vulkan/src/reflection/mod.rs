@@ -80,6 +80,7 @@ mod linked;
 pub(crate) use linked::dropped_fragment_inputs;
 mod live;
 mod types;
+pub(crate) use types::data_type as msl_data_type;
 
 #[cfg(test)]
 mod linked_tests;

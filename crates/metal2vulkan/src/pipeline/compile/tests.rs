@@ -409,6 +409,34 @@ fn values_for_undeclared_constants_are_ignored() {
     );
 }
 
+/// A module with no container tag tells an `int` constant from a `uint` one, and a `bool` from a
+/// `uchar`, by the type its metadata spells, and a value of another type is refused, as Metal
+/// refuses it (the conformance case `function-constants-of-other-types`).
+#[test]
+fn a_value_of_another_type_of_the_same_bits_is_refused() {
+    let bc = engine_fixture("unspecialized_stage_functions");
+    let library = Library::from_air(&bc).expect("library");
+    let f = library.function("unspecialized_guarded").expect("function");
+    let dev = device("moltenvk-m3");
+    let compile = |index, ty, bytes: &[u8]| {
+        let mut fd = FunctionDescriptor::new(f.clone());
+        let value = FunctionConstantValue::new(ty, bytes.to_vec());
+        fd.constants = FunctionConstantValues::defaults().with_index(index, value);
+        let compiled = dev.compile_function(&fd, &LoweringInputs::new(), &Budget::standard());
+        compiled.map(|_| ())
+    };
+    let seven = 7u32.to_le_bytes();
+    assert_eq!(compile(0, metal::DataType::UInt, &seven), Ok(()));
+    assert_eq!(compile(1, metal::DataType::Bool, &[1]), Ok(()));
+    let refused = |index| {
+        Err(Error::InvalidDescriptor(
+            DescriptorError::FunctionConstantType { index },
+        ))
+    };
+    assert_eq!(compile(0, metal::DataType::Int, &seven), refused(0));
+    assert_eq!(compile(1, metal::DataType::UChar, &[1]), refused(1));
+}
+
 /// A constant given both by index and by name takes the value given by index, as Metal answers in
 /// the conformance cases `function-constant-setters-index-then-name` and `-name-then-index`.
 #[test]

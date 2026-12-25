@@ -26,7 +26,7 @@ const SCALARS: [(&str, &str); 13] = [
 /// The `MTLDataType` of an MSL scalar, vector or matrix type (`float`, `uint4`, `half3x3`,
 /// `packed_float3`), or of an OpenCL C `double` or vector of 8 or 16, or `None` for any other
 /// spelling.
-pub(super) fn data_type(name: &str) -> Option<DataType> {
+pub(crate) fn data_type(name: &str) -> Option<DataType> {
     let name = name.strip_prefix("packed_").unwrap_or(name);
     let (base, family) = SCALARS
         .iter()

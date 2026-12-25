@@ -926,7 +926,8 @@ mod tests {
 
     /// The planner reads the declarations of a module with several constants: each optional
     /// one is named by an `air.is_function_constant_defined` call, and an entry without the fifth
-    /// operand counts as absent.
+    /// operand counts as absent. Each is of the type its metadata spells, `bool`, which the module
+    /// stores as a byte.
     #[test]
     fn the_planner_reads_optional_constants_from_the_defined_queries() {
         let bitcode = bitcode(engine_dir().join("function_constant_interface.ll"));
@@ -938,7 +939,7 @@ mod tests {
         assert!(constants.iter().all(|c| c.flag.is_none()));
         assert!(constants
             .iter()
-            .all(|c| c.data_type == metal2vulkan::metal::DataType::UChar));
+            .all(|c| c.data_type == metal2vulkan::metal::DataType::Bool));
         let sets = plan(&constants, &[]);
         assert!(!sets.is_empty() && sets.len() <= crate::specialization::MAX_SPECIALIZATIONS);
     }

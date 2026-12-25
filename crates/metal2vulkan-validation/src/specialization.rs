@@ -48,7 +48,7 @@ use crate::check::interface::{constant_int, AirInterface, Output, Param};
 use crate::hash::sha256_bytes;
 use metal2vulkan::library::{FunctionConstantValue, FunctionConstantValues};
 use metal2vulkan::metal::DataType;
-use metal2vulkan_air::abi::{FunctionConstantDecl, OutputRole, ParamRole};
+use metal2vulkan_air::abi::{data_type_is, FunctionConstantDecl, OutputRole, ParamRole};
 use metal2vulkan_air::canon::ConstValue;
 use metal2vulkan_air::intrinsics::{AirIntrinsic, FunctionConstant as FcIntrinsic};
 use metal2vulkan_air::ir::{Callee, Const, GlobalId, InstKind, Module, Type, Value};
@@ -148,8 +148,8 @@ impl Elem {
 pub struct DeclaredConstant {
     pub index: u32,
     /// The `MTLDataType` its values are given as: the container's when a metallib states it,
-    /// else the unsigned (or floating) type of its stored form, which the product's check
-    /// accepts for every MSL type of that form (`air::abi::data_type_is`).
+    /// else the one its metadata's MSL name spells, else the unsigned (or floating) type of its
+    /// stored form.
     pub data_type: DataType,
     elem: Elem,
     lanes: usize,
@@ -248,7 +248,9 @@ fn declared(
     };
     let data_type = match decl.data_type {
         Some(data_type) => data_type,
-        None => stored_data_type(elem, lanes).ok_or_else(unsupported)?,
+        None => named_data_type(module, decl)
+            .or_else(|| stored_data_type(elem, lanes))
+            .ok_or_else(unsupported)?,
     };
     Ok(DeclaredConstant {
         index: decl.index,
@@ -260,7 +262,16 @@ fn declared(
     })
 }
 
-/// The `MTLDataType` this planner gives a stored form when the container states none.
+/// The `MTLDataType` the metadata's MSL name of a constant spells, where the module stores the
+/// constant so: the type a value needs when the container states none.
+fn named_data_type(module: &Module, decl: &FunctionConstantDecl) -> Option<DataType> {
+    let name = format!("MTLDataType{}", decl.type_name);
+    let named = |t: &DataType| t.name().eq_ignore_ascii_case(&name);
+    (DataType::ALL.iter().copied()).find(|t| named(t) && data_type_is(module, *t, decl.ty))
+}
+
+/// The `MTLDataType` this planner gives a stored form when neither the container nor the metadata
+/// states one.
 fn stored_data_type(elem: Elem, lanes: usize) -> Option<DataType> {
     use DataType as D;
     let row: [D; 4] = match elem {
