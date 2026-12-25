@@ -12347,10 +12347,45 @@ impl MetalSide {
                 MTLRenderStages(after.as_raw() as usize),
                 MTLRenderStages(before.as_raw() as usize),
             ),
-            // Deprecated, so sent by name.
+            // Deprecated, so sent by name, as the calls below.
             RenderStep::TextureBarrier => {
                 // SAFETY: the selector takes nothing and answers nothing.
                 let () = unsafe { objc2::msg_send![encoder, textureBarrier] };
+            }
+            RenderStep::FragmentTextureSampled {
+                texture,
+                texture_index,
+                sampler,
+                sampler_index,
+            } => {
+                let texture = self.held_texture(*texture)?;
+                let sampler = self.held_sampler(*sampler)?;
+                require_selector(
+                    encoder,
+                    objc2::sel!(setFragmentTexture:atTextureIndex:samplerState:atSamplerIndex:),
+                    "setFragmentTexture:atTextureIndex:samplerState:atSamplerIndex:",
+                )?;
+                // SAFETY: private: a texture, a sampler and the index of each, which the fragment
+                // function declares, and the encoder outlives the call.
+                let () = unsafe {
+                    objc2::msg_send![
+                        encoder,
+                        setFragmentTexture: texture,
+                        atTextureIndex: *texture_index as usize,
+                        samplerState: sampler,
+                        atSamplerIndex: *sampler_index as usize,
+                    ]
+                };
+            }
+            RenderStep::DepthClipPrivately(mode) => {
+                require_selector(
+                    encoder,
+                    objc2::sel!(setDepthClipModeSPI:),
+                    "setDepthClipModeSPI:",
+                )?;
+                let mode = MTLDepthClipMode(mode.as_raw() as usize);
+                // SAFETY: private: it takes what `setDepthClipMode:` does.
+                let () = unsafe { objc2::msg_send![encoder, setDepthClipModeSPI: mode] };
             }
             RenderStep::BarrierResources {
                 resources,

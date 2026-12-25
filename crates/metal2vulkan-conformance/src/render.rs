@@ -2345,6 +2345,16 @@ pub enum RenderStep {
     /// `textureBarrier`, deprecated: what the draws before it wrote to the pass's own textures is
     /// there for the fragment functions of the draws after it.
     TextureBarrier => "textureBarrier",
+    /// `setFragmentTexture:atTextureIndex:samplerState:atSamplerIndex:`, private: a texture and a
+    /// sampler bound by one call.
+    FragmentTextureSampled {
+        texture: Handle,
+        texture_index: u32,
+        sampler: Handle,
+        sampler_index: u32,
+    } => "setFragmentTexture:atTextureIndex:samplerState:atSamplerIndex:",
+    /// `setDepthClipModeSPI:`, private.
+    DepthClipPrivately(value: DepthClipMode) => "setDepthClipModeSPI",
     /// `setTileBuffer:offset:atIndex:`.
     TileBuffer {
         buffer: Handle,

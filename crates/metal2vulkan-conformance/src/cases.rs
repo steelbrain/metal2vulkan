@@ -235,6 +235,7 @@ pub mod nil_layers;
 pub mod nil_texture_slots;
 pub mod norm_storage_writes;
 pub mod objects_let_go;
+pub mod once_set_bindings;
 pub mod one_level_filters;
 pub mod one_pass_limits;
 pub mod open_gl_passes;
@@ -864,6 +865,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(extended_range_offsets::all()),
         boxed(own_color_types::all()),
         boxed(refused_constants::all()),
+        boxed(once_set_bindings::all()),
         viewport_cuts::all(),
         viewport_maps::all(),
     ];

@@ -1091,7 +1091,9 @@ impl RtSide<'_> {
                 };
                 (encoder.set_visibility_result_mode(mode, *offset)).map_err(of_rt)
             }
-            RenderStep::DepthClip(mode) => encoder.set_depth_clip_mode(*mode).map_err(of_rt),
+            RenderStep::DepthClip(mode) | RenderStep::DepthClipPrivately(mode) => {
+                encoder.set_depth_clip_mode(*mode).map_err(of_rt)
+            }
             RenderStep::StencilReferences { front, back } => {
                 encoder.set_stencil_front_back_reference_value(*front, *back);
                 Ok(())
@@ -1172,6 +1174,17 @@ impl RtSide<'_> {
                 texture: held,
                 index,
             } => (encoder.set_fragment_texture(Some(texture(*held)?), *index)).map_err(of_rt),
+            RenderStep::FragmentTextureSampled {
+                texture: held,
+                texture_index,
+                sampler: with,
+                sampler_index,
+            } => {
+                let (held, with) = (texture(*held)?, sampler(*with)?);
+                (encoder.set_fragment_texture(Some(held), *texture_index))
+                    .and_then(|()| encoder.set_fragment_sampler_state(Some(with), *sampler_index))
+                    .map_err(of_rt)
+            }
             RenderStep::VertexTextures { textures, first } => (textures.iter().zip(*first..))
                 .try_for_each(|(held, index)| {
                     (encoder.set_vertex_texture(Some(texture(*held)?), index)).map_err(of_rt)
