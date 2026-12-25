@@ -12,14 +12,17 @@ drawn-stage-io-tail	case/a point's weights by two interpolations	Barycentrics ne
 drawn-stage-io-tail	case/the first weight alone	Barycentrics needs any of [[Feature(FragmentShaderBarycentric)]]
 drawn-textures-integer-samples	case/R16Uint-by-2	RasterSampleCount needs any of [[Property(FramebufferIntegerColorSampleCount(2))], [Property(ColorAttachmentSampleCount(VK_FORMAT_R16_UINT, 2))]]
 drawn-textures-integer-samples	case/R32Uint-by-2	RasterSampleCount needs any of [[Property(FramebufferIntegerColorSampleCount(2))], [Property(ColorAttachmentSampleCount(VK_FORMAT_R32_UINT, 2))]]
+line-coverage-two-samples	case/render-pipeline	RasterSampleCount needs any of [[Property(FramebufferColorSampleCount(2))], [Property(ColorAttachmentSampleCount(VK_FORMAT_R8G8B8A8_UNORM, 2))]]
 managed-named-address-only	case/sequence	a device copy of each Managed buffer (Device::has_unified_memory false): with one copy a reader through the address reads the buffer's own bytes
 mesh-simd-groups	case/pipeline	SimdWidth needs any of [[Feature(SubgroupSizeControl), Property(RequiredSubgroupSizeStage(Object)), Limit { limit: MaxSubgroupSize, required: 32, available: 8 }]]
+private-memory-of-object-and-mesh-functions	case/threadgroup-memory-of-a-mesh-function	ThreadgroupMemorySize needs any of [[Limit { limit: MaxMeshSharedMemorySize, required: 30736, available: 28672 }]]
 private-render-state-provoking-vertex	case/weights	Barycentrics needs any of [[Feature(FragmentShaderBarycentric)]]
 private-render-state-provoking-vertex	case/weights-beside-a-flat-input	Barycentrics needs any of [[Feature(FragmentShaderBarycentric)]]
 private-render-state-sample-coverage	case/two-a-half	RasterSampleCount needs any of [[Property(FramebufferColorSampleCount(2))], [Property(ColorAttachmentSampleCount(VK_FORMAT_R8G8B8A8_UNORM, 2))]]
 private-render-state-sample-coverage	case/two-a-quarter	RasterSampleCount needs any of [[Property(FramebufferColorSampleCount(2))], [Property(ColorAttachmentSampleCount(VK_FORMAT_R8G8B8A8_UNORM, 2))]]
 private-render-state-sample-coverage	case/two-five-eighths	RasterSampleCount needs any of [[Property(FramebufferColorSampleCount(2))], [Property(ColorAttachmentSampleCount(VK_FORMAT_R8G8B8A8_UNORM, 2))]]
 render-pass-target-words	case/r8-srgb	Format needs any of [[Format { format: VK_FORMAT_R8_SRGB, usage: ColorAttachment }]]
+render-pipelines-made-or-not	case/sixty-four-samples	RasterSampleCount needs any of [[Property(FramebufferColorSampleCount(64))], [Property(ColorAttachmentSampleCount(VK_FORMAT_R8G8B8A8_UNORM, 64))]]
 resolve-depth-filters-2	case/render-pipeline	RasterSampleCount needs any of [[Property(FramebufferColorSampleCount(2))], [Property(ColorAttachmentSampleCount(VK_FORMAT_R8G8B8A8_UNORM, 2))]]
 sample-position-reads-2x	case/render-pipeline	RasterSampleCount needs any of [[Property(FramebufferColorSampleCount(2))], [Property(ColorAttachmentSampleCount(VK_FORMAT_R8G8B8A8_UNORM, 2))]]
 sample-positions-custom-2x	case/render-pipeline	RasterSampleCount needs any of [[Property(FramebufferColorSampleCount(2))], [Property(ColorAttachmentSampleCount(VK_FORMAT_R8G8B8A8_UNORM, 2))]]
@@ -30,3 +33,5 @@ shader-mesh-simd-groups	case/meshes	SimdWidth needs any of [[Feature(SubgroupSiz
 shader-mesh-simd-groups	case/objects	SimdWidth needs any of [[Feature(SubgroupSizeControl), Property(RequiredSubgroupSizeStage(Object)), Limit { limit: MaxSubgroupSize, required: 32, available: 8 }]]
 shader-mesh-simd-groups	case/quads-of-objects	SimdWidth needs any of [[Feature(SubgroupSizeControl), Property(RequiredSubgroupSizeStage(Mesh)), Limit { limit: MaxSubgroupSize, required: 32, available: 8 }]]
 tiled-texture-over-managed-two-copies	case/sequence	a device copy of each Managed buffer (Device::has_unified_memory false): the row asks what a device that keeps two copies answers
+words-of-16-bits-filled-read-and-blended	case/rgb9e5float/blended	Format needs any of [[Format { format: VK_FORMAT_E5B9G9R9_UFLOAT_PACK32, usage: ColorAttachment }, Format { format: VK_FORMAT_E5B9G9R9_UFLOAT_PACK32, usage: ColorAttachmentBlend }]]
+words-of-16-bits-filled-read-and-blended	case/rgb9e5float/blended-and-resolved	Format needs any of [[Format { format: VK_FORMAT_E5B9G9R9_UFLOAT_PACK32, usage: ColorAttachment }, Format { format: VK_FORMAT_E5B9G9R9_UFLOAT_PACK32, usage: ColorAttachmentBlend }]]
