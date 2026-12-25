@@ -4032,6 +4032,38 @@ fn the_known_gaps_ledger_parses_and_names_real_cases() {
     }
 }
 
+/// The ledger holds a gap in one row, and the suite holds a case once. A landing that merges its
+/// lines with another's can leave a row or a case in twice, and a replay says nothing of it: a
+/// row's twin covers what the row covers, and a case's twin answers what the case answers.
+#[test]
+fn the_ledger_holds_a_gap_once_and_the_suite_a_case_once() {
+    let twice = |keys: Vec<String>| {
+        let mut seen = std::collections::BTreeSet::new();
+        keys.into_iter()
+            .filter(|key| !seen.insert(key.clone()))
+            .collect::<Vec<_>>()
+    };
+    let rows = crate::known_gaps::ledger().unwrap().into_iter().map(|row| {
+        format!(
+            "{} on {}, {} at {}",
+            row.case, row.venue, row.expects, row.site
+        )
+    });
+    let rows = twice(rows.collect());
+    assert!(
+        rows.is_empty(),
+        "known-gaps-rt.tsv has two rows for one gap:\n{}",
+        rows.join("\n")
+    );
+    let cases = crate::cases::all().into_iter();
+    let cases = twice(cases.map(|case| case.name().to_owned()).collect());
+    assert!(
+        cases.is_empty(),
+        "the suite holds a case twice:\n{}",
+        cases.join("\n")
+    );
+}
+
 /// A malformed ledger is refused rather than read loosely: a row must carry all six fields, must
 /// name a verdict the ledger can carry, must say which venue it holds on, and must name the gap it
 /// waits on.
