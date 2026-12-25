@@ -1766,14 +1766,11 @@ pub enum Gap {
     /// a kernel that observes its threadgroup partition and whose partial-threadgroups variant the
     /// translator refused, or at a threadgroup that is not whole subgroups of a kernel whose tier
     /// runs only whole ones: Metal runs the last threadgroup of such an axis with the threads
-    /// left. `site` names why: a vote word, which a kernel's barriers in a loop need, that its
-    /// workgroup memory cannot hold; a structure the variant does not take; or a threadgroup that
-    /// is not whole SIMD groups where the variant on emulated SIMD groups, which runs one, was
+    /// left. `site` names why: a structure the variant does not take, or a threadgroup that is not whole SIMD groups where the variant on emulated SIMD groups, which runs one, was
     /// refused too. Refused at the dispatch; the state's whole grids run. Any other failure of the variant's lowering is reported as itself
     /// ([`Error::Translation`], or [`Gap::KernelInput`] for an input the encoder does not supply).
     ///
-    /// Basis: ours (the translator's partial-threadgroups variant does not take those kernels, nor
-    /// a vote word past the workgroup memory).
+    /// Basis: ours (the translator's partial-threadgroups variant does not take those kernels).
     PartialThreadgroups {
         /// The grid asked for.
         threads_per_grid: [u32; 3],
@@ -3085,17 +3082,6 @@ pub enum YCbCrPlanesGap {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PartialThreadgroupsSite {
-    /// The translator refused the variant: its predicated walk, which barriers in a loop make
-    /// vote, takes a 4-byte vote word of threadgroup memory beside the kernel's own, and the two
-    /// pass the device's `maxComputeSharedMemorySize`.
-    VoteWord {
-        /// The kernel's own threadgroup memory, in bytes: the state's
-        /// `staticThreadgroupMemoryLength`.
-        static_length: u32,
-        /// The device's `maxComputeSharedMemorySize`, which the kernel's memory and the word were
-        /// held against.
-        max: u32,
-    },
     /// The translator refused the variant for a structure of the kernel's that it names: compute
     /// derivatives or a tile function.
     Structure {

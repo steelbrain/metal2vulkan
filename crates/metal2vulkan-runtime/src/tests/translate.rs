@@ -40,8 +40,7 @@ mod on_device {
     use crate::{
         host_time, Block, Buffer, ComputePipelineDescriptor, ComputePipelineState, Device,
         DeviceOptions, DispatchType, Error, FunctionDescriptor, Gap, Gauges, Instance, Library,
-        Limit, MemoryClass, PartialThreadgroupsSite, PrecisionNote, Refusal, Region, StageSource,
-        MAX_BUFFER_LENGTH,
+        Limit, MemoryClass, PrecisionNote, Refusal, Region, StageSource, MAX_BUFFER_LENGTH,
     };
     use crate::{ComputeCommandEncoder, StageInKind};
     use metal2vulkan::device::{DeviceDescription, VkFeature};
@@ -3041,85 +3040,6 @@ attributes #1 = { convergent nounwind willreturn }
             drop(device);
             within("the teardown", || counters.gauges() == Gauges::default());
             let _ = std::fs::remove_dir_all(&dir);
-        }
-    }
-
-    /// `scan_static` ([`scan_kernel`]) over declared threadgroup memory of the device's
-    /// `maxComputeSharedMemorySize`, whose partial-threadgroups variant the translator refuses for
-    /// its vote word: a device on a cache directory keeps the refusal with its reason (the
-    /// directory holds the vote word's marker), and a device on the directory after it lowers
-    /// nothing, reads the refusal from the directory, and still names the vote word as the site
-    /// of its ragged grid's refusal, with the kernel's static bytes and the limit.
-    #[test]
-    fn every_device_names_the_vote_word_site_from_the_cache_directory() {
-        let instance = crate::tests::validation::instance(&[]);
-        let devices = devices_of_the_cfgs_kind(&instance);
-        assert!(!devices.is_empty(), "no device of this cfg's kind");
-        for (name, physical) in &devices {
-            let dir = std::env::temp_dir().join(format!("m2v-rt-vote-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&dir);
-            for round in 0..2 {
-                let device = on_directory(name, physical, &dir);
-                let limit = device.core().limits.max_shared_memory;
-                let bitcode =
-                    metal2vulkan_devtools::llvm_assemble_text(&scan_kernel(Some(limit / 4)));
-                let library = Library::from_air(&bitcode).expect("the library");
-                let function = library.function("scan_static").expect("the kernel");
-                let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
-                    FunctionDescriptor::new(function),
-                ));
-                let counters = device.counters();
-                let state = state(name, &device, &descriptor);
-                let metrics = counters.metrics();
-                if round == 1 {
-                    assert_eq!(
-                        metrics.translations, 0,
-                        "{name}: the second device lowers nothing"
-                    );
-                    assert!(
-                        metrics.translations_loaded > 0,
-                        "{name}: the second device reads the directory"
-                    );
-                }
-                {
-                    let queue = device.new_command_queue(1).expect("a queue");
-                    let mut buffers = Buffers::new(&device, 1 << 16);
-                    let out = buffers.buffer(4 * 1024);
-                    let command_buffer = queue.command_buffer().expect("a command buffer");
-                    let mut encoder = command_buffer
-                        .compute_command_encoder(DispatchType::Serial)
-                        .expect("an encoder");
-                    encoder.set_compute_pipeline_state(&state).expect("a state");
-                    encoder.set_buffer(Some(&out), 0, 0).expect("a buffer");
-                    match encoder.dispatch_threads([25, 1, 1], [1024, 1, 1]) {
-                        Err(Error::Unsupported(Gap::PartialThreadgroups {
-                            site: PartialThreadgroupsSite::VoteWord { static_length, max },
-                            ..
-                        })) if static_length == limit && max == limit => {}
-                        other => panic!("{name}: device {round} on the directory: {other:?}"),
-                    }
-                    encoder.end_encoding();
-                    command_buffer.commit().expect("a commit");
-                    finished(name, &command_buffer);
-                }
-                drop(state);
-                drop(device);
-                // The teardown ends once the reaper wrote what it was given.
-                within("the teardown", || counters.gauges() == Gauges::default());
-                if round == 0 {
-                    let marker = crate::cache::REFUSED_VOTE;
-                    let kept = (files(&dir).iter()).any(|(file, len, _)| {
-                        *len == marker.len() as u64
-                            && std::fs::read(dir.join(file)).is_ok_and(|bytes| bytes == marker)
-                    });
-                    assert!(kept, "{name}: the directory keeps the vote word's refusal");
-                }
-            }
-            let _ = std::fs::remove_dir_all(&dir);
-            println!(
-                "{name}: the vote word named as the site by a first and a second device on the \
-                 directory, the second lowering nothing"
-            );
         }
     }
 
@@ -7051,14 +6971,15 @@ $REGION_META!4 = !{i32 $OUT, !"air.buffer", !"air.location_index", i32 0, i32 1,
     }
 
     /// Two observers whose threadgroup memory is within the device's `maxComputeSharedMemorySize`
-    /// on their plain module and past it by the 4-byte vote word on their partial-threadgroups
-    /// variant ([`VOTE_WORD`]): `vote_static`, whose declared array of the limit's bytes less 12
+    /// on their plain module, with no room for a 4-byte vote word beside it on their
+    /// partial-threadgroups variant ([`VOTE_WORD`]): `vote_static`, whose declared array of the limit's bytes less 12
     /// Metal reports as the limit to the byte (`staticThreadgroupMemoryLength` rounds up to 16), and
     /// `vote_length`, whose region the encoder sets at the limit. Each one's whole grid,
     /// threadgroup dispatch and indirect dispatch run on its plain module, as no dispatch of the
     /// variant can, uncounted in `Metrics::partial_variant_whole_grids`, and answer the program's
-    /// words; its ragged grid, which only the variant runs, is refused
-    /// (`Limit::ThreadgroupMemory`). `vote_static`'s state at `requiredThreadsPerThreadgroup` 64
+    /// words. Of its ragged grid, which only the variant runs, `vote_static`'s answers the words
+    /// too, its walk voting in a word of the kernel's own memory, which the variant counts none
+    /// for, and `vote_length`'s is refused (`Limit::ThreadgroupMemory`). `vote_static`'s state at `requiredThreadsPerThreadgroup` 64
     /// makes the plain module's pipeline with the state, which its three dispatches run, making
     /// nothing and waiting for nothing.
     #[test]
@@ -7096,8 +7017,9 @@ $REGION_META!4 = !{i32 $OUT, !"air.buffer", !"air.location_index", i32 0, i32 1,
                         compiled.whole.interface.memory.vote,
                         partial.interface.memory.vote,
                     ),
-                    (0, 4),
-                    "{name}: {kernel}: the vote word, the variant's alone"
+                    (0, if declared.is_some() { 0 } else { 4 }),
+                    "{name}: {kernel}: the vote word, the variant's alone, and none where it has \
+                     no room"
                 );
                 assert_eq!(
                     state.static_threadgroup_memory_length(),
@@ -7107,8 +7029,8 @@ $REGION_META!4 = !{i32 $OUT, !"air.buffer", !"air.location_index", i32 0, i32 1,
                 if declared.is_some() {
                     assert_eq!(
                         made.pipelines_created - before.pipelines_created,
-                        1,
-                        "{name}: {kernel}: the plain module's pipeline, made by finish_pipeline"
+                        2,
+                        "{name}: {kernel}: the plain module's pipeline and the ragged grids',                          made by finish_pipeline"
                     );
                 }
                 let queue = device.new_command_queue(4).expect("a queue");
@@ -7166,8 +7088,10 @@ $REGION_META!4 = !{i32 $OUT, !"air.buffer", !"air.location_index", i32 0, i32 1,
                     (encoder.set_threadgroup_memory_length(length, 0)).expect("a length");
                 }
                 let out = buffers.buffer(4 * 256);
+                write(&out, 0, &le_bytes(&[0xEEEE_EEEE; 256]));
                 encoder.set_buffer(Some(&out), 0, 0).expect("a buffer");
                 match encoder.dispatch_threads([200, 1, 1], [64, 1, 1]) {
+                    Ok(()) if declared.is_some() => {}
                     Err(Error::Limit(Limit::ThreadgroupMemory {
                         length,
                         max,
@@ -7186,11 +7110,24 @@ $REGION_META!4 = !{i32 $OUT, !"air.buffer", !"air.location_index", i32 0, i32 1,
                     answer => panic!("{name}: {kernel}: a ragged grid: {answer:?}"),
                 }
                 encoder.end_encoding();
-                command_buffer.commit().expect("a commit");
-                finished(name, &command_buffer);
+                ran(&format!("{name}: {kernel}: a ragged grid"), &command_buffer);
+                let ragged = device.counters().metrics().partial_variant_ragged_grids
+                    - after.partial_variant_ragged_grids;
+                assert_eq!(ragged, u64::from(declared.is_some()), "{name}: {kernel}");
+                if declared.is_some() {
+                    // The last threadgroup's 8 threads read words of threads it does not have, so
+                    // the three whole ones are compared, and what no thread writes.
+                    let out = words(&out, 0, 256);
+                    assert_eq!(out[..192], want[..192], "{name}: {kernel}: a ragged grid");
+                    assert_eq!(
+                        out[200..],
+                        [0xEEEE_EEEE; 56],
+                        "{name}: {kernel}: past the grid"
+                    );
+                }
                 println!(
                     "{name}: {kernel}: at the limit of {limit} bytes, a whole grid, threadgroups \
-                     and an indirect dispatch ran on the plain module; a ragged grid refused"
+                     and an indirect dispatch ran on the plain module; ragged grids run: {ragged}"
                 );
             }
         });
@@ -7302,9 +7239,8 @@ $REGION_META!3 = !{i32 $OUT, !"air.buffer", !"air.location_index", i32 0, i32 1,
     /// `(t + 1)(t + 2) / 2` for thread `t` of its threadgroup, and each ragged grid that runs adds
     /// one to `Metrics::partial_variant_ragged_grids`, which a whole grid or a refused one leaves
     /// alone, so the count is above zero at the end. At 32 KiB, where the bytes and the
-    /// word pass the device's limit, the ragged grids are refused, `scan_static`'s as
-    /// `Gap::PartialThreadgroups` at the vote word (the translator refuses the variant), naming
-    /// its static bytes and the limit, and `scan_length`'s as `Limit::ThreadgroupMemory` of the
+    /// word pass the device's limit, `scan_static`'s runs too, its walk voting in a word of the
+    /// kernel's own memory, and `scan_length`'s is refused as `Limit::ThreadgroupMemory` of the
     /// bytes and the word, naming no static bytes; the whole grids run on the plain module and
     /// answer the sums. Each outcome is printed; the test fails on any other.
     #[test]
@@ -7378,15 +7314,7 @@ $REGION_META!3 = !{i32 $OUT, !"air.buffer", !"air.location_index", i32 0, i32 1,
                             && command_buffer.error().is_none()
                             && words(&out, 0, grid as usize) == want;
                         let expected = match (past && grid == 25, declared) {
-                            (false, _) => sums,
-                            (true, Some(_)) => matches!(
-                                dispatched,
-                                Err(Error::Unsupported(Gap::PartialThreadgroups {
-                                    threads_per_grid: [25, 1, 1],
-                                    threads_per_threadgroup: [1024, 1, 1],
-                                    site: PartialThreadgroupsSite::VoteWord { static_length, max },
-                                })) if static_length == bytes && max == limit
-                            ),
+                            (false, _) | (true, Some(_)) => sums,
                             (true, None) => matches!(
                                 dispatched,
                                 Err(Error::Limit(Limit::ThreadgroupMemory {

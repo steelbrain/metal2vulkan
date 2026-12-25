@@ -54,7 +54,8 @@ pub enum RuntimeFact {
     /// word with the arena's static part and `[[threadgroup(n)]]` lengths against
     /// `maxComputeSharedMemorySize`, and the reflected static threadgroup length includes it. A
     /// kernel in the emulated tier votes in its scratch instead
-    /// (`RuntimeFact::SimdgroupEmulation`).
+    /// (`RuntimeFact::SimdgroupEmulation`), and one whose static arena leaves no room for the word
+    /// in the arena's first, which it saves and restores: neither states this fact.
     PredicationVote,
     /// The stage recurses through visible functions on a call stack sized for its pipeline's
     /// `maxCallStackDepth` for it, `depth` (`LoweringInputs::max_call_stack_depth`, at least 1):

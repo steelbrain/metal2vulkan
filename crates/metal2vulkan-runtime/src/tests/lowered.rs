@@ -62,7 +62,7 @@ fn a_lowering_error_is_not_reported_as_the_variant_s_gap() {
 }
 
 /// The translator's refusal of the partial-threadgroups variant keeps its cause
-/// (`VariantRefusal::of`): the vote word, each structure of the kernel's the translator names
+/// (`VariantRefusal::of`): each structure of the kernel's the translator names
 /// (`PartialThreadgroupsCause`), and any other refusal, which names none. The cache directory
 /// keeps each under a marker of its own (`cache::REFUSALS`), no two alike and none the observer's
 /// answer, so a refusal read back from it names the same cause. The causes are read from the
@@ -78,18 +78,14 @@ fn a_variant_refusal_keeps_the_translator_s_cause() {
         refused.cause = cause;
         VariantRefusal::of(&refused)
     };
-    let vote = Cause::PartialThreadgroups(PartialThreadgroupsCause::VoteWord);
-    assert_eq!(of(Some(vote)), VariantRefusal::VoteWord);
     assert_eq!(of(None), VariantRefusal::Translator);
-    // Each cause the translator declares is kept under exactly one marker: the vote word's, or
-    // its structure's.
+    // Each cause the translator declares is kept under exactly one marker.
     let causes = partial_threadgroups_causes();
-    assert!(causes.iter().any(|name| name == "VoteWord"), "{causes:?}");
+    assert!(!causes.is_empty());
     for name in &causes {
         let kept: Vec<VariantRefusal> = (REFUSALS.iter())
             .map(|&(why, _)| why)
             .filter(|why| match why {
-                VariantRefusal::VoteWord => name == "VoteWord",
                 VariantRefusal::Structure(cause) => format!("{cause:?}") == *name,
                 VariantRefusal::Translator => false,
             })
@@ -99,11 +95,11 @@ fn a_variant_refusal_keeps_the_translator_s_cause() {
     let structures: Vec<PartialThreadgroupsCause> = (REFUSALS.iter())
         .filter_map(|&(why, _)| match why {
             VariantRefusal::Structure(cause) => Some(cause),
-            VariantRefusal::VoteWord | VariantRefusal::Translator => None,
+            VariantRefusal::Translator => None,
         })
         .collect();
-    assert_eq!(structures.len() + 1, causes.len(), "{causes:?}");
-    let mut kept = vec![VariantRefusal::VoteWord, VariantRefusal::Translator];
+    assert_eq!(structures.len(), causes.len(), "{causes:?}");
+    let mut kept = vec![VariantRefusal::Translator];
     for cause in structures {
         let why = of(Some(Cause::PartialThreadgroups(cause)));
         assert_eq!(why, VariantRefusal::Structure(cause));

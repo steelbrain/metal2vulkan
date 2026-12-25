@@ -308,11 +308,9 @@ define void @cells_fragment(<4 x float> %pos, ptr addrspace(1) %b0, ptr addrspac
                 encoder.end_encoding();
                 // What the dispatch ran, decided as it decided it: a variant it lowered is made.
                 let size3 = [size, 1, 1];
-                let max = device.core().limits.max_shared_memory;
                 let direct = Dispatch::Threads([grid, 1, 1]).direct(size3);
-                let (_, module, kernel) =
-                    (decide(&state.inner.compiled, direct, size3, max, Need::Key))
-                        .unwrap_or_else(|error| panic!("{what}: {error}"));
+                let (_, module, kernel) = (decide(&state.inner.compiled, direct, size3, Need::Key))
+                    .unwrap_or_else(|error| panic!("{what}: {error}"));
                 let data = (kernel.interface.constant_data.as_ref())
                     .unwrap_or_else(|| panic!("{what}: the module {module:?} holds the tables"));
                 // Before the commit: no device runs a module whose tables are nowhere.

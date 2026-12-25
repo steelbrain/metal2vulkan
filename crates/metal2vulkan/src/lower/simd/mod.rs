@@ -881,10 +881,10 @@ pub fn declare(
             vote: None,
         });
     }
-    // Outside the emulated tier a predicated kernel votes in a word of its own, and only a
-    // simdgroup or quad operation reads the lane.
+    // Outside the emulated tier a predicated kernel votes in a word of its own or of its arena,
+    // and only a simdgroup or quad operation reads the lane.
     let vote = match &simd.predication {
-        Some(p) if p.vote_word => Some(workgroup::declare_vote(mb)?),
+        Some(p) if p.vote == divergent::Vote::Own => Some(workgroup::declare_vote(mb)?),
         _ => None,
     };
     if !simd.groups {

@@ -914,13 +914,15 @@ pub(super) fn composed(cx: &mut SelectCx<'_>, arena: Arena) {
 }
 
 /// The form of the threadgroup arena, once every instruction is selected under `tier`: of `float`
-/// words where every access was a whole, aligned `float` word and the simdgroups are not emulated
-/// (the module docs); else composed. And the room its array may take (`TgShape::room`): the
+/// words where every access was a whole, aligned `float` word, the simdgroups are not emulated and
+/// a predicated walk does not vote in the arena, whose word takes atomics (the module docs); else
+/// composed. And the room its array may take (`TgShape::room`): the
 /// entry's workgroup limit less its wrapper's words and the payload sharing that limit, the typed
 /// threadgroup objects and a predicated walk's vote word, and less the emulated tier's scratch,
 /// whose size the threadgroup's specialization gives (`TgShape::scratch`).
 pub(crate) fn choose_words(cx: &mut SelectCx<'_>, tier: crate::device::subgroup::Tier) {
     use crate::device::subgroup::Tier;
+    use crate::lower::simd::divergent::Vote;
     let w = crate::lower::mesh::workgroup_limit(cx);
     let mut room = w.available.saturating_sub(w.wrapper);
     if let Some(s) = w.shared {
@@ -931,8 +933,8 @@ pub(crate) fn choose_words(cx: &mut SelectCx<'_>, tier: crate::device::subgroup:
         );
     }
     let simd = &cx.families.simd;
-    let vote = simd.predication.as_ref().is_some_and(|p| p.vote_word);
-    if vote && tier != Tier::Emulated {
+    let vote = (simd.predication.as_ref()).map_or(Vote::None, |p| p.vote);
+    if vote == Vote::Own && tier != Tier::Emulated {
         room = room.saturating_sub(u64::from(crate::lower::simd::divergent::VOTE_BYTES));
     }
     let scratch = (tier == Tier::Emulated && simd.exchange_words > 0 && !simd.borrow_arena)
@@ -941,7 +943,7 @@ pub(crate) fn choose_words(cx: &mut SelectCx<'_>, tier: crate::device::subgroup:
     let Some(tg) = cx.families.access.local.tg.as_mut() else {
         return;
     };
-    if tg.words != TgWords::Floats || tier == Tier::Emulated {
+    if tg.words != TgWords::Floats || tier == Tier::Emulated || vote == Vote::Arena {
         tg.words = TgWords::Composed;
     }
     // Whole words, so the sink and the array's end are.

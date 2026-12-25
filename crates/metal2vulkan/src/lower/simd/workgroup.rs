@@ -539,9 +539,10 @@ pub(super) fn with_borrowed_arena<T>(
 /// Whether `live` holds for some invocation of the workgroup: every invocation clears the vote
 /// word, a workgroup barrier, each sets it where `live` holds, a barrier, each reads it, and a
 /// barrier keeps the next exchange or vote from writing it before every invocation has read. The
-/// word is the scratch's first in the emulated tier, and the kernel's own vote word elsewhere
-/// (`simd::Declared::vote`); it is only reached by atomics, which the barriers order. The result is
-/// workgroup uniform; the caller is in workgroup-uniform control flow.
+/// word is the scratch's first in the emulated tier, and elsewhere one of the walk's own
+/// (`simd::Declared::vote`) or its arena's first ([`vote_in_arena`]); it is only reached by atomics,
+/// which the barriers order. The result is workgroup uniform; the caller is in workgroup-uniform
+/// control flow.
 pub fn vote(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, live: SValue) -> BResult<SValue> {
     if let Some(word) = cx.decl.families.simd.vote {
         let sem = threadgroup_semantics(cx);
@@ -549,6 +550,10 @@ pub fn vote(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, live: SValue) -> 
         let one = fb.u32_value(1)?;
         let p = fb.module().global_value(word)?;
         return vote_at(fb, p, (sem, None), live, (zero, one));
+    }
+    let walk = cx.plan.families.simd.predication.as_ref();
+    if walk.is_some_and(|p| p.vote == divergent::Vote::Arena) {
+        return vote_in_arena(cx, fb, live);
     }
     let vote = |cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>| {
         let e = emu(cx, fb)?;
@@ -562,6 +567,32 @@ pub fn vote(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, live: SValue) -> 
     } else {
         vote(cx, fb)
     }
+}
+
+/// [`vote`] in the first word of the function's threadgroup arena (`divergent::Vote::Arena`), which
+/// every invocation holds meanwhile. A barrier orders the save after the program's stores of the
+/// word, and another keeps the vote from clearing it before every invocation has saved it; the
+/// vote ends with one, after which each invocation stores the word it saved, the same in all of
+/// them and so by an atomic; and the last makes it visible to the program's next access.
+fn vote_in_arena(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    live: SValue,
+) -> BResult<SValue> {
+    let arena = cx.decl.families.access.local.tg.as_ref();
+    let arena = arena.and_then(|tg| tg.decl.global).ok_or_else(dangling)?;
+    let sem = threadgroup_semantics(cx);
+    let zero = fb.u32_value(0)?;
+    let one = fb.u32_value(1)?;
+    let base = fb.module().global_value(arena)?;
+    let p = fb.access_chain(base, &[zero])?;
+    guarded_barrier(fb, sem, None)?;
+    let held = fb.atomic_load(p, Scope::Workgroup, Semantics::RELAXED)?;
+    guarded_barrier(fb, sem, None)?;
+    let any = vote_at(fb, p, (sem, None), live, (zero, one))?;
+    fb.atomic_store(p, Scope::Workgroup, Semantics::RELAXED, held)?;
+    guarded_barrier(fb, sem, None)?;
+    Ok(any)
 }
 
 /// [`vote`] in the word at `p`, with workgroup barriers of semantics `sem`, each under `several`

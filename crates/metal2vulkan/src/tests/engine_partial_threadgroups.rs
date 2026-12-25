@@ -2,15 +2,10 @@
 //! with emulated simdgroups and over an imageblock slice write every invocation shares. No GPU is
 //! used.
 
-use crate::budget::Budget;
 use crate::device::{Device, DeviceDescription};
 use crate::error::{Error, Feature, Unsupported};
-use crate::library::Library;
 use crate::pipeline::testing::{description, llvm_assemble_text, typed_module_with, HEADER};
-use crate::pipeline::{
-    ComputePipeline, ComputePipelineDescriptor, FunctionDescriptor, LoweringInputs, StageSource,
-};
-use crate::spirv::ir::TypedModule;
+use crate::pipeline::LoweringInputs;
 
 /// The device of the committed profile `stem`, its description changed by `tweak`.
 fn device(stem: &str, tweak: impl FnOnce(&mut DeviceDescription)) -> Device {
@@ -66,23 +61,6 @@ attributes #0 = {{ convergent mustprogress nounwind willreturn }}\n\n\
 !6 = !{{i32 3, !\"air.threads_per_threadgroup\", !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"n\"}}\n\
 !7 = !{{i32 2, i32 8, i32 0}}\n!8 = !{{!\"Metal\", i32 4, i32 0, i32 0}}\n"
     )
-}
-
-/// The compute pipeline of `entry` in `bc` on `dev` under `inputs`, and the typed module the
-/// interpreter runs.
-fn pipeline(
-    dev: &Device,
-    bc: &[u8],
-    entry: &str,
-    inputs: &LoweringInputs,
-) -> Result<(ComputePipeline, TypedModule), Error> {
-    let lib = Library::from_air(bc).expect("library");
-    let f = FunctionDescriptor::new(lib.function(entry).expect("function"));
-    let compiled = dev.compile_function(&f, inputs, &Budget::standard())?;
-    let d = ComputePipelineDescriptor::new(StageSource::Compiled(compiled));
-    let pipe = dev.compile_compute_pipeline(&d, &Budget::standard())?;
-    let (_, m) = typed_module_with(bc, entry, dev.profile(), inputs)?;
-    Ok((pipe, m))
 }
 
 /// The cause a refusal names: its text between the feature and the needs (`Unsupported`'s
@@ -258,33 +236,61 @@ attributes #0 = {{ convergent mustprogress nounwind willreturn }}\n\n\
     )
 }
 
-/// The variant of a kernel whose barriers in a loop take the vote word beside its threadgroup
-/// memory is refused where the two pass the device's `maxComputeSharedMemorySize` (32,768 bytes
-/// on the MoltenVK M3 profile), naming that limit and the bytes, Metal's own 32 KiB and the word,
-/// and its cause, `VoteWord`; with 16 bytes less memory it is made.
+/// The variant of a kernel whose barriers in a loop vote is made whatever its threadgroup memory:
+/// where Metal's own 32 KiB leaves a device of 32,768 bytes (the MoltenVK M3 profile) no room for
+/// the vote's word, the walk borrows the arena's first word, and the consumer counts none; with
+/// 16 bytes less memory it takes a word of its own beside the arena
+/// (`RuntimeFact::PredicationVote`), and none again where Metal reports a smaller array as the
+/// whole 32 KiB. Each runs a grid of 100 threads in threadgroups of 64, whose second holds 36, and
+/// answers the program's sums, which read the arena's first word past each vote.
 #[test]
-fn a_vote_word_past_the_shared_memory_limit_refuses_the_variant_naming_the_limit() {
-    use crate::device::VkLimit;
-    use crate::error::{Capability, Needs};
+fn a_walk_votes_in_the_arena_where_the_shared_memory_holds_no_word_beside_it() {
+    use crate::lower::dispatch::nonuniform_region_bytes;
+    use crate::pipeline::facts::RuntimeFact;
+    use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
+    use crate::spirv::interp::{run, Buffer, Config, Order, Resources};
+    use std::collections::BTreeMap;
+    const L: u32 = 64;
+    const GRID: u32 = 100;
     let dev = device("moltenvk-m3", |_| {});
     let mut inputs = LoweringInputs::new();
     inputs.partial_threadgroups = true;
-    let full = llvm_assemble_text(&scan(8192));
-    match pipeline(&dev, &full, "scan", &inputs) {
-        Err(Error::Unsupported(u)) => {
-            assert_eq!(u.feature, Feature::PartialThreadgroups);
-            let limit = Capability::Limit {
-                limit: VkLimit::MaxComputeSharedMemorySize,
-                required: 32_772,
-                available: 32_768,
+    let region = nonuniform_region_bytes([0; 3], [GRID, 1, 1], [L, 1, 1]).expect("packs");
+    let sum = |t: u32| (t + 1) * (t + 2) / 2;
+    let want: Vec<u8> = (0..GRID).flat_map(|g| sum(g % L).to_le_bytes()).collect();
+    for (words, own) in [(8192, false), (8188, true), (8189, false)] {
+        let bc = llvm_assemble_text(&scan(words));
+        let (plan, m) = typed_module_with(&bc, "scan", dev.profile(), &inputs)
+            .unwrap_or_else(|error| panic!("{words} words: {error}"));
+        let vote = plan.facts.contains(&RuntimeFact::PredicationVote);
+        assert_eq!(vote, own, "{words} words: a vote word of its own");
+        let out = Buffer {
+            slot: Some(ResourceSlot {
+                stage: Stage::Kernel,
+                kind: ResourceKind::Buffer,
+                index: 0,
+            }),
+            address: None,
+            bytes: vec![0; 4 * GRID as usize],
+        };
+        let res = Resources {
+            buffers: vec![out],
+            push: super::identity_harness::push_block(&plan, |field| match field {
+                PushField::DispatchRegion => Some(region.to_vec()),
+                _ => None,
+            }),
+            spec: BTreeMap::from(crate::pipeline::threadgroup_constants([L, 1, 1])),
+        };
+        let res = super::identity_harness::bind_plan(&plan, res, &BTreeMap::new());
+        for order in [Order::Forward, Order::Reverse] {
+            let config = Config {
+                workgroups: [GRID.div_ceil(L), 1, 1],
+                order,
+                ..Config::default()
             };
-            assert_eq!(u.needs, Needs::AnyOf(vec![vec![limit]]));
-            assert_eq!(cause(&u).as_deref(), Some("VoteWord"), "{u}");
+            let ran = run(&m, &config, res.clone())
+                .unwrap_or_else(|error| panic!("{words} words {order:?}: {error}"));
+            assert_eq!(ran.buffers[0], want, "{words} words {order:?}");
         }
-        other => panic!("32,768 bytes: {:?}", other.map(|_| ())),
-    }
-    let less = llvm_assemble_text(&scan(8188));
-    if let Err(error) = pipeline(&dev, &less, "scan", &inputs) {
-        panic!("32,752 bytes: {error:?}");
     }
 }

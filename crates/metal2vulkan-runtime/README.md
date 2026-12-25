@@ -6557,7 +6557,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   `Metrics::partial_variant_whole_grids` stays 0). A ragged grid whose threadgroup memory, the
   lengths set with the variant's own, passes the device's `maxComputeSharedMemorySize` once the
   variant's predicated walk adds its 4-byte vote word (a barrier in a loop; the plain module holds
-  none) is refused as `Limit::ThreadgroupMemory`. The translator gives a kernel no order of the
+  none, and a variant whose own memory leaves no room for it votes in a word of that memory) is
+  refused as `Limit::ThreadgroupMemory`. The translator gives a kernel no order of the
   accesses Apple's SIMD-group lockstep orders (docs/API.md, accepted differences), so only the
   kernel's own barriers, fences, atomics of threadgroup or SIMD-group scope, SIMD-group and quad
   functions, threadgroup memory and builtins of the partition observe it.
@@ -7722,14 +7723,17 @@ cache is answered compile-required on both.
   that runs only whole subgroups where the translator refuses its partial-threadgroups variant on
   emulated SIMD groups (site `SimdGroups`), and for a kernel that observes its threadgroup
   partition and whose partial-threadgroups variant the translator refuses, the site naming why:
-  the vote word below (`VoteWord`), a structure of the kernel's the variant does not take
-  (`Structure`, its `PartialThreadgroupsCause`: a tile function), or another refusal of the variant's (`Translator`).
-  The cache directory keeps the site with the refusal. It refuses the variant of a kernel whose
-  barriers in a
-  loop need a vote word that does not fit beside its threadgroup memory in
-  `maxComputeSharedMemorySize`, which `Device::max_threadgroup_memory_length` leaves room for: a
-  kernel that takes more threadgroup memory than that answer, as one built for a Mac's 32,768
-  bytes does on a device of 32,768, keeps this refusal for its ragged grids. The answer does not
+  a structure of the kernel's the variant does not take (`Structure`, its
+  `PartialThreadgroupsCause`: a tile function), or another refusal of the variant's
+  (`Translator`).
+  The cache directory keeps the site with the refusal.
+- A kernel whose barriers in a loop vote on its partial-threadgroups variant takes a 4-byte word
+  beside its threadgroup memory in `maxComputeSharedMemorySize`, which
+  `Device::max_threadgroup_memory_length` leaves room for. Where its own memory leaves no room for
+  the word, as that of a kernel built for a Mac's 32,768 bytes does on a device of 32,768, the
+  walk votes in a word of that memory, which it saves and restores: three workgroup barriers more a
+  round of the loop, in its ragged grids alone. Where lengths the encoder sets leave none, the
+  ragged grid is refused (`Limit::ThreadgroupMemory`). The device's answer does not
   count an emulated SIMD group's scratch, whose bytes vary by kernel, so a kernel at the answer
   whose SIMD groups are emulated can still pass the device's limit (`Limit::ThreadgroupMemory`).
 - A kernel on emulated SIMD groups whose static threadgroup memory leaves no room for one SIMD

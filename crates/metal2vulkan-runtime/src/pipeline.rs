@@ -563,12 +563,8 @@ pub(crate) enum Lowered {
 /// ([`PartialThreadgroupsSite`](crate::PartialThreadgroupsSite)).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum VariantRefusal {
-    /// Its predicated walk's vote word does not fit beside the kernel's threadgroup memory:
-    /// `Unsupported{PartialThreadgroups}` of cause `VoteWord`, needing the `Limit` of
-    /// `maxComputeSharedMemorySize`.
-    VoteWord,
     /// A structure of the kernel's the variant does not take: `Unsupported{PartialThreadgroups}`
-    /// of another cause.
+    /// of a cause.
     Structure(PartialThreadgroupsCause),
     /// Any other refusal of its lowering or compile.
     Translator,
@@ -579,9 +575,6 @@ impl VariantRefusal {
     /// cause it names, if any.
     pub(crate) fn of(refused: &Unsupported) -> VariantRefusal {
         match refused.cause {
-            Some(Cause::PartialThreadgroups(PartialThreadgroupsCause::VoteWord)) => {
-                VariantRefusal::VoteWord
-            }
             Some(Cause::PartialThreadgroups(cause)) => VariantRefusal::Structure(cause),
             _ => VariantRefusal::Translator,
         }
@@ -1536,7 +1529,7 @@ impl Compiled {
                 // The partial-threadgroups variant: what the cache directory holds, else lowered
                 // where the kernel does not observe its partition; where the translator answers
                 // that it observes it, it waits for its first need. The translator's refusal of
-                // the variant (emulated simdgroups, a vote word its workgroup memory cannot hold)
+                // the variant (a structure it does not take, emulated simdgroups)
                 // is kept like a lowering, and so is its answer that the kernel observes it, which
                 // a device on the directory then reads in place of asking.
                 let variant_key = *translator.function_compile_key(function, &inputs).digest();
@@ -3394,7 +3387,7 @@ impl Compiled {
             return None;
         }
         let max = self.core.limits.max_shared_memory;
-        let (choice, module, kernel) = decide(self, direct, size, max, need).ok()?;
+        let (choice, module, kernel) = decide(self, direct, size, need).ok()?;
         let lengths =
             threadgroup_memory(kernel, set, choice.local, (self.static_length(), max)).ok()?;
         Some((kernel, module, choice.local, lengths))

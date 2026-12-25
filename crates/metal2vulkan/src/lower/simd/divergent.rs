@@ -58,14 +58,15 @@
 //! a subgroup operation
 //! runs where `live` holds, so it sees the live invocations that execute it, its tangle in the
 //! source under maximal reconvergence. A loop vote there uses a workgroup word of its own
-//! (`RuntimeFact::PredicationVote`), declared when a synchronization lies in a loop.
+//! (`RuntimeFact::PredicationVote`), declared when a synchronization lies in a loop, or, where the
+//! function's threadgroup memory leaves no room for one, borrows its arena's first word ([`Vote`]).
 
 use std::collections::BTreeMap;
 
 use crate::air::ir::{BlockId, Idx, InstKind, Value, ValueId};
 use crate::budget::Meter;
 use crate::device::subgroup::Tier;
-use crate::error::{Cause, Error, Feature, Location, Needs, PartialThreadgroupsCause, Unsupported};
+use crate::error::{Error, Location};
 use crate::graph::LoopForest;
 use crate::lower::select::SelectCx;
 use crate::lower::strategy::{FamilyStrategy, Strategy};
@@ -108,6 +109,24 @@ impl SyncSet {
     }
 }
 
+/// The workgroup word a predicated walk outside the emulated tier decides in whether some
+/// invocation is still in a loop (`workgroup::vote`). The emulated tier votes in its scratch's
+/// first word.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Vote {
+    /// None: no synchronization lies in a loop.
+    #[default]
+    None,
+    /// A word of the walk's own, beside the function's threadgroup memory
+    /// (`RuntimeFact::PredicationVote`).
+    Own,
+    /// The first word of the function's threadgroup arena, whose memory leaves no room for a word
+    /// beside it: saved before each vote and restored after it, at three workgroup barriers more a
+    /// vote than a word of its own takes. No other form runs such a function's walk, and the
+    /// consumer counts nothing for it.
+    Arena,
+}
+
 /// What the predicated walk of a kernel needs (`SimdPlan::predication`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Predication {
@@ -119,10 +138,8 @@ pub struct Predication {
     pub uniform_conds: Vec<ValueId>,
     /// Which instructions are synchronizations.
     pub set: SyncSet,
-    /// Outside the emulated tier: the module declares a workgroup word for the loop votes
-    /// (`RuntimeFact::PredicationVote`), because a synchronization lies in a loop. The emulated
-    /// tier votes in its scratch's first word.
-    pub vote_word: bool,
+    /// Outside the emulated tier: the word the loop votes use.
+    pub vote: Vote,
     /// An object or mesh function's threadgroups, or a kernel's partial threadgroups
     /// (`MeshPlan::partial_groups`): the walk starts
     /// with `live` set only where the invocation is one of its threadgroup's threads
@@ -185,7 +202,7 @@ pub(super) fn separated(
 
 /// Plan the predicated walk of the kernel of `cx` with synchronizations `set`: the uniform and sync
 /// blocks, the uniform conditions, and the values the guards demote, which the caller adds to the
-/// block-crossing values once it takes the plan ([`demote`]). The vote word is left to the caller.
+/// block-crossing values once it takes the plan ([`demote`]). The vote is left to the caller.
 pub fn plan(
     cx: &SelectCx<'_>,
     strategy: &[Option<Strategy>],
@@ -206,7 +223,7 @@ pub fn plan(
             syncs: vec![false; nb],
             uniform_conds: Vec::new(),
             set,
-            vote_word: false,
+            vote: Vote::None,
             partial_groups: false,
         };
         let mut home: Vec<(u32, u32)> = vec![(u32::MAX, 0); n];
@@ -263,6 +280,10 @@ pub fn demote(cross: &mut Vec<(ValueId, DemoteTy)>, extra: BTreeMap<ValueId, Dem
 /// (`RuntimeFact::PredicationVote`).
 pub const VOTE_BYTES: u32 = 4;
 
+/// The multiple Metal reports a kernel's static threadgroup memory in
+/// (`staticThreadgroupMemoryLength`), which the consumer counts beside the vote's word.
+const REPORTED_ALIGN: u64 = 16;
+
 /// Plan the predicated walk of a kernel, object or mesh function outside the emulated tier: when
 /// some control barrier emitted at `Workgroup` scope stands in a block `Uniformity` does not prove
 /// workgroup uniform, every invocation must walk to it. A function whose workgroup barriers are
@@ -272,15 +293,12 @@ pub const VOTE_BYTES: u32 = 4;
 /// ([`Predication::partial_groups`]).
 ///
 /// A synchronization in a loop makes the walk vote (`structurize::emit::CodeEmitter::vote`),
-/// which needs one workgroup word beside the function's threadgroup arena: the function depends on
-/// `RuntimeFact::PredicationVote`, and its static arena with that word must fit its stage's
-/// workgroup memory (`mesh::workgroup_limit`, else `ThreadgroupMemorySize`); an object function's
-/// arena fact counts the word (`RuntimeFact::ObjectThreadgroupArena`). An object or mesh function
-/// whose word does not fit is refused as its arena's limit refuses it (every draw of it runs at
-/// its stated maximum, its invocations past Metal's threads walking its barriers), and a kernel's
-/// partial-threadgroups variant (`LoweringInputs::partial_threadgroups`) is refused,
-/// `Unsupported{PartialThreadgroups}` of cause `VoteWord` needing the `Limit` of
-/// `maxComputeSharedMemorySize` its arena and word pass.
+/// in one workgroup word ([`Vote`]). A word of its own is one beside the function's threadgroup
+/// arena: the function depends on `RuntimeFact::PredicationVote`, and an object function's arena
+/// fact counts the word (`RuntimeFact::ObjectThreadgroupArena`). Where the static arena, in the
+/// whole 16 bytes Metal reports a kernel's as, leaves its stage's workgroup memory
+/// (`mesh::workgroup_limit`) no room for the word, as a kernel of Metal's 32 KiB does on a device
+/// of 32 KiB, the vote borrows the arena's first word.
 pub fn barriers(
     cx: &mut SelectCx<'_>,
     strategy: &[Option<Strategy>],
@@ -309,36 +327,30 @@ pub fn barriers(
     }
     let (mut p, extra) = plan(cx, strategy, u, set, m)?;
     demote(cross, extra);
-    p.vote_word = sync_in_loop(cx, &p, m)?;
-    p.partial_groups = partial;
-    if p.vote_word {
+    if sync_in_loop(cx, &p, m)? {
         // The arena the module declares (`access::local::use_arena` checked its static part) and
         // its typed threadgroup objects.
-        let arena = crate::lower::access::local::static_workgroup_bytes(cx);
-        let required =
-            super::workgroup::arena_bytes(arena, 0).saturating_add(u64::from(VOTE_BYTES));
-        match crate::lower::mesh::workgroup_limit(cx).check(required) {
-            Ok(()) => {}
-            // Uniform barriers need the walk only for partial threadgroups: a kernel's variant is
-            // refused here, naming the limit its arena and vote word pass. An object or mesh
-            // function runs every draw at its stated maximum, so it is refused below as its
-            // arena's limit refuses it.
-            Err(Error::Unsupported(Unsupported {
-                needs: Needs::AnyOf(limit),
-                ..
-            })) if !divergent && cx.stage == Stage::Kernel => {
-                let cause = PartialThreadgroupsCause::VoteWord;
-                return Err(Unsupported {
-                    cause: Some(Cause::PartialThreadgroups(cause)),
-                    ..Unsupported::needs_any_of(Feature::PartialThreadgroups, limit)
-                }
-                .into());
+        let own = crate::lower::access::local::static_workgroup_bytes(cx);
+        let own = super::workgroup::arena_bytes(own, 0);
+        let limit = crate::lower::mesh::workgroup_limit(cx);
+        let beside = own
+            .checked_next_multiple_of(REPORTED_ALIGN)
+            .unwrap_or(own)
+            .saturating_add(u64::from(VOTE_BYTES));
+        // Typed objects are held only while the whole threadgroup memory fits beside them, so a
+        // function with no room for the word has an arena, which is at least one word.
+        let arena = cx.families.access.local.tg.is_some() && limit.check(own).is_ok();
+        p.vote = match limit.check(beside) {
+            Ok(()) => {
+                cx.facts.insert(RuntimeFact::PredicationVote);
+                vote_in_object_arena(cx);
+                Vote::Own
             }
+            Err(_) if arena => Vote::Arena,
             Err(e) => return Err(e),
-        }
-        cx.facts.insert(RuntimeFact::PredicationVote);
-        vote_in_object_arena(cx);
+        };
     }
+    p.partial_groups = partial;
     cx.families.simd.predication = Some(p);
     Ok(())
 }

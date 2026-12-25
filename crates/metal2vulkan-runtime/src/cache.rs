@@ -33,8 +33,8 @@
 //!
 //! **The files of the store.** A lowering's bytes are the translator's self-checking encoding
 //! (`CompiledFunction::to_bytes`), and bytes that do not decode for the key are a miss. A
-//! partial-threadgroups variant the translator refused is kept as a marker of why (the vote word,
-//! the structure the refusal names, or another refusal), and so is the translator's answer that a
+//! partial-threadgroups variant the translator refused is kept as a marker of why (the structure
+//! the refusal names, or another refusal), and so is the translator's answer that a
 //! kernel observes its threadgroup partition, under its variant's key, until that variant's
 //! lowering replaces it. A render content's record ([`record_bytes`], [`RECORD_LEN`] bytes) names
 //! each of its functions' lowerings and, on a device without the attachment feedback loop,
@@ -157,17 +157,14 @@ pub(crate) const NAMES_KEPT: usize = 1 << 16;
 /// store of [`DEFAULT_CAP`] holds at 32 KB a file. Past it a file stays as it is until a later
 /// lookup of it.
 pub(crate) const LEFT_KEPT: usize = 1 << 12;
-/// What a translation file holds where the translator refused the lowering, but for the vote word
-/// ([`REFUSED_VOTE`]) or a structure of the kernel's ([`REFUSALS`]): bytes no lowering encodes
-/// to, and that a file cut short is not.
+/// What a translation file holds where the translator refused the lowering, but for a structure of
+/// the kernel's ([`REFUSALS`]): bytes no lowering encodes to, and that a file cut short is not.
 const REFUSED: &[u8] = b"m2v-refused";
 /// Each refusal of a partial-threadgroups variant the cache directory keeps
-/// ([`VariantRefusal`]), with the marker its translation file holds: the vote word's
-/// ([`REFUSED_VOTE`]), one for each structure of the kernel's the translator names, and any
+/// ([`VariantRefusal`]), with the marker its translation file holds: one for each structure of the kernel's the translator names, and any
 /// other refusal's ([`REFUSED`]). The markers are bytes no lowering encodes to, no two alike nor
 /// [`OBSERVES`], and none a file cut short.
-pub(crate) const REFUSALS: [(VariantRefusal, &[u8]); 4] = [
-    (VariantRefusal::VoteWord, REFUSED_VOTE),
+pub(crate) const REFUSALS: [(VariantRefusal, &[u8]); 3] = [
     (
         VariantRefusal::Structure(PartialThreadgroupsCause::OtherForm),
         b"m2v-refused-form",
@@ -178,10 +175,6 @@ pub(crate) const REFUSALS: [(VariantRefusal, &[u8]); 4] = [
     ),
     (VariantRefusal::Translator, REFUSED),
 ];
-/// What a partial-threadgroups variant's translation file holds where the translator refused it
-/// for its predicated walk's vote word ([`VariantRefusal::VoteWord`]): bytes no lowering encodes
-/// to, nor [`REFUSED`] or [`OBSERVES`], and that a file cut short is not.
-pub(crate) const REFUSED_VOTE: &[u8] = b"m2v-refused-vote";
 /// What a partial-threadgroups variant's translation file holds where the translator answered
 /// that the kernel observes its threadgroup partition, until the variant is lowered over it:
 /// bytes no lowering encodes to, nor another marker, and that a file cut short is

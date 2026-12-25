@@ -1764,13 +1764,8 @@ impl ComputeCommandEncoder {
             lengths: &self.threadgroup_lengths,
             imageblock: self.imageblock,
         };
-        let (choice, module, kernel) = decide(
-            inner,
-            direct,
-            size,
-            limits.max_shared_memory,
-            Need::Dispatch(state.descriptor()),
-        )?;
+        let (choice, module, kernel) =
+            decide(inner, direct, size, Need::Dispatch(state.descriptor()))?;
         // A private arena is sized and split by the dispatch's counts, which an indirect
         // dispatch's GPU reads alone (`crate::arena`).
         if kernel.interface.private_arena.is_some() && direct.is_none() {
@@ -2227,8 +2222,7 @@ pub(crate) fn short(interface: &Interface, local: [u32; 3]) -> Option<u32> {
 }
 
 /// What a dispatch at threadgroup size `size`, direct over `direct` or indirect, of the content
-/// `compiled` runs, on a device of `max` bytes of threadgroup memory, decided once for the
-/// dispatch and for [`ComputePipelineState::prepare_dispatch`] (`need`): [`choose`]'s choice,
+/// `compiled` runs, decided once for the dispatch and for [`ComputePipelineState::prepare_dispatch`] (`need`): [`choose`]'s choice,
 /// then its module: an observer's partial-threadgroups variant for a ragged grid, the emulated
 /// variant for a threadgroup that is not whole groups of a module that runs only whole ones, and
 /// for a ragged grid at a threadgroup that is not whole groups of the partial-threadgroups
@@ -2239,7 +2233,6 @@ pub(crate) fn decide<'a>(
     compiled: &'a Compiled,
     direct: Option<Direct>,
     size: [u32; 3],
-    max: u32,
     need: Need<'_>,
 ) -> Result<(Choice, Module, &'a Kernel), Error> {
     let choice = choose(&compiled.form, direct, size);
@@ -2252,10 +2245,6 @@ pub(crate) fn decide<'a>(
     };
     let refused = |why: VariantRefusal| {
         partial_threadgroups(match why {
-            VariantRefusal::VoteWord => PartialThreadgroupsSite::VoteWord {
-                static_length: compiled.static_length(),
-                max,
-            },
             VariantRefusal::Structure(cause) => PartialThreadgroupsSite::Structure { cause },
             VariantRefusal::Translator => PartialThreadgroupsSite::Translator,
         })

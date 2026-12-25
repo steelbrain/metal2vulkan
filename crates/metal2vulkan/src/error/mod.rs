@@ -1087,8 +1087,7 @@ pub enum FormatCause {
 
 /// The structure a kernel's partial-threadgroups variant (`LoweringInputs::partial_threadgroups`)
 /// does not take (`Feature::PartialThreadgroups`): what the kernel holds, or the form the variant
-/// was asked beside. Each is [`Needs::NotImplemented`] but `VoteWord`, which names the limit the
-/// word passes. Refusals that meet the same structure name the same cause, wherever the
+/// was asked beside. Each is [`Needs::NotImplemented`]. Refusals that meet the same structure name the same cause, wherever the
 /// translator meets it.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -1098,10 +1097,6 @@ pub enum PartialThreadgroupsCause {
     OtherForm,
     /// A tile function (`LoweringInputs::tile_attachments`): its threadgroups are its tile's.
     TileFunction,
-    /// Workgroup-uniform barriers that the walk takes to with a vote word, which the stage's
-    /// workgroup memory cannot hold beside the kernel's static threadgroup memory: the refusal
-    /// needs `maxComputeSharedMemorySize` at the bytes of both.
-    VoteWord,
 }
 
 /// The structure a stage input or output the translator does not lower met
