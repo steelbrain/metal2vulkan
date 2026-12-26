@@ -833,6 +833,14 @@ fn route_air(cx: &SelectCx<'_>, op: &AirIntrinsic, decl: FuncId) -> Route {
         ),
         // And every one of these its arithmetic.
         A::OpenClMath(_) => Route::Refuse(invariant("a maths function survived canonicalization")),
+        // And every packed numbers' function its own, but a pack whose rounding or saturation is no
+        // constant, which MSL cannot spell, and an extract whose first number is none or no whole
+        // number of extracts in, whose pipeline Metal refuses.
+        A::PackedNumbers(_) => Route::Refuse(
+            Unsupported::not_implemented(Feature::Lowering(LowerFamily::Arith))
+                .naming(decl_name(cx, decl))
+                .into(),
+        ),
         A::PatchControlPoints => Route::Family(LowerFamily::Tessellation),
         // Canonicalization answers every space query of a generic pointer (`canon::generic`).
         A::PointerSpace(_) => Route::Refuse(invariant(

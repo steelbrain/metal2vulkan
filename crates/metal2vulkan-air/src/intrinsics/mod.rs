@@ -48,6 +48,7 @@ mod matrix;
 mod mesh;
 mod objects;
 mod opencl_math;
+mod packed_numbers;
 mod shuffle;
 mod sig;
 mod simd;
@@ -80,6 +81,7 @@ pub use objects::{
     Tensor,
 };
 pub use opencl_math::{OpenClMath, OpenClMathFn};
+pub use packed_numbers::{NumberFormat, PackedNumbers, PackedNumbersOp};
 pub use shuffle::Shuffle;
 #[cfg(test)]
 pub use sig::ImmKind;
@@ -178,6 +180,9 @@ pub enum AirIntrinsic {
     GroupCopy(GroupCopy),
     /// OpenCL C's maths functions that MSL has not: `air.<stem>.<T>`.
     OpenClMath(OpenClMath),
+    /// MSL 4.1's packed numbers of 4 and of 8 bits: `air.{pack,unpack}.<kind>.<packed>.f.<type>` and
+    /// `air.extract.<kind>.<packed>.<packed>`.
+    PackedNumbers(PackedNumbers),
     /// `air.is_{device,thread,threadgroup}_pointer`: which address space a generic pointer points
     /// into (MSL 4.1).
     PointerSpace(PointerSpace),
@@ -195,6 +200,9 @@ impl AirIntrinsic {
         let rest = name.strip_prefix("air.")?;
         if let Some(r) = rest.strip_prefix("convert.") {
             return Convert::parse(r).map(AirIntrinsic::Convert);
+        }
+        if let Some(p) = PackedNumbers::parse(rest) {
+            return Some(AirIntrinsic::PackedNumbers(p));
         }
         if let Some(r) = rest.strip_prefix("pack.") {
             return Pack::parse(PackDir::Pack, r).map(AirIntrinsic::Pack);
@@ -311,6 +319,7 @@ impl AirIntrinsic {
             AirIntrinsic::Shuffle(s) => s.signature(),
             AirIntrinsic::OpenClMath(math) => math.signature(),
             AirIntrinsic::GroupCopy(copy) => copy.signature(),
+            AirIntrinsic::PackedNumbers(p) => p.signature(),
             AirIntrinsic::PointerSpace(p) => p.signature(),
             AirIntrinsic::PatchControlPoints => {
                 Signature::new(Operand::Num(NumTy::scalar(Elem::I16)), &[])
@@ -418,8 +427,10 @@ const TRAP: &str = "MSL and Metal's headers do not define a reached trap; a trap
 /// The reason a multisample imageblock's operations are [`UNDECODED`].
 const MULTISAMPLE_IMAGEBLOCK: &str = "a multisample imageblock's sample count, colors, coverage \
                                       masks and masked stores: tile functions and fragment \
-                                      imageblocks run on single-sample passes only, and how many \
-                                      colors Metal keeps for a pixel is not probed";
+                                      imageblocks run on single-sample passes only, how many \
+                                      colors Metal keeps for a pixel is not probed, and Metal \
+                                      gives imageblocks from the Apple4 family, which the \
+                                      runtime does not answer";
 
 /// The reason the conversions to an 8-bit float are [`UNDECODED`].
 const FP8_NARROWING: &str = "Metal on M3 (AGXMetalG15X, macOS 26.7) does not compile a float \

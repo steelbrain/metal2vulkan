@@ -166,6 +166,7 @@ pub mod opencl;
 mod opencl_1d;
 mod opencl_math;
 mod out;
+mod packed_numbers;
 mod pieces;
 mod promote;
 mod prune;
@@ -689,6 +690,11 @@ pub fn specialize_dynamic(
     let (body, opencl_math) = match families.opencl_math {
         true => opencl_math::expand(body, &mut parts, ep.func, m)?,
         false => (body, false),
+    };
+    // MSL 4.1's packed numbers are integer arithmetic on their lanes.
+    let body = match families.packed_numbers {
+        true => packed_numbers::expand(body, &mut parts, ep.func, m)?,
+        false => body,
     };
     // OpenCL mode: a 1D image's operations are the 2D texture's that Apple's OpenCL binds for it,
     // but those of an image a 1D texture is bound for.

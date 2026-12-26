@@ -1698,3 +1698,94 @@ fn opencl_vector_data_functions_decode_with_their_strides() {
         assert_eq!(classify_self(name), DeclClass::Unknown, "{name}");
     }
 }
+
+/// MSL 4.1's packed numbers, as Metal's compiler spells and declares them; and names it does not.
+#[test]
+fn packed_numbers_are_formats_and_counts() {
+    use NumberFormat as F;
+    use PackedNumbersOp as P;
+    let bytes = |lanes| NumTy {
+        elem: Elem::I8,
+        lanes,
+    };
+    for (name, op, format, count, result) in [
+        (
+            "air.pack.f.pn4e4m3.f.v4f32",
+            P::Pack(Elem::F32),
+            F::E4M3,
+            4,
+            4,
+        ),
+        (
+            "air.pack.f.pn16e2m1.f.v16f16",
+            P::Pack(Elem::F16),
+            F::E2M1,
+            16,
+            8,
+        ),
+        (
+            "air.pack.s.pn8i4.f.v8bf16",
+            P::Pack(Elem::BF16),
+            F::Int4(Sign::Signed),
+            8,
+            4,
+        ),
+        (
+            "air.pack.u.v8i8.f.v8f32",
+            P::Pack(Elem::F32),
+            F::Int8(Sign::Unsigned),
+            8,
+            8,
+        ),
+        (
+            "air.extract.f.pn8e5m2.pn32e5m2",
+            P::Extract(32),
+            F::E5M2,
+            8,
+            8,
+        ),
+        (
+            "air.extract.u.pn16i4.pn32i4",
+            P::Extract(32),
+            F::Int4(Sign::Unsigned),
+            16,
+            8,
+        ),
+        (
+            "air.extract.s.v4i8.v16i8",
+            P::Extract(16),
+            F::Int8(Sign::Signed),
+            4,
+            4,
+        ),
+    ] {
+        let Some(AirIntrinsic::PackedNumbers(p)) = AirIntrinsic::parse(name) else {
+            panic!("{name}");
+        };
+        assert_eq!((p.op, p.format, p.count), (op, format, count), "{name}");
+        assert_eq!(p.signature().ret, Operand::Num(bytes(result)), "{name}");
+    }
+    let Some(AirIntrinsic::PackedNumbers(p)) = AirIntrinsic::parse("air.unpack.f.pn8e2m1.f.v8f32")
+    else {
+        panic!("an unpack");
+    };
+    let numbers = NumTy {
+        elem: Elem::F32,
+        lanes: 8,
+    };
+    assert_eq!(p.op, P::Unpack(Elem::F32));
+    assert_eq!(p.signature().ret, Operand::Num(numbers));
+    for name in [
+        "air.pack.f.pn4e4m3.f.v8f32",     // another count
+        "air.pack.s.pn4e4m3.f.v4f32",     // a float of a sign
+        "air.pack.f.pn8i4.f.v8f32",       // an integer of none
+        "air.pack.f.pn04e4m3.f.v4f32",    // a leading zero
+        "air.pack.f.pn3e2m1.f.v3f32",     // half a byte
+        "air.pack.f.pn4e4m3.s.v4i32",     // whole numbers
+        "air.pack.f.pn4e4m3.f.v4f32.rte", // trailing token
+        "air.extract.f.pn8e4m3.pn4e4m3",  // more than there are
+        "air.extract.f.pn8e4m3.pn16e5m2", // of another format
+    ] {
+        assert_eq!(classify_self(name), DeclClass::Unknown, "{name}");
+    }
+}

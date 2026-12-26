@@ -563,10 +563,12 @@ enum	metal2vulkan-air::intrinsics::MathFn	#[derive(Clone, Copy, Debug, PartialEq
 enum	metal2vulkan-air::intrinsics::MemoryOrder	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum MemoryOrder
 enum	metal2vulkan-air::intrinsics::Mesh	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum Mesh
 enum	metal2vulkan-air::intrinsics::NumKind	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum NumKind
+enum	metal2vulkan-air::intrinsics::NumberFormat	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum NumberFormat
 enum	metal2vulkan-air::intrinsics::OpenClMathFn	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum OpenClMathFn
 enum	metal2vulkan-air::intrinsics::Operand	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum Operand
 enum	metal2vulkan-air::intrinsics::PackDir	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum PackDir
 enum	metal2vulkan-air::intrinsics::PackFormat	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum PackFormat
+enum	metal2vulkan-air::intrinsics::PackedNumbersOp	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum PackedNumbersOp
 enum	metal2vulkan-air::intrinsics::Precision	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum Precision
 enum	metal2vulkan-air::intrinsics::Query	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum Query
 enum	metal2vulkan-air::intrinsics::RenderState	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum RenderState
@@ -1171,6 +1173,9 @@ field	metal2vulkan-air::intrinsics::OpenClMath.ty	pub ty: NumTy
 field	metal2vulkan-air::intrinsics::Pack.dir	pub dir: PackDir
 field	metal2vulkan-air::intrinsics::Pack.format	pub format: PackFormat
 field	metal2vulkan-air::intrinsics::Pack.ty	pub ty: NumTy
+field	metal2vulkan-air::intrinsics::PackedNumbers.count	pub count: u32
+field	metal2vulkan-air::intrinsics::PackedNumbers.format	pub format: NumberFormat
+field	metal2vulkan-air::intrinsics::PackedNumbers.op	pub op: PackedNumbersOp
 field	metal2vulkan-air::intrinsics::PointerSpace.space	pub space: AddrSpace
 field	metal2vulkan-air::intrinsics::Shuffle.from	pub from: u32
 field	metal2vulkan-air::intrinsics::Shuffle.to	pub to: NumTy
@@ -6017,9 +6022,11 @@ method	metal2vulkan-air::intrinsics::NumTy::of	pub fn of(types: &TypeTable, id: 
 method	metal2vulkan-air::intrinsics::NumTy::parse	pub fn parse(token: &str) -> Option<NumTy>
 method	metal2vulkan-air::intrinsics::NumTy::scalar	pub const fn scalar(elem: Elem) -> NumTy
 method	metal2vulkan-air::intrinsics::NumTy::with_elem	pub const fn with_elem(self, elem: Elem) -> NumTy
+method	metal2vulkan-air::intrinsics::NumberFormat::bits	pub const fn bits(self) -> u32
 method	metal2vulkan-air::intrinsics::OpenClMath::signature	pub fn signature(&self) -> Signature
 method	metal2vulkan-air::intrinsics::OpenClMathFn::is_exact	pub const fn is_exact(self) -> bool
 method	metal2vulkan-air::intrinsics::Pack::signature	pub fn signature(&self) -> Signature
+method	metal2vulkan-air::intrinsics::PackedNumbers::signature	pub fn signature(&self) -> Signature
 method	metal2vulkan-air::intrinsics::PointerSpace::signature	pub fn signature(&self) -> Signature
 method	metal2vulkan-air::intrinsics::ResultField::operand	pub const fn operand(self) -> Operand
 method	metal2vulkan-air::intrinsics::SamplerOp::signature	pub fn signature(&self) -> Signature
@@ -7249,6 +7256,7 @@ struct	metal2vulkan-air::intrinsics::MemFlags	#[derive(Clone, Copy, Debug, Defau
 struct	metal2vulkan-air::intrinsics::NumTy	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct NumTy
 struct	metal2vulkan-air::intrinsics::OpenClMath	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct OpenClMath
 struct	metal2vulkan-air::intrinsics::Pack	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct Pack
+struct	metal2vulkan-air::intrinsics::PackedNumbers	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct PackedNumbers
 struct	metal2vulkan-air::intrinsics::PointerSpace	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct PointerSpace
 struct	metal2vulkan-air::intrinsics::Shuffle	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct Shuffle
 struct	metal2vulkan-air::intrinsics::Signature	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct Signature
@@ -8252,6 +8260,7 @@ variant	metal2vulkan-air::intrinsics::AirIntrinsic::Math	Math(Math)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::Mesh	Mesh(Mesh)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::OpenClMath	OpenClMath(OpenClMath)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::Pack	Pack(Pack)
+variant	metal2vulkan-air::intrinsics::AirIntrinsic::PackedNumbers	PackedNumbers(PackedNumbers)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::PatchControlPoints	PatchControlPoints
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::PointerSpace	PointerSpace(PointerSpace)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::Sampler	Sampler(SamplerOp)
@@ -8603,6 +8612,11 @@ variant	metal2vulkan-air::intrinsics::Mesh::ViewportArrayIndex	ViewportArrayInde
 variant	metal2vulkan-air::intrinsics::NumKind::Float	Float
 variant	metal2vulkan-air::intrinsics::NumKind::Signed	Signed
 variant	metal2vulkan-air::intrinsics::NumKind::Unsigned	Unsigned
+variant	metal2vulkan-air::intrinsics::NumberFormat::E2M1	E2M1
+variant	metal2vulkan-air::intrinsics::NumberFormat::E4M3	E4M3
+variant	metal2vulkan-air::intrinsics::NumberFormat::E5M2	E5M2
+variant	metal2vulkan-air::intrinsics::NumberFormat::Int4	Int4(Sign)
+variant	metal2vulkan-air::intrinsics::NumberFormat::Int8	Int8(Sign)
 variant	metal2vulkan-air::intrinsics::OpenClMathFn::Acospi	Acospi
 variant	metal2vulkan-air::intrinsics::OpenClMathFn::Asinpi	Asinpi
 variant	metal2vulkan-air::intrinsics::OpenClMathFn::Atan2pi	Atan2pi
@@ -8648,6 +8662,9 @@ variant	metal2vulkan-air::intrinsics::PackFormat::UnormRg11b10f	UnormRg11b10f
 variant	metal2vulkan-air::intrinsics::PackFormat::UnormRgb10a2	UnormRgb10a2
 variant	metal2vulkan-air::intrinsics::PackFormat::UnormRgb565	UnormRgb565
 variant	metal2vulkan-air::intrinsics::PackFormat::UnormRgb9e5	UnormRgb9e5
+variant	metal2vulkan-air::intrinsics::PackedNumbersOp::Extract	Extract(u32)
+variant	metal2vulkan-air::intrinsics::PackedNumbersOp::Pack	Pack(Elem)
+variant	metal2vulkan-air::intrinsics::PackedNumbersOp::Unpack	Unpack(Elem)
 variant	metal2vulkan-air::intrinsics::Precision::Fast	Fast
 variant	metal2vulkan-air::intrinsics::Precision::Precise	Precise
 variant	metal2vulkan-air::intrinsics::Query::ArraySize	ArraySize

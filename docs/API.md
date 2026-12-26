@@ -1180,6 +1180,12 @@ through buffer arguments it reads at any index.
     of the threadgroup copies its share of the elements, a wait is a threadgroup barrier over both
     memories, and every event is null. `prefetch` (`llvm.prefetch`) changes no answer and is
     dropped.
+- **Packed numbers.** Metal 4.1's `pack`, `unpack` and `packed_numeric_type::extract`
+  (`<metal_packed_numeric>`) compile, of every format, length, element type, rounding and saturation
+  the header has: `metal_fp8_e4m3_format`, `metal_fp8_e5m2_format`, `metal_fp4_e2m1_format`,
+  `int4b_format`, `uint4b_format`, `char` and `uchar`. Each is integer arithmetic on its lanes, alike on
+  every device. An `extract` whose first number is no constant, or no multiple of the numbers it takes,
+  is refused, as Metal refuses its pipeline.
 - **Block reads.** Metal 4.1's `block_read` and `sparse_block_read` compile, of a `texture2d`,
   `texture2d_array` or `depth2d` with or without a sampler, and of any other texture type without
   one. Of those others through a sampler they are refused

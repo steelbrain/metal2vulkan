@@ -101,6 +101,8 @@ pub(super) struct Families {
     pub group_copy: bool,
     /// OpenCL C's maths functions that MSL has not ([`super::opencl_math`]).
     pub opencl_math: bool,
+    /// MSL 4.1's packed numbers ([`super::packed_numbers`]).
+    pub packed_numbers: bool,
     /// Operations of 1D textures OpenCL widens ([`super::opencl_1d`]).
     pub opencl_1d: bool,
 }
@@ -123,6 +125,7 @@ impl Families {
                 Some(AirIntrinsic::Shuffle(_)) => out.shuffle = true,
                 Some(AirIntrinsic::OpenClMath(_)) => out.opencl_math = true,
                 Some(AirIntrinsic::GroupCopy(_)) => out.group_copy = true,
+                Some(AirIntrinsic::PackedNumbers(_)) => out.packed_numbers = true,
                 Some(AirIntrinsic::Texture(t)) => {
                     out.block_read |= t.op == TexOp::BlockRead;
                     out.opencl_1d |= super::opencl_1d::widened(t).is_some();
