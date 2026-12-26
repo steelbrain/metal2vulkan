@@ -100,6 +100,9 @@ fn command() -> Result<bool, String> {
         }
     }
     let cases = run::selected(&names)?;
+    if verb == "replay" && names.len() == 1 {
+        metal2vulkan_conformance::gpu_fault::says_sites();
+    }
     match verb.as_str() {
         "cases" => {
             for case in &cases {

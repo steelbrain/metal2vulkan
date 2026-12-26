@@ -720,6 +720,7 @@ impl Sites {
 
     /// Add `node`.
     pub fn push(&mut self, node: Node) {
+        crate::gpu_fault::passed(&node.name);
         self.nodes.push(node);
     }
 

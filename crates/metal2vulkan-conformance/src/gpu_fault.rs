@@ -8,7 +8,13 @@
 //!
 //! An error a case asks for is not a fault: Metal fails a command buffer that copies a memoryless
 //! texture with `MTLCommandBufferErrorInvalidResource` and the GPU goes on.
+//!
+//! A shader without an end is no fault to Metal: its command buffer does not complete, and the GPU
+//! stays with it until the process is killed. Whoever runs a case bounds it and kills it, so the
+//! process says each site as the case passes it ([`says_sites`]), and the last one said is where to
+//! look.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 /// The status the process exits with, by which record mode knows it of a validated leg's child.
@@ -23,6 +29,22 @@ static CASE: Mutex<String> = Mutex::new(String::new());
 /// Name `case` as the one the process runs from here.
 pub fn starts(case: &str) {
     case.clone_into(&mut CASE.lock().unwrap_or_else(PoisonError::into_inner));
+}
+
+/// Whether the process says the sites its case passes.
+static SAYS_SITES: AtomicBool = AtomicBool::new(false);
+
+/// Have [`passed`] say each site from here.
+pub fn says_sites() {
+    SAYS_SITES.store(true, Ordering::Relaxed);
+}
+
+/// The case the process runs has emitted `site`: a line `row SITE` on the standard error where the
+/// process says them.
+pub fn passed(site: &str) {
+    if SAYS_SITES.load(Ordering::Relaxed) {
+        eprintln!("row {site}");
+    }
 }
 
 /// The `MTLCommandBufferError` that `code` of `domain` is, where it says that the GPU faulted or
@@ -77,6 +99,35 @@ mod tests {
         assert_eq!(fault(DOMAIN, 2), Some("Timeout"));
         for code in 0..=16 {
             assert_eq!(fault("MTLLibraryErrorDomain", code), None);
+        }
+    }
+
+    /// The sites a case passes are said, in order, by a process that was told to and by no other:
+    /// this test in a child process, told by its environment.
+    #[test]
+    fn a_process_says_the_sites_it_passes_where_it_is_told_to() {
+        const SAYS: &str = "M2V_CONFORMANCE_SAYS_SITES";
+        if let Some(says) = std::env::var_os(SAYS) {
+            if says == "yes" {
+                says_sites();
+            }
+            let mut sites = crate::transcript::Sites::new();
+            for site in ["first", "second"] {
+                sites.value(site, crate::transcript::Value::Absent);
+            }
+            return;
+        }
+        let name = "gpu_fault::tests::a_process_says_the_sites_it_passes_where_it_is_told_to";
+        for (says, lines) in [("yes", ["row first", "row second"].as_slice()), ("no", &[])] {
+            let output = std::process::Command::new(std::env::current_exe().expect("this test"))
+                .args([name, "--exact", "--nocapture"])
+                .env(SAYS, says)
+                .output()
+                .expect("a child");
+            assert!(output.status.success());
+            let said = String::from_utf8_lossy(&output.stderr);
+            let rows: Vec<&str> = said.lines().filter(|of| of.starts_with("row ")).collect();
+            assert_eq!(rows, lines);
         }
     }
 

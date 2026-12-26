@@ -201,7 +201,9 @@ fn record_one(case: &dyn Case) -> Result<std::path::PathBuf, String> {
     crate::gpu_fault::starts(case.name());
     let answer = match case.metal_source() {
         crate::case::MetalSource::Run => {
+            crate::gpu_fault::says_sites();
             let validated = crate::validated::take(case).map_err(|error| error.to_string())?;
+            crate::gpu_fault::passed("the run under Metal's validation layer");
             let mut side = crate::metal_side::MetalSide::new()?;
             crate::record::record(case, &mut side, case.record_runs(), validated)
                 .map_err(|error| error.to_string())?
