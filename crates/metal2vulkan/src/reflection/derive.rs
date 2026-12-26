@@ -7,6 +7,7 @@ use super::{
     ArrayBody, Binding, BindingKind, BufferBinding, MemberBody, ObjectPayloadBinding, PointerBody,
     StructBody, TextureBinding, TextureReferenceType, ThreadgroupBinding, TypeDetail,
 };
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::air::abi::{
@@ -16,6 +17,7 @@ use crate::air::abi::{
 };
 use crate::air::error::{DiagName, Location};
 use crate::air::ir::{AddrSpace, FuncId, Module};
+use crate::budget::Meter;
 use crate::error::{Error, Feature, Unsupported};
 use crate::metal::{BindingAccess, BindingType, DataType};
 
@@ -123,19 +125,28 @@ pub(crate) fn specialization_decides_reads(abi: &AirAbi) -> bool {
 
 /// What an entry reads before its constants specialize it, which [`specialized_reads`] compares
 /// the specialized code with: the parameters its body's instructions name, and its control-point
-/// inputs, which specialization drops where the constants leave them unread. Empty where its module
-/// declares no function constant.
+/// inputs, which specialization drops where the constants leave them unread, both empty where its
+/// module declares no function constant; and what it reads of the program's own bindings.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct UnspecializedReads {
     read: BTreeSet<u32>,
     control_points: Vec<ParamBinding>,
+    program_scope: Vec<ParamBinding>,
 }
 
 impl UnspecializedReads {
-    /// What entry `ep` of `module` (whose ABI is `abi`) reads before specialization.
-    pub(crate) fn of(module: &Module, abi: &AirAbi, ep: &EntryPoint) -> UnspecializedReads {
-        if !specialization_decides_reads(abi) {
-            return UnspecializedReads::default();
+    /// What entry `ep` of `decoded` reads before specialization.
+    pub(crate) fn of(
+        decoded: &crate::air::Decoded,
+        ep: &EntryPoint,
+        m: &mut Meter,
+    ) -> Result<UnspecializedReads, Error> {
+        let program_scope = program_scope(ep, &decoded.module, &decoded.abi, m)?;
+        if !specialization_decides_reads(&decoded.abi) {
+            return Ok(UnspecializedReads {
+                program_scope,
+                ..UnspecializedReads::default()
+            });
         }
         let control_points = ep
             .params
@@ -148,11 +159,51 @@ impl UnspecializedReads {
             })
             .cloned()
             .collect();
-        UnspecializedReads {
-            read: args_read(module, ep.func),
+        Ok(UnspecializedReads {
+            read: args_read(&decoded.module, ep.func),
             control_points,
-        }
+            program_scope,
+        })
     }
+}
+
+/// The bindings entry `ep` of `module` reads that the program names at its own scope
+/// (`constant T &constant b [[buffer(n)]];`), each as a parameter past its own. Metal lists them
+/// behind the entry's arguments, used, in a library's answer and in a pipeline's, one that names an
+/// argument's index too, by the symbols of their globals, and leaves out those the entry does not
+/// read (an M3 Max under macOS 27, `metadata-program-scope-*`).
+pub(crate) fn program_scope(
+    ep: &EntryPoint,
+    module: &Module,
+    abi: &AirAbi,
+    m: &mut Meter,
+) -> Result<Vec<ParamBinding>, Error> {
+    let read = crate::air::canon::program_scope(module, abi, ep, m)?;
+    let params = ep.params.iter().map(|p| p.param.saturating_add(1)).max();
+    Ok((read.into_iter().zip(params.unwrap_or(0)..))
+        .map(|(b, param)| ParamBinding {
+            param,
+            role: b.role.clone(),
+            unused: false,
+            predicate: None,
+            ty: b.ty.clone(),
+            name: b.name.clone(),
+        })
+        .collect())
+}
+
+/// Entry `ep` of `module` with [`program_scope`]'s bindings behind its arguments.
+pub(crate) fn with_program_scope<'a>(
+    mut ep: Cow<'a, EntryPoint>,
+    module: &Module,
+    abi: &AirAbi,
+    m: &mut Meter,
+) -> Result<Cow<'a, EntryPoint>, Error> {
+    let read = program_scope(&ep, module, abi, m)?;
+    if !read.is_empty() {
+        ep.to_mut().params.extend(read);
+    }
+    Ok(ep)
 }
 
 /// The parameters (by index) that the instructions of function `func`'s body in `module` name.
@@ -165,14 +216,15 @@ fn args_read(module: &Module, func: FuncId) -> BTreeSet<u32> {
 /// The specialized entry `spec`'s entry point, each argument its code read before specialization
 /// (`before`) and the specialized code never reads marked unused, as Metal answers them for a
 /// function made with constant values (see [`specialization_decides_reads`]); `spec.ep` itself
-/// where its module declares no constant and links none that binds. An argument the code never names either way keeps the
+/// where its module declares no constant and binds nothing at program scope. An argument the code never names either way keeps the
 /// AIR's answer: an explicit imageblock, which the code reaches through its intrinsics, is used
 /// (measured, fixture `reflection/leftovers`). Control points the constants leave unread, which
 /// specialization drops, are put back unused, as Metal lists their fields inactive.
 ///
-/// Without the bindings only its linked functions read at program scope ([`crate::air::Entry`]'s
-/// `bound_by_linked`), which Metal lists for no pipeline: its validation layer, which goes by the
-/// pipeline's reflection, calls a buffer bound for one alone unused (an M3 Max under macOS 27).
+/// Of the bindings read at program scope, the ones the entry's own code reads after specialization,
+/// and none that only its linked functions read, which Metal lists for no pipeline: its validation
+/// layer, which goes by the pipeline's reflection, calls a buffer bound for one alone unused (an M3
+/// Max under macOS 27).
 ///
 /// Refused (`Unsupported(Reflection)`): such control points with a field a constant gates, whose
 /// presence the dropped input no longer resolves.
@@ -181,11 +233,29 @@ pub(crate) fn specialized_reads(
     before: &UnspecializedReads,
 ) -> Result<EntryPoint, Error> {
     let mut ep = spec.ep.clone();
-    ep.params
-        .retain(|p| !spec.bound_by_linked.contains(&p.param));
-    if !spec.function_constants {
-        return Ok(ep);
+    let (bound, own): (Vec<_>, Vec<_>) =
+        (ep.params.into_iter()).partition(|p| spec.bound_at_program_scope.contains(&p.param));
+    ep.params = own;
+    if spec.function_constants {
+        mark_dropped(&mut ep, spec, before)?;
     }
+    for global in &before.program_scope {
+        let is = |p: &ParamBinding| !p.unused && p.role == global.role && p.ty == global.ty;
+        if !spec.function_constants || bound.iter().chain(&ep.params).any(is) {
+            ep.params.push(global.clone());
+        }
+    }
+    Ok(ep)
+}
+
+/// Marks each argument of `ep`, the entry point of the specialized entry `spec`, that its code read
+/// before specialization (`before`) and reads no more, and puts back the control points that
+/// specialization dropped, unused.
+fn mark_dropped(
+    ep: &mut EntryPoint,
+    spec: &crate::air::Entry,
+    before: &UnspecializedReads,
+) -> Result<(), Error> {
     let read = args_read(&spec.module, spec.func);
     for p in ep
         .params
@@ -214,7 +284,7 @@ pub(crate) fn specialized_reads(
         let at = ep.params.partition_point(|p| p.param < unread.param);
         ep.params.insert(at, unread);
     }
-    Ok(ep)
+    Ok(())
 }
 
 /// The attribute indices (`[[attribute(n)]]`) entry `ep` reads: its vertex or stage inputs that

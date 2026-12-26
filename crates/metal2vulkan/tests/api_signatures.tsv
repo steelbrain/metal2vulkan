@@ -834,7 +834,7 @@ field	metal2vulkan-air::DynamicLinks.unloaded	pub unloaded: Option<Error>
 field	metal2vulkan-air::DynamicModule.code	pub code: Result<Arc<Decoded>, Error>
 field	metal2vulkan-air::DynamicModule.install_name	pub install_name: Box<[u8]>
 field	metal2vulkan-air::Entry.absent_handles	pub absent_handles: Vec<ParamBinding>
-field	metal2vulkan-air::Entry.bound_by_linked	pub bound_by_linked: BTreeSet<u32>
+field	metal2vulkan-air::Entry.bound_at_program_scope	pub bound_at_program_scope: BTreeSet<u32>
 field	metal2vulkan-air::Entry.call_stack	pub call_stack: Option<CallStack>
 field	metal2vulkan-air::Entry.cfg	pub cfg: Cfg<BlockId>
 field	metal2vulkan-air::Entry.compile	pub compile: CompileOptions
@@ -2633,6 +2633,7 @@ fn	metal2vulkan-air::budget::tree_bytes	pub fn tree_bytes(len: usize, entry: usi
 fn	metal2vulkan-air::budget::vec_bytes	pub fn vec_bytes<T>(v: &Vec<T>) -> usize
 fn	metal2vulkan-air::canon::constants_read	pub fn constants_read(module: &Module, abi: &AirAbi, func: FuncId, m: &mut Meter) -> Result<Option<Vec<ConstantRead>>, Error>
 fn	metal2vulkan-air::canon::imports_dynamically	pub fn imports_dynamically(module: &Module) -> bool
+fn	metal2vulkan-air::canon::program_scope	pub fn program_scope<'a>(module: &Module, abi: &'a AirAbi, ep: &EntryPoint, m: &mut Meter) -> Result<Vec<&'a GlobalBinding>, Error>
 fn	metal2vulkan-air::canon::select	pub fn select<'a>(module: &Module, abi: &'a AirAbi, entry: &str) -> Result<&'a EntryPoint, Error>
 fn	metal2vulkan-air::canon::specialize	pub fn specialize(module: Module, abi: &AirAbi, req: &SpecRequest, m: &mut Meter) -> Result<Entry, Error>
 fn	metal2vulkan-air::canon::specialize_dynamic	pub fn specialize_dynamic(module: Module, abi: &AirAbi, req: &SpecRequest, (linked, dynamic): (&[LinkedModule], &DynamicLinks), m: &mut Meter) -> Result<Entry, Error>

@@ -411,8 +411,7 @@ fn reads_a_bound_buffer() -> LinkedModule {
 }
 
 /// What a linked function's module binds at program scope is the calling stage's argument: the
-/// entry takes a parameter of the binding's slot and reads it, and says that only a linked function
-/// does, which Metal's reflection leaves out.
+/// entry takes a parameter of the binding's slot and reads it, and says that it came from there.
 #[test]
 fn a_linked_functions_program_scope_binding_is_an_argument_of_the_entry() {
     let e = link(&[reads_a_bound_buffer()]).unwrap_or_else(|e| panic!("{e}"));
@@ -421,7 +420,7 @@ fn a_linked_functions_program_scope_binding_is_an_argument_of_the_entry() {
         _ => false,
     });
     let added = added.expect("a parameter of buffer 5").param;
-    assert_eq!(e.bound_by_linked, [added].into());
+    assert_eq!(e.bound_at_program_scope, [added].into());
     let t = text(&e);
     assert!(t.contains(&format!("%a{added}")), "{t}");
 }

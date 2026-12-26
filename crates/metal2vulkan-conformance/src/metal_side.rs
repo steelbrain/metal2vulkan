@@ -4174,6 +4174,16 @@ impl Side for MetalSide {
         ))
     }
 
+    fn argument_buffer_length(
+        &mut self,
+        library: Handle,
+        entry: &str,
+        buffer_index: u32,
+    ) -> Answer<u64> {
+        let encoder = self.argument_encoder(library, entry, buffer_index)?;
+        Ok(self.held_encoder(encoder)?.encodedLength() as u64)
+    }
+
     fn argument_encoder_with_arguments(
         &mut self,
         arguments: &[ArgumentDescriptorSpec],

@@ -1205,6 +1205,14 @@ side! { pub trait Side {
         buffer_index: u32,
     ) -> Answer<Handle>;
 
+    /// `encodedLength` of the encoder [`Side::argument_encoder`] makes.
+    fn argument_buffer_length(
+        &mut self,
+        library: Handle,
+        entry: &str,
+        buffer_index: u32,
+    ) -> Answer<u64>;
+
     /// `newArgumentEncoderWithArguments:` of the descriptors `arguments` states: the encoder of a
     /// layout a program describes itself rather than taking from a function.
     ///

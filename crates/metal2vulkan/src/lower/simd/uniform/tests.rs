@@ -124,7 +124,7 @@ fn entry(module: Module, func: FuncId, roles: Vec<ParamRole>) -> Entry {
         function_tables: Default::default(),
         call_stack: None,
         opencl_math: false,
-        bound_by_linked: Default::default(),
+        bound_at_program_scope: Default::default(),
         unmeasured_speculation: false,
         module,
     }

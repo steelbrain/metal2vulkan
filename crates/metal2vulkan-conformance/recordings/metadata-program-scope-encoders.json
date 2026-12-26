@@ -1,0 +1,138 @@
+{
+  "format": 1,
+  "case": "metadata-program-scope-encoders",
+  "suite_version": 1,
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:program_scope_resources",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9848b70e0551bbcbcb2cdf8623eb2540aaf7ae25964c79cf084e52e4bfb27393"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:program_scope_resources",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6fcd9497c14eb411c77e0a97ce60873bc0efaf045d0e1b7dfb0c0b1ff4a49cec"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:metadata/program_scope_structs_macos15",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "49e1fad99bd8b2c782c77ed40a4b310eaca562b9af5a8b7308355b31223b7e43"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:metadata/program_scope_structs_macos15",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0c0bd7ff664a5441c6d4d5906686eb202110495fcb511afb8655f37be59163a4"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "handles",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "length",
+                      "observed": {
+                        "value": {
+                          "uint": 16
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "pointers",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "length",
+                      "observed": {
+                        "value": {
+                          "uint": 24
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

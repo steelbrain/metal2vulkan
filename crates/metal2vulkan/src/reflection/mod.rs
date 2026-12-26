@@ -28,6 +28,12 @@
 //! - **Order.** Bindings come in the order the function declares its arguments. A library lists
 //!   the ones function constants gate; a pipeline leaves out the ones its constants gate off. An
 //!   argument the function never references is listed with [`Binding::is_used`] false.
+//! - **Program scope.** A binding the program names at its own scope (`constant T *constant p
+//!   [[buffer(n)]];`) is listed, used, behind the arguments of each function that reads it, itself
+//!   or through a function it calls, by the names of
+//!   their globals as the compiler writes them, also beside an argument of the same index; not
+//!   where only a linked function reads it. A library lists none for a fragment function without a
+//!   binding of its own, which its pipeline does.
 //! - **Access.** A device buffer is read-write even when the function only reads or only writes
 //!   it; a constant or `const` buffer is read-only. A texture read or sampled is read-only, one
 //!   written is write-only, `read_write` is read-write. Samplers, function tables and
@@ -89,7 +95,7 @@ mod tests;
 
 pub(crate) use derive::{
     bindings, needs_resolution, read_attributes, specialization_decides_reads, specialized_reads,
-    Channel, UnspecializedReads,
+    with_program_scope, Channel, UnspecializedReads,
 };
 pub(crate) use function::{
     entry_properties, intersection_properties, metallib_constants, metallib_properties,
@@ -97,6 +103,7 @@ pub(crate) use function::{
 };
 pub use function::{Attribute, FunctionConstant, FunctionProperties};
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::air;
@@ -143,9 +150,21 @@ pub(crate) fn function_reflection(
     f: &Function,
     m: &mut Meter,
 ) -> Result<FunctionReflection, Error> {
-    let answer = |ep: &air::abi::EntryPoint, structs: &[air::abi::StructInfo]| {
+    let answer = |ep: &air::abi::EntryPoint, decoded: &air::Decoded, m: &mut Meter| {
+        let structs = &decoded.abi.structs;
+        let list = |ep| bindings(ep, structs, Channel::Library, &BTreeSet::new());
+        let own = list(ep)?;
+        // The library lists what a fragment function reads at program scope only behind a binding
+        // of its own.
+        let alone = matches!(ep.stage, air::abi::Stage::Fragment { .. }) && own.is_empty();
+        let bindings = if alone || decoded.abi.global_bindings.is_empty() {
+            own
+        } else {
+            let ep = Cow::Borrowed(ep);
+            list(&*with_program_scope(ep, &decoded.module, &decoded.abi, m)?)?
+        };
         Ok(FunctionReflection {
-            bindings: bindings(ep, structs, Channel::Library, &BTreeSet::new())?,
+            bindings,
             user_annotation: ep.user_annotation.as_ref().map(ToString::to_string),
         })
     };
@@ -167,13 +186,13 @@ pub(crate) fn function_reflection(
                 .entries
                 .get(index as usize)
                 .ok_or_else(|| crate::error::invariant("a library entry outside its module"))?;
-            answer(ep, &decoded.abi.structs)
+            answer(ep, &decoded, m)
         }
         FunctionSource::Metallib(lf) => {
             let mut decoded = air::decode(lf.bitcode, m)?;
             decoded.abi.check_container(&decoded.module, &lf, m)?;
             let ep = air::canon::select(&decoded.module, &decoded.abi, lf.name)?;
-            answer(ep, &decoded.abi.structs)
+            answer(ep, &decoded, m)
         }
     })
 }

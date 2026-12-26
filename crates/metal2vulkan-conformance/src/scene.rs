@@ -590,6 +590,25 @@ impl Bench<'_> {
         })
     }
 
+    /// Emit at `name` the `encodedLength` of the encoder `entry` of `fixture` makes of the argument
+    /// buffer at `index`.
+    pub fn shows_encoded_length(
+        &mut self,
+        name: &str,
+        fixture: &'static str,
+        entry: &str,
+        index: u32,
+    ) -> Result<(), Abort> {
+        let library = self.library(fixture)?;
+        let length = match &mut self.on {
+            On::Paper(_) => return Ok(()),
+            On::Side { side, .. } => side.argument_buffer_length(library, entry, index),
+        };
+        let length = length.map_err(|failure| self.stopped(name, failure))?;
+        self.shows_value(name, Value::Uint(length));
+        Ok(())
+    }
+
     /// The depth/stencil state `spec`.
     pub fn depth_state(&mut self, spec: &DepthStencilDescriptor) -> Result<Handle, Abort> {
         let words = state_words(spec);

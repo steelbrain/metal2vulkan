@@ -209,6 +209,7 @@ use crate::ir::{Const, ConstTable, ModuleParts, Type, TypeId, TypeTable, Value};
 use crate::ir::{InstKind, Module, TypeLayouts};
 use crate::metal::DataType;
 
+pub use global_binding::program_scope;
 pub use link::{imports_dynamically, DynamicLinks, DynamicModule};
 use link::{Item, Stub, Stubs};
 pub use link::{LinkedModule, LinkedName};
@@ -324,9 +325,10 @@ pub struct Entry {
     /// words: `ep` states each as a read-only device `Buffer`, and the interface says the slot
     /// holds a table.
     pub function_tables: BTreeSet<u32>,
-    /// The parameters of `ep` that program-scope bindings became which only functions linking
-    /// imported read: the entry binds them, and Metal's reflection of its pipeline lists none.
-    pub bound_by_linked: BTreeSet<u32>,
+    /// The parameters of `ep` that program-scope bindings became, its own module's and its linked
+    /// functions': the entry binds them all, and Metal's reflection of its pipeline lists what its
+    /// own code reads ([`program_scope`]).
+    pub bound_at_program_scope: BTreeSet<u32>,
     /// The call stack of the entry's recursion through visible functions: `None` when the entry has
     /// none.
     pub call_stack: Option<CallStack>,
@@ -908,11 +910,7 @@ pub fn specialize_dynamic(
     }
     // The parameters the program-scope bindings' reads became, each at a slot no other
     // parameter binds.
-    let bound_by_linked = (bound.iter())
-        .filter(|(_, only_linked)| *only_linked)
-        .map(|(p, _)| p.param)
-        .collect();
-    let bound: Vec<ParamBinding> = bound.into_iter().map(|(p, _)| p).collect();
+    let bound_at_program_scope = bound.iter().map(|p| p.param).collect();
     global_binding::shared_slot(&ep.name, &ep.params, &bound)?;
     ep.params.extend(bound);
     // The built-in parameters the global built-ins' reads became.
@@ -1028,7 +1026,7 @@ pub fn specialize_dynamic(
         undefined_reads: undefined_reads.into_iter().collect(),
         opencl_math,
         function_tables,
-        bound_by_linked,
+        bound_at_program_scope,
         call_stack,
         unmeasured_speculation,
         module,

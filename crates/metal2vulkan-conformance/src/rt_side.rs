@@ -1069,6 +1069,20 @@ impl Side for RtSide<'_> {
         Ok(keep(&mut self.pipelines, state))
     }
 
+    fn argument_buffer_length(
+        &mut self,
+        library: Handle,
+        entry: &str,
+        buffer_index: u32,
+    ) -> Answer<u64> {
+        let function = (self.held_library(library)?.function(entry))
+            .map_err(|error| self.on.translation_failure(&error))?;
+        let (constants, budget) = (Default::default(), metal2vulkan::Budget::standard());
+        let layout = function.argument_buffer_layout(buffer_index, &constants, &budget);
+        (layout.map(|layout| layout.encoded_length))
+            .map_err(|error| Failure::named("ArgumentLayout", format!("{error:?}")))
+    }
+
     fn compute_pipeline_linking(
         &mut self,
         library: Handle,

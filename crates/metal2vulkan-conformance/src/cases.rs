@@ -287,6 +287,7 @@ pub mod primitive_places;
 pub mod primitive_type_crossings;
 pub mod private_render_state;
 pub mod program_probes;
+pub mod program_scope_answers;
 pub mod programs;
 pub mod pull_model_reads;
 pub mod pvrtc_cpu_order;
@@ -506,6 +507,8 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(opencl_types::all()),
         boxed(function_facts::all()),
         boxed(reflection_answers::all()),
+        boxed(program_scope_answers::all()),
+        boxed(program_scope_answers::encoded()),
         boxed(library_facts::all()),
         boxed(pipeline_facts::all()),
         boxed(pipeline_options::all()),
