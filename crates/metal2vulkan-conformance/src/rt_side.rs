@@ -1255,6 +1255,7 @@ impl Side for RtSide<'_> {
         &mut self,
         caller: &ShaderSource<'_>,
         exporter: &ShaderSource<'_>,
+        call_stack: u32,
     ) -> Answer<Handle> {
         use metal2vulkan::library::DynamicLibrary;
         // The name the caller's linker wrote into its module's table.
@@ -1276,9 +1277,10 @@ impl Side for RtSide<'_> {
         let libraries = metal2vulkan::pipeline::DynamicLibraries::new()
             .with_preloaded(exported.clone())
             .with_loaded(INSTALL_NAME, exported);
-        let descriptor = rt::ComputePipelineDescriptor::new(rt::StageSource::Function(
+        let mut descriptor = rt::ComputePipelineDescriptor::new(rt::StageSource::Function(
             rt::FunctionDescriptor::new(function).with_libraries(libraries),
         ));
+        descriptor.max_call_stack_depth = call_stack;
         let state = (on.device)
             .new_compute_pipeline_state(&descriptor, |samplers| Ok(on.sampler_ids(samplers)))
             .map_err(|error| on.failure(&error))?;

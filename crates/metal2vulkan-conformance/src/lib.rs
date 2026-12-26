@@ -49,6 +49,7 @@ pub mod argument_encoders;
 pub mod attribute_coding;
 pub mod authored_names;
 pub mod buffer_texture;
+pub mod call_frames;
 pub mod case;
 pub mod cases;
 pub mod chain_probes;

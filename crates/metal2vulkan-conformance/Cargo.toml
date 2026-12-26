@@ -20,15 +20,14 @@ metal2vulkan-runtime = { path = "../metal2vulkan-runtime" }
 # Fixture paths, `llvm_assemble` and the scratch root: the suite's shaders are the owned public
 # fixtures.
 metal2vulkan-devtools = { path = "../metal2vulkan-devtools" }
+# The AIR of the shaders the suite makes pipelines of: how deep their calls go (`src/call_frames.rs`),
+# and which function constants a specialized function still reads (a test).
+metal2vulkan-air = { path = "../metal2vulkan-air" }
 ash = { workspace = true, features = ["loaded"] }
 base64 = "0.22"
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-
-[dev-dependencies]
-# Which function constants a specialized function still reads: a row may leave none of them out.
-metal2vulkan-air = { path = "../metal2vulkan-air" }
 
 # The host pages of a no-copy buffer (`src/host_pages.rs`), which `std` does not give.
 [target.'cfg(unix)'.dependencies]

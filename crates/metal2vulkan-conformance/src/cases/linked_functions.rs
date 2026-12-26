@@ -264,6 +264,7 @@ fn by_name() -> Vec<(String, LinkedRun)> {
     let run = |linked| LinkedRun {
         linked,
         second: Second::Output,
+        call_stack: Some(2),
         ..LinkedRun::new("linked_visible_caller", THREADS)
     };
     let (scale, blend) = (Linked::named("linked_scale"), Linked::named("linked_blend"));
@@ -433,6 +434,7 @@ fn compiled_to_a_binary() -> Vec<(String, LinkedRun)> {
     };
     let referred = |linked| LinkedRun {
         linked,
+        call_stack: Some(2),
         ..LinkedRun::new("visible_pointer_dispatch", THREADS)
     };
     let of_one_name = Linked {
@@ -542,6 +544,7 @@ fn one_name_referred_to() -> Vec<(String, LinkedRun)> {
         LinkedRun {
             linked,
             second: Second::Output,
+            call_stack: Some(2),
             ..LinkedRun::new("linked_visible_caller", THREADS)
         }
     };
@@ -637,6 +640,7 @@ fn passed_on() -> Vec<(String, LinkedRun)> {
                 at: 0,
                 tables: [Some(0), Some(1)],
             },
+            call_stack: Some(2),
             ..LinkedRun::new(entry, THREADS)
         };
         (entry.to_owned(), run)
@@ -733,6 +737,7 @@ fn kept_in_a_copy() -> Vec<(String, LinkedRun)> {
         linked: ["fpc_inc", "fpc_dbl", "fpc_sq"].map(Linked::named).to_vec(),
         tables: vec![vec![Some(0), Some(1), Some(2)]],
         second: Second::Table(0),
+        call_stack: Some(2),
         ..LinkedRun::new("abl_table", THREADS)
     };
     vec![(run.entry.to_owned(), run)]
@@ -744,6 +749,7 @@ fn entry_kept() -> Vec<(String, LinkedRun)> {
         linked: ["fpc_inc", "fpc_dbl", "fpc_sq"].map(Linked::named).to_vec(),
         tables: vec![vec![Some(0), Some(1), Some(2)]],
         second: Second::Table(0),
+        call_stack: Some(2),
         ..LinkedRun::new(entry, THREADS)
     };
     ["abs_entry", "abs_entry_in_struct"]
@@ -975,7 +981,30 @@ impl Case for LinkedFunctions {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::call_frames::{Library, Pipeline};
     use crate::transcript::Node;
+
+    /// Each run's pipeline states a stack that holds its longest chain of calls.
+    #[test]
+    fn every_stack_holds_its_calls() {
+        let library = |name: &'static str| {
+            let bitcode = Fixture::new(name)
+                .bitcode()
+                .expect("a fixture that assembles");
+            Library::of(&bitcode).unwrap_or_else(|why| panic!("{name}: {why}"))
+        };
+        let mut past = Vec::new();
+        for case in all() {
+            let caller = library(case.caller);
+            let functions = [Some(case.functions), case.another].map(|name| name.map(library));
+            let functions = functions.each_ref().map(Option::as_ref);
+            for (site, run) in (case.runs)() {
+                let held = Pipeline::run_holds(&caller, &functions, &run);
+                past.extend(held.err().map(|why| format!("{}/{site}: {why}", case.name)));
+            }
+        }
+        assert!(past.is_empty(), "{past:#?}");
+    }
 
     /// What Metal's recording of `case` holds at `run`: its words, or `None` where the creation
     /// was refused.

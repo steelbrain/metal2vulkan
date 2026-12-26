@@ -78,7 +78,8 @@ fn calls() -> Vec<Row> {
             &["dc_calls"],
             6,
         )
-        .loading("shader_programs/dynamic_functions")
+        // The kernel calls a function of its own that calls one of the library's.
+        .loading("shader_programs/dynamic_functions", 2)
         .buffers([answer(0, 24, U32)]),
     ]
 }

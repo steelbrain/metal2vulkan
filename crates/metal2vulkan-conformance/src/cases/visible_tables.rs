@@ -544,3 +544,30 @@ impl Case for VisibleTablesCase {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::call_frames::{Library, LinkedName, Pipeline};
+
+    /// Each state leaves its stage a stack of one frame, and the stage's calls go no deeper.
+    #[test]
+    fn every_stage_calls_one_frame_deep() {
+        for case in all() {
+            let library = |fixture: Fixture| {
+                let bitcode = fixture.bitcode().expect("a fixture that assembles");
+                Library::of(&bitcode).unwrap_or_else(|why| panic!("{}: {why}", fixture.name))
+            };
+            let (caller, functions) = (library(case.caller()), library(case.functions()));
+            let linked = (case.spec.linked.functions.iter())
+                .map(|(name, _)| LinkedName::of(Some(&functions), name));
+            let pipeline = Pipeline {
+                library: &caller,
+                entry: case.spec.entry,
+                linked: linked.collect(),
+                levels: None,
+            };
+            assert_eq!(pipeline.frames(), Ok(Some(1)), "{}", case.name);
+        }
+    }
+}

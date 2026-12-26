@@ -114,9 +114,9 @@ fn kept_samplers() -> Vec<Allowance> {
 }
 
 /// A case's name and its rows.
-type Program = (&'static str, fn() -> Vec<Row>);
+pub(crate) type Program = (&'static str, fn() -> Vec<Row>);
 
-const PROGRAMS: [Program; 13] = [
+pub(crate) const PROGRAMS: [Program; 13] = [
     ("functions-kept-in-an-array", || {
         let kept = calling("kept", CALLEES, &["rk_kept"], &["rk_twice", "rk_square"]);
         vec![kept.buffers([given(0, [0, 1, 1, 0, 2, 0, 3, 1]), answer(1, 8, U32)])]

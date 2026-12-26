@@ -127,7 +127,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "d97b06839a884a9cc953f88ce1ddda3a89295ce4f68fc6b06b5f71555a7625f2"
+                          "hex": "0ba1df6f17e86b3cb9569d468aa934eabb67637bb14e8a7fa73d30a90a843dd2"
                         }
                       }
                     },

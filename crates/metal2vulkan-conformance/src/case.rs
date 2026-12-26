@@ -1026,11 +1026,13 @@ side! { pub trait Side {
 
     /// `newComputePipelineStateWithDescriptor:options:reflection:error:` of the kernel `caller`
     /// names, whose library was linked against a dynamic library made of `exporter`, which is also
-    /// the one `preloadedLibraries` holds; in the handle space of [`Side::compute_pipeline`].
+    /// the one `preloadedLibraries` holds, with a `maxCallStackDepth` of `call_stack`; in the handle
+    /// space of [`Side::compute_pipeline`].
     fn compute_pipeline_loading(
         &mut self,
         caller: &ShaderSource<'_>,
         exporter: &ShaderSource<'_>,
+        call_stack: u32,
     ) -> Answer<Handle>;
 
     /// `staticThreadgroupMemoryLength` of a compute pipeline state: the bytes the kernel's own

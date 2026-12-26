@@ -53,8 +53,9 @@ pub struct Row {
     linked: Option<Linked>,
     /// The functions of a second library they call.
     also_linked: Option<Linked>,
-    /// The fixture of the dynamic library the kernels' own was linked against, where it was.
-    dynamic: Option<&'static str>,
+    /// The fixture of the dynamic library the kernels' own was linked against, where it was, and the
+    /// pipeline's `maxCallStackDepth`.
+    dynamic: Option<(&'static str, u32)>,
     /// The values the kernels are specialized with, which may be none; `None` for kernels without a
     /// function constant.
     constants: Option<Vec<ConstantValue>>,
@@ -128,9 +129,10 @@ impl Row {
         self
     }
 
-    /// The row with the dynamic library `fixture`, whose kernel is its own name, loaded.
-    pub fn loading(mut self, fixture: &'static str) -> Self {
-        self.dynamic = Some(fixture);
+    /// The row with the dynamic library `fixture`, whose kernel is its own name, loaded, and its
+    /// pipeline's calls `call_stack` frames deep.
+    pub fn loading(mut self, fixture: &'static str, call_stack: u32) -> Self {
+        self.dynamic = Some((fixture, call_stack));
         self
     }
 
@@ -188,8 +190,9 @@ impl Row {
             }
             text("depth", &linked.depth.to_le_bytes());
         }
-        if let Some(fixture) = self.dynamic {
+        if let Some((fixture, call_stack)) = self.dynamic {
             text("dynamic", &fixture);
+            text("dynamic call stack", &call_stack.to_le_bytes());
         }
         for value in self.constants.iter().flatten() {
             text("constant", &value.words());
@@ -612,7 +615,7 @@ impl Bench {
             return Ok(pipeline);
         }
         let at = format!("{}/pipeline/{entry}", row.name);
-        if let Some(dynamic) = row.dynamic {
+        if let Some((dynamic, call_stack)) = row.dynamic {
             let loaded = |fixture: Fixture| {
                 fixture.loaded().map_err(|why| Abort {
                     at: at.clone(),
@@ -621,7 +624,8 @@ impl Bench {
             };
             let name = row.fixture;
             let (caller, exporter) = (loaded(Fixture { name, entry })?, loaded(exporter(dynamic))?);
-            let answered = side.compute_pipeline_loading(&caller.source(), &exporter.source());
+            let answered =
+                side.compute_pipeline_loading(&caller.source(), &exporter.source(), call_stack);
             let pipeline = made(sites, &at, answered)?;
             self.pipelines.push((key, pipeline));
             return Ok(pipeline);
@@ -896,7 +900,7 @@ impl Case for ShaderPrograms {
             let linked = row.linked.iter().chain(&row.also_linked);
             let linked = linked.flat_map(|of| of.functions.iter().map(|name| (of.fixture, *name)));
             let own = row.entries.iter().map(|entry| (row.fixture, *entry));
-            let dynamic = (row.dynamic.iter()).map(|name| (*name, exporter(name).entry));
+            let dynamic = (row.dynamic.iter()).map(|(name, _)| (*name, exporter(name).entry));
             for (name, entry) in own.chain(linked).chain(dynamic) {
                 if !seen.contains(&(name, entry)) {
                     seen.push((name, entry));
@@ -939,5 +943,65 @@ impl Case for ShaderPrograms {
             bench.run(side, sites, &row)?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::call_frames::{Library, LinkedName, Pipeline, PAST};
+
+    /// Each row whose kernels call functions of other libraries states a stack that holds the calls;
+    /// one that loads a dynamic library states its own. [`PAST`] lists the others.
+    #[test]
+    fn every_stack_holds_its_calls() {
+        let library = |fixture: Fixture| {
+            let bitcode = fixture.bitcode().expect("a fixture that assembles");
+            Library::of(&bitcode).unwrap_or_else(|why| panic!("{}: {why}", fixture.name))
+        };
+        use crate::cases::{seldom_forms, shader_calls, shader_linked};
+        let (calls, linked) = (shader_calls::all(), shader_linked::all());
+        let rows = calls.iter().chain(&linked).map(|case| case.rows);
+        let mut counted = 0;
+        for rows in rows.chain(seldom_forms::PROGRAMS.map(|(_, rows)| rows)) {
+            for row in rows() {
+                let lists = || row.linked.iter().chain(&row.also_linked);
+                if lists().next().is_none() && row.dynamic.is_none() {
+                    continue;
+                }
+                let of: Vec<Library> = (lists().map(|linked| Fixture::new(linked.fixture)))
+                    .chain(row.dynamic.map(|(name, _)| exporter(name)))
+                    .map(library)
+                    .collect();
+                let mut linked: Vec<LinkedName<'_>> = (lists().zip(&of))
+                    .flat_map(|(linked, of)| {
+                        let names = linked.functions.iter();
+                        names.map(move |name| LinkedName::of(Some(of), name))
+                    })
+                    .collect();
+                if row.dynamic.is_some() {
+                    linked.extend(of.last().into_iter().flat_map(Library::exports));
+                }
+                let caller = library(Fixture::new(row.fixture));
+                let linked_depth = row.linked.map(|linked| linked.depth);
+                let stated = linked_depth.or(row.dynamic.map(|(_, depth)| depth));
+                let stated = stated.expect("a row that links or loads");
+                let mut linked = Some(linked);
+                for &entry in row.entries {
+                    let pipeline = Pipeline {
+                        library: &caller,
+                        entry,
+                        linked: linked.take().expect("a row that links has one kernel"),
+                        levels: None,
+                    };
+                    let frames = pipeline.frames().unwrap_or_else(|why| panic!("{why}"));
+                    let frames = frames.expect("a kernel that calls what its row links");
+                    let past = frames > stated;
+                    assert_eq!(past, PAST.contains(&entry), "{entry}: {frames} of {stated}");
+                    counted += 1;
+                }
+            }
+        }
+        assert!(counted > 0, "no row links a function");
     }
 }

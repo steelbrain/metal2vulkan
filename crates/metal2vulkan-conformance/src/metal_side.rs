@@ -35,6 +35,7 @@ use crate::archives::{
     Added, Bytes, Created, DynamicSource, LibraryAt, Observation, Program, Scratch, Step,
 };
 use crate::argument_encoders::{ArgumentDescriptorSpec, ArgumentWrite, EncoderFacts};
+use crate::call_frames::{Library, LinkedName, Pipeline};
 use crate::case::{
     Answer, ArgumentSlot, Bindings, CommandCopier, CommandCopies, CommandDraw, CoordinateProbe,
     CopyState, EncodedRange, Failure, FragmentFill, FragmentFilled, Handle, HostCall, Linking,
@@ -192,6 +193,7 @@ use objc2_metal::{
     MTLVisibilityResultType, MTLVisibleFunctionTable, MTLVisibleFunctionTableDescriptor,
     MTLWinding,
 };
+use std::collections::BTreeMap;
 
 /// Native Metal, with the objects the case has made.
 pub struct MetalSide {
@@ -200,6 +202,8 @@ pub struct MetalSide {
     /// The queue [`Side::other_queue`] changes places with, once a case asked for one.
     other_queue: Option<Retained<ProtocolObject<dyn MTLCommandQueue>>>,
     libraries: Vec<Retained<ProtocolObject<dyn MTLLibrary>>>,
+    /// The AIR of each library a case gave as AIR this suite decodes, by its handle.
+    airs: BTreeMap<u32, Library>,
     pipelines: Vec<Retained<ProtocolObject<dyn MTLComputePipelineState>>>,
     function_tables: Vec<Retained<ProtocolObject<dyn MTLVisibleFunctionTable>>>,
     intersection_tables: Vec<Retained<ProtocolObject<dyn MTLIntersectionFunctionTable>>>,
@@ -876,6 +880,7 @@ impl MetalSide {
             queue,
             other_queue: None,
             libraries: Vec::new(),
+            airs: BTreeMap::new(),
             pipelines: Vec::new(),
             function_tables: Vec::new(),
             intersection_tables: Vec::new(),
@@ -2822,10 +2827,15 @@ impl Side for MetalSide {
             .device
             .newLibraryWithURL_error(&NSURL::fileURLWithPath(&NSString::from_str(path)))
             .map_err(|error| Failure::named("NewLibraryWithURL", error.to_string()))?;
-        Ok(keep(&mut self.libraries, library))
+        let library = keep(&mut self.libraries, library);
+        if let Ok(air) = Library::of(source.bitcode) {
+            self.airs.insert(library.0, air);
+        }
+        Ok(library)
     }
 
     fn compute_pipeline(&mut self, library: Handle, entry: &str) -> Answer<Handle> {
+        self.stack_holds((library, entry), &[], 1)?;
         let function = self.function_of(library, entry)?;
         let pipeline = self
             .device
@@ -2840,6 +2850,7 @@ impl Side for MetalSide {
         entry: &str,
         constants: &[ConstantValue],
     ) -> Answer<Handle> {
+        self.stack_holds((library, entry), &[], 1)?;
         let library = self.held_library(library)?;
         let values = constant_values(constants);
         let function = library
@@ -2864,6 +2875,7 @@ impl Side for MetalSide {
         constants: &[ConstantValue],
         stage_input: &StageInput,
     ) -> Answer<Handle> {
+        self.stack_holds((library, entry), &[], 1)?;
         let library = self.held_library(library)?;
         let function = made_function(&library, entry, Some(constants))?;
         let descriptor = MTLComputePipelineDescriptor::new();
@@ -2891,6 +2903,10 @@ impl Side for MetalSide {
                 .newFunctionWithName(&NSString::from_str(name))
                 .ok_or_else(|| Failure::named("NewFunctionWithName", name.to_owned()))
         };
+        let linked: Vec<(Handle, &str)> = (linking.parts())
+            .flat_map(|(defining, names)| names.iter().map(move |name| (defining, *name)))
+            .collect();
+        self.stack_holds((library, entry), &linked, linking.depth)?;
         let mut functions = Vec::new();
         for (defining, names) in linking.parts() {
             let defining = self.held_library(defining)?;
@@ -3015,7 +3031,19 @@ impl Side for MetalSide {
         &mut self,
         caller: &ShaderSource<'_>,
         exporter: &ShaderSource<'_>,
+        call_stack: u32,
     ) -> Answer<Handle> {
+        let air = |source: &ShaderSource<'_>| {
+            Library::of(source.bitcode).map_err(|why| Failure::named("CallStack", why))
+        };
+        let (of_caller, of_exporter) = (air(caller)?, air(exporter)?);
+        let pipeline = Pipeline {
+            library: &of_caller,
+            entry: caller.entry,
+            linked: of_exporter.exports(),
+            levels: None,
+        };
+        (pipeline.holds(call_stack)).map_err(|why| Failure::named("CallStack", why))?;
         let serial = self.pipelines.len();
         let at = |what: &str| (self.scratch.dir()).join(format!("loading-{serial}-{what}"));
         // The install name is the file's own path, where Metal looks for the library.
@@ -3070,6 +3098,7 @@ impl Side for MetalSide {
         let descriptor = MTLComputePipelineDescriptor::new();
         descriptor.setComputeFunction(Some(&function));
         descriptor.setPreloadedLibraries(&NSArray::from_retained_slice(&[preloaded]));
+        descriptor.setMaxCallStackDepth(call_stack as usize);
         let state = self
             .device
             .newComputePipelineStateWithDescriptor_options_reflection_error(
@@ -3087,6 +3116,10 @@ impl Side for MetalSide {
         functions: Handle,
         spec: &TableSpec<'_>,
     ) -> Answer<TableOutcome> {
+        let linked: Vec<(Handle, &str)> = (spec.linked.functions.iter())
+            .map(|(name, _)| (functions, *name))
+            .collect();
+        self.stack_holds((caller, spec.entry), &linked, 1)?;
         let caller = self.held_library(caller)?;
         let defining = self.held_library(functions)?;
         let named = |library: &ProtocolObject<dyn MTLLibrary>,
@@ -3428,6 +3461,13 @@ impl Side for MetalSide {
         functions: &[Handle],
         run: &LinkedRun,
     ) -> Answer<LinkedOutcome> {
+        let airs: Vec<Option<&Library>> = (functions.iter())
+            .map(|library| self.airs.get(&library.0))
+            .collect();
+        if let Some(of_caller) = self.airs.get(&caller.0) {
+            Pipeline::run_holds(of_caller, &airs, run)
+                .map_err(|why| Failure::named("CallStack", why))?;
+        }
         let caller: Retained<ProtocolObject<dyn MTLLibrary>> = self.held_library(caller)?;
         let functions = (functions.iter())
             .map(|library| self.held_library(*library))
@@ -5527,6 +5567,7 @@ impl Side for MetalSide {
         entry: &str,
         stage_input: &StageInput,
     ) -> Answer<Handle> {
+        self.stack_holds((library, entry), &[], 1)?;
         let function = self.function_of(library, entry)?;
         let descriptor = MTLComputePipelineDescriptor::new();
         descriptor.setComputeFunction(Some(&function));
@@ -10855,6 +10896,31 @@ impl MetalSide {
             .ok_or_else(|| Failure::named("NoSuchHandle", format!("library {}", library.0)))
     }
 
+    /// Refuses a pipeline of `entry`, which links `linked`, whose calls go deeper than the
+    /// `stated` stack ([`crate::call_frames`]). A library the suite holds no AIR of is one Metal
+    /// compiled from source, or read from an archive, and links nothing.
+    fn stack_holds(
+        &self,
+        (library, entry): (Handle, &str),
+        linked: &[(Handle, &str)],
+        stated: u32,
+    ) -> Answer<()> {
+        let Some(library) = self.airs.get(&library.0) else {
+            return match linked.is_empty() {
+                true => Ok(()),
+                false => Err(Failure::named("CallStack", format!("no AIR of {entry}"))),
+            };
+        };
+        let linked = (linked.iter()).map(|(of, name)| LinkedName::of(self.airs.get(&of.0), name));
+        let pipeline = Pipeline {
+            library,
+            entry,
+            linked: linked.collect(),
+            levels: None,
+        };
+        (pipeline.holds(stated)).map_err(|why| Failure::named("CallStack", why))
+    }
+
     /// `newFunctionWithName:` of `entry` in the library `library` names.
     fn function_of(
         &self,
@@ -11441,6 +11507,14 @@ impl MetalSide {
             Ok(list)
         };
         let [of_vertex, of_fragment] = linked;
+        for (stage, linked) in [(Some(vertex), of_vertex), (fragment.as_ref(), of_fragment)] {
+            let Some(stage) = stage else { continue };
+            let defining = stage.library.unwrap_or(library);
+            let (functions, depth) = linked.map_or((&[][..], 1), |of| (of.functions, of.depth));
+            let linked: Vec<(Handle, &str)> =
+                functions.iter().map(|name| (defining, *name)).collect();
+            self.stack_holds((defining, stage.entry), &linked, depth)?;
+        }
         if let Some(linked) = of_vertex {
             descriptor.setVertexLinkedFunctions(Some(&*of_library(vertex, linked)?));
             descriptor.setMaxVertexCallStackDepth(linked.depth as usize);
@@ -11530,6 +11604,10 @@ impl MetalSide {
         library: Handle,
         spec: &TilePipelineSpec<'_>,
     ) -> Answer<Retained<MTLTileRenderPipelineDescriptor>> {
+        let linked: Vec<(Handle, &str)> = (spec.linked.iter())
+            .flat_map(|(defining, names)| names.iter().map(move |name| (*defining, *name)))
+            .collect();
+        self.stack_holds((library, spec.entry), &linked, 1)?;
         let made_of = self.held_library(library)?;
         let function = made_function(&made_of, spec.entry, spec.constants)?;
         let descriptor = MTLTileRenderPipelineDescriptor::new();
