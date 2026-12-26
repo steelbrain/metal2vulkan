@@ -7292,7 +7292,9 @@ impl RenderCommandEncoder {
             leaves: _,
             early: _,
             began: _,
-            took_back: _,
+            // A copy back left the target's bytes in its buffer, and no draw drew since: the first
+            // that rasterizes marks them written (`written_again`), whatever state it has.
+            took_back,
             fresh_pass: _,
             planes_read: _,
             planes_late: _,
@@ -7325,7 +7327,7 @@ impl RenderCommandEncoder {
             unsized_memory: _,
             blocks: _,
         } = self;
-        !chroma.any() && shadowed.is_empty() && !pass.boxes_draws
+        !chroma.any() && !took_back && shadowed.is_empty() && !pass.boxes_draws
     }
 
     /// What a draw behind another looks at before the rest, where the encoder is not settled for a

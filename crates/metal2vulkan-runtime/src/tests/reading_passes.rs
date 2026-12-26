@@ -18,6 +18,9 @@
 //! buffer, behind the pass; by the next one of the queue, committed before the pass runs, so the two
 //! may go in one submission; by one committed once the pass completed; and by one of another queue.
 //!
+//! And a pass over a Shared buffer, whose draws that rasterize nothing read it behind the target's
+//! rows, with a draw into the target behind them; the same command buffer copies the rows out.
+//!
 //! `examples/runtime_examples`' `own_pixel_fragment` adds its texture's texel at the fragment's own
 //! pixel to the vertices' colour. `engine/resident_draws`' `rd_entry_vertex` places one small
 //! triangle at the position its argument buffer points to, and `rd_entry_fragment` samples the
@@ -26,7 +29,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::blit::on_device::settled;
-    use crate::tests::command::on_device::{each_device_in_both_forms, finished};
+    use crate::tests::command::on_device::{each_device_in_both_forms, finished, ran};
     use crate::tests::draw::on_device::{
         bytes_of, descriptor, examples, floats, library, pass_of, state, Buffers, GREEN,
     };
@@ -272,6 +275,76 @@ mod on_device {
             assert!(wrong.is_empty(), "{name}: {wrong:#?}");
             drop((managed, under, event, drawing, other, outs));
             host.end(&device);
+        });
+    }
+
+    /// Draws that rasterize nothing and read their vertices behind the target's rows, in the
+    /// buffer it lies over, take the target's bytes back into it, as a buffer is read whole; the
+    /// draw behind them draws into the target, and its texels are in the buffer after the pass.
+    #[test]
+    fn every_device_keeps_what_a_pass_drew_behind_draws_that_rasterize_nothing() {
+        let library = examples();
+        let drawing = descriptor(&library, "colored_fragment", FORMAT);
+        let mut hidden = descriptor(&library, "colored_fragment", FORMAT);
+        (hidden.fragment, hidden.rasterization_enabled) = (None, false);
+        each_device_in_both_forms(|name, _, device| {
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let align = (device.minimum_linear_texture_alignment(FORMAT))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let pitch = ROW.next_multiple_of(align) + align;
+            let rows = pitch * u64::from(SIDE);
+            let (drawing, hidden) = (
+                state(name, &device, &drawing),
+                state(name, &device, &hidden),
+            );
+            let index = IndexClass::Texture.range().start;
+            (device.grant_indices(IndexClass::Texture, index, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let under = (device.take_block(MemoryClass::Shared, rows + 256))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let buffer = (device.new_buffer(under.id, 0, rows + 256, Some(rows + 256)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut d = TextureDescriptor::new(TextureType::Type2D, FORMAT, SIDE, SIDE);
+            d.usage = TextureUsage::RENDER_TARGET;
+            let target = (buffer.new_texture(&d, Some(index), 0, pitch))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert!(target.copied_over().is_some(), "{name}: its own image");
+            let mut buffers = Buffers::new(&device);
+            let covering = buffers.of(&device, &floats(&[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]));
+            let green = buffers.of(&device, &floats(&[GREEN; 3].concat()));
+            let out = buffers.of(&device, &vec![0; rows as usize]);
+            let queue = device.new_command_queue(2).expect("a queue");
+            for count in 1..4 {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut pass = pass_of(&target, LoadAction::Clear);
+                pass.color_attachments[0].clear_color = ClearColor::new(1.0, 0.0, 0.0, 1.0);
+                let mut encoder = (command_buffer.render_command_encoder(&pass))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                ok(encoder.set_vertex_buffer(Some(&buffer), rows, 0));
+                ok(encoder.set_vertex_buffer(Some(&green), 0, 1));
+                ok(encoder.set_render_pipeline_state(&hidden));
+                for _ in 0..count {
+                    ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                }
+                ok(encoder.set_render_pipeline_state(&drawing));
+                ok(encoder.set_vertex_buffer(Some(&covering), 0, 0));
+                ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                encoder.end_encoding();
+                let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+                ok(encoder.copy_from_buffer_to_buffer(&buffer, 0, &out, 0, rows));
+                encoder.end_encoding();
+                ran(name, &command_buffer);
+                let held = bytes_of(&out);
+                let got = [[0, 0], [33, 20]].map(|[x, y]| {
+                    let at = (y * pitch + x * 4) as usize;
+                    <[u8; 4]>::try_from(&held[at..at + 4]).expect("a texel")
+                });
+                assert_eq!(
+                    got,
+                    [[0, 255, 0, 255]; 2],
+                    "{name}: drawn behind {count} draws that rasterize nothing"
+                );
+            }
         });
     }
 }
