@@ -1,0 +1,90 @@
+//! Every recorded case replayed in a second process, over the cache directory a first one filled.
+//!
+//! A Metal program that runs again finds its pipelines compiled, and answers as it did the first
+//! time. The runtime keeps lowerings, render records and pipeline cache data in a directory
+//! (`DeviceOptions::pipeline_cache_dir`), so a case's second run takes them from files another
+//! process wrote. Each test replays its part of the cases on a device over an empty directory, then
+//! starts itself again over the same one, and both runs are compared with Metal's recordings and the
+//! ledger of known gaps. The second lowers nothing the first kept: a run that read nothing from the
+//! directory fails.
+
+use crate::cut_work::{differs, PARTS, VENUE};
+use crate::known_gaps;
+use crate::replay::replay;
+use crate::rt_side::{RtDevice, RtSide};
+use std::path::Path;
+
+/// Names the directory to a test's second process.
+const DIRECTORY: &str = "M2V_CONFORMANCE_SECOND_PROCESS";
+
+/// Replays every [`PARTS`]th case from `part` on, on a device over `directory`: how many lowerings
+/// it took from there, and what differs from the recordings and the ledger.
+fn replayed_over(directory: &Path, part: usize) -> (u64, Vec<String>) {
+    let device = RtDevice::open_over(VENUE, Some(directory)).unwrap_or_else(|why| panic!("{why}"));
+    let ledger = known_gaps::ledger().unwrap_or_else(|why| panic!("{why}"));
+    let mut wrong = Vec::new();
+    for case in crate::cases::all().iter().skip(part).step_by(PARTS) {
+        match replay(case.as_ref(), &mut RtSide::new(&device)) {
+            Ok(replayed) => wrong.extend(differs(&replayed, &ledger)),
+            Err(why) => wrong.push(why.to_string()),
+        }
+    }
+    let metrics = device.device().counters().metrics();
+    println!(
+        "part {part}: {} lowerings made, {} read",
+        metrics.translations, metrics.translations_loaded
+    );
+    (metrics.translations_loaded, wrong)
+}
+
+/// The test `name`, of `part`, in its first process or its second.
+fn twice(name: &str, part: usize) {
+    if let Some(directory) = std::env::var_os(DIRECTORY) {
+        let (read, wrong) = replayed_over(Path::new(&directory), part);
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+        assert_ne!(read, 0, "nothing came from the directory");
+        return;
+    }
+    let directory = std::env::temp_dir().join(format!("m2v-second-{}-{part}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let (_, first) = replayed_over(&directory, part);
+    let second = std::process::Command::new(std::env::current_exe().expect("this test"))
+        .args([&format!("second_process::{name}"), "--exact", "--nocapture"])
+        .env(DIRECTORY, &directory)
+        .output()
+        .expect("a second process");
+    std::fs::remove_dir_all(&directory).expect("the directory's removal");
+    println!("{}", String::from_utf8_lossy(&second.stdout));
+    assert!(first.is_empty(), "{}", first.join("\n"));
+    assert!(
+        second.status.success(),
+        "the second process: {}",
+        String::from_utf8_lossy(&second.stderr)
+    );
+}
+
+/// A test of each part of the cases.
+macro_rules! parts {
+    ($($part:ident = $at:expr),+) => {
+        $(#[test]
+        fn $part() {
+            twice(stringify!($part), $at);
+        })+
+
+        #[test]
+        fn every_part_has_a_test() {
+            assert_eq!([$($at),+], std::array::from_fn::<usize, PARTS, _>(|at| at));
+        }
+    };
+}
+
+parts!(
+    each_case_answers_as_metal_from_the_cache_of_another_process_0 = 0,
+    each_case_answers_as_metal_from_the_cache_of_another_process_1 = 1,
+    each_case_answers_as_metal_from_the_cache_of_another_process_2 = 2,
+    each_case_answers_as_metal_from_the_cache_of_another_process_3 = 3,
+    each_case_answers_as_metal_from_the_cache_of_another_process_4 = 4,
+    each_case_answers_as_metal_from_the_cache_of_another_process_5 = 5,
+    each_case_answers_as_metal_from_the_cache_of_another_process_6 = 6,
+    each_case_answers_as_metal_from_the_cache_of_another_process_7 = 7
+);
