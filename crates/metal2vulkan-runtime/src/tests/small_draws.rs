@@ -893,11 +893,14 @@ pub(crate) mod on_device {
         Scissor,
     }
 
-    /// Each change, with the most instructions a draw after it may retire, its calls included: its
-    /// buffers Shared, then Managed. Each is lavapipe's count in the lavapipe image (llvmpipe, LLVM
-    /// 23.1.1, 128 bits, on an AMD Zen 4) plus 50, the higher count of the two: a few move by up
-    /// to 26 between the two and between commits that change nothing of a draw, and a change that
-    /// adds more than 50 to a draw goes over its bar.
+    /// Each change, with the most instructions a draw after it may retire, its calls included, in
+    /// the least of [`CHILDREN`](crate::tests::budget::CHILDREN) processes' counts: its buffers
+    /// Shared, then Managed. Each is lavapipe's count in the lavapipe image (llvmpipe, LLVM 23.1.1,
+    /// 128 bits, on an AMD Zen 4) plus 50, the higher count of the two. One process's count may
+    /// stand above another's: a command buffer finds the objects it keeps in sets hashed by their
+    /// addresses, and one whose place another took costs a longer look at every use
+    /// ([`Change::DeclaredWrite`] retired 643 to 707). A change that adds more than 50 to a draw
+    /// goes over its bar.
     const CHANGES: [(Change, [u64; 2]); 14] = [
         (Change::Nothing, [401, 401]),
         (Change::Upload, [930, 930]),
@@ -1045,75 +1048,35 @@ pub(crate) mod on_device {
 
     /// The user-space instructions an indexed draw and the calls before it retire on the encoding
     /// thread, for each [`Change`], and for each of [`INDIRECT`] with the draw's arguments in a
-    /// buffer, in one encoder of 4,096 draws, its buffers Managed where
-    /// `managed` and else Shared, at most the change's bar where the device's type is a
-    /// CPU's (lavapipe's). As many are recorded and run first, so the counted ones find their
-    /// facts made and their command buffer's pools grown. Printed on every device, on one opened
-    /// without the validation layer, in an optimised build where the kernel offers the counter
-    /// (Linux; `crate::tests::budget`).
+    /// buffer, its buffers Managed where `managed` and else Shared: the least of
+    /// [`small_draws_child`]'s counts in [`CHILDREN`](crate::tests::budget::CHILDREN) processes of
+    /// their own (`crate::tests::budget::rows_in_children`), at most the change's bar where the
+    /// device's type is a CPU's (lavapipe's). Printed with each process's count on every device,
+    /// in an optimised build where the kernel offers the counter (Linux; `crate::tests::budget`).
     fn count_small_draws(managed: bool) {
-        const DRAWS: u64 = 4096;
-        let library = functions();
-        let d = small_descriptor(&library, false);
         let instance = crate::tests::validation::unlayered();
-        // A Managed buffer keeps its device copy on every device, as on a discrete GPU.
-        let options = || DeviceOptions {
-            two_copies: managed,
-            ..DeviceOptions::default()
-        };
-        open_each_device(&instance, options, |name, _, device| {
-            let Some(mut counter) = crate::tests::budget::counter(name) else {
+        let storage = if managed { "Managed" } else { "Shared" };
+        on_each_device(&instance, |name, instance, device| {
+            if crate::tests::budget::counter(name).is_none() {
                 return;
-            };
-            assert!(
-                !managed || !device.has_unified_memory(),
-                "{name}: two copies"
-            );
-            let resources = Resources::new(name, &device, managed, 16);
-            let state = state(name, &device, &d);
-            let color = target(
-                &device,
-                PixelFormat::RGBA8Unorm,
-                TextureUsage::RENDER_TARGET,
-            );
-            let queue = device.new_command_queue(4).expect("a queue");
-            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            }
+            let counts = crate::tests::budget::rows_in_children(
+                "tests::small_draws::on_device::small_draws_child",
+                &[(DRAWS_DEVICE, name), (DRAWS_STORAGE, storage)],
+            )
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert_eq!(counts.len(), rows().count(), "{name}: a count for each row");
             let mut over = Vec::new();
-            let held = a_cpu(&instance, &device);
-            let rows = (CHANGES.map(|row| (row, false)).into_iter())
-                .chain(INDIRECT.map(|row| (row, true)));
-            for ((change, bars), indirect) in rows {
-                let draw = |encoder: &mut RenderCommandEncoder| match indirect {
-                    true => resources.draw_indirect(encoder),
-                    false => resources.draw(encoder, 0),
-                };
+            let held = a_cpu(instance, &device);
+            for (((change, bars), indirect), counts) in rows().zip(counts) {
                 let bar = bars[usize::from(managed)];
-                let _pair = matches!(change, Change::Aliased)
-                    .then(|| aliased(&device).unwrap_or_else(|error| panic!("{name}: {error}")));
-                let mut count = 0;
-                for _ in 0..2 {
-                    let command_buffer = queue.command_buffer().expect("a command buffer");
-                    let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
-                        .unwrap_or_else(|error| panic!("{name}: {error}"));
-                    ok(encoder.set_render_pipeline_state(&state));
-                    ok(resources.bind(&mut encoder));
-                    ok(draw(&mut encoder));
-                    let ((), counted) = (counter.measure(|| {
-                        for at in 1..=DRAWS {
-                            ok(change.record(&mut encoder, &resources, at));
-                            ok(draw(&mut encoder));
-                        }
-                    }))
-                    .expect("a count");
-                    count = counted / DRAWS;
-                    encoder.end_encoding();
-                    ran(name, &command_buffer);
-                }
+                let count = counts.into_iter().min().unwrap_or(u64::MAX);
                 println!(
-                    "{name}: user-space instructions a small {}draw, its buffers {}, {change:?} \
-                     changed before it: {count} (the bar {bar}){}",
+                    "{name}: user-space instructions a small {}draw, its buffers {storage}, \
+                     {change:?} changed before it: {count} (the bar {bar}), the least of {} \
+                     processes' {counts:?}{}",
                     if indirect { "indirect " } else { "" },
-                    if managed { "Managed" } else { "Shared" },
+                    crate::tests::budget::CHILDREN,
                     if held { "" } else { "; no bar on this device" }
                 );
                 if held && count > bar {
@@ -1124,6 +1087,91 @@ pub(crate) mod on_device {
             crate::tests::budget::measured(name);
             assert!(over.is_empty(), "{name}: {over:?}");
         });
+    }
+
+    /// Each row of the budget: a change with its bars, and whether the draw's arguments are in a
+    /// buffer.
+    fn rows() -> impl Iterator<Item = ((Change, [u64; 2]), bool)> {
+        (CHANGES.map(|row| (row, false)).into_iter()).chain(INDIRECT.map(|row| (row, true)))
+    }
+
+    /// The variables that name the device a [`small_draws_child`] measures on, and its buffers'
+    /// storage: `Managed` or `Shared`.
+    const DRAWS_DEVICE: &str = "M2V_TEST_DEVICE";
+    const DRAWS_STORAGE: &str = "M2V_TEST_STORAGE";
+
+    /// Run only by [`count_small_draws`], in a process of its own: on the device [`DRAWS_DEVICE`]
+    /// names, the user-space instructions each of [`rows`]' draws retires with the calls before
+    /// it, in one encoder of 4,096 draws, reported (`crate::tests::budget::report_rows`). As many
+    /// are recorded and run first, so the counted ones find their facts made and their command
+    /// buffer's pools grown. The device is opened without the validation layer.
+    #[test]
+    #[ignore = "a child of the two tests of small draws within the instruction budget"]
+    fn small_draws_child() {
+        const DRAWS: u64 = 4096;
+        let wanted = std::env::var(DRAWS_DEVICE).expect("the device");
+        let managed = std::env::var(DRAWS_STORAGE).expect("the storage") == "Managed";
+        let library = functions();
+        let d = small_descriptor(&library, false);
+        let instance = crate::tests::validation::unlayered();
+        let devices = crate::tests::devices_of_the_cfgs_kind(&instance);
+        let (name, physical) = (devices.iter())
+            .find(|(name, _)| *name == wanted)
+            .expect("the calling test's device");
+        let name = name.as_str();
+        // A Managed buffer keeps its device copy on every device, as on a discrete GPU.
+        let options = DeviceOptions {
+            two_copies: managed,
+            ..DeviceOptions::default()
+        };
+        let device =
+            Device::new(physical, options).unwrap_or_else(|error| panic!("{name}: {error}"));
+        let Some(mut counter) = crate::tests::budget::counter(name) else {
+            return;
+        };
+        assert!(
+            !managed || !device.has_unified_memory(),
+            "{name}: two copies"
+        );
+        let resources = Resources::new(name, &device, managed, 16);
+        let state = state(name, &device, &d);
+        let color = target(
+            &device,
+            PixelFormat::RGBA8Unorm,
+            TextureUsage::RENDER_TARGET,
+        );
+        let queue = device.new_command_queue(4).expect("a queue");
+        let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+        let mut counts = Vec::new();
+        for ((change, _), indirect) in rows() {
+            let draw = |encoder: &mut RenderCommandEncoder| match indirect {
+                true => resources.draw_indirect(encoder),
+                false => resources.draw(encoder, 0),
+            };
+            let _pair = matches!(change, Change::Aliased)
+                .then(|| aliased(&device).unwrap_or_else(|error| panic!("{name}: {error}")));
+            let mut count = 0;
+            for _ in 0..2 {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                ok(encoder.set_render_pipeline_state(&state));
+                ok(resources.bind(&mut encoder));
+                ok(draw(&mut encoder));
+                let ((), counted) = (counter.measure(|| {
+                    for at in 1..=DRAWS {
+                        ok(change.record(&mut encoder, &resources, at));
+                        ok(draw(&mut encoder));
+                    }
+                }))
+                .expect("a count");
+                count = counted / DRAWS;
+                encoder.end_encoding();
+                ran(name, &command_buffer);
+            }
+            counts.push(count);
+        }
+        crate::tests::budget::report_rows(&counts);
     }
 
     #[test]

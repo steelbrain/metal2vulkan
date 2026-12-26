@@ -104,7 +104,13 @@ const COUNT: &str = "CHILD-COUNT";
 
 /// Prints the line giving a child's `count` to [`counts_in_children`].
 pub(crate) fn report(count: u64) {
-    println!("{COUNT} {count}");
+    report_rows(&[count]);
+}
+
+/// Prints the line giving a child's `counts`, one of each row, to [`rows_in_children`].
+pub(crate) fn report_rows(counts: &[u64]) {
+    let words: Vec<String> = counts.iter().map(u64::to_string).collect();
+    println!("{COUNT} {}", words.join(" "));
 }
 
 /// The counts the ignored test `child` (its path in this test binary) reports ([`report`]), one
@@ -114,22 +120,47 @@ pub(crate) fn counts_in_children(
     child: &str,
     env: &[(&str, &str)],
 ) -> Result<[u64; CHILDREN], String> {
-    let binary = std::env::current_exe().map_err(|error| format!("the test binary: {error}"))?;
-    let mut counts = [0; CHILDREN];
-    for (at, count) in counts.iter_mut().enumerate() {
-        *count = child_count(&binary, child, env, at)?;
+    match rows_in_children(child, env)?[..] {
+        [counts] => Ok(counts),
+        ref rows => Err(format!("{child} reported {} counts, not one", rows.len())),
     }
-    Ok(counts)
 }
 
-/// The count child test `child` of `binary` reports in a process of its own, the `at`th of its
+/// [`counts_in_children`] of a child that reports a count for each of its rows ([`report_rows`]):
+/// each row's counts, one a process, as many rows in every process.
+pub(crate) fn rows_in_children(
+    child: &str,
+    env: &[(&str, &str)],
+) -> Result<Vec<[u64; CHILDREN]>, String> {
+    let binary = std::env::current_exe().map_err(|error| format!("the test binary: {error}"))?;
+    let mut rows = Vec::new();
+    for at in 0..CHILDREN {
+        let counts = child_counts(&binary, child, env, at)?;
+        if at == 0 {
+            rows.resize(counts.len(), [0; CHILDREN]);
+        }
+        if counts.len() != rows.len() {
+            return Err(format!(
+                "child {at} of {child} reported {} rows, the first {}",
+                counts.len(),
+                rows.len()
+            ));
+        }
+        for (row, count) in rows.iter_mut().zip(counts) {
+            row[at] = count;
+        }
+    }
+    Ok(rows)
+}
+
+/// The counts child test `child` of `binary` reports in a process of its own, the `at`th of its
 /// calling test's children, with `env` set beside the calling process's environment.
-fn child_count(
+fn child_counts(
     binary: &std::path::Path,
     child: &str,
     env: &[(&str, &str)],
     at: usize,
-) -> Result<u64, String> {
+) -> Result<Vec<u64>, String> {
     let output = std::process::Command::new(binary)
         .args([
             "--exact",
@@ -142,11 +173,11 @@ fn child_count(
         .output()
         .map_err(|error| format!("child {at} of {child}: {error}"))?;
     let text = String::from_utf8_lossy(&output.stdout);
-    let reported = (text.split(COUNT).nth(1))
-        .and_then(|rest| rest.split_whitespace().next())
-        .and_then(|word| word.parse().ok());
+    let reported: Option<Vec<u64>> = (text.split(COUNT).nth(1))
+        .and_then(|rest| rest.lines().next())
+        .and_then(|line| (line.split_whitespace().map(|word| word.parse().ok())).collect());
     match reported {
-        Some(count) if output.status.success() => Ok(count),
+        Some(counts) if output.status.success() && !counts.is_empty() => Ok(counts),
         _ => Err(format!(
             "child {at} of {child} ({:?}) reported no count:\n{text}{}",
             output.status,
