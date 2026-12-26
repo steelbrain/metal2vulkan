@@ -1057,6 +1057,17 @@ mod tests {
                 }
             }),
             (CHOSEN, _) => each(|x| chosen(site, buffer, x)),
+            // `called_by_group`, whose groups change no answer.
+            (BY_GROUP, _) => each(|x| {
+                let call = |entry: u32, a: u32, b: u32| match entry {
+                    0 => a.wrapping_add(b),
+                    1 => a.wrapping_sub(b),
+                    _ => a.wrapping_mul(b),
+                };
+                let word = call(x & 1, x * 100, 3).wrapping_add(x * 1000);
+                let word = word ^ (call(x % 3, word, 7).wrapping_add(1) << 1);
+                word.wrapping_add(call((x >> 1) % 3, word, x))
+            }),
             (UNREAD_ARGUMENTS, "unread_between") => each(|x| x * 3 + 205),
             (UNREAD_ARGUMENTS, "unread_level") => each(|x| x * 203 + 206),
             (UNREAD_ARGUMENTS, _) => each(|x| x + 41),
