@@ -4123,6 +4123,15 @@ named states the rule in full.
   `alphaToCoverageEnabled` nor the shading language's text says which it should be. Held by the
   conformance case `tests-of-samples-left-out`.
 
+- **A fragment that fails its stencil test changes no color attachment.** Apple's page for
+  `MTLStencilDescriptor.stencilFailureOperation` says it: "When the stencil test fails for a pixel,
+  its incoming color, depth, or stencil values are discarded." An Apple M3 Max does otherwise in one
+  form: a fragment function that reads a color attachment (`[[color(0)]]`) and writes a buffer, in a
+  pass of four samples and two color attachments. There the second attachment takes the failing
+  fragment's color in each sample the fragment covers but the first, while the first attachment and
+  the stencil hold what the test left. The runtime keeps the test's result in both. Without the read,
+  without the write, or at one sample, Metal does too.
+
 **Resource IDs and identifiers**
 
 - **A nil, stale or forged texture or sampler ID reads a defined element.** A texture ID no live

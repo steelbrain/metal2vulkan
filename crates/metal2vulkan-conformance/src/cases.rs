@@ -154,6 +154,7 @@ pub mod extended_range_slices;
 pub mod extended_range_targets;
 pub mod extended_range_two_planes;
 pub mod extended_swizzles;
+pub mod failed_stencil_tests;
 pub mod fence_orders;
 pub mod fetch_commands;
 pub mod fetch_ordered;
@@ -714,6 +715,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(consumers_calls::all()),
         boxed(handler_probes::all()),
         boxed(resource_probes::all()),
+        boxed(failed_stencil_tests::all()),
         boxed(order_probes::all()),
         boxed(program_probes::all()),
         boxed(chain_probes::all()),

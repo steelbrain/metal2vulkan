@@ -4031,9 +4031,10 @@ const ALIKE: [&[&str]; 2] = [&["RTX 2080", "RTX 3090", "RTX 5080"], &RDNA3];
 const RDNA3: [&str; 2] = ["780M", "RX 7900 XTX"];
 
 /// The cases that an RX 550 answers otherwise than Metal and both cards of [`RDNA3`] answer as
-/// Metal: jobs 137842 (RX 7900 XTX) and 137867 (Radeon 780M), and for the authored programs
-/// (`program-*`) 144445 and 144395.
-const RX_550_ALONE: [&str; 26] = [
+/// Metal: jobs 137842 (RX 7900 XTX) and 137867 (Radeon 780M), for the authored programs
+/// (`program-*`) 144445 and 144395, and for the cases of `RGB9E5Float` targets, which an RX 550 does
+/// not offer, 146728 and 146727.
+const RX_550_ALONE: [&str; 27] = [
     "border-swizzles-a8unorm",
     "border-swizzles-bgra8unorm",
     "border-swizzles-r16float",
@@ -4043,6 +4044,7 @@ const RX_550_ALONE: [&str; 26] = [
     "border-swizzles-rgba16float",
     "border-swizzles-rgba8unorm",
     "edge-functions-half",
+    "failed-stencil-tests-beside-a-fetch-of-rgb9e5",
     "half-texel-nans-rgb9e5f",
     "half-write-nans-r16f",
     "half-write-nans-rg16f",
