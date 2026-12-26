@@ -56,6 +56,9 @@ enum Held {
     Copied,
     /// As `Copied`, the copy copied whole on into a third struct, whose field 0 is loaded.
     CopiedOn,
+    /// As `Copied`, the copy's destination and source each made generic
+    /// (`llvm.memcpy.p8.p8.i64`), as an unoptimized program passes a struct by value.
+    CopiedByGeneric,
     /// As `Copied`, the copy's bytes 4 to 24 only: field 0 straddles the copy's start.
     CopiedPart,
     /// As `Copied`, the copy loaded back at the pointer-sized field the float `in[0]` names.
@@ -241,6 +244,7 @@ fn queried(held: Held) -> Result<Entry, Error> {
         }
         Held::Copied
         | Held::CopiedOn
+        | Held::CopiedByGeneric
         | Held::CopiedPart
         | Held::CopiedAnywhere
         | Held::CopiedElement
@@ -248,11 +252,16 @@ fn queried(held: Held) -> Result<Entry, Error> {
             let i8t = f.module().int(8);
             let i64t = f.module().int(64);
             let fields = f.module().struct_ty(&[generic, i64t, generic]);
-            let copy_ty = f.module().fn_ty(void, &[thread, thread, i64t, i1]);
-            let decl = f.module().declare("llvm.memcpy.p0.p0.i64", copy_ty);
+            let (name, space, end) = if held == Held::CopiedByGeneric {
+                ("llvm.memcpy.p8.p8.i64", AddrSpace::Generic, generic)
+            } else {
+                ("llvm.memcpy.p0.p0.i64", AddrSpace::Thread, thread)
+            };
+            let copy_ty = f.module().fn_ty(void, &[end, end, i64t, i1]);
+            let decl = f.module().declare(name, copy_ty);
             let op = LlvmIntrinsic::Memcpy {
-                dst: AddrSpace::Thread,
-                src: AddrSpace::Thread,
+                dst: space,
+                src: space,
                 len: Elem::I64,
                 volatile: false,
                 overlaps: false,
@@ -322,6 +331,9 @@ fn queried(held: Held) -> Result<Entry, Error> {
             if held == Held::CopiedPart {
                 let (to, from) = (byte(&mut f, second, 4), byte(&mut f, first, 4));
                 copy(&mut f, to, from, 20);
+            } else if held == Held::CopiedByGeneric {
+                let (to, from) = (cast(&mut f, second), cast(&mut f, first));
+                copy(&mut f, to, from, 24);
             } else {
                 copy(&mut f, second, first, 24);
             }
@@ -691,10 +703,16 @@ fn a_generic_pointer_loaded_from_a_thread_slot_is_its_stores_space_s() {
 /// A generic pointer stored into a thread struct that is copied whole, and on again, is loaded
 /// from the copy as the pointer stored: a device pointer, its queries answered. The null stored
 /// at another field of the struct does not reach it, and neither does the integer beside it, where
-/// the struct is an element the run picks of an array of them.
+/// the struct is an element the run picks of an array of them. A copy between generic pointers is
+/// one between their spaces' pointers.
 #[test]
 fn a_generic_pointer_in_a_struct_copied_whole_keeps_its_space() {
-    for held in [Held::Copied, Held::CopiedOn, Held::CopiedElement] {
+    for held in [
+        Held::Copied,
+        Held::CopiedOn,
+        Held::CopiedElement,
+        Held::CopiedByGeneric,
+    ] {
         let e = queried(held).unwrap_or_else(|e| panic!("{held:?}: {e}"));
         let text = body_text(&e);
         assert!(!names_generic(&e), "{held:?}: {text}");

@@ -1,7 +1,8 @@
 //! Rows that compute words: from the program's own constant tables and initializers, through
 //! SIMD-group operations beside threadgroup arrays, through pointers a kernel moves, keeps or
 //! picks, through functions called from many places, into packed pixels, and in the forms of the
-//! older and the newest front ends.
+//! older and the newest front ends; and structures passed by value in a library built without
+//! optimization.
 
 use crate::allowance::Allowance;
 use crate::case::{StageInAttribute, StageInLayout, StageInput};
@@ -15,12 +16,12 @@ use crate::transcript::Element::{self, F32, U32, U8};
 use metal2vulkan::metal::{AttributeFormat, DataType, StepFunction};
 
 /// Every case of this module.
-pub fn all() -> [ShaderPrograms; 10] {
+pub fn all() -> [ShaderPrograms; 11] {
     CASES
 }
 
 /// The cases of this module.
-const CASES: [ShaderPrograms; 10] = [
+const CASES: [ShaderPrograms; 11] = [
     ShaderPrograms {
         name: "shader-constant-tables",
         rows: tables,
@@ -70,6 +71,11 @@ const CASES: [ShaderPrograms; 10] = [
         name: "shader-front-ends",
         rows: front_ends,
         allowances: front_end_notices,
+    },
+    ShaderPrograms {
+        name: "structures-passed-by-value-without-optimization",
+        rows: by_value,
+        allowances: Vec::new,
     },
 ];
 
@@ -555,6 +561,44 @@ fn packed() -> Vec<Row> {
         ]),
     );
     rows
+}
+
+/// Structures and matrices passed by value and returned, in a library built without optimization.
+fn by_value() -> Vec<Row> {
+    const FIXTURE: &str = "shader_programs/structs_by_value";
+    let run = |entries: &'static [&'static str]| {
+        Row::new(entries[0], FIXTURE, entries, 8)
+            .over([8, 1, 1], [4, 1, 1])
+            .buffers([answer(0, 8, F32)])
+    };
+    // Two of the fixture's `Part`: its place, its count, its three lanes and whether it is kept.
+    let parts = [
+        [
+            0.5_f32.to_bits(),
+            2.0_f32.to_bits(),
+            11,
+            0x0002_0001,
+            0x0001_0003,
+            0,
+        ],
+        [4.0_f32.to_bits(), 6.0_f32.to_bits(), 22, 0x0005_0004, 6, 0],
+    ];
+    let from_memory = Row::new(
+        "struct_passed_from_memory",
+        FIXTURE,
+        &["struct_passed_from_memory"],
+        8,
+    )
+    .over([8, 1, 1], [4, 1, 1])
+    .threadgroup_memory(96)
+    .buffers([answer(0, 8, F32), Buffer::of(u32s(parts.concat())).at(1, 0)]);
+    vec![
+        run(&["struct_passed"]),
+        run(&["struct_of_structs_passed"]),
+        from_memory,
+        run(&["struct_chosen_and_passed"]),
+        run(&["matrices_listed_and_passed"]),
+    ]
 }
 
 /// Kernels in the forms earlier and later compilers write: AIR 1.8, 2.1, 2.4 and 2.9, and with

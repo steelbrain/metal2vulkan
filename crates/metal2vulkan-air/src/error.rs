@@ -1148,8 +1148,9 @@ pub enum GenericPointer {
     /// is [`GenericPointer::Memory`], a call's [`GenericPointer::Call`]), a part taken from a
     /// constant aggregate, or a constant expression in an aggregate constant.
     Aggregate,
-    /// It crosses a call, alone or in an aggregate: a call's argument or result (other than a
-    /// space query's pointer), a parameter, or the returned value.
+    /// It crosses a call, alone or in an aggregate: a call's argument or result (other than the
+    /// pointer of a space query, of an atomic or of a copy or a fill of memory), a parameter, or the
+    /// returned value.
     Call,
     /// It is made from an integer (`inttoptr`), or is a constant that is no address space's
     /// pointer made generic.

@@ -29,8 +29,8 @@
 //! a pointer of each ([`split`]). A group that pointers of two spaces still enter, or one a space
 //! only the run knows, is `Unsupported{GenericPointer(..)}` at the instruction where it does,
 //! naming how ([`GenericPointer`]): no Vulkan pointer holds either. So is a generic pointer passed
-//! to a call other than a query or an atomic (the callee's type names the generic space) or
-//! returned, alone or in an aggregate (`Call`).
+//! to a call other than a query, an atomic or a memory intrinsic (the callee's type names the
+//! generic space) or returned, alone or in an aggregate (`Call`).
 //!
 //! Each generic pointer then is its group's pointer type, and one of a group that no space enters
 //! a device pointer: it is null or undefined, and a device pointer's null is one a member of an
@@ -47,13 +47,14 @@
 //! null constant is, and a `select` between two such pointers is not null where its condition
 //! picks the one that is not. Else it is a comparison with the null pointer of the group's space.
 //! A generic pointer that only answered queries read goes, with what only it reads. An atomic
-//! through a generic pointer (`air.atomic.generic.*`) is that of its group's space. Aggregate
+//! through a generic pointer (`air.atomic.generic.*`) is that of its group's space, and a copy or a
+//! fill (`llvm.memcpy.p8.*`) that of each of its pointers' groups. Aggregate
 //! types that hold generic pointers in memory (an `alloca`'s or a `getelementptr`'s source type)
 //! keep them: they lay out bytes, and a pointer of every space is 64 bits.
 
 use crate::budget::Meter;
 use crate::error::{DiagName, Error, Feature, GenericPointer, Location, Unsupported};
-use crate::intrinsics::{AirIntrinsic, Atomic};
+use crate::intrinsics::{AirIntrinsic, Atomic, LlvmIntrinsic};
 use crate::ir::{AddrSpace, Body, Callee, CastOp, Const, ConstExpr, ConstId, Constant};
 use crate::ir::{FuncId, Idx, InstId, InstKind, IntPredicate, ModuleParts, Type, TypeId, Value};
 
@@ -374,6 +375,69 @@ fn atomic(kind: &InstKind) -> Option<(FuncId, Atomic, Value)> {
     }
 }
 
+/// The spaces of the destination and the source of the memory intrinsic `kind` is, where one of them
+/// is generic: an unoptimized program of MSL 4.1 copies a structure passed by value so.
+fn memory(kind: &InstKind) -> Option<[Option<AddrSpace>; 2]> {
+    let InstKind::Call(call) = kind else {
+        return None;
+    };
+    let spaces = match call.callee {
+        Callee::Llvm {
+            op: LlvmIntrinsic::Memcpy { dst, src, .. },
+            ..
+        } => [Some(dst), Some(src)],
+        Callee::Llvm {
+            op: LlvmIntrinsic::Memset { dst, .. },
+            ..
+        } => [Some(dst), None],
+        _ => return None,
+    };
+    spaces.contains(&Some(AddrSpace::Generic)).then_some(spaces)
+}
+
+/// The memory intrinsic `kind` between pointers of `spaces`, or `None` where neither is generic.
+fn memory_in(
+    parts: &mut ModuleParts,
+    kind: &InstKind,
+    of: impl Fn(&ModuleParts, Value) -> Result<AddrSpace, Error>,
+    m: &mut Meter,
+) -> Result<Option<InstKind>, Error> {
+    let Some(mut spaces) = memory(kind) else {
+        return Ok(None);
+    };
+    let mut kind = kind.clone();
+    if let InstKind::Call(call) = &mut kind {
+        for (space, &arg) in spaces.iter_mut().zip(call.args.iter()) {
+            if *space == Some(AddrSpace::Generic) {
+                *space = Some(of(parts, arg)?);
+            }
+        }
+        if let Callee::Llvm { decl, op } = &mut call.callee {
+            let (name, _, ret, mut params) = declared(parts, *decl)?;
+            // `llvm.memcpy.p8.p0.i64`: the pointers' spaces in their order.
+            let mut words: Vec<String> = name.split('.').map(str::to_owned).collect();
+            for (k, space) in spaces.iter().enumerate() {
+                let Some(space) = *space else { continue };
+                let ptr = parts.types.intern(Type::Ptr { space }, m)?;
+                if let (Some(param), Some(word)) = (params.get_mut(k), words.get_mut(k + 2)) {
+                    *param = ptr;
+                    *word = format!("p{}", space as u32);
+                }
+            }
+            match (op, spaces) {
+                (LlvmIntrinsic::Memcpy { dst, src, .. }, [Some(d), Some(s)]) => {
+                    (*dst, *src) = (d, s);
+                }
+                (LlvmIntrinsic::Memset { dst, .. }, [Some(d), _]) => *dst = d,
+                _ => {}
+            }
+            let ty = parts.types.function(ret, &params, m)?;
+            *decl = declare_once(parts, (words.join(".").as_bytes(), ty), m)?;
+        }
+    }
+    Ok(Some(kind))
+}
+
 /// Whether `kind` is a query of or an atomic through a generic pointer or a comparison of two,
 /// whose space is its pointer's, or a store of a generic pointer, whose space is its value's.
 fn shares(cx: &Cx<'_>, kind: &InstKind) -> bool {
@@ -668,6 +732,23 @@ fn rewrite(
             }),
             _ => false,
         };
+        // A copy or a fill of memory: that of the space of each of its pointers.
+        let moved = memory_in(
+            parts,
+            &inst.kind,
+            |parts, v| match v {
+                Value::Inst(j) => match plan.space.get(j.index()) {
+                    Some(Space::Many(how, _)) => Err(refused(*how)),
+                    s => Ok(taken(s.copied().unwrap_or(Space::Unseen))),
+                },
+                Value::Const(c) => match entry.of(parts).constant(c, 0)?.0 {
+                    Space::Many(how, _) => Err(refused(how)),
+                    s => Ok(taken(s)),
+                },
+                Value::Arg(_) => Err(refused(GenericPointer::Call)),
+            },
+            m,
+        )?;
         let mut constants = false;
         inst.kind.for_each_value(|v| {
             constants |=
@@ -675,7 +756,7 @@ fn rewrite(
         });
         let shared = result_generic || shares(&entry.of(parts), &inst.kind);
         if constants {
-            let mut kind = inst.kind.clone();
+            let mut kind = moved.unwrap_or_else(|| inst.kind.clone());
             let mut failed = None;
             let mut values: Vec<(Value, AddrSpace)> = Vec::new();
             kind.for_each_value(|v| {
@@ -741,6 +822,8 @@ fn rewrite(
                     }
                 }
             });
+            edit.rewrite.insert(i, kind);
+        } else if let Some(kind) = moved {
             edit.rewrite.insert(i, kind);
         }
         if result_generic {

@@ -19,7 +19,7 @@ use crate::ir::{AddrSpace, Callee, CastOp, Const, Idx, InstId, InstKind, Type, V
 use super::super::rewrite::{filled, invariant};
 use super::cells::{self, Cells};
 use super::leaves::{constant_leaf, Leaves};
-use super::{atomic, shares, Cx, Space};
+use super::{atomic, memory, shares, Cx, Space};
 
 /// Each generic instruction's group space and nullness, and each leaf's space.
 pub(super) struct Plan {
@@ -286,7 +286,8 @@ pub(super) fn plan(cx: &Cx<'_>, m: &mut Meter, held: &mut usize) -> Result<Optio
                 for &a in call.args.iter() {
                     crossing |= cx.is_generic(a) || holds(cx, cx.ty(a))?;
                 }
-                if crossing && !query && atomic(&inst.kind).is_none() {
+                let known = query || atomic(&inst.kind).is_some() || memory(&inst.kind).is_some();
+                if crossing && !known {
                     return Err(cx.refuse(GenericPointer::Call, i));
                 }
                 folds |= query;
@@ -568,14 +569,22 @@ fn shared_sources(g: &mut Groups<'_, '_>, m: &mut Meter) -> Result<(), Error> {
         if let Callee::Llvm {
             op:
                 LlvmIntrinsic::Memcpy {
-                    src: AddrSpace::Thread,
+                    src: AddrSpace::Thread | AddrSpace::Generic,
+                    dst,
                     ..
                 },
             ..
         } = call.callee
         {
-            let to = call.args.first().and_then(|&to| Shared::of(cx, to));
-            if let Some(memory) = to.map(|memory| g.shared(memory)) {
+            // A generic destination may be of either memory.
+            let to: &[Shared] = match dst {
+                AddrSpace::Device | AddrSpace::Constant => &[Shared::Buffers],
+                AddrSpace::Threadgroup => &[Shared::Threadgroup],
+                AddrSpace::Generic => &[Shared::Buffers, Shared::Threadgroup],
+                _ => &[],
+            };
+            for &shared in to {
+                let memory = g.shared(shared);
                 let unknown = Space::Many(GenericPointer::Memory, Some(i));
                 g.enter(memory, unknown, false, i);
             }
