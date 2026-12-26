@@ -1,0 +1,3232 @@
+{
+  "format": 1,
+  "case": "option-pairs-render-rgb9e5",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/option_pairs.ll",
+      "entry": "pair_vertex",
+      "source_sha256": "715054ad147b90f35def37ef196e3603538ebbf6fa3c48ef2863e80cf675a610"
+    },
+    {
+      "fixture": "forms/option_pairs.air.ll",
+      "entry": "pair_vertex",
+      "source_sha256": "2e2e3919e665de5bdf6f49a3f84682ef08d7ac37d856e1576d68719a6d4a44d6"
+    },
+    {
+      "fixture": "forms/option_pairs.ll",
+      "entry": "pair_float",
+      "source_sha256": "715054ad147b90f35def37ef196e3603538ebbf6fa3c48ef2863e80cf675a610"
+    },
+    {
+      "fixture": "forms/option_pairs.air.ll",
+      "entry": "pair_float",
+      "source_sha256": "2e2e3919e665de5bdf6f49a3f84682ef08d7ac37d856e1576d68719a6d4a44d6"
+    },
+    {
+      "fixture": "forms/option_pairs.ll",
+      "entry": "pair_float_hole",
+      "source_sha256": "715054ad147b90f35def37ef196e3603538ebbf6fa3c48ef2863e80cf675a610"
+    },
+    {
+      "fixture": "forms/option_pairs.air.ll",
+      "entry": "pair_float_hole",
+      "source_sha256": "2e2e3919e665de5bdf6f49a3f84682ef08d7ac37d856e1576d68719a6d4a44d6"
+    },
+    {
+      "fixture": "forms/option_pairs.ll",
+      "entry": "pair_read",
+      "source_sha256": "715054ad147b90f35def37ef196e3603538ebbf6fa3c48ef2863e80cf675a610"
+    },
+    {
+      "fixture": "forms/option_pairs.air.ll",
+      "entry": "pair_read",
+      "source_sha256": "2e2e3919e665de5bdf6f49a3f84682ef08d7ac37d856e1576d68719a6d4a44d6"
+    },
+    {
+      "fixture": "forms/option_pairs.ll",
+      "entry": "pair_float_two",
+      "source_sha256": "715054ad147b90f35def37ef196e3603538ebbf6fa3c48ef2863e80cf675a610"
+    },
+    {
+      "fixture": "forms/option_pairs.air.ll",
+      "entry": "pair_float_two",
+      "source_sha256": "2e2e3919e665de5bdf6f49a3f84682ef08d7ac37d856e1576d68719a6d4a44d6"
+    },
+    {
+      "fixture": "forms/option_pairs.ll",
+      "entry": "pair_mesh_points",
+      "source_sha256": "715054ad147b90f35def37ef196e3603538ebbf6fa3c48ef2863e80cf675a610"
+    },
+    {
+      "fixture": "forms/option_pairs.air.ll",
+      "entry": "pair_mesh_points",
+      "source_sha256": "2e2e3919e665de5bdf6f49a3f84682ef08d7ac37d856e1576d68719a6d4a44d6"
+    },
+    {
+      "fixture": "forms/option_pairs.ll",
+      "entry": "pair_patch_attributes",
+      "source_sha256": "715054ad147b90f35def37ef196e3603538ebbf6fa3c48ef2863e80cf675a610"
+    },
+    {
+      "fixture": "forms/option_pairs.air.ll",
+      "entry": "pair_patch_attributes",
+      "source_sha256": "2e2e3919e665de5bdf6f49a3f84682ef08d7ac37d856e1576d68719a6d4a44d6"
+    },
+    {
+      "fixture": "forms/option_pairs.ll",
+      "entry": "pair_float_two_fetch",
+      "source_sha256": "715054ad147b90f35def37ef196e3603538ebbf6fa3c48ef2863e80cf675a610"
+    },
+    {
+      "fixture": "forms/option_pairs.air.ll",
+      "entry": "pair_float_two_fetch",
+      "source_sha256": "2e2e3919e665de5bdf6f49a3f84682ef08d7ac37d856e1576d68719a6d4a44d6"
+    },
+    {
+      "fixture": "forms/option_pairs.ll",
+      "entry": "pair_vertex_attributes",
+      "source_sha256": "715054ad147b90f35def37ef196e3603538ebbf6fa3c48ef2863e80cf675a610"
+    },
+    {
+      "fixture": "forms/option_pairs.air.ll",
+      "entry": "pair_vertex_attributes",
+      "source_sha256": "2e2e3919e665de5bdf6f49a3f84682ef08d7ac37d856e1576d68719a6d4a44d6"
+    },
+    {
+      "fixture": "forms/option_pairs.ll",
+      "entry": "pair_float_hole_fetch",
+      "source_sha256": "715054ad147b90f35def37ef196e3603538ebbf6fa3c48ef2863e80cf675a610"
+    },
+    {
+      "fixture": "forms/option_pairs.air.ll",
+      "entry": "pair_float_hole_fetch",
+      "source_sha256": "2e2e3919e665de5bdf6f49a3f84682ef08d7ac37d856e1576d68719a6d4a44d6"
+    },
+    {
+      "fixture": "forms/option_pairs.ll",
+      "entry": "pair_whole",
+      "source_sha256": "715054ad147b90f35def37ef196e3603538ebbf6fa3c48ef2863e80cf675a610"
+    },
+    {
+      "fixture": "forms/option_pairs.air.ll",
+      "entry": "pair_whole",
+      "source_sha256": "2e2e3919e665de5bdf6f49a3f84682ef08d7ac37d856e1576d68719a6d4a44d6"
+    },
+    {
+      "fixture": "forms/option_pairs.ll",
+      "entry": "pair_sampled",
+      "source_sha256": "715054ad147b90f35def37ef196e3603538ebbf6fa3c48ef2863e80cf675a610"
+    },
+    {
+      "fixture": "forms/option_pairs.air.ll",
+      "entry": "pair_sampled",
+      "source_sha256": "2e2e3919e665de5bdf6f49a3f84682ef08d7ac37d856e1576d68719a6d4a44d6"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "002-rgb9e5-heap-resolved-face-part-dontcare-late-none-sibling-indexedindirect-triangles-short-number-bytes-none-none-counting-clamped-hole-pass-queue-fenced-kernel-buffer/0:heap",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3dbba909bccc2aae0613a4ccde1d5d548c009ab75775a0b9b4799ce5c50ea687"
+                        }
+                      }
+                    },
+                    {
+                      "name": "002-rgb9e5-heap-resolved-face-part-dontcare-late-none-sibling-indexedindirect-triangles-short-number-bytes-none-none-counting-clamped-hole-pass-queue-fenced-kernel-buffer/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7fb32f1c0009a0c653212d6bbf7c104a868133af7eb66111920511fe85171157"
+                        }
+                      }
+                    },
+                    {
+                      "name": "002-rgb9e5-heap-resolved-face-part-dontcare-late-none-sibling-indexedindirect-triangles-short-number-bytes-none-none-counting-clamped-hole-pass-queue-fenced-kernel-buffer/2:view",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "49b07f3ca89cb4dbc43ad1a4b45b2a07661bfb45e99e3f17f65677763d28282d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "002-rgb9e5-heap-resolved-face-part-dontcare-late-none-sibling-indexedindirect-triangles-short-number-bytes-none-none-counting-clamped-hole-pass-queue-fenced-kernel-buffer/3:view",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "49b07f3ca89cb4dbc43ad1a4b45b2a07661bfb45e99e3f17f65677763d28282d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "002-rgb9e5-heap-resolved-face-part-dontcare-late-none-sibling-indexedindirect-triangles-short-number-bytes-none-none-counting-clamped-hole-pass-queue-fenced-kernel-buffer/4:view",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d231c08c91105015b4bb7e2daef90bc45b02bafe0871bf73f8fd7e14d8af8245"
+                        }
+                      }
+                    },
+                    {
+                      "name": "002-rgb9e5-heap-resolved-face-part-dontcare-late-none-sibling-indexedindirect-triangles-short-number-bytes-none-none-counting-clamped-hole-pass-queue-fenced-kernel-buffer/5:fence",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "002-rgb9e5-heap-resolved-face-part-dontcare-late-none-sibling-indexedindirect-triangles-short-number-bytes-none-none-counting-clamped-hole-pass-queue-fenced-kernel-buffer/6:fence",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "002-rgb9e5-heap-resolved-face-part-dontcare-late-none-sibling-indexedindirect-triangles-short-number-bytes-none-none-counting-clamped-hole-pass-queue-fenced-kernel-buffer/7:fence",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "002-rgb9e5-heap-resolved-face-part-dontcare-late-none-sibling-indexedindirect-triangles-short-number-bytes-none-none-counting-clamped-hole-pass-queue-fenced-kernel-buffer/8:fence",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "002-rgb9e5-heap-resolved-face-part-dontcare-late-none-sibling-indexedindirect-triangles-short-number-bytes-none-none-counting-clamped-hole-pass-queue-fenced-kernel-buffer/9:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf97adeedb59e05bfd73a2b4c2a8885708c4f4f70c84c64b27120e72ab733b72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "002-rgb9e5-heap-resolved-face-part-dontcare-late-none-sibling-indexedindirect-triangles-short-number-bytes-none-none-counting-clamped-hole-pass-queue-fenced-kernel-buffer/10:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5eb6da0e0e522104c6d50b0748e6893762f7f2c00a7163a46ccbb535bfd61a0d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "002-rgb9e5-heap-resolved-face-part-dontcare-late-none-sibling-indexedindirect-triangles-short-number-bytes-none-none-counting-clamped-hole-pass-queue-fenced-kernel-buffer/11:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ab687afc7b35347af55ea2925e8457c2e95a94450b8b596cfae86118b215de39"
+                        }
+                      }
+                    },
+                    {
+                      "name": "002-rgb9e5-heap-resolved-face-part-dontcare-late-none-sibling-indexedindirect-triangles-short-number-bytes-none-none-counting-clamped-hole-pass-queue-fenced-kernel-buffer/12:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8d6c8572602b220d30358dd270512995220e640c91d89ec36c75e7ecf732de72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "002-rgb9e5-heap-resolved-face-part-dontcare-late-none-sibling-indexedindirect-triangles-short-number-bytes-none-none-counting-clamped-hole-pass-queue-fenced-kernel-buffer/13:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f53bf267dbcf47f4f7dbf156ab90f234b723eeb1ba056f6a7cf230d1edec6c66"
+                        }
+                      }
+                    },
+                    {
+                      "name": "002-rgb9e5-heap-resolved-face-part-dontcare-late-none-sibling-indexedindirect-triangles-short-number-bytes-none-none-counting-clamped-hole-pass-queue-fenced-kernel-buffer/14:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a84503fc4552c136f18f349a22038248f3b7ccb07dd0e6b0d4b50a7cd1b90ba2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:forms/option_pairs",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "715054ad147b90f35def37ef196e3603538ebbf6fa3c48ef2863e80cf675a610"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:forms/option_pairs",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e2e3919e665de5bdf6f49a3f84682ef08d7ac37d856e1576d68719a6d4a44d6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "002-rgb9e5-heap-resolved-face-part-dontcare-late-none-sibling-indexedindirect-triangles-short-number-bytes-none-none-counting-clamped-hole-pass-queue-fenced-kernel-buffer/15:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "98691a6f896a10db04a9edc764d13fa3d9a667c4cf6826b0b9fa0710ca231f17"
+                        }
+                      }
+                    },
+                    {
+                      "name": "002-rgb9e5-heap-resolved-face-part-dontcare-late-none-sibling-indexedindirect-triangles-short-number-bytes-none-none-counting-clamped-hole-pass-queue-fenced-kernel-buffer/16:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "388380a10f9b0aa920632e70624079f68a7b6909878c7b675e71a294d337f5eb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "002-rgb9e5-heap-resolved-face-part-dontcare-late-none-sibling-indexedindirect-triangles-short-number-bytes-none-none-counting-clamped-hole-pass-queue-fenced-kernel-buffer/17:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5eb6da0e0e522104c6d50b0748e6893762f7f2c00a7163a46ccbb535bfd61a0d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "002-rgb9e5-heap-resolved-face-part-dontcare-late-none-sibling-indexedindirect-triangles-short-number-bytes-none-none-counting-clamped-hole-pass-queue-fenced-kernel-buffer/18:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dd847f4344db8e6a0a433f7554e98b2e438a9866f8d73c68b0a6d5d7cc6b0c2c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "002-rgb9e5-heap-resolved-face-part-dontcare-late-none-sibling-indexedindirect-triangles-short-number-bytes-none-none-counting-clamped-hole-pass-queue-fenced-kernel-buffer/19:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ce4dd1bd3684607a204ead45b4be954f40a67ccd945396c01ff45e5cd072c16d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "002-rgb9e5-heap-resolved-face-part-dontcare-late-none-sibling-indexedindirect-triangles-short-number-bytes-none-none-counting-clamped-hole-pass-queue-fenced-kernel-buffer/20:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e8a0c05d2e0334dcd0940cbedf32c0a2fc4ec3fa043fd0c3de9d1cea590bac53"
+                        }
+                      }
+                    },
+                    {
+                      "name": "002-rgb9e5-heap-resolved-face-part-dontcare-late-none-sibling-indexedindirect-triangles-short-number-bytes-none-none-counting-clamped-hole-pass-queue-fenced-kernel-buffer/21:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "04a4fab12d071e01606ee989d7355c05be50b083b53889c126956c7a64b682d0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "002-rgb9e5-heap-resolved-face-part-dontcare-late-none-sibling-indexedindirect-triangles-short-number-bytes-none-none-counting-clamped-hole-pass-queue-fenced-kernel-buffer/22:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fe663556ff9a21c6ced34d6634a07b8219d5944cce73c071ffa3e8453b19aebe"
+                        }
+                      }
+                    },
+                    {
+                      "name": "002-rgb9e5-heap-resolved-face-part-dontcare-late-none-sibling-indexedindirect-triangles-short-number-bytes-none-none-counting-clamped-hole-pass-queue-fenced-kernel-buffer/23:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e22fd435060cd5d3cf5e3ef39f79e198b35bd2c4af31974db36601b3a2f4c91"
+                        }
+                      }
+                    },
+                    {
+                      "name": "002-rgb9e5-heap-resolved-face-part-dontcare-late-none-sibling-indexedindirect-triangles-short-number-bytes-none-none-counting-clamped-hole-pass-queue-fenced-kernel-buffer/24:compute-pipeline-with-constants",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "11b848af5938c265a8c9c9a2f81d705d17f52b337d6a4b97ddf4525d7c5f3f2f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "002-rgb9e5-heap-resolved-face-part-dontcare-late-none-sibling-indexedindirect-triangles-short-number-bytes-none-none-counting-clamped-hole-pass-queue-fenced-kernel-buffer/25:render-on-queues",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "93b3a25e0561add573f31b4d01707814a5047a39adb07b14f8d243e7e8e5cc7e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/0:heap",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "531bb25268a0a499c057e25ef7f0b1847ad1efc90b05b837232e33108688fce0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a6469196ef14f466943c3fe024e4c723b1ba42ba50dac7925f69eb7030fcc9a3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/2:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a567c81837d7e4bca15f354f8832082176ec47e365ffb8c6924b8abcc010e159"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/3:view",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c8dbdd54d6441b4db811dbdedac7522e9a3995f7d00b31fefb0d16f43f2f886f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/4:view",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "363a947f2ad82c90255638e9dabbf082d2b8d8c4fd968b58a8316940ea91498b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/5:view",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d231c08c91105015b4bb7e2daef90bc45b02bafe0871bf73f8fd7e14d8af8245"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/6:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf97adeedb59e05bfd73a2b4c2a8885708c4f4f70c84c64b27120e72ab733b72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/7:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5eb6da0e0e522104c6d50b0748e6893762f7f2c00a7163a46ccbb535bfd61a0d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/8:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ab687afc7b35347af55ea2925e8457c2e95a94450b8b596cfae86118b215de39"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/9:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8d6c8572602b220d30358dd270512995220e640c91d89ec36c75e7ecf732de72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/10:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b9b16540e6387ef5982d4d2c9892eae7ef4772ebd4c45eafb7eb827d03c82f9f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/11:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01f629f0807a547c90252f658557d888852aec7555ccbdf041134e56a6755ede"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/12:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8d6c8572602b220d30358dd270512995220e640c91d89ec36c75e7ecf732de72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/13:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f53bf267dbcf47f4f7dbf156ab90f234b723eeb1ba056f6a7cf230d1edec6c66"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/14:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "413cf016cade6862e16c29db3a35260a821ef6de8ee96b4471583b9fa41d4bcf"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/15:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b71dc7a8764fd9d5a14d7fa82eb552e0c3546630b794b8544f283949b484512a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/16:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "388380a10f9b0aa920632e70624079f68a7b6909878c7b675e71a294d337f5eb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/17:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "010caed7cdb5155cf088762cf5570088ce548e2daef79d21b76d9407b8197866"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/18:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7338e2e0893211bfe494408b84a3941e0b4ad0c0cdb04ece01d3afb368cf860e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/19:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "916229a00b47feb110cccd140d1290cd53e1f757536310223ad88f10093bce89"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/20:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5eb6da0e0e522104c6d50b0748e6893762f7f2c00a7163a46ccbb535bfd61a0d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/21:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dd847f4344db8e6a0a433f7554e98b2e438a9866f8d73c68b0a6d5d7cc6b0c2c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/22:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "794995cf6e78f265ab320a2fb6e60389c0b28af17fbb3e7341a44a911d485fed"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/23:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5580c2aee1023371e27fa0fa38c163bd1d529fcd46afeda7609354b3b71f2793"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/24:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c61e6b5201d8678c94b58be146bd5ca5a09d97f09d085907fe76e8fb230b601e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/25:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a0aa6520abb1ff9bd579fbb1db7b50f6d40944a35abab56d66dd93bd6e223874"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/26:depth-stencil-state",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "07265f9df1f7af2639441c633310ff0ddb097dfd1c4fefe0d6094fc24257b103"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/27:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e22fd435060cd5d3cf5e3ef39f79e198b35bd2c4af31974db36601b3a2f4c91"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/28:compute-pipeline-with-constants",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "11b848af5938c265a8c9c9a2f81d705d17f52b337d6a4b97ddf4525d7c5f3f2f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/29:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ed4e393e9dbfc169afe881868608426d4282a4db36afab93ee00f377e05b42b2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/30:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b71dc7a8764fd9d5a14d7fa82eb552e0c3546630b794b8544f283949b484512a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/31:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7901fa291a95da2643b6d36ab138de3cb0c4b7e2ba6c596842fe2489242550cc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/32:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e22fd435060cd5d3cf5e3ef39f79e198b35bd2c4af31974db36601b3a2f4c91"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/33:render-on-queues",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3a61416d8b6f6b68c4981b88bc72a3a581b1d954c2395a850dd1fa47621b6cda"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/34:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01f629f0807a547c90252f658557d888852aec7555ccbdf041134e56a6755ede"
+                        }
+                      }
+                    },
+                    {
+                      "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer/35:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eb0c2557f388fb5573a9203e9581b6dc776edd5c203fa0d8ee6d9746daa776b5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-rgb9e5-managed-one-face-own-clear-late-max-sibling-mesh-points-none-buffer-texture-texture-still-boolean-area-alone-pass-copying-none-loaded-next/0:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d679a81072496b98e75e06c4f3fcd4fb89cabe03607f4fa1d43971dfff401b0d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-rgb9e5-managed-one-face-own-clear-late-max-sibling-mesh-points-none-buffer-texture-texture-still-boolean-area-alone-pass-copying-none-loaded-next/1:view",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "49b07f3ca89cb4dbc43ad1a4b45b2a07661bfb45e99e3f17f65677763d28282d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-rgb9e5-managed-one-face-own-clear-late-max-sibling-mesh-points-none-buffer-texture-texture-still-boolean-area-alone-pass-copying-none-loaded-next/2:view",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d231c08c91105015b4bb7e2daef90bc45b02bafe0871bf73f8fd7e14d8af8245"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-rgb9e5-managed-one-face-own-clear-late-max-sibling-mesh-points-none-buffer-texture-texture-still-boolean-area-alone-pass-copying-none-loaded-next/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf97adeedb59e05bfd73a2b4c2a8885708c4f4f70c84c64b27120e72ab733b72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-rgb9e5-managed-one-face-own-clear-late-max-sibling-mesh-points-none-buffer-texture-texture-still-boolean-area-alone-pass-copying-none-loaded-next/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5eb6da0e0e522104c6d50b0748e6893762f7f2c00a7163a46ccbb535bfd61a0d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-rgb9e5-managed-one-face-own-clear-late-max-sibling-mesh-points-none-buffer-texture-texture-still-boolean-area-alone-pass-copying-none-loaded-next/5:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ab687afc7b35347af55ea2925e8457c2e95a94450b8b596cfae86118b215de39"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-rgb9e5-managed-one-face-own-clear-late-max-sibling-mesh-points-none-buffer-texture-texture-still-boolean-area-alone-pass-copying-none-loaded-next/6:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8d6c8572602b220d30358dd270512995220e640c91d89ec36c75e7ecf732de72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-rgb9e5-managed-one-face-own-clear-late-max-sibling-mesh-points-none-buffer-texture-texture-still-boolean-area-alone-pass-copying-none-loaded-next/7:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b9b16540e6387ef5982d4d2c9892eae7ef4772ebd4c45eafb7eb827d03c82f9f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-rgb9e5-managed-one-face-own-clear-late-max-sibling-mesh-points-none-buffer-texture-texture-still-boolean-area-alone-pass-copying-none-loaded-next/8:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01f629f0807a547c90252f658557d888852aec7555ccbdf041134e56a6755ede"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-rgb9e5-managed-one-face-own-clear-late-max-sibling-mesh-points-none-buffer-texture-texture-still-boolean-area-alone-pass-copying-none-loaded-next/9:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f53bf267dbcf47f4f7dbf156ab90f234b723eeb1ba056f6a7cf230d1edec6c66"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-rgb9e5-managed-one-face-own-clear-late-max-sibling-mesh-points-none-buffer-texture-texture-still-boolean-area-alone-pass-copying-none-loaded-next/10:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "98691a6f896a10db04a9edc764d13fa3d9a667c4cf6826b0b9fa0710ca231f17"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-rgb9e5-managed-one-face-own-clear-late-max-sibling-mesh-points-none-buffer-texture-texture-still-boolean-area-alone-pass-copying-none-loaded-next/11:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "388380a10f9b0aa920632e70624079f68a7b6909878c7b675e71a294d337f5eb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-rgb9e5-managed-one-face-own-clear-late-max-sibling-mesh-points-none-buffer-texture-texture-still-boolean-area-alone-pass-copying-none-loaded-next/12:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2891a2da9dbcfaf9622d216d33a1940741543cf3a44d8822843e6f39a8df0a0c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-rgb9e5-managed-one-face-own-clear-late-max-sibling-mesh-points-none-buffer-texture-texture-still-boolean-area-alone-pass-copying-none-loaded-next/13:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5eb6da0e0e522104c6d50b0748e6893762f7f2c00a7163a46ccbb535bfd61a0d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-rgb9e5-managed-one-face-own-clear-late-max-sibling-mesh-points-none-buffer-texture-texture-still-boolean-area-alone-pass-copying-none-loaded-next/14:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dd847f4344db8e6a0a433f7554e98b2e438a9866f8d73c68b0a6d5d7cc6b0c2c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-rgb9e5-managed-one-face-own-clear-late-max-sibling-mesh-points-none-buffer-texture-texture-still-boolean-area-alone-pass-copying-none-loaded-next/15:mesh-render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cbd21dbf77b611ec8026711052b368732010dcd3aa56a95dd3e7f86fd2e97b9e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-rgb9e5-managed-one-face-own-clear-late-max-sibling-mesh-points-none-buffer-texture-texture-still-boolean-area-alone-pass-copying-none-loaded-next/16:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b00bb20c49d18c56c2d841d7b1f6adc8726fa1648dee2ce4c768e12db73d493f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-rgb9e5-managed-one-face-own-clear-late-max-sibling-mesh-points-none-buffer-texture-texture-still-boolean-area-alone-pass-copying-none-loaded-next/17:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "59637a45910305bae6dbc7604103734749c1458ee294111479e3fb6351047053"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-rgb9e5-managed-one-face-own-clear-late-max-sibling-mesh-points-none-buffer-texture-texture-still-boolean-area-alone-pass-copying-none-loaded-next/18:depth-stencil-state",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "07b91611e3ae2311024d2e67ec4d249d62ba730d1aa34f8beee08e64703c9198"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-rgb9e5-managed-one-face-own-clear-late-max-sibling-mesh-points-none-buffer-texture-texture-still-boolean-area-alone-pass-copying-none-loaded-next/19:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "98691a6f896a10db04a9edc764d13fa3d9a667c4cf6826b0b9fa0710ca231f17"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-rgb9e5-managed-one-face-own-clear-late-max-sibling-mesh-points-none-buffer-texture-texture-still-boolean-area-alone-pass-copying-none-loaded-next/20:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "951f4952d439ae2e3e609a2d8fe26435a1a2f4f03c117234d5c534a68007c80a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-rgb9e5-managed-one-face-own-clear-late-max-sibling-mesh-points-none-buffer-texture-texture-still-boolean-area-alone-pass-copying-none-loaded-next/21:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5ebd3f124ad2bed749370c01be52315ec724ad95c88a75f8566d9592a8a451c3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-rgb9e5-managed-one-face-own-clear-late-max-sibling-mesh-points-none-buffer-texture-texture-still-boolean-area-alone-pass-copying-none-loaded-next/22:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5ebd3f124ad2bed749370c01be52315ec724ad95c88a75f8566d9592a8a451c3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-rgb9e5-managed-one-face-own-clear-late-max-sibling-mesh-points-none-buffer-texture-texture-still-boolean-area-alone-pass-copying-none-loaded-next/23:render-on-queues",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "596474bbf1a4ff5715ac677666bfbecf7942cb0d60eab09d4e88a3c54ac13a74"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-rgb9e5-managed-one-face-own-clear-late-max-sibling-mesh-points-none-buffer-texture-texture-still-boolean-area-alone-pass-copying-none-loaded-next/24:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01f629f0807a547c90252f658557d888852aec7555ccbdf041134e56a6755ede"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-rgb9e5-managed-one-face-own-clear-late-max-sibling-mesh-points-none-buffer-texture-texture-still-boolean-area-alone-pass-copying-none-loaded-next/25:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eb0c2557f388fb5573a9203e9581b6dc776edd5c203fa0d8ee6d9746daa776b5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "034-rgb9e5-shared-kept-slice-part-clear-late-constant-none-patches-triangles-none-attributes-buffer-vertex-stencil-counting-area-hole-nothing-next-fenced-copy-queue/0:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6248a0082561d0cdf4de87687ee9a1be6f16eb01e94e1227c604a5aed2a62a92"
+                        }
+                      }
+                    },
+                    {
+                      "name": "034-rgb9e5-shared-kept-slice-part-clear-late-constant-none-patches-triangles-none-attributes-buffer-vertex-stencil-counting-area-hole-nothing-next-fenced-copy-queue/1:view",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8fd25c9832bc1a0fbce8075b9112a7fe69287e86db9df46d7173f4f6f2f5400b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "034-rgb9e5-shared-kept-slice-part-clear-late-constant-none-patches-triangles-none-attributes-buffer-vertex-stencil-counting-area-hole-nothing-next-fenced-copy-queue/2:view",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8fd25c9832bc1a0fbce8075b9112a7fe69287e86db9df46d7173f4f6f2f5400b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "034-rgb9e5-shared-kept-slice-part-clear-late-constant-none-patches-triangles-none-attributes-buffer-vertex-stencil-counting-area-hole-nothing-next-fenced-copy-queue/3:fence",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "034-rgb9e5-shared-kept-slice-part-clear-late-constant-none-patches-triangles-none-attributes-buffer-vertex-stencil-counting-area-hole-nothing-next-fenced-copy-queue/4:fence",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "034-rgb9e5-shared-kept-slice-part-clear-late-constant-none-patches-triangles-none-attributes-buffer-vertex-stencil-counting-area-hole-nothing-next-fenced-copy-queue/5:fence",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "034-rgb9e5-shared-kept-slice-part-clear-late-constant-none-patches-triangles-none-attributes-buffer-vertex-stencil-counting-area-hole-nothing-next-fenced-copy-queue/6:fence",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "034-rgb9e5-shared-kept-slice-part-clear-late-constant-none-patches-triangles-none-attributes-buffer-vertex-stencil-counting-area-hole-nothing-next-fenced-copy-queue/7:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf97adeedb59e05bfd73a2b4c2a8885708c4f4f70c84c64b27120e72ab733b72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "034-rgb9e5-shared-kept-slice-part-clear-late-constant-none-patches-triangles-none-attributes-buffer-vertex-stencil-counting-area-hole-nothing-next-fenced-copy-queue/8:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5eb6da0e0e522104c6d50b0748e6893762f7f2c00a7163a46ccbb535bfd61a0d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "034-rgb9e5-shared-kept-slice-part-clear-late-constant-none-patches-triangles-none-attributes-buffer-vertex-stencil-counting-area-hole-nothing-next-fenced-copy-queue/9:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ab687afc7b35347af55ea2925e8457c2e95a94450b8b596cfae86118b215de39"
+                        }
+                      }
+                    },
+                    {
+                      "name": "034-rgb9e5-shared-kept-slice-part-clear-late-constant-none-patches-triangles-none-attributes-buffer-vertex-stencil-counting-area-hole-nothing-next-fenced-copy-queue/10:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8d6c8572602b220d30358dd270512995220e640c91d89ec36c75e7ecf732de72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "034-rgb9e5-shared-kept-slice-part-clear-late-constant-none-patches-triangles-none-attributes-buffer-vertex-stencil-counting-area-hole-nothing-next-fenced-copy-queue/11:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "413cf016cade6862e16c29db3a35260a821ef6de8ee96b4471583b9fa41d4bcf"
+                        }
+                      }
+                    },
+                    {
+                      "name": "034-rgb9e5-shared-kept-slice-part-clear-late-constant-none-patches-triangles-none-attributes-buffer-vertex-stencil-counting-area-hole-nothing-next-fenced-copy-queue/12:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "239e366617419eec7cedf1598ac4e6b05d037af0eb44d4c140ad22c3f0ac0e6a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "034-rgb9e5-shared-kept-slice-part-clear-late-constant-none-patches-triangles-none-attributes-buffer-vertex-stencil-counting-area-hole-nothing-next-fenced-copy-queue/13:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5eb6da0e0e522104c6d50b0748e6893762f7f2c00a7163a46ccbb535bfd61a0d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "034-rgb9e5-shared-kept-slice-part-clear-late-constant-none-patches-triangles-none-attributes-buffer-vertex-stencil-counting-area-hole-nothing-next-fenced-copy-queue/14:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dd847f4344db8e6a0a433f7554e98b2e438a9866f8d73c68b0a6d5d7cc6b0c2c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "034-rgb9e5-shared-kept-slice-part-clear-late-constant-none-patches-triangles-none-attributes-buffer-vertex-stencil-counting-area-hole-nothing-next-fenced-copy-queue/15:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1825a9668806a209ac9156c864004cb42e1a1c9573a4861a4884ffb7fefbbf16"
+                        }
+                      }
+                    },
+                    {
+                      "name": "034-rgb9e5-shared-kept-slice-part-clear-late-constant-none-patches-triangles-none-attributes-buffer-vertex-stencil-counting-area-hole-nothing-next-fenced-copy-queue/16:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "57a4ad6a5dda1d1cb845be6039169c69a740bc7ee39cd385ffa082da7104b769"
+                        }
+                      }
+                    },
+                    {
+                      "name": "034-rgb9e5-shared-kept-slice-part-clear-late-constant-none-patches-triangles-none-attributes-buffer-vertex-stencil-counting-area-hole-nothing-next-fenced-copy-queue/17:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "df4d9badcf8114034edc6ac0a125f17a2056fb632bf080179597f92fc910a036"
+                        }
+                      }
+                    },
+                    {
+                      "name": "034-rgb9e5-shared-kept-slice-part-clear-late-constant-none-patches-triangles-none-attributes-buffer-vertex-stencil-counting-area-hole-nothing-next-fenced-copy-queue/18:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a0aa6520abb1ff9bd579fbb1db7b50f6d40944a35abab56d66dd93bd6e223874"
+                        }
+                      }
+                    },
+                    {
+                      "name": "034-rgb9e5-shared-kept-slice-part-clear-late-constant-none-patches-triangles-none-attributes-buffer-vertex-stencil-counting-area-hole-nothing-next-fenced-copy-queue/19:depth-stencil-state",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "350ed093f392bdaa0d54102c0402851500d853418d9d412eefe57b8310b5dd8d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "034-rgb9e5-shared-kept-slice-part-clear-late-constant-none-patches-triangles-none-attributes-buffer-vertex-stencil-counting-area-hole-nothing-next-fenced-copy-queue/20:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a08a415539d0d90c9d04eccf6cc70f0dfefd22c94e62c4e26eacf4fd159352"
+                        }
+                      }
+                    },
+                    {
+                      "name": "034-rgb9e5-shared-kept-slice-part-clear-late-constant-none-patches-triangles-none-attributes-buffer-vertex-stencil-counting-area-hole-nothing-next-fenced-copy-queue/21:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5ebd3f124ad2bed749370c01be52315ec724ad95c88a75f8566d9592a8a451c3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "034-rgb9e5-shared-kept-slice-part-clear-late-constant-none-patches-triangles-none-attributes-buffer-vertex-stencil-counting-area-hole-nothing-next-fenced-copy-queue/22:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ed4e393e9dbfc169afe881868608426d4282a4db36afab93ee00f377e05b42b2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "034-rgb9e5-shared-kept-slice-part-clear-late-constant-none-patches-triangles-none-attributes-buffer-vertex-stencil-counting-area-hole-nothing-next-fenced-copy-queue/23:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b71dc7a8764fd9d5a14d7fa82eb552e0c3546630b794b8544f283949b484512a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "034-rgb9e5-shared-kept-slice-part-clear-late-constant-none-patches-triangles-none-attributes-buffer-vertex-stencil-counting-area-hole-nothing-next-fenced-copy-queue/24:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7901fa291a95da2643b6d36ab138de3cb0c4b7e2ba6c596842fe2489242550cc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "034-rgb9e5-shared-kept-slice-part-clear-late-constant-none-patches-triangles-none-attributes-buffer-vertex-stencil-counting-area-hole-nothing-next-fenced-copy-queue/25:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5ebd3f124ad2bed749370c01be52315ec724ad95c88a75f8566d9592a8a451c3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "034-rgb9e5-shared-kept-slice-part-clear-late-constant-none-patches-triangles-none-attributes-buffer-vertex-stencil-counting-area-hole-nothing-next-fenced-copy-queue/26:render-on-queues",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cbb0e3f44130897012794541140f9b17522e773f55a0af5800cacc3da3f63844"
+                        }
+                      }
+                    },
+                    {
+                      "name": "041-rgb9e5-buffer-kept-base-own-load-stated-constant-fetch-instanced-points-short-buffer-bytes-texture-still-boolean-plain-second-host-next-none-host-next/0:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "041-rgb9e5-buffer-kept-base-own-load-stated-constant-fetch-instanced-points-short-buffer-bytes-texture-still-boolean-plain-second-host-next-none-host-next/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "46abbb21794063c1f045b09d6ee07fb460eb04e529c2b9afc4cd91cf6f9cf15d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "041-rgb9e5-buffer-kept-base-own-load-stated-constant-fetch-instanced-points-short-buffer-bytes-texture-still-boolean-plain-second-host-next-none-host-next/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf97adeedb59e05bfd73a2b4c2a8885708c4f4f70c84c64b27120e72ab733b72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "041-rgb9e5-buffer-kept-base-own-load-stated-constant-fetch-instanced-points-short-buffer-bytes-texture-still-boolean-plain-second-host-next-none-host-next/3:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5eb6da0e0e522104c6d50b0748e6893762f7f2c00a7163a46ccbb535bfd61a0d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "041-rgb9e5-buffer-kept-base-own-load-stated-constant-fetch-instanced-points-short-buffer-bytes-texture-still-boolean-plain-second-host-next-none-host-next/4:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ab687afc7b35347af55ea2925e8457c2e95a94450b8b596cfae86118b215de39"
+                        }
+                      }
+                    },
+                    {
+                      "name": "041-rgb9e5-buffer-kept-base-own-load-stated-constant-fetch-instanced-points-short-buffer-bytes-texture-still-boolean-plain-second-host-next-none-host-next/5:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8d6c8572602b220d30358dd270512995220e640c91d89ec36c75e7ecf732de72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "041-rgb9e5-buffer-kept-base-own-load-stated-constant-fetch-instanced-points-short-buffer-bytes-texture-still-boolean-plain-second-host-next-none-host-next/6:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b9b16540e6387ef5982d4d2c9892eae7ef4772ebd4c45eafb7eb827d03c82f9f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "041-rgb9e5-buffer-kept-base-own-load-stated-constant-fetch-instanced-points-short-buffer-bytes-texture-still-boolean-plain-second-host-next-none-host-next/7:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01f629f0807a547c90252f658557d888852aec7555ccbdf041134e56a6755ede"
+                        }
+                      }
+                    },
+                    {
+                      "name": "041-rgb9e5-buffer-kept-base-own-load-stated-constant-fetch-instanced-points-short-buffer-bytes-texture-still-boolean-plain-second-host-next-none-host-next/8:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "413cf016cade6862e16c29db3a35260a821ef6de8ee96b4471583b9fa41d4bcf"
+                        }
+                      }
+                    },
+                    {
+                      "name": "041-rgb9e5-buffer-kept-base-own-load-stated-constant-fetch-instanced-points-short-buffer-bytes-texture-still-boolean-plain-second-host-next-none-host-next/9:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b71dc7a8764fd9d5a14d7fa82eb552e0c3546630b794b8544f283949b484512a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "041-rgb9e5-buffer-kept-base-own-load-stated-constant-fetch-instanced-points-short-buffer-bytes-texture-still-boolean-plain-second-host-next-none-host-next/10:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "388380a10f9b0aa920632e70624079f68a7b6909878c7b675e71a294d337f5eb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "041-rgb9e5-buffer-kept-base-own-load-stated-constant-fetch-instanced-points-short-buffer-bytes-texture-still-boolean-plain-second-host-next-none-host-next/11:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "619abb3dc3e8b7dd0f85f5aa2579af9c9da3d11844ceb030ad365dfc3d45c99c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "041-rgb9e5-buffer-kept-base-own-load-stated-constant-fetch-instanced-points-short-buffer-bytes-texture-still-boolean-plain-second-host-next-none-host-next/12:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b57a65112686705dbb791852de12166731f819e68600d44a212ff76672db4314"
+                        }
+                      }
+                    },
+                    {
+                      "name": "041-rgb9e5-buffer-kept-base-own-load-stated-constant-fetch-instanced-points-short-buffer-bytes-texture-still-boolean-plain-second-host-next-none-host-next/13:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "916229a00b47feb110cccd140d1290cd53e1f757536310223ad88f10093bce89"
+                        }
+                      }
+                    },
+                    {
+                      "name": "041-rgb9e5-buffer-kept-base-own-load-stated-constant-fetch-instanced-points-short-buffer-bytes-texture-still-boolean-plain-second-host-next-none-host-next/14:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5eb6da0e0e522104c6d50b0748e6893762f7f2c00a7163a46ccbb535bfd61a0d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "041-rgb9e5-buffer-kept-base-own-load-stated-constant-fetch-instanced-points-short-buffer-bytes-texture-still-boolean-plain-second-host-next-none-host-next/15:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dd847f4344db8e6a0a433f7554e98b2e438a9866f8d73c68b0a6d5d7cc6b0c2c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "041-rgb9e5-buffer-kept-base-own-load-stated-constant-fetch-instanced-points-short-buffer-bytes-texture-still-boolean-plain-second-host-next-none-host-next/16:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "20afac84bd3c5f3fab6a1bb487b6548afaeb5c8531168d5ee7906fb222dd599e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "041-rgb9e5-buffer-kept-base-own-load-stated-constant-fetch-instanced-points-short-buffer-bytes-texture-still-boolean-plain-second-host-next-none-host-next/17:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b133576b9f7ff0e4e5bbf72c352a1f19b54aee890e25f4479b4645d6edba662d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "041-rgb9e5-buffer-kept-base-own-load-stated-constant-fetch-instanced-points-short-buffer-bytes-texture-still-boolean-plain-second-host-next-none-host-next/18:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b00bb20c49d18c56c2d841d7b1f6adc8726fa1648dee2ce4c768e12db73d493f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "041-rgb9e5-buffer-kept-base-own-load-stated-constant-fetch-instanced-points-short-buffer-bytes-texture-still-boolean-plain-second-host-next-none-host-next/19:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "59637a45910305bae6dbc7604103734749c1458ee294111479e3fb6351047053"
+                        }
+                      }
+                    },
+                    {
+                      "name": "041-rgb9e5-buffer-kept-base-own-load-stated-constant-fetch-instanced-points-short-buffer-bytes-texture-still-boolean-plain-second-host-next-none-host-next/20:depth-stencil-state",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "07b91611e3ae2311024d2e67ec4d249d62ba730d1aa34f8beee08e64703c9198"
+                        }
+                      }
+                    },
+                    {
+                      "name": "041-rgb9e5-buffer-kept-base-own-load-stated-constant-fetch-instanced-points-short-buffer-bytes-texture-still-boolean-plain-second-host-next-none-host-next/21:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e22fd435060cd5d3cf5e3ef39f79e198b35bd2c4af31974db36601b3a2f4c91"
+                        }
+                      }
+                    },
+                    {
+                      "name": "041-rgb9e5-buffer-kept-base-own-load-stated-constant-fetch-instanced-points-short-buffer-bytes-texture-still-boolean-plain-second-host-next-none-host-next/22:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ed4e393e9dbfc169afe881868608426d4282a4db36afab93ee00f377e05b42b2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "041-rgb9e5-buffer-kept-base-own-load-stated-constant-fetch-instanced-points-short-buffer-bytes-texture-still-boolean-plain-second-host-next-none-host-next/23:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b71dc7a8764fd9d5a14d7fa82eb552e0c3546630b794b8544f283949b484512a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "041-rgb9e5-buffer-kept-base-own-load-stated-constant-fetch-instanced-points-short-buffer-bytes-texture-still-boolean-plain-second-host-next-none-host-next/24:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7901fa291a95da2643b6d36ab138de3cb0c4b7e2ba6c596842fe2489242550cc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "041-rgb9e5-buffer-kept-base-own-load-stated-constant-fetch-instanced-points-short-buffer-bytes-texture-still-boolean-plain-second-host-next-none-host-next/25:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e22fd435060cd5d3cf5e3ef39f79e198b35bd2c4af31974db36601b3a2f4c91"
+                        }
+                      }
+                    },
+                    {
+                      "name": "041-rgb9e5-buffer-kept-base-own-load-stated-constant-fetch-instanced-points-short-buffer-bytes-texture-still-boolean-plain-second-host-next-none-host-next/26:render-on-queues",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b3d9cf1c06445fb1258a03b7279cd395506ced29237cbee13c16ff21a397b18f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "041-rgb9e5-buffer-kept-base-own-load-stated-constant-fetch-instanced-points-short-buffer-bytes-texture-still-boolean-plain-second-host-next-none-host-next/27:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01f629f0807a547c90252f658557d888852aec7555ccbdf041134e56a6755ede"
+                        }
+                      }
+                    },
+                    {
+                      "name": "041-rgb9e5-buffer-kept-base-own-load-stated-constant-fetch-instanced-points-short-buffer-bytes-texture-still-boolean-plain-second-host-next-none-host-next/28:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eb0c2557f388fb5573a9203e9581b6dc776edd5c203fa0d8ee6d9746daa776b5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying/0:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d3773b93d81f2436508e8cc0784c951b5bae2efdefe79b794213a8e7c3cbd48d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying/1:view",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "52f65dd9363ea1832aeaca4b38f97c8a2c6fe324cf56f8c5d0595e6593e91975"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying/2:view",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d231c08c91105015b4bb7e2daef90bc45b02bafe0871bf73f8fd7e14d8af8245"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying/3:view",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8fd25c9832bc1a0fbce8075b9112a7fe69287e86db9df46d7173f4f6f2f5400b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying/4:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf97adeedb59e05bfd73a2b4c2a8885708c4f4f70c84c64b27120e72ab733b72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying/5:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5eb6da0e0e522104c6d50b0748e6893762f7f2c00a7163a46ccbb535bfd61a0d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying/6:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ab687afc7b35347af55ea2925e8457c2e95a94450b8b596cfae86118b215de39"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying/7:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8d6c8572602b220d30358dd270512995220e640c91d89ec36c75e7ecf732de72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying/8:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "26ba221f1cd91f1e02b1a4b155b24bcccbc7632d97cf979603ec0fdeb8a5b788"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying/9:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "98691a6f896a10db04a9edc764d13fa3d9a667c4cf6826b0b9fa0710ca231f17"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying/10:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "388380a10f9b0aa920632e70624079f68a7b6909878c7b675e71a294d337f5eb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying/11:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "98691a6f896a10db04a9edc764d13fa3d9a667c4cf6826b0b9fa0710ca231f17"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying/12:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "388380a10f9b0aa920632e70624079f68a7b6909878c7b675e71a294d337f5eb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying/13:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5eb6da0e0e522104c6d50b0748e6893762f7f2c00a7163a46ccbb535bfd61a0d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying/14:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dd847f4344db8e6a0a433f7554e98b2e438a9866f8d73c68b0a6d5d7cc6b0c2c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying/15:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "da421d8d5bff2757ac7679f66f14c8dc796f6acdf5b811000371aa0c757af143"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying/16:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7e4da600ed5cd3153f0fe71b5f284f21b21dcd614cc0618a8f4dc21b4116a86a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying/17:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b00bb20c49d18c56c2d841d7b1f6adc8726fa1648dee2ce4c768e12db73d493f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying/18:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7a5668644d3a37f606beb856b29d269084979a397ec77a144736dccce6b8c8ea"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying/19:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ade4fb96a8db1f3bd1d67b443609a72e0aa32ef29848a587cd0598904e358150"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying/20:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d114bf6357d05fa69fa4e898c066402de51c574dafc0d3ce38d161faa197abc9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying/21:indirect-commands",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0527039b479eb9bc1b752f077ef5ae4fc85ed49d17ea7f913ad26c5472e43105"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying/22:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ab687afc7b35347af55ea2925e8457c2e95a94450b8b596cfae86118b215de39"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying/23:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e22fd435060cd5d3cf5e3ef39f79e198b35bd2c4af31974db36601b3a2f4c91"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying/24:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ab687afc7b35347af55ea2925e8457c2e95a94450b8b596cfae86118b215de39"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying/25:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e22fd435060cd5d3cf5e3ef39f79e198b35bd2c4af31974db36601b3a2f4c91"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying/26:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e9ee818dd13f8f157e21179c89e83e3bacbe92d835e9c59df0058f0602a09bcf"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying/27:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b71dc7a8764fd9d5a14d7fa82eb552e0c3546630b794b8544f283949b484512a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying/28:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7901fa291a95da2643b6d36ab138de3cb0c4b7e2ba6c596842fe2489242550cc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying/29:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b71dc7a8764fd9d5a14d7fa82eb552e0c3546630b794b8544f283949b484512a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying/30:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7901fa291a95da2643b6d36ab138de3cb0c4b7e2ba6c596842fe2489242550cc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying/31:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e22fd435060cd5d3cf5e3ef39f79e198b35bd2c4af31974db36601b3a2f4c91"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying/32:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e22fd435060cd5d3cf5e3ef39f79e198b35bd2c4af31974db36601b3a2f4c91"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying/33:render-on-queues",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "15ef2a92243285da6c1302f99f569c90d177780c597b16825364bc62687a52a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "066-rgb9e5-sharedheap-kept-plane-format-clear-stated-over-none-indirect-strip-none-number-buffer-vertex-none-counting-culled-alone-pass-copying-fenced-sampled-next/0:heap",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "20a0256f5e25b9ccdd10d1a2212ef63a72d4bc088d30948593d70ee0ee3b8638"
+                        }
+                      }
+                    },
+                    {
+                      "name": "066-rgb9e5-sharedheap-kept-plane-format-clear-stated-over-none-indirect-strip-none-number-buffer-vertex-none-counting-culled-alone-pass-copying-fenced-sampled-next/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3277ed0703e577979d56aebed2de664de21869276b658e5ef3194882a55d85fa"
+                        }
+                      }
+                    },
+                    {
+                      "name": "066-rgb9e5-sharedheap-kept-plane-format-clear-stated-over-none-indirect-strip-none-number-buffer-vertex-none-counting-culled-alone-pass-copying-fenced-sampled-next/2:view",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "906fb5cd5f0c9c4350e2301dc575f07167d124a8c7c11f5b8f4b5af8398a9c43"
+                        }
+                      }
+                    },
+                    {
+                      "name": "066-rgb9e5-sharedheap-kept-plane-format-clear-stated-over-none-indirect-strip-none-number-buffer-vertex-none-counting-culled-alone-pass-copying-fenced-sampled-next/3:fence",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "066-rgb9e5-sharedheap-kept-plane-format-clear-stated-over-none-indirect-strip-none-number-buffer-vertex-none-counting-culled-alone-pass-copying-fenced-sampled-next/4:fence",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "066-rgb9e5-sharedheap-kept-plane-format-clear-stated-over-none-indirect-strip-none-number-buffer-vertex-none-counting-culled-alone-pass-copying-fenced-sampled-next/5:fence",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "066-rgb9e5-sharedheap-kept-plane-format-clear-stated-over-none-indirect-strip-none-number-buffer-vertex-none-counting-culled-alone-pass-copying-fenced-sampled-next/6:fence",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "066-rgb9e5-sharedheap-kept-plane-format-clear-stated-over-none-indirect-strip-none-number-buffer-vertex-none-counting-culled-alone-pass-copying-fenced-sampled-next/7:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf97adeedb59e05bfd73a2b4c2a8885708c4f4f70c84c64b27120e72ab733b72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "066-rgb9e5-sharedheap-kept-plane-format-clear-stated-over-none-indirect-strip-none-number-buffer-vertex-none-counting-culled-alone-pass-copying-fenced-sampled-next/8:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5eb6da0e0e522104c6d50b0748e6893762f7f2c00a7163a46ccbb535bfd61a0d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "066-rgb9e5-sharedheap-kept-plane-format-clear-stated-over-none-indirect-strip-none-number-buffer-vertex-none-counting-culled-alone-pass-copying-fenced-sampled-next/9:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ab687afc7b35347af55ea2925e8457c2e95a94450b8b596cfae86118b215de39"
+                        }
+                      }
+                    },
+                    {
+                      "name": "066-rgb9e5-sharedheap-kept-plane-format-clear-stated-over-none-indirect-strip-none-number-buffer-vertex-none-counting-culled-alone-pass-copying-fenced-sampled-next/10:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8d6c8572602b220d30358dd270512995220e640c91d89ec36c75e7ecf732de72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "066-rgb9e5-sharedheap-kept-plane-format-clear-stated-over-none-indirect-strip-none-number-buffer-vertex-none-counting-culled-alone-pass-copying-fenced-sampled-next/11:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "413cf016cade6862e16c29db3a35260a821ef6de8ee96b4471583b9fa41d4bcf"
+                        }
+                      }
+                    },
+                    {
+                      "name": "066-rgb9e5-sharedheap-kept-plane-format-clear-stated-over-none-indirect-strip-none-number-buffer-vertex-none-counting-culled-alone-pass-copying-fenced-sampled-next/12:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "98691a6f896a10db04a9edc764d13fa3d9a667c4cf6826b0b9fa0710ca231f17"
+                        }
+                      }
+                    },
+                    {
+                      "name": "066-rgb9e5-sharedheap-kept-plane-format-clear-stated-over-none-indirect-strip-none-number-buffer-vertex-none-counting-culled-alone-pass-copying-fenced-sampled-next/13:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "388380a10f9b0aa920632e70624079f68a7b6909878c7b675e71a294d337f5eb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "066-rgb9e5-sharedheap-kept-plane-format-clear-stated-over-none-indirect-strip-none-number-buffer-vertex-none-counting-culled-alone-pass-copying-fenced-sampled-next/14:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5eb6da0e0e522104c6d50b0748e6893762f7f2c00a7163a46ccbb535bfd61a0d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "066-rgb9e5-sharedheap-kept-plane-format-clear-stated-over-none-indirect-strip-none-number-buffer-vertex-none-counting-culled-alone-pass-copying-fenced-sampled-next/15:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dd847f4344db8e6a0a433f7554e98b2e438a9866f8d73c68b0a6d5d7cc6b0c2c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "066-rgb9e5-sharedheap-kept-plane-format-clear-stated-over-none-indirect-strip-none-number-buffer-vertex-none-counting-culled-alone-pass-copying-fenced-sampled-next/16:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5680ab624603dcc7e19ebf63e4c07fd21a9df3579cfcc6d595a4dfc76133891c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "066-rgb9e5-sharedheap-kept-plane-format-clear-stated-over-none-indirect-strip-none-number-buffer-vertex-none-counting-culled-alone-pass-copying-fenced-sampled-next/17:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "df4d9badcf8114034edc6ac0a125f17a2056fb632bf080179597f92fc910a036"
+                        }
+                      }
+                    },
+                    {
+                      "name": "066-rgb9e5-sharedheap-kept-plane-format-clear-stated-over-none-indirect-strip-none-number-buffer-vertex-none-counting-culled-alone-pass-copying-fenced-sampled-next/18:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b82cbd6a7d04e5d7bcef4cecca28818853d91cadea20da073a4e563308a69d1d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "066-rgb9e5-sharedheap-kept-plane-format-clear-stated-over-none-indirect-strip-none-number-buffer-vertex-none-counting-culled-alone-pass-copying-fenced-sampled-next/19:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "36fa570e8e67b5d3aa47b5adf11e74ca0f0d158128b0e61227b0eda748abb4fc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "066-rgb9e5-sharedheap-kept-plane-format-clear-stated-over-none-indirect-strip-none-number-buffer-vertex-none-counting-culled-alone-pass-copying-fenced-sampled-next/20:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6b0251eb092eafc5f6a491277765340291dbf351b49a58256fa62f968e11ed7e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "066-rgb9e5-sharedheap-kept-plane-format-clear-stated-over-none-indirect-strip-none-number-buffer-vertex-none-counting-culled-alone-pass-copying-fenced-sampled-next/21:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b37fe79ef0c6e58f8ccac69ac526fcb8adaafe38dad7077b0abe11ae78044344"
+                        }
+                      }
+                    },
+                    {
+                      "name": "066-rgb9e5-sharedheap-kept-plane-format-clear-stated-over-none-indirect-strip-none-number-buffer-vertex-none-counting-culled-alone-pass-copying-fenced-sampled-next/22:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e22fd435060cd5d3cf5e3ef39f79e198b35bd2c4af31974db36601b3a2f4c91"
+                        }
+                      }
+                    },
+                    {
+                      "name": "066-rgb9e5-sharedheap-kept-plane-format-clear-stated-over-none-indirect-strip-none-number-buffer-vertex-none-counting-culled-alone-pass-copying-fenced-sampled-next/23:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ed4e393e9dbfc169afe881868608426d4282a4db36afab93ee00f377e05b42b2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "066-rgb9e5-sharedheap-kept-plane-format-clear-stated-over-none-indirect-strip-none-number-buffer-vertex-none-counting-culled-alone-pass-copying-fenced-sampled-next/24:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b71dc7a8764fd9d5a14d7fa82eb552e0c3546630b794b8544f283949b484512a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "066-rgb9e5-sharedheap-kept-plane-format-clear-stated-over-none-indirect-strip-none-number-buffer-vertex-none-counting-culled-alone-pass-copying-fenced-sampled-next/25:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7901fa291a95da2643b6d36ab138de3cb0c4b7e2ba6c596842fe2489242550cc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "066-rgb9e5-sharedheap-kept-plane-format-clear-stated-over-none-indirect-strip-none-number-buffer-vertex-none-counting-culled-alone-pass-copying-fenced-sampled-next/26:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e22fd435060cd5d3cf5e3ef39f79e198b35bd2c4af31974db36601b3a2f4c91"
+                        }
+                      }
+                    },
+                    {
+                      "name": "066-rgb9e5-sharedheap-kept-plane-format-clear-stated-over-none-indirect-strip-none-number-buffer-vertex-none-counting-culled-alone-pass-copying-fenced-sampled-next/27:render-on-queues",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b0d1ad934781479e68aadb1c1e62d4635d8423adbd120ab02b8034231817276c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "085-rgb9e5-alias-one-face-part-dontcare-stated-none-none-direct-lines-none-buffer-bytes-none-none-counting-clamped-alone-nothing-next-none-loaded-next/0:heap",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "531bb25268a0a499c057e25ef7f0b1847ad1efc90b05b837232e33108688fce0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "085-rgb9e5-alias-one-face-part-dontcare-stated-none-none-direct-lines-none-buffer-bytes-none-none-counting-clamped-alone-nothing-next-none-loaded-next/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a6469196ef14f466943c3fe024e4c723b1ba42ba50dac7925f69eb7030fcc9a3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "085-rgb9e5-alias-one-face-part-dontcare-stated-none-none-direct-lines-none-buffer-bytes-none-none-counting-clamped-alone-nothing-next-none-loaded-next/2:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7fb32f1c0009a0c653212d6bbf7c104a868133af7eb66111920511fe85171157"
+                        }
+                      }
+                    },
+                    {
+                      "name": "085-rgb9e5-alias-one-face-part-dontcare-stated-none-none-direct-lines-none-buffer-bytes-none-none-counting-clamped-alone-nothing-next-none-loaded-next/3:view",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "49b07f3ca89cb4dbc43ad1a4b45b2a07661bfb45e99e3f17f65677763d28282d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "085-rgb9e5-alias-one-face-part-dontcare-stated-none-none-direct-lines-none-buffer-bytes-none-none-counting-clamped-alone-nothing-next-none-loaded-next/4:view",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "49b07f3ca89cb4dbc43ad1a4b45b2a07661bfb45e99e3f17f65677763d28282d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "085-rgb9e5-alias-one-face-part-dontcare-stated-none-none-direct-lines-none-buffer-bytes-none-none-counting-clamped-alone-nothing-next-none-loaded-next/5:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf97adeedb59e05bfd73a2b4c2a8885708c4f4f70c84c64b27120e72ab733b72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "085-rgb9e5-alias-one-face-part-dontcare-stated-none-none-direct-lines-none-buffer-bytes-none-none-counting-clamped-alone-nothing-next-none-loaded-next/6:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5eb6da0e0e522104c6d50b0748e6893762f7f2c00a7163a46ccbb535bfd61a0d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "085-rgb9e5-alias-one-face-part-dontcare-stated-none-none-direct-lines-none-buffer-bytes-none-none-counting-clamped-alone-nothing-next-none-loaded-next/7:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ab687afc7b35347af55ea2925e8457c2e95a94450b8b596cfae86118b215de39"
+                        }
+                      }
+                    },
+                    {
+                      "name": "085-rgb9e5-alias-one-face-part-dontcare-stated-none-none-direct-lines-none-buffer-bytes-none-none-counting-clamped-alone-nothing-next-none-loaded-next/8:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8d6c8572602b220d30358dd270512995220e640c91d89ec36c75e7ecf732de72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "085-rgb9e5-alias-one-face-part-dontcare-stated-none-none-direct-lines-none-buffer-bytes-none-none-counting-clamped-alone-nothing-next-none-loaded-next/9:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8d6c8572602b220d30358dd270512995220e640c91d89ec36c75e7ecf732de72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "085-rgb9e5-alias-one-face-part-dontcare-stated-none-none-direct-lines-none-buffer-bytes-none-none-counting-clamped-alone-nothing-next-none-loaded-next/10:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5eb6da0e0e522104c6d50b0748e6893762f7f2c00a7163a46ccbb535bfd61a0d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "085-rgb9e5-alias-one-face-part-dontcare-stated-none-none-direct-lines-none-buffer-bytes-none-none-counting-clamped-alone-nothing-next-none-loaded-next/11:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dd847f4344db8e6a0a433f7554e98b2e438a9866f8d73c68b0a6d5d7cc6b0c2c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "085-rgb9e5-alias-one-face-part-dontcare-stated-none-none-direct-lines-none-buffer-bytes-none-none-counting-clamped-alone-nothing-next-none-loaded-next/12:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5e8dfe1d2130a9af4fde83c2fb0384862d295d39797c7f3f0676c4dcaef70f0e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "085-rgb9e5-alias-one-face-part-dontcare-stated-none-none-direct-lines-none-buffer-bytes-none-none-counting-clamped-alone-nothing-next-none-loaded-next/13:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1f59cca3ef69efa91eb74a70aeda1f91ce4c3fc95ca07ba28cc7bfca20a56a32"
+                        }
+                      }
+                    },
+                    {
+                      "name": "085-rgb9e5-alias-one-face-part-dontcare-stated-none-none-direct-lines-none-buffer-bytes-none-none-counting-clamped-alone-nothing-next-none-loaded-next/14:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "04a4fab12d071e01606ee989d7355c05be50b083b53889c126956c7a64b682d0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "085-rgb9e5-alias-one-face-part-dontcare-stated-none-none-direct-lines-none-buffer-bytes-none-none-counting-clamped-alone-nothing-next-none-loaded-next/15:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "98691a6f896a10db04a9edc764d13fa3d9a667c4cf6826b0b9fa0710ca231f17"
+                        }
+                      }
+                    },
+                    {
+                      "name": "085-rgb9e5-alias-one-face-part-dontcare-stated-none-none-direct-lines-none-buffer-bytes-none-none-counting-clamped-alone-nothing-next-none-loaded-next/16:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "951f4952d439ae2e3e609a2d8fe26435a1a2f4f03c117234d5c534a68007c80a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "085-rgb9e5-alias-one-face-part-dontcare-stated-none-none-direct-lines-none-buffer-bytes-none-none-counting-clamped-alone-nothing-next-none-loaded-next/17:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e22fd435060cd5d3cf5e3ef39f79e198b35bd2c4af31974db36601b3a2f4c91"
+                        }
+                      }
+                    },
+                    {
+                      "name": "085-rgb9e5-alias-one-face-part-dontcare-stated-none-none-direct-lines-none-buffer-bytes-none-none-counting-clamped-alone-nothing-next-none-loaded-next/18:render-on-queues",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "40e9586feda866adee3fa6181217b065ae91797923c4043f1e862ad52dfb5da6"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "002-rgb9e5-heap-resolved-face-part-dontcare-late-none-sibling-indexedindirect-triangles-short-number-bytes-none-none-counting-clamped-hole-pass-queue-fenced-kernel-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "target",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAD//wD/AP//AAD/AAD/////AP8A/////wAA//////8AAP//AP8A//8A//8AAP////8A/wD///8AAAD//wD/////AP8AAAD/AP////8AAP//AP//AP8A////////AAD///8A/wAAAP8A/////wAA//////8A/wD///////8AAP8AAP///////wAA//8A/wD//wD/////AP///wD/AP///wAAAP//AP//AAD//wD/AP//AP////8A/wAAAP8A////AAAA//8A//8A/wD/AAAA/wD/////AAD//////wAA/////////wAA/wAA/////wD/AP////8AAP//////AAD//w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "count-0",
+                      "observed": {
+                        "value": {
+                          "uint": 256
+                        }
+                      }
+                    },
+                    {
+                      "name": "count-1",
+                      "observed": {
+                        "value": {
+                          "uint": 256
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "012-rgb9e5-alias-kept-level-format-load-stated-constant-sibling-indexed-strip-word-buffer-bytes-texture-tested-none-scissor-memoryless-copy-buffer-none-kernel-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "target",
+                      "observed": {
+                        "value": {
+                          "bytes": "//////8AAP8AAP////8A/wD///8AAAD//wD//wD/AP//////AAAA//8A/////wD/AP///wAAAP//AP//AP8A//////8A////AAAA//8A/////wD/AP////8AAP8AAP////8A/wD///8AAAD//wD/////AP8A/////wAA/wAA/////wD/AP///wAAAP8AAAD//wD/////AP8A////AAAA//8A//8A/wD//////wAAAP//AP////8A/wD///8AAAD//wD//wD/AP//////AAAA/wAA////AP//AP8A////////AAD/AAD/////AP8A////AAAA//8A//8A/wD//////w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "kept",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAEChAABAIAAAACEAAECgAAAAoQAAAAAAAEAhAAAAoAAAQKEAAAAAAABAIQAAQKAAAAChAAAAAAAAQCEAAACgAABAoQAAAKEAAAAAAABAIQAAQKAAAAChAABAIAAAACEAAECgAAAAoQAAAAAAAEAhAABAoAAAAKEAAEAgAAAAIQAAQKAAAAChAAAAAAAAAAAAAEAhAABAoAAAAKEAAAAAAABAIQAAAKAAAEChAAAAAAAAQCEAAECgAAAAoQAAAAAAAEAhAAAAoAAAQKEAAAAAAAAAIQAAQCEAAACgAABAoQAAQCAAAAAhAABAoAAAAKEAAAAAAABAIQAAAKAAAEChA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "marks",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA1YFVXIX7jPo3dcSYAAAAAAAAAAAAAAAAAAAAAAAAAABdTxFODclI7L9CgIoAAAAAAAAAAAAAAAAAAAAAAAAAAOUczT+VlgTeRxA8fAAAAAAAAAAAAAAAAAAAAAAAAAAAbeqIMR1kwM/P3fdtAAAAAAAAAAAAAAAAAAAAAAAAAAD1t0QjpTF8wVers18AAAAAAAAAAAAAAAAAAAAAAAAAAH2FABUt/zez33hvUQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE01J3r/rl4YryiWtmGizVQAAAAAAAAAAAAAAAAAAAAA1QLja4d8Ggo39lGo6W+JRgAAAAAAAAAAAAAAAAAAAABd0J5dD0rW+7/DDZpxPUU4AAAAAAAAAAAAAAAAAAAAAOWdWk+XF5LtR5HJi/kKASoAAAAAAAAAAAAAAAAAAAAAbWsWQR/lTd/PXoV9gdi8GwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 16,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "027-rgb9e5-managed-one-face-own-clear-late-max-sibling-mesh-points-none-buffer-texture-texture-still-boolean-area-alone-pass-copying-none-loaded-next",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "target",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAACgAABAoQAAQCEAAEAhAABAIQAAQCEAAACgAABAoQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEChAABAoQAAQCEAAEAhAABAIQAAQCEAAEAhAABAoQAAQCEAAEAhAABAIQAAQCEAAEAhAABAoQAAQKEAAEAhAABAIQAAQKEAAEAhAABAIQAAQKE"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 144
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 6,
+                            "row_pitch": 24,
+                            "rows": 6,
+                            "image_pitch": 144,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "depth",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 144
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 6,
+                            "row_pitch": 24,
+                            "rows": 6,
+                            "image_pitch": 144,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "marks",
+                      "observed": {
+                        "value": {
+                          "bytes": "LXlr+D+/iZZRBag0Y0vG0nWR5HCH1wIPAAAAAAAAAAC9qV3pz+97h+E1miXze7jDBcLWYRcI9f8AAAAAAAAAAE3aT9pfIG54cWaMFoOsqrSV8shSpzjn8AAAAAAAAAAA3QpCy+9QYGkBl34HE92cpSUju0M3adnhAAAAAAAAAABtOzS8f4FSWpHHcPijDY+WtVOtNMeZy9IAAAAAAAAAAP1rJq0PskRLIfhi6TM+gYdFhJ8lV8q9wwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAALHSaqTDGIlC1V6n4OekxX4AAAAAAAAAAAAAAAAAAAAAQQNdlVNJezNlj5nRd9W3bwAAAAAAAAAAAAAAAAAAAADRM0+G43ltJPW/i8IHBqpgAAAAAAAAAAAAAAAAAAAAAGFkQXdzql8VhfB9s5c2nFEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 16,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "count-0",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "count-1",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "034-rgb9e5-shared-kept-slice-part-clear-late-constant-none-patches-triangles-none-attributes-buffer-vertex-stencil-counting-area-hole-nothing-next-fenced-copy-queue",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "target",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAEAhAAAAIQAAACEAAEAhAABAIQAAQCEAAEAhAAAAIQAAQCEAAEAhAABAIQAAQCEAAEAhAAAAIQAAQCEAAEAhAABAIQAAACEAAEAhAAAAIQAAQCEAAAAhAABAIQAAACEAAEAhAAAAIQAAQCEAAAAhAABAIQAAACEAAEAhAAAAIQAAQCEAAAAhAABAIQAAACE"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 144
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 6,
+                            "row_pitch": 24,
+                            "rows": 6,
+                            "image_pitch": 144,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "kept",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAEAhAAAAIQAAACEAAEAhAABAIQAAQCEAAEAhAAAAIQAAQCEAAEAhAABAIQAAQCEAAEAhAAAAIQAAQCEAAEAhAABAIQAAACEAAEAhAAAAIQAAQCEAAAAhAABAIQAAACEAAEAhAAAAIQAAQCEAAAAhAABAIQAAACEAAEAhAAAAIQAAQCEAAAAhAABAIQAAACE"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 144
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 6,
+                            "row_pitch": 24,
+                            "rows": 6,
+                            "image_pitch": 144,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "written",
+                      "observed": {
+                        "value": {
+                          "bytes": "ABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 576
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 18,
+                            "image_pitch": 576,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "count-0",
+                      "observed": {
+                        "value": {
+                          "uint": 96
+                        }
+                      }
+                    },
+                    {
+                      "name": "count-1",
+                      "observed": {
+                        "value": {
+                          "uint": 32
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "041-rgb9e5-buffer-kept-base-own-load-stated-constant-fetch-instanced-points-short-buffer-bytes-texture-still-boolean-plain-second-host-next-none-host-next",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "target",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAEChAABAIAAAACEAAECgAAAAoQAAAAAAAEAhAAAAoAAAQKEAAEAgAAAAIQAAQKAAAAChAAAAAAAAQCEAAACgAABAoQAAAKEAAAAAAAAAIQAAQKAAAAChAABAIAAAACEAAECgAAAAoQAAAAAAAAAhAABAoAAAAKEAAEAgAAAAIQAAQKAAAAChAAAAAAAAAAAAAAAhAABAoAAAAKEAAAAAAABAIQAAAKAAAEChAAAAAAAAACEAAECgAAAAoQAAAAAAAEAhAAAAoAAAAKEAAAAAAAAAIQAAACEAAACgAABAoQAAQCAAAAAhAAAAoAAAQKEAAAAAAAAAIQAAAKAAAEChA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "second",
+                      "observed": {
+                        "value": {
+                          "bytes": "/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8AAAAA//8AAP8AAP8A/wD/AP8A/wD/AP8A/wD/AP///wD/AP8AAAAA//8A/wD/AP8A/wD/AP8A/wD/AP//AP//AP///wD/AP8AAAD/AP8A/wD/AP8A/wD/AP8A////////AP//AP///wD/AP8A/wD/AP8A/wD/AP8A/wAAAAD/////////AP//AP///wD/AP8A/wD/AP8A/wD/AAAA/wAAAAD/////////AP//AP8A/wD/AA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "kept",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAEChAABAIAAAACEAAECgAAAAoQAAAAAAAEAhAAAAoAAAQKEAAEAgAAAAIQAAQKAAAAChAAAAAAAAQCEAAACgAABAoQAAAKEAAAAAAAAAIQAAQKAAAAChAABAIAAAACEAAECgAAAAoQAAAAAAAAAhAABAoAAAAKEAAEAgAAAAIQAAQKAAAAChAAAAAAAAAAAAAAAhAABAoAAAAKEAAAAAAABAIQAAAKAAAEChAAAAAAAAACEAAECgAAAAoQAAAAAAAEAhAAAAoAAAAKEAAAAAAAAAIQAAACEAAACgAABAoQAAQCAAAAAhAAAAoAAAQKEAAAAAAAAAIQAAAKAAAEChA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "marks",
+                      "observed": {
+                        "value": {
+                          "bytes": "mzpizE20mWr9LdEIr6cIp18hQEURm3fjwRSvgXOO5h8jCB6+1YFVXIX7jPo3dcSY5+77NploM9VJ4mpz+1uiEavV2a9dTxFODclI7L9CgIpvvLcoITbvxtGvJmWDKV4DM6OVoeUczT+VlgTeRxA8fPeJcxqpA6u4WX3iVgv3GfW7cFGTbeqIMR1kwM/P3fdtf1cvDDHRZqrhSp5Ik8TV5kM+DYX1t0QjpTF8wVers18HJev9uZ4inGkYWjobkpHYywvJdn2FABUt/zez33hvUY/ypu9BbN6N8eUVLKNfTcpT2YRoBVO8BrXM86RnRitDF8Bi4ck5mn95s9EdKy0JvAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE01J3r/rl4YryiWtmGizVQAAAAAAAAAAAAAAAAAAAAA1QLja4d8Ggo39lGo6W+JRgAAAAAAAAAAAAAAAAAAAABd0J5dD0rW+7/DDZpxPUU4AAAAAAAAAAAAAAAAAAAAAOWdWk+XF5LtR5HJi/kKASoAAAAAAAAAAAAAAAAAAAAAbWsWQR/lTd/PXoV9gdi8GwAAAAAAAAAAAAAAAAAAAAD1ONIyp7IJ0VcsQW8JpngNAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 16,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "count-0",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "count-1",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "054-rgb9e5-private-kept-layers-format-clear-stated-nomask-fetch-commands-points-word-attributes-arguments-buffer-none-counting-viewport-hole-pass-next-none-copied-copying",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "target-0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "target-1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "kept-0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "kept-1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "written",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB9cPzxj7YakKH8OC6zQlfMxYh1atfOkwgAAAAAAAAAAA2h7uIf5wyBMS0rH0NzSb1VuWdbZ/+F+QAAAAAAAAAAndHg068X/3HBXR0Q06M7ruXpWUz3L3jqAAAAAAAAAAAtAtPEP0jxYlGODwFj1C2fdRpMPYdgatsAAAAAAAAAAL0yxbXPeONT4b4B8vMEIJAFSz4uF5FczAAAAAAAAAAATWO3pl+p1URx7/PigzUSgZV7MB+nwU69AAAAAAAAAADdk6mX79nHNQEg5tMTZgRyJawiEDfyQK4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAvdzaf88i+R3haBe88641WgX1U/gXO3KWAAAAAAAAAABNDc1wX1PrDnGZCa2D3ydLlSVG6adrZIcAAAAAAAAAAN09v2Hvg93/Acr7nRMQGjwlVjjaN5xWeAAAAAAAAAAAbW6xUn+0z/CR+u2Oo0AMLbWGKsvHzEhpAAAAAAAAAAD9nqNDD+XB4SEr4H8zcf4dRbccvFf9OloAAAAAAAAAAI3PlTSfFbTSsVvScMOh8A7V5w6t5y0tSwAAAAAAAAAAHQCIJS9GpsNBjMRhU9Li/2UYAZ53Xh88"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 576
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 18,
+                            "image_pitch": 576,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "count-0",
+                      "observed": {
+                        "value": {
+                          "uint": 336
+                        }
+                      }
+                    },
+                    {
+                      "name": "count-1",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "066-rgb9e5-sharedheap-kept-plane-format-clear-stated-over-none-indirect-strip-none-number-buffer-vertex-none-counting-culled-alone-pass-copying-fenced-sampled-next",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "target",
+                      "observed": {
+                        "value": {
+                          "bytes": "/wD///8A////AP///wD///8A////AP///wD//wAAAP//AP//AP8A////////AAD/AAD/////AP8A////AAAA//8A////AP///wD///8A////AP///wD///8A////AP///wD//wAA/////wD/AP///wAAAP//AP//AP8A////////AAD/AAD///8A////AP///wD///8A////AP///wD///8A////AP///wD//wD/AP///////wAA/wAA/////wD/AP///wAAAP//AP//AP8A//8A////AP///wD///8A////AP///wD///8A////AP///wD//wD///8AAAD//wD//w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "kept",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAAAAAAAAQCEAAACgAABAoQAAQCAAAAAhAABAoAAAAKEAAAAAAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAAAAIQAAQKAAAAChAAAAAAAAQCEAAACgAABAoQAAQCAAAAAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAAAAoAAAQKEAAEAgAAAAIQAAQKAAAAChAAAAAAAAQCEAAACgAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAABAIQAAQCEAAEAhAAAAoQAAAAAAAEAhA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "written",
+                      "observed": {
+                        "value": {
+                          "bytes": "ABAAAAEQAAACEAAAAxAAAAAAAAAAAAAAAAAAAAAAAAAAEQAAAREAAAIRAAADEQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 576
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 18,
+                            "image_pitch": 576,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "count-0",
+                      "observed": {
+                        "value": {
+                          "uint": 256
+                        }
+                      }
+                    },
+                    {
+                      "name": "count-1",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "085-rgb9e5-alias-one-face-part-dontcare-stated-none-none-direct-lines-none-buffer-bytes-none-none-counting-clamped-alone-nothing-next-none-loaded-next",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "target",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAACgAABAoQAAQCAAAAAhAABAoAAAAKEAAAAAAABAIQAAAKAAAEChAABAIAAAACEAAECgAAAAoQAAAAAAAEAgAAAAIQAAQKAAAAChAAAAAAAAQCEAAACgAABAoQAAQCAAAAAhAABAoAAAAKEAAAAAAABAIQAAAKAAAEChAABAIAAAACEAAEAhAAAAoAAAQKEAAEAgAAAAIQAAQKAAAAChAAAAAAAAQCEAAACgAABAoQAAQCAAAAAhAABAoAAAAKEAAAAAAABAIQAAAKAAAECgAAAAoQAAAAAAAEAhAAAAoAAAQKEAAEAgAAAAIQAAQKAAAAChAAAAAAAAQCEAAACgA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "count-0",
+                      "observed": {
+                        "value": {
+                          "uint": 64
+                        }
+                      }
+                    },
+                    {
+                      "name": "count-1",
+                      "observed": {
+                        "value": {
+                          "uint": 64
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

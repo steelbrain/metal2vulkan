@@ -92,9 +92,10 @@ use crate::queue_orders::{
 use crate::queue_slots::QueueSlots;
 use crate::ray_tracing::{AccelerationSpec, IntersectionEntry, IntersectionTable, TRIANGLE};
 use crate::render::{
-    let_go, Blend, ColorState, CommitsAt, Dispatch, MeshPipelineSpec, NewFunctions, NewPipelines,
-    Plane, Queued, Released, RenderPass, RenderPipelineSpec, RenderStep, RenderWork, StageFunction,
-    StageLinked, StepResource, TargetSpec, VertexStride,
+    let_go, Blend, BlitStep, BufferRows, ColorState, CommitsAt, Dispatch, MeshPipelineSpec,
+    NewFunctions, NewPipelines, Plane, Queued, Released, RenderPass, RenderPipelineSpec,
+    RenderStep, RenderWork, StageFunction, StageLinked, StepResource, TargetSpec, TexelPlace,
+    VertexStride,
 };
 use crate::render_descriptors::{
     AttributeFacts as DescriptorAttributeFacts, ColorAway, ColorFacts, DescriptorSpec, LayoutFacts,
@@ -6713,7 +6714,11 @@ impl Side for MetalSide {
         let texture = self.held_texture(texture)?;
         let mut bytes = vec![0; row_pitch as usize * size[1] as usize];
         let region = MTLRegion {
-            origin: MTLOrigin { x: 0, y: 0, z: 0 },
+            origin: MTLOrigin {
+                x: 0,
+                y: 0,
+                z: at.depth_plane as usize,
+            },
             size: MTLSize {
                 width: size[0] as usize,
                 height: size[1] as usize,
@@ -7098,6 +7103,14 @@ impl Side for MetalSide {
         unsafe { descriptor.setMaxVertexAmplificationCount(spec.max_amplification as usize) };
         descriptor.setRasterizationEnabled(spec.rasterization);
         descriptor.setSupportIndirectCommandBuffers(spec.indirect_commands);
+        // SAFETY: as above, a sample count the device states it supports.
+        unsafe { descriptor.setRasterSampleCount(spec.samples as usize) };
+        if let Some(format) = spec.depth_format {
+            descriptor.setDepthAttachmentPixelFormat(MTLPixelFormat(format.as_raw() as usize));
+        }
+        if let Some(format) = spec.stencil_format {
+            descriptor.setStencilAttachmentPixelFormat(MTLPixelFormat(format.as_raw() as usize));
+        }
         self.made_mesh_pipeline(&descriptor)
     }
 
@@ -11024,6 +11037,19 @@ impl MetalSide {
                     }
                     blit.endEncoding();
                 }
+                RenderWork::Blit(pass) => {
+                    let blit = blit_encoder(command_buffer)?;
+                    if let Some(fence) = pass.waits {
+                        blit.waitForFence(self.held_fence(fence)?);
+                    }
+                    for step in &pass.steps {
+                        self.encode_blit_step(&blit, step)?;
+                    }
+                    if let Some(fence) = pass.updates {
+                        blit.updateFence(self.held_fence(fence)?);
+                    }
+                    blit.endEncoding();
+                }
                 RenderWork::WaitForEvent(value) => {
                     let event = event.ok_or_else(no_event)?;
                     command_buffer
@@ -11141,6 +11167,10 @@ impl MetalSide {
                         Retained::from(self.held_texture(*texture)?);
                     let mut upload = crate::texture::replacing([0, 0], *size, *row_pitch, bytes);
                     (upload.level, upload.slice) = (at.level, at.slice);
+                    if at.depth_plane > 0 {
+                        upload.origin[2] = at.depth_plane;
+                        upload.image_pitch = *row_pitch * size[1];
+                    }
                     replace(&texture, &upload)?;
                 }
                 RenderWork::SynchronizeTexture(texture) => {
@@ -11343,7 +11373,10 @@ impl MetalSide {
         library: Handle,
         spec: &ComputeStateSpec<'_>,
     ) -> Answer<Retained<MTLComputePipelineDescriptor>> {
-        let function = self.function_of(library, spec.entry)?;
+        let function = match spec.constants {
+            None => self.function_of(library, spec.entry)?,
+            constants => made_function(&*self.held_library(library)?, spec.entry, constants)?,
+        };
         let descriptor = MTLComputePipelineDescriptor::new();
         descriptor.setComputeFunction(Some(&function));
         // Set only where the case states one. `setLabel:nil` on a pipeline descriptor fails an
@@ -13920,6 +13953,151 @@ impl MetalSide {
         (updates.map(|(fence, ..)| self.held_fence(fence))).transpose()
     }
 
+    /// One command of a blit encoder.
+    fn encode_blit_step(
+        &self,
+        blit: &ProtocolObject<dyn MTLBlitCommandEncoder>,
+        step: &BlitStep,
+    ) -> Answer<()> {
+        let origin = |place: &TexelPlace| {
+            long_origin([
+                place.origin[0].into(),
+                place.origin[1].into(),
+                place.at.depth_plane.into(),
+            ])
+        };
+        let extent = |size: &[u32; 2]| long_size([size[0].into(), size[1].into(), 1]);
+        // The rows of a copy, inside the buffer that holds them.
+        let rows = |rows: &BufferRows, size: &[u32; 2]| {
+            let buffer = self.held(rows.buffer)?;
+            let length = u64::from(rows.row_pitch) * u64::from(size[1]);
+            range_inside(buffer, rows.offset, length)?;
+            Ok::<_, Failure>((buffer, length as usize))
+        };
+        match step {
+            BlitStep::Across {
+                from,
+                from_place,
+                size,
+                into,
+                into_place,
+            } => {
+                let (from, into) = (self.held_texture(*from)?, self.held_texture(*into)?);
+                // SAFETY: both regions lie in the levels, slices and planes the case made its
+                // textures with.
+                unsafe {
+                    blit.copyFromTexture_sourceSlice_sourceLevel_sourceOrigin_sourceSize_toTexture_destinationSlice_destinationLevel_destinationOrigin(
+                        from,
+                        from_place.at.slice as usize,
+                        from_place.at.level as usize,
+                        origin(from_place),
+                        extent(size),
+                        into,
+                        into_place.at.slice as usize,
+                        into_place.at.level as usize,
+                        origin(into_place),
+                    );
+                }
+            }
+            BlitStep::In {
+                from,
+                size,
+                into,
+                into_place,
+                plane,
+            } => {
+                let (buffer, length) = rows(from, size)?;
+                let into = self.held_texture(*into)?;
+                // SAFETY: the buffer holds the rows, checked just above, and the region lies in the
+                // level, slice and plane the case made the texture with.
+                unsafe {
+                    blit.copyFromBuffer_sourceOffset_sourceBytesPerRow_sourceBytesPerImage_sourceSize_toTexture_destinationSlice_destinationLevel_destinationOrigin_options(
+                        buffer,
+                        from.offset as usize,
+                        from.row_pitch as usize,
+                        length,
+                        extent(size),
+                        into,
+                        into_place.at.slice as usize,
+                        into_place.at.level as usize,
+                        origin(into_place),
+                        crate::metal_work::option_of(*plane),
+                    );
+                }
+            }
+            BlitStep::Out {
+                from,
+                from_place,
+                size,
+                into,
+                plane,
+            } => {
+                let (buffer, length) = rows(into, size)?;
+                let from = self.held_texture(*from)?;
+                // SAFETY: as for the copy the other way.
+                unsafe {
+                    blit.copyFromTexture_sourceSlice_sourceLevel_sourceOrigin_sourceSize_toBuffer_destinationOffset_destinationBytesPerRow_destinationBytesPerImage_options(
+                        from,
+                        from_place.at.slice as usize,
+                        from_place.at.level as usize,
+                        origin(from_place),
+                        extent(size),
+                        buffer,
+                        into.offset as usize,
+                        into.row_pitch as usize,
+                        length,
+                        crate::metal_work::option_of(*plane),
+                    );
+                }
+            }
+            BlitStep::Bytes {
+                from,
+                from_offset,
+                into,
+                into_offset,
+                length,
+            } => {
+                let (from, into) = (self.held(*from)?, self.held(*into)?);
+                range_inside(from, *from_offset, *length)?;
+                range_inside(into, *into_offset, *length)?;
+                // SAFETY: each range lies inside its buffer, checked just above.
+                unsafe {
+                    blit.copyFromBuffer_sourceOffset_toBuffer_destinationOffset_size(
+                        from,
+                        *from_offset as usize,
+                        into,
+                        *into_offset as usize,
+                        *length as usize,
+                    );
+                }
+            }
+            BlitStep::Fill {
+                buffer,
+                offset,
+                length,
+                value,
+            } => {
+                let buffer = self.held(*buffer)?;
+                let range = range_inside(buffer, *offset, *length)?;
+                blit.fillBuffer_range_value(buffer, range, *value);
+            }
+            BlitStep::Mipmaps(texture) => {
+                blit.generateMipmapsForTexture(self.held_texture(*texture)?);
+            }
+            BlitStep::Synchronize(StepResource::Texture(texture)) => {
+                let texture = self.held_texture(*texture)?;
+                blit.synchronizeResource(ProtocolObject::from_ref(texture));
+            }
+            BlitStep::Synchronize(StepResource::Buffer(buffer)) => {
+                blit.synchronizeResource(ProtocolObject::from_ref(self.held(*buffer)?));
+            }
+            BlitStep::Synchronize(StepResource::Commands(_)) => {
+                return Err(Failure::unavailable("synchronizeResource: of commands"));
+            }
+        }
+        Ok(())
+    }
+
     /// Encode one compute dispatch of a program into `command_buffer`.
     fn encode_dispatch(
         &self,
@@ -14359,6 +14537,19 @@ impl MetalSide {
                         MTLResourceUsage(*usage as usize),
                     );
                 }
+            }
+            ComputeStep::WaitForFence { fence } => encoder.waitForFence(self.held_fence(*fence)?),
+            ComputeStep::UpdateFence { fence } => encoder.updateFence(self.held_fence(*fence)?),
+            ComputeStep::ExecuteCommands {
+                commands,
+                first,
+                count,
+            } => {
+                let icb = self.held_commands(*commands)?;
+                let range = commands_range(&icb, *first, *count, "the buffer")?;
+                // SAFETY: the range lies in the buffer's commands, checked just above, and the case
+                // makes what they reach resident (`Residency`).
+                unsafe { encoder.executeCommandsInBuffer_withRange(&icb, range) };
             }
             ComputeStep::UseHeap { heap } => {
                 let held = self.held_heap(*heap)?;

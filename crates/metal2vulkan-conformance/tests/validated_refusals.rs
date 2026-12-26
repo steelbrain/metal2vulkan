@@ -32,13 +32,15 @@ const ADVICE: [&str; 6] = [
 ];
 
 /// The first line of `message` that refuses a call: neither [`ADVICE`], nor the heading over a
-/// call's lines, nor the warning that a layout may be a conflict, nor what names an object.
+/// call's lines, nor the warning that a layout may be a conflict, nor what names an object, nor the
+/// remark that a target stored and then loaded as don't-care costs speed.
 fn refusal(message: &str) -> Option<&str> {
     message.lines().find(|line| {
         !(line.trim().is_empty()
             || ADVICE.iter().any(|begins| line.starts_with(begins))
             || line.ends_with("Validation")
             || line.contains("ay be a conflict")
+            || line.contains("This is perfectly valid transition")
             || line.contains("DescriptorInternal"))
     })
 }
@@ -107,6 +109,9 @@ fn a_refusal_is_told_from_advice() {
         "",
         "Render Command Encoder Validation\nredundant setting of the cull mode",
         "unused binding in encoder\n    a line that goes on",
+        "previously used store action MTLStoreActionStore and now it is using loadAction \
+         MTLLoadActionDontCare. This is perfectly valid transition but it will result in reduced \
+         performance",
     ] {
         assert_eq!(refusal(advice), None, "{advice:?}");
     }

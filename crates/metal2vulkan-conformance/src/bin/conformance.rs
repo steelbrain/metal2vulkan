@@ -5,6 +5,7 @@
 //! conformance record [case ...]
 //! conformance replay [--cpu] [--part K/N] [--runs N | --alone] [--built DIR] [case ...]
 //! conformance repeat [--cpu] [case ...]
+//! conformance vary [--cpu] TABLE NUMBER
 //! conformance cases
 //! ```
 //!
@@ -46,6 +47,10 @@
 //! `repeat` takes the cases that draw or work on a texture again and again on devices seconds old,
 //! and fails where a case does not answer as it first did on its device
 //! ([`metal2vulkan_conformance::repeat`]). It compares with no recording.
+//!
+//! `vary` runs one row of a table of options (`option-pairs-TABLE.tsv`), then the row with each of its
+//! values set back to the first of its dimension ([`run::vary`]): what differs between two devices,
+//! or between two builds, names the values it needs. It compares with no recording either.
 
 use metal2vulkan_conformance::device::Venues;
 use metal2vulkan_conformance::known_gaps::Expectation;
@@ -58,6 +63,7 @@ const USAGE: &str = "\
 conformance record [case ...]
 conformance replay [--cpu] [--part K/N] [--runs N | --alone] [--built DIR] [case ...]
 conformance repeat [--cpu] [case ...]
+conformance vary [--cpu] TABLE NUMBER
 conformance cases
 
 A verb is required. `cases` lists the case set and takes no device; every other verb runs work on
@@ -120,6 +126,13 @@ fn command() -> Result<bool, String> {
             flag if flag.starts_with('-') => return Err(format!("unknown flag {flag}")),
             name => names.push(name.to_owned()),
         }
+    }
+    if verb == "vary" {
+        let [table, number] = &names[..] else {
+            return Err("vary wants a table and a row's number".to_owned());
+        };
+        let number = (number.parse()).map_err(|_| format!("{number}: not a number"))?;
+        return run::vary(venues, table, number);
     }
     let mut cases = run::selected(&names)?;
     if verb == "replay" && names.len() == 1 {
@@ -269,7 +282,7 @@ fn command() -> Result<bool, String> {
             Ok(repeats.is_steady())
         }
         other => Err(format!(
-            "unknown command {other}: expected record, replay, repeat, times or cases"
+            "unknown command {other}: expected record, replay, repeat, vary, times or cases"
         )),
     }
 }

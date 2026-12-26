@@ -1313,7 +1313,7 @@ impl Side for RtSide<'_> {
         let texture = self.held_texture(texture)?;
         let mut bytes = vec![0; row_pitch as usize * size[1] as usize];
         let region = rt::Region {
-            origin: [0; 3],
+            origin: [0, 0, at.depth_plane],
             size: [size[0], size[1], 1],
         };
         (texture.get_bytes(&mut bytes, row_pitch.into(), 0, region, at.level, at.slice))

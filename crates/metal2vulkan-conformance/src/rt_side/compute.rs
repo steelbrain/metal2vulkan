@@ -234,6 +234,22 @@ impl RtSide<'_> {
                 .set_stage_in_region_with_indirect_buffer(self.held(*buffer)?, *offset))
             .map_err(of_rt),
             ComputeStep::UseHeap { heap } => self.use_heap(encoder, *heap),
+            ComputeStep::WaitForFence { fence } => {
+                (encoder.wait_for_fence(self.held_fence(*fence)?)).map_err(of_rt)
+            }
+            ComputeStep::UpdateFence { fence } => {
+                (encoder.update_fence(self.held_fence(*fence)?)).map_err(of_rt)
+            }
+            ComputeStep::ExecuteCommands {
+                commands,
+                first,
+                count,
+            } => {
+                let range = super::states::command_range(*first, *count);
+                encoder
+                    .execute_commands_in_buffer(self.held_commands(*commands)?, range)
+                    .map_err(of_rt)
+            }
             ComputeStep::UseHeaps { heaps } => {
                 (heaps.iter()).try_for_each(|heap| self.use_heap(encoder, *heap))
             }

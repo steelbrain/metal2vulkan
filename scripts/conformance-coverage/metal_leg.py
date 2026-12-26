@@ -90,6 +90,20 @@ THROUGH = {
 }
 
 
+def case_modules(src: Path) -> dict[str, str]:
+    """Each case module of the suite at `src` to its text: its file, then the files of its directory.
+
+    A family too large for one file keeps its scenes in `cases/<module>/`, and they are that
+    module's as much as the file which declares them.
+    """
+    return {
+        path.stem: "\n".join(
+            part.read_text() for part in [path, *sorted(path.with_suffix("").rglob("*.rs"))]
+        )
+        for path in sorted((src / "cases").glob("*.rs"))
+    }
+
+
 @cache
 def blanked(text: str) -> str:
     """`text` with comments and string literals replaced by spaces of the same length.

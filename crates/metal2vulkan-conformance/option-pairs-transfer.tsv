@@ -1,0 +1,216 @@
+# What a copy joins in the runtime, and the rows that put each pair of it to Metal: read as
+# option-pairs-render.tsv is, whose heading says how. The buffer copies and fills stand in
+# option-pairs-compute.tsv, as what a dispatch reads and as what reads it.
+dimension	copy	into	out	across	mipmaps
+dimension	format	rgba8	srgb8	half	float32	uint32	rgb9e5	b5g6r5	xr10	depth32	stencil8	stencilof	bc1
+dimension	from	private	shared	managed	heap	sharedheap	buffer
+dimension	to	private	shared	managed	heap	sharedheap	alias	buffer
+dimension	source	base	level	slice	face	plane
+dimension	target	base	level	slice	face	plane
+dimension	samples	one	four
+dimension	sourceview	own	format	part
+dimension	targetview	own	format	part
+dimension	region	whole	part	padded
+dimension	beside	alone	chained	twice	apart
+dimension	before	host	copy	kernel	pass
+dimension	since	same	next	buffer	queue
+dimension	fence	none	fenced
+dimension	after	copy	host	kernel	sampled	loaded
+dimension	until	same	next	buffer	queue
+never	copy=into	source=level	the source is a buffer
+never	copy=into	source=slice	the source is a buffer
+never	copy=into	source=face	the source is a buffer
+never	copy=into	source=plane	the source is a buffer
+never	copy=into	from=buffer	the value is a texture over a buffer
+never	copy=into	sourceview=format	the source is a buffer
+never	copy=into	sourceview=part	the source is a buffer
+never	copy=out	target=level	the target is a buffer
+never	copy=out	target=slice	the target is a buffer
+never	copy=out	target=face	the target is a buffer
+never	copy=out	target=plane	the target is a buffer
+never	copy=out	to=buffer	the value is a texture over a buffer
+never	copy=out	targetview=format	the target is a buffer
+never	copy=out	targetview=part	the target is a buffer
+never	copy=out	after=sampled	the target is a buffer
+never	copy=out	after=loaded	the target is a buffer
+never	copy=into	samples=four	a buffer and a chain of levels hold one sample a texel
+never	copy=out	samples=four	a buffer and a chain of levels hold one sample a texel
+never	copy=mipmaps	samples=four	a buffer and a chain of levels hold one sample a texel
+never	copy=across	region=padded	only a buffer has rows apart
+never	copy=mipmaps	region=padded	only a buffer has rows apart
+never	copy=mipmaps	target=level	the levels are the command's own to write
+never	copy=mipmaps	target=plane	the levels are the command's own to write
+never	copy=mipmaps	to=buffer	a texture over a buffer has one level of one slice
+never	copy=mipmaps	format=uint32	an integer format is not filtered
+never	copy=mipmaps	format=depth32	the command takes colour formats alone
+never	copy=mipmaps	format=stencil8	the command takes colour formats alone
+never	copy=mipmaps	format=stencilof	the command takes colour formats alone
+never	copy=mipmaps	format=bc1	the command takes formats a pass can render
+never	from=buffer	source=level	a texture over a buffer has one level of one slice
+never	from=buffer	source=slice	a texture over a buffer has one level of one slice
+never	from=buffer	source=face	a texture over a buffer has one level of one slice
+never	from=buffer	source=plane	a texture over a buffer has one level of one slice
+never	from=buffer	format=depth32	a texture over a buffer takes plain colour formats alone
+never	from=buffer	format=stencil8	a texture over a buffer takes plain colour formats alone
+never	from=buffer	format=stencilof	a texture over a buffer takes plain colour formats alone
+never	from=buffer	format=bc1	a texture over a buffer takes plain colour formats alone
+never	source=plane	sourceview=part	a view of a 3D texture holds every plane
+never	source=plane	format=depth32	a depth or stencil format has no 3D texture
+never	source=plane	format=stencil8	a depth or stencil format has no 3D texture
+never	source=plane	format=stencilof	a depth or stencil format has no 3D texture
+never	sourceview=format	format=depth32	the format has no other of its class to be viewed as
+never	sourceview=format	format=stencil8	the format has no other of its class to be viewed as
+never	sourceview=format	format=stencilof	the format has no other of its class to be viewed as
+never	samples=four	from=buffer	a texture over a buffer has one sample a texel
+never	samples=four	source=level	a multisample texture has one level, and no faces or planes
+never	samples=four	source=face	a multisample texture has one level, and no faces or planes
+never	samples=four	source=plane	a multisample texture has one level, and no faces or planes
+never	to=buffer	target=level	a texture over a buffer has one level of one slice
+never	to=buffer	target=slice	a texture over a buffer has one level of one slice
+never	to=buffer	target=face	a texture over a buffer has one level of one slice
+never	to=buffer	target=plane	a texture over a buffer has one level of one slice
+never	to=buffer	format=depth32	a texture over a buffer takes plain colour formats alone
+never	to=buffer	format=stencil8	a texture over a buffer takes plain colour formats alone
+never	to=buffer	format=stencilof	a texture over a buffer takes plain colour formats alone
+never	to=buffer	format=bc1	a texture over a buffer takes plain colour formats alone
+never	target=plane	targetview=part	a view of a 3D texture holds every plane
+never	target=plane	format=depth32	a depth or stencil format has no 3D texture
+never	target=plane	format=stencil8	a depth or stencil format has no 3D texture
+never	target=plane	format=stencilof	a depth or stencil format has no 3D texture
+never	targetview=format	format=depth32	the format has no other of its class to be viewed as
+never	targetview=format	format=stencil8	the format has no other of its class to be viewed as
+never	targetview=format	format=stencilof	the format has no other of its class to be viewed as
+never	samples=four	to=buffer	a texture over a buffer has one sample a texel
+never	samples=four	target=level	a multisample texture has one level, and no faces or planes
+never	samples=four	target=face	a multisample texture has one level, and no faces or planes
+never	samples=four	target=plane	a multisample texture has one level, and no faces or planes
+never	samples=four	format=bc1	a compressed texture has one sample a texel
+never	samples=four	before=host	a pass alone writes each sample its own
+never	samples=four	before=copy	a pass alone writes each sample its own
+never	samples=four	before=kernel	a pass alone writes each sample its own
+never	samples=four	since=same	a pass alone writes each sample its own
+never	samples=four	after=copy	a kernel alone reads each sample
+never	samples=four	after=host	a kernel alone reads each sample
+never	samples=four	after=sampled	a kernel alone reads each sample
+never	samples=four	after=loaded	a kernel alone reads each sample
+never	samples=four	until=same	a kernel alone reads each sample
+never	format=bc1	before=kernel	nothing but a copy or the host writes a compressed format
+never	format=bc1	before=pass	nothing but a copy or the host writes a compressed format
+never	format=bc1	after=loaded	no pass renders a compressed format
+never	format=srgb8	before=kernel	no kernel writes the format on every GPU family
+never	format=rgb9e5	before=kernel	no kernel writes the format on every GPU family
+never	format=xr10	before=kernel	no kernel writes the format on every GPU family
+never	format=b5g6r5	before=kernel	no kernel writes the format
+never	format=depth32	before=kernel	no kernel writes the format
+never	format=stencil8	before=kernel	no kernel writes the format
+never	format=stencilof	before=kernel	no kernel writes the format
+never	from=private	before=host	the host reaches no private memory
+never	from=heap	before=host	the host reaches no private memory
+never	to=private	after=host	the host reaches no private memory
+never	to=heap	after=host	the host reaches no private memory
+never	to=alias	after=host	the host reaches no private memory
+never	before=host	since=same	the host writes ahead of the command buffer
+never	before=host	since=next	the host writes ahead of the command buffer
+never	before=host	since=queue	the host writes ahead of the command buffer
+never	before=kernel	since=same	a blit encoder holds copies alone
+never	before=pass	since=same	a blit encoder holds copies alone
+never	after=host	until=same	the host reads behind the command buffer
+never	after=host	until=next	the host reads behind the command buffer
+never	after=host	until=queue	the host reads behind the command buffer
+never	after=kernel	until=same	a blit encoder holds copies alone
+never	after=sampled	until=same	a blit encoder holds copies alone
+never	after=loaded	until=same	a blit encoder holds copies alone
+never	fence=fenced	since=same	a fence stands between two encoders
+never	fence=fenced	until=same	a fence stands between two encoders
+never	format=stencilof	before=host	the host's calls name no plane
+never	format=stencilof	after=host	the host's calls name no plane
+rows
+into	rgb9e5	shared	heap	base	plane	one	own	format	whole	twice	pass	queue	none	copy	same
+out	xr10	sharedheap	shared	slice	base	one	format	own	padded	chained	copy	buffer	fenced	host	buffer
+across	float32	heap	managed	level	level	one	part	part	part	apart	kernel	next	fenced	kernel	queue
+mipmaps	b5g6r5	managed	private	plane	slice	one	format	part	whole	alone	host	buffer	none	loaded	queue
+across	stencilof	private	sharedheap	face	face	one	part	own	part	twice	copy	same	none	sampled	next
+across	half	shared	alias	slice	slice	four	own	format	part	alone	pass	next	fenced	kernel	buffer
+mipmaps	srgb8	buffer	alias	base	base	one	part	format	part	apart	host	buffer	fenced	copy	next
+into	rgba8	managed	buffer	base	base	one	own	part	padded	chained	kernel	next	none	sampled	next
+across	uint32	sharedheap	managed	base	base	four	format	own	whole	apart	pass	queue	none	kernel	next
+mipmaps	float32	private	shared	level	face	one	format	format	whole	twice	kernel	queue	none	host	buffer
+out	depth32	heap	private	level	base	one	own	own	padded	alone	copy	same	none	copy	same
+into	stencil8	private	sharedheap	base	level	one	own	own	padded	alone	pass	buffer	fenced	loaded	queue
+across	uint32	managed	heap	face	plane	one	part	format	whole	chained	copy	queue	fenced	loaded	queue
+into	bc1	shared	shared	base	slice	one	own	part	part	apart	copy	same	none	host	buffer
+mipmaps	half	sharedheap	alias	face	face	one	format	part	whole	chained	kernel	next	none	copy	same
+mipmaps	rgba8	heap	heap	plane	slice	one	format	own	whole	twice	pass	queue	fenced	sampled	buffer
+out	bc1	shared	sharedheap	face	base	one	part	own	padded	twice	host	buffer	fenced	kernel	queue
+across	xr10	managed	managed	plane	level	one	format	format	part	apart	copy	same	none	copy	same
+across	depth32	private	private	slice	slice	four	part	part	whole	chained	pass	queue	fenced	kernel	queue
+into	b5g6r5	sharedheap	private	base	face	one	own	format	padded	apart	host	buffer	fenced	sampled	buffer
+across	rgb9e5	sharedheap	buffer	level	base	one	part	own	part	chained	host	buffer	fenced	loaded	buffer
+across	rgba8	heap	shared	slice	plane	one	part	format	part	alone	kernel	buffer	none	loaded	next
+across	srgb8	private	sharedheap	plane	plane	one	format	own	whole	apart	copy	next	none	kernel	buffer
+across	stencil8	managed	managed	slice	level	one	part	part	whole	twice	host	buffer	none	host	buffer
+across	xr10	buffer	heap	base	face	one	own	part	whole	alone	pass	queue	none	sampled	queue
+out	float32	shared	heap	plane	base	one	own	own	padded	chained	copy	same	none	kernel	next
+out	b5g6r5	managed	alias	level	base	one	part	own	part	twice	pass	queue	none	kernel	next
+out	uint32	buffer	sharedheap	base	base	one	own	own	padded	twice	kernel	next	none	host	buffer
+mipmaps	b5g6r5	private	sharedheap	slice	slice	one	part	part	whole	chained	copy	same	none	copy	same
+out	stencilof	private	managed	face	base	one	own	own	padded	alone	pass	queue	fenced	kernel	buffer
+across	bc1	shared	private	level	level	one	format	format	whole	chained	copy	next	fenced	sampled	next
+into	stencilof	heap	alias	base	level	one	own	part	padded	chained	copy	next	fenced	loaded	queue
+mipmaps	rgb9e5	buffer	managed	base	slice	one	format	part	part	alone	copy	same	none	kernel	queue
+across	srgb8	heap	buffer	face	base	one	own	part	whole	alone	pass	queue	fenced	host	buffer
+across	half	sharedheap	heap	level	level	one	part	own	part	apart	host	buffer	none	loaded	next
+mipmaps	srgb8	sharedheap	private	level	slice	one	own	format	part	twice	copy	same	none	loaded	queue
+into	depth32	shared	managed	base	face	one	own	own	part	twice	host	buffer	none	loaded	next
+across	uint32	managed	shared	slice	face	one	format	part	part	apart	host	buffer	none	copy	same
+into	half	private	buffer	base	base	one	own	format	padded	twice	copy	same	none	kernel	queue
+across	depth32	sharedheap	shared	face	level	one	own	part	whole	apart	pass	next	none	sampled	buffer
+across	xr10	heap	sharedheap	base	slice	four	part	format	part	twice	pass	buffer	fenced	kernel	next
+into	float32	sharedheap	private	base	plane	one	own	format	padded	alone	host	buffer	none	copy	same
+out	stencil8	sharedheap	sharedheap	level	base	one	part	own	whole	apart	copy	queue	none	copy	same
+across	stencilof	managed	shared	slice	slice	four	own	part	whole	apart	pass	buffer	none	kernel	queue
+across	rgba8	private	alias	level	plane	one	format	format	part	apart	copy	same	none	copy	same
+across	b5g6r5	buffer	managed	base	plane	one	own	own	whole	chained	copy	next	fenced	sampled	queue
+across	stencil8	heap	private	face	slice	one	part	part	part	chained	pass	next	fenced	kernel	next
+across	bc1	sharedheap	alias	plane	face	one	format	own	part	alone	copy	queue	fenced	copy	queue
+into	rgb9e5	heap	alias	base	face	one	own	own	padded	apart	pass	next	fenced	sampled	next
+across	uint32	shared	buffer	plane	base	one	format	part	part	alone	copy	same	none	copy	buffer
+across	half	heap	shared	plane	plane	one	own	own	whole	chained	kernel	queue	none	host	buffer
+mipmaps	rgba8	shared	private	face	face	one	part	format	part	twice	kernel	queue	fenced	kernel	queue
+across	srgb8	managed	heap	slice	slice	four	format	own	part	chained	pass	next	fenced	kernel	buffer
+across	float32	managed	buffer	slice	base	one	part	part	part	apart	pass	queue	none	sampled	next
+across	uint32	private	heap	level	slice	one	format	own	part	alone	kernel	buffer	none	sampled	queue
+mipmaps	xr10	shared	alias	level	base	one	own	own	part	chained	host	buffer	fenced	loaded	next
+across	rgb9e5	managed	sharedheap	plane	level	one	format	own	part	twice	pass	queue	none	host	buffer
+out	rgba8	sharedheap	sharedheap	slice	base	one	part	own	padded	twice	host	buffer	fenced	host	buffer
+into	srgb8	shared	managed	base	face	one	own	format	padded	alone	copy	queue	none	copy	same
+into	xr10	private	private	base	plane	one	own	format	whole	alone	copy	next	none	copy	same
+across	rgba8	buffer	shared	base	level	one	part	own	whole	twice	pass	queue	fenced	loaded	queue
+out	stencilof	shared	private	level	base	one	part	own	padded	chained	pass	buffer	none	copy	same
+across	bc1	private	managed	slice	plane	one	format	format	whole	apart	copy	buffer	none	copy	same
+across	stencil8	shared	shared	base	face	one	own	part	part	alone	copy	same	none	sampled	buffer
+across	b5g6r5	heap	shared	face	level	one	part	part	part	apart	copy	queue	fenced	host	buffer
+out	rgb9e5	private	shared	face	base	one	format	own	part	apart	copy	queue	none	host	buffer
+across	float32	buffer	sharedheap	base	slice	one	part	part	part	twice	copy	next	fenced	loaded	queue
+out	half	buffer	private	base	base	one	own	own	part	twice	host	buffer	none	copy	same
+into	uint32	heap	private	base	level	one	own	own	padded	chained	pass	next	none	kernel	next
+across	srgb8	heap	shared	face	level	one	part	part	part	twice	copy	queue	none	sampled	queue
+across	xr10	sharedheap	buffer	face	base	one	format	format	part	twice	copy	next	none	copy	same
+mipmaps	half	managed	managed	slice	slice	one	format	format	whole	alone	host	buffer	none	sampled	queue
+into	depth32	managed	sharedheap	base	slice	one	own	own	padded	chained	pass	buffer	none	host	buffer
+across	b5g6r5	shared	heap	slice	base	four	part	part	whole	alone	pass	queue	fenced	kernel	buffer
+across	rgb9e5	sharedheap	private	slice	slice	four	part	own	whole	chained	pass	next	fenced	kernel	buffer
+across	rgba8	heap	managed	base	base	four	format	format	part	alone	pass	buffer	fenced	kernel	next
+across	stencil8	managed	alias	slice	base	four	part	part	whole	twice	pass	queue	none	kernel	queue
+out	bc1	managed	heap	plane	base	one	own	own	padded	chained	copy	next	none	kernel	queue
+across	b5g6r5	buffer	buffer	base	base	one	format	part	whole	alone	pass	next	fenced	copy	queue
+out	stencilof	sharedheap	heap	slice	base	one	own	own	padded	alone	copy	buffer	fenced	kernel	next
+across	float32	heap	alias	base	base	four	part	own	part	chained	pass	queue	none	kernel	queue
+mipmaps	float32	sharedheap	managed	face	face	one	format	format	whole	apart	host	buffer	none	sampled	buffer
+out	depth32	shared	alias	base	base	one	own	own	padded	apart	pass	buffer	none	copy	buffer
+across	uint32	heap	alias	face	base	one	format	part	part	twice	kernel	queue	fenced	kernel	queue
+into	stencil8	heap	heap	base	face	one	own	own	part	apart	pass	next	fenced	sampled	next
+across	depth32	shared	heap	slice	base	one	part	part	whole	twice	host	buffer	none	loaded	queue
+into	half	managed	sharedheap	base	face	one	own	own	part	apart	kernel	queue	none	loaded	buffer
+out	srgb8	managed	alias	base	base	one	own	own	part	alone	pass	buffer	fenced	copy	queue
+out	bc1	heap	managed	slice	base	one	own	own	padded	twice	copy	buffer	fenced	copy	queue

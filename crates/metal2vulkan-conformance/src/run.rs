@@ -219,6 +219,23 @@ pub fn alone(venues: Venues, cases: &[Box<dyn Case>]) -> Result<bool, String> {
     Ok(whole)
 }
 
+/// A row of a table of options and the row with each of its values set back, on a card
+/// ([`crate::cases::option_pairs::varied`]): what each answered, as [`alone`] prints it.
+pub fn vary(venues: Venues, table: &str, number: usize) -> Result<bool, String> {
+    let device = crate::rt_side::RtDevice::open(venues)?;
+    println!("alone on {}", device.venue().label());
+    let mut sites = crate::transcript::Sites::new();
+    let mut side = crate::rt_side::RtSide::new(&device);
+    let mut ran = Ok(());
+    crate::scene::on_side(&mut side, &mut sites, |b| {
+        ran = crate::cases::option_pairs::varied(b, table, number);
+    });
+    ran?;
+    let answers = serde_json::to_string(&sites.finish().root).map_err(|error| error.to_string())?;
+    println!("answers {table}-{number}: {answers}");
+    Ok(true)
+}
+
 /// The row of a case that did not run on `venue`, whose driver ends the process in it.
 fn kept_off(row: &KnownGap, venue: &Venue) -> Replayed {
     Replayed {

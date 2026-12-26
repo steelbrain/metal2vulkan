@@ -1,0 +1,2090 @@
+{
+  "format": 1,
+  "case": "option-pairs-compute-arguments",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/option_pairs.ll",
+      "entry": "pair_fill_uint",
+      "source_sha256": "715054ad147b90f35def37ef196e3603538ebbf6fa3c48ef2863e80cf675a610"
+    },
+    {
+      "fixture": "forms/option_pairs.air.ll",
+      "entry": "pair_fill_uint",
+      "source_sha256": "2e2e3919e665de5bdf6f49a3f84682ef08d7ac37d856e1576d68719a6d4a44d6"
+    },
+    {
+      "fixture": "forms/option_pairs.ll",
+      "entry": "pair_vertex",
+      "source_sha256": "715054ad147b90f35def37ef196e3603538ebbf6fa3c48ef2863e80cf675a610"
+    },
+    {
+      "fixture": "forms/option_pairs.air.ll",
+      "entry": "pair_vertex",
+      "source_sha256": "2e2e3919e665de5bdf6f49a3f84682ef08d7ac37d856e1576d68719a6d4a44d6"
+    },
+    {
+      "fixture": "forms/option_pairs.ll",
+      "entry": "pair_uint",
+      "source_sha256": "715054ad147b90f35def37ef196e3603538ebbf6fa3c48ef2863e80cf675a610"
+    },
+    {
+      "fixture": "forms/option_pairs.air.ll",
+      "entry": "pair_uint",
+      "source_sha256": "2e2e3919e665de5bdf6f49a3f84682ef08d7ac37d856e1576d68719a6d4a44d6"
+    },
+    {
+      "fixture": "forms/option_pairs_compute.ll",
+      "entry": "work_uint",
+      "source_sha256": "04251e9270b1dce0fd0537876f50604fe87089e62bb8455bccc88774f81f8966"
+    },
+    {
+      "fixture": "forms/option_pairs_compute.air.ll",
+      "entry": "work_uint",
+      "source_sha256": "9ffc1574c5afbb0d41a0d18cb95f2863ee47469becc3e47d46f66a4dc5fb13f4"
+    },
+    {
+      "fixture": "forms/option_pairs_compute.ll",
+      "entry": "work_indices",
+      "source_sha256": "04251e9270b1dce0fd0537876f50604fe87089e62bb8455bccc88774f81f8966"
+    },
+    {
+      "fixture": "forms/option_pairs_compute.air.ll",
+      "entry": "work_indices",
+      "source_sha256": "9ffc1574c5afbb0d41a0d18cb95f2863ee47469becc3e47d46f66a4dc5fb13f4"
+    },
+    {
+      "fixture": "forms/option_pairs_compute.ll",
+      "entry": "work_shown",
+      "source_sha256": "04251e9270b1dce0fd0537876f50604fe87089e62bb8455bccc88774f81f8966"
+    },
+    {
+      "fixture": "forms/option_pairs_compute.air.ll",
+      "entry": "work_shown",
+      "source_sha256": "9ffc1574c5afbb0d41a0d18cb95f2863ee47469becc3e47d46f66a4dc5fb13f4"
+    },
+    {
+      "fixture": "forms/option_pairs_compute.ll",
+      "entry": "work_copy",
+      "source_sha256": "04251e9270b1dce0fd0537876f50604fe87089e62bb8455bccc88774f81f8966"
+    },
+    {
+      "fixture": "forms/option_pairs_compute.air.ll",
+      "entry": "work_copy",
+      "source_sha256": "9ffc1574c5afbb0d41a0d18cb95f2863ee47469becc3e47d46f66a4dc5fb13f4"
+    },
+    {
+      "fixture": "forms/option_pairs_compute.ll",
+      "entry": "work_fill",
+      "source_sha256": "04251e9270b1dce0fd0537876f50604fe87089e62bb8455bccc88774f81f8966"
+    },
+    {
+      "fixture": "forms/option_pairs_compute.air.ll",
+      "entry": "work_fill",
+      "source_sha256": "9ffc1574c5afbb0d41a0d18cb95f2863ee47469becc3e47d46f66a4dc5fb13f4"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "008-word-bytes-uint32-alias-sharedheap-base-own-arguments-indirect-concurrent-none-heapnamed-host-buffer-fenced-arguments-buffer/0:heap",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3dbba909bccc2aae0613a4ccde1d5d548c009ab75775a0b9b4799ce5c50ea687"
+                        }
+                      }
+                    },
+                    {
+                      "name": "008-word-bytes-uint32-alias-sharedheap-base-own-arguments-indirect-concurrent-none-heapnamed-host-buffer-fenced-arguments-buffer/1:heap-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "335c1ef3045e7aeca7c08425237532f747000017855f76a4fb12db11f28f0dfc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "008-word-bytes-uint32-alias-sharedheap-base-own-arguments-indirect-concurrent-none-heapnamed-host-buffer-fenced-arguments-buffer/2:heap-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "335c1ef3045e7aeca7c08425237532f747000017855f76a4fb12db11f28f0dfc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "008-word-bytes-uint32-alias-sharedheap-base-own-arguments-indirect-concurrent-none-heapnamed-host-buffer-fenced-arguments-buffer/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6e650de4e0a64b0a8e37408134f5f0752e8e391af5a4622ecf98b58a354087a0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "008-word-bytes-uint32-alias-sharedheap-base-own-arguments-indirect-concurrent-none-heapnamed-host-buffer-fenced-arguments-buffer/4:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9c0095c04ef53d9df41602f3783c90ef3c3e27cc9d0b38262d23930db6313f5a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "008-word-bytes-uint32-alias-sharedheap-base-own-arguments-indirect-concurrent-none-heapnamed-host-buffer-fenced-arguments-buffer/5:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6e650de4e0a64b0a8e37408134f5f0752e8e391af5a4622ecf98b58a354087a0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "008-word-bytes-uint32-alias-sharedheap-base-own-arguments-indirect-concurrent-none-heapnamed-host-buffer-fenced-arguments-buffer/6:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d080319e19d938493a9c79f7e4407ccd23f555b9771ad0d5692a13ad06097ed3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "008-word-bytes-uint32-alias-sharedheap-base-own-arguments-indirect-concurrent-none-heapnamed-host-buffer-fenced-arguments-buffer/7:fence",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "008-word-bytes-uint32-alias-sharedheap-base-own-arguments-indirect-concurrent-none-heapnamed-host-buffer-fenced-arguments-buffer/8:fence",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "008-word-bytes-uint32-alias-sharedheap-base-own-arguments-indirect-concurrent-none-heapnamed-host-buffer-fenced-arguments-buffer/9:fence",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "008-word-bytes-uint32-alias-sharedheap-base-own-arguments-indirect-concurrent-none-heapnamed-host-buffer-fenced-arguments-buffer/10:fence",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "008-word-bytes-uint32-alias-sharedheap-base-own-arguments-indirect-concurrent-none-heapnamed-host-buffer-fenced-arguments-buffer/11:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf97adeedb59e05bfd73a2b4c2a8885708c4f4f70c84c64b27120e72ab733b72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "008-word-bytes-uint32-alias-sharedheap-base-own-arguments-indirect-concurrent-none-heapnamed-host-buffer-fenced-arguments-buffer/12:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5eb6da0e0e522104c6d50b0748e6893762f7f2c00a7163a46ccbb535bfd61a0d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "008-word-bytes-uint32-alias-sharedheap-base-own-arguments-indirect-concurrent-none-heapnamed-host-buffer-fenced-arguments-buffer/13:render-on-queues",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1b37cffb5b7d43a2afec729e3d749f0ab762fb423d5cc7d8356124ef9d6cd8cc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "008-word-bytes-uint32-alias-sharedheap-base-own-arguments-indirect-concurrent-none-heapnamed-host-buffer-fenced-arguments-buffer/14:fence",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "008-word-bytes-uint32-alias-sharedheap-base-own-arguments-indirect-concurrent-none-heapnamed-host-buffer-fenced-arguments-buffer/15:fence",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "008-word-bytes-uint32-alias-sharedheap-base-own-arguments-indirect-concurrent-none-heapnamed-host-buffer-fenced-arguments-buffer/16:fence",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "008-word-bytes-uint32-alias-sharedheap-base-own-arguments-indirect-concurrent-none-heapnamed-host-buffer-fenced-arguments-buffer/17:fence",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "008-word-bytes-uint32-alias-sharedheap-base-own-arguments-indirect-concurrent-none-heapnamed-host-buffer-fenced-arguments-buffer/18:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf97adeedb59e05bfd73a2b4c2a8885708c4f4f70c84c64b27120e72ab733b72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "008-word-bytes-uint32-alias-sharedheap-base-own-arguments-indirect-concurrent-none-heapnamed-host-buffer-fenced-arguments-buffer/19:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5eb6da0e0e522104c6d50b0748e6893762f7f2c00a7163a46ccbb535bfd61a0d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:forms/option_pairs_compute",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "04251e9270b1dce0fd0537876f50604fe87089e62bb8455bccc88774f81f8966"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:forms/option_pairs_compute",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9ffc1574c5afbb0d41a0d18cb95f2863ee47469becc3e47d46f66a4dc5fb13f4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "008-word-bytes-uint32-alias-sharedheap-base-own-arguments-indirect-concurrent-none-heapnamed-host-buffer-fenced-arguments-buffer/20:compute-pipeline-of",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c5660fe9d860440073624595065d7a6484d4413092f067028765157c21b7a586"
+                        }
+                      }
+                    },
+                    {
+                      "name": "008-word-bytes-uint32-alias-sharedheap-base-own-arguments-indirect-concurrent-none-heapnamed-host-buffer-fenced-arguments-buffer/21:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4f622043286c2f9dd1a1bf889038aa47881403ded6d4a05de487ae5981614f83"
+                        }
+                      }
+                    },
+                    {
+                      "name": "008-word-bytes-uint32-alias-sharedheap-base-own-arguments-indirect-concurrent-none-heapnamed-host-buffer-fenced-arguments-buffer/22:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eb022bfd3951a8c640be717afc98806f3673be3454b4fe2f9bdac0e9b1f29416"
+                        }
+                      }
+                    },
+                    {
+                      "name": "008-word-bytes-uint32-alias-sharedheap-base-own-arguments-indirect-concurrent-none-heapnamed-host-buffer-fenced-arguments-buffer/23:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d080319e19d938493a9c79f7e4407ccd23f555b9771ad0d5692a13ad06097ed3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "008-word-bytes-uint32-alias-sharedheap-base-own-arguments-indirect-concurrent-none-heapnamed-host-buffer-fenced-arguments-buffer/24:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "72a5426a9b4f3983fc29934fe32fa117314d9d2234a88c0f41761ad6066c2b72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "008-word-bytes-uint32-alias-sharedheap-base-own-arguments-indirect-concurrent-none-heapnamed-host-buffer-fenced-arguments-buffer/25:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b37fe79ef0c6e58f8ccac69ac526fcb8adaafe38dad7077b0abe11ae78044344"
+                        }
+                      }
+                    },
+                    {
+                      "name": "008-word-bytes-uint32-alias-sharedheap-base-own-arguments-indirect-concurrent-none-heapnamed-host-buffer-fenced-arguments-buffer/26:render-on-queues",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "17033b74c2c39f40c0774b782a8954a97398f15ed98bb61b19105eccc3b6ff6e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "008-word-bytes-uint32-alias-sharedheap-base-own-arguments-indirect-concurrent-none-heapnamed-host-buffer-fenced-arguments-buffer/27:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d080319e19d938493a9c79f7e4407ccd23f555b9771ad0d5692a13ad06097ed3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "008-word-bytes-uint32-alias-sharedheap-base-own-arguments-indirect-concurrent-none-heapnamed-host-buffer-fenced-arguments-buffer/28:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "76bf3d20e06083e29584a2e087d906d11deff1302e6427c441afb90d4d9bb60a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "009-atomic-buffer-uint32-managed-heap-base-own-slot-groups-serial-threadgroup-commandsrun-fill-queue-none-arguments-next/0:heap",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "531bb25268a0a499c057e25ef7f0b1847ad1efc90b05b837232e33108688fce0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "009-atomic-buffer-uint32-managed-heap-base-own-slot-groups-serial-threadgroup-commandsrun-fill-queue-none-arguments-next/1:heap-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "335c1ef3045e7aeca7c08425237532f747000017855f76a4fb12db11f28f0dfc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "009-atomic-buffer-uint32-managed-heap-base-own-slot-groups-serial-threadgroup-commandsrun-fill-queue-none-arguments-next/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6e650de4e0a64b0a8e37408134f5f0752e8e391af5a4622ecf98b58a354087a0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "009-atomic-buffer-uint32-managed-heap-base-own-slot-groups-serial-threadgroup-commandsrun-fill-queue-none-arguments-next/3:managed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d080319e19d938493a9c79f7e4407ccd23f555b9771ad0d5692a13ad06097ed3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "009-atomic-buffer-uint32-managed-heap-base-own-slot-groups-serial-threadgroup-commandsrun-fill-queue-none-arguments-next/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6089b9a4cbca89aba7232bd10d4aaf43877429854eb8a6a1393ca3a97037cf49"
+                        }
+                      }
+                    },
+                    {
+                      "name": "009-atomic-buffer-uint32-managed-heap-base-own-slot-groups-serial-threadgroup-commandsrun-fill-queue-none-arguments-next/5:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9c0095c04ef53d9df41602f3783c90ef3c3e27cc9d0b38262d23930db6313f5a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "009-atomic-buffer-uint32-managed-heap-base-own-slot-groups-serial-threadgroup-commandsrun-fill-queue-none-arguments-next/6:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6e650de4e0a64b0a8e37408134f5f0752e8e391af5a4622ecf98b58a354087a0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "009-atomic-buffer-uint32-managed-heap-base-own-slot-groups-serial-threadgroup-commandsrun-fill-queue-none-arguments-next/7:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d080319e19d938493a9c79f7e4407ccd23f555b9771ad0d5692a13ad06097ed3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "009-atomic-buffer-uint32-managed-heap-base-own-slot-groups-serial-threadgroup-commandsrun-fill-queue-none-arguments-next/8:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf97adeedb59e05bfd73a2b4c2a8885708c4f4f70c84c64b27120e72ab733b72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "009-atomic-buffer-uint32-managed-heap-base-own-slot-groups-serial-threadgroup-commandsrun-fill-queue-none-arguments-next/9:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5eb6da0e0e522104c6d50b0748e6893762f7f2c00a7163a46ccbb535bfd61a0d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "009-atomic-buffer-uint32-managed-heap-base-own-slot-groups-serial-threadgroup-commandsrun-fill-queue-none-arguments-next/10:render-on-queues",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e31def8565c0b174fc6a9f1ee235d03078bec459eba3b37a66b6d6b603381d69"
+                        }
+                      }
+                    },
+                    {
+                      "name": "009-atomic-buffer-uint32-managed-heap-base-own-slot-groups-serial-threadgroup-commandsrun-fill-queue-none-arguments-next/11:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf97adeedb59e05bfd73a2b4c2a8885708c4f4f70c84c64b27120e72ab733b72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "009-atomic-buffer-uint32-managed-heap-base-own-slot-groups-serial-threadgroup-commandsrun-fill-queue-none-arguments-next/12:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5eb6da0e0e522104c6d50b0748e6893762f7f2c00a7163a46ccbb535bfd61a0d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "009-atomic-buffer-uint32-managed-heap-base-own-slot-groups-serial-threadgroup-commandsrun-fill-queue-none-arguments-next/13:compute-pipeline-of",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "39c732156bf704878fd4ad71ff415e5275d64dd326dfefd35c3cf8ab7823f6b1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "009-atomic-buffer-uint32-managed-heap-base-own-slot-groups-serial-threadgroup-commandsrun-fill-queue-none-arguments-next/14:compute-pipeline-of",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9df4264da57518a0c9bd1779e78c5be637544baff0485f0934160743bc1f9df9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "009-atomic-buffer-uint32-managed-heap-base-own-slot-groups-serial-threadgroup-commandsrun-fill-queue-none-arguments-next/15:indirect-commands",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fe4c961f17eda6a314a36b40f2b6fc9a3e1947a2a3f021d9dc6f04da2782e578"
+                        }
+                      }
+                    },
+                    {
+                      "name": "009-atomic-buffer-uint32-managed-heap-base-own-slot-groups-serial-threadgroup-commandsrun-fill-queue-none-arguments-next/16:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d080319e19d938493a9c79f7e4407ccd23f555b9771ad0d5692a13ad06097ed3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "009-atomic-buffer-uint32-managed-heap-base-own-slot-groups-serial-threadgroup-commandsrun-fill-queue-none-arguments-next/17:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "72a5426a9b4f3983fc29934fe32fa117314d9d2234a88c0f41761ad6066c2b72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "009-atomic-buffer-uint32-managed-heap-base-own-slot-groups-serial-threadgroup-commandsrun-fill-queue-none-arguments-next/18:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b37fe79ef0c6e58f8ccac69ac526fcb8adaafe38dad7077b0abe11ae78044344"
+                        }
+                      }
+                    },
+                    {
+                      "name": "009-atomic-buffer-uint32-managed-heap-base-own-slot-groups-serial-threadgroup-commandsrun-fill-queue-none-arguments-next/19:render-on-queues",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bd21c4006f44727c5085905e905580a70a90c0e039b2eeca475f508f755b5d68"
+                        }
+                      }
+                    },
+                    {
+                      "name": "009-atomic-buffer-uint32-managed-heap-base-own-slot-groups-serial-threadgroup-commandsrun-fill-queue-none-arguments-next/20:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d080319e19d938493a9c79f7e4407ccd23f555b9771ad0d5692a13ad06097ed3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "009-atomic-buffer-uint32-managed-heap-base-own-slot-groups-serial-threadgroup-commandsrun-fill-queue-none-arguments-next/21:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "76bf3d20e06083e29584a2e087d906d11deff1302e6427c441afb90d4d9bb60a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-atomic-sampled-uint32-private-private-base-own-chained-commands-serial-threadgroup-heapnamed-kernel-same-fenced-arguments-queue/0:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "28b7acad4751a5130b6bb574f1ce65208ec3d96bc663a9bb92409e9ded89f06a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-atomic-sampled-uint32-private-private-base-own-chained-commands-serial-threadgroup-heapnamed-kernel-same-fenced-arguments-queue/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f024236403db916a0ca78eb55203a97357cc1e343b221949387e3b45342fc236"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-atomic-sampled-uint32-private-private-base-own-chained-commands-serial-threadgroup-heapnamed-kernel-same-fenced-arguments-queue/2:private",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d080319e19d938493a9c79f7e4407ccd23f555b9771ad0d5692a13ad06097ed3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-atomic-sampled-uint32-private-private-base-own-chained-commands-serial-threadgroup-heapnamed-kernel-same-fenced-arguments-queue/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9c0095c04ef53d9df41602f3783c90ef3c3e27cc9d0b38262d23930db6313f5a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-atomic-sampled-uint32-private-private-base-own-chained-commands-serial-threadgroup-heapnamed-kernel-same-fenced-arguments-queue/4:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6e650de4e0a64b0a8e37408134f5f0752e8e391af5a4622ecf98b58a354087a0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-atomic-sampled-uint32-private-private-base-own-chained-commands-serial-threadgroup-heapnamed-kernel-same-fenced-arguments-queue/5:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d080319e19d938493a9c79f7e4407ccd23f555b9771ad0d5692a13ad06097ed3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-atomic-sampled-uint32-private-private-base-own-chained-commands-serial-threadgroup-heapnamed-kernel-same-fenced-arguments-queue/6:fence",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-atomic-sampled-uint32-private-private-base-own-chained-commands-serial-threadgroup-heapnamed-kernel-same-fenced-arguments-queue/7:fence",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-atomic-sampled-uint32-private-private-base-own-chained-commands-serial-threadgroup-heapnamed-kernel-same-fenced-arguments-queue/8:fence",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-atomic-sampled-uint32-private-private-base-own-chained-commands-serial-threadgroup-heapnamed-kernel-same-fenced-arguments-queue/9:fence",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-atomic-sampled-uint32-private-private-base-own-chained-commands-serial-threadgroup-heapnamed-kernel-same-fenced-arguments-queue/10:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf97adeedb59e05bfd73a2b4c2a8885708c4f4f70c84c64b27120e72ab733b72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-atomic-sampled-uint32-private-private-base-own-chained-commands-serial-threadgroup-heapnamed-kernel-same-fenced-arguments-queue/11:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5eb6da0e0e522104c6d50b0748e6893762f7f2c00a7163a46ccbb535bfd61a0d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-atomic-sampled-uint32-private-private-base-own-chained-commands-serial-threadgroup-heapnamed-kernel-same-fenced-arguments-queue/12:render-on-queues",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7a72271440536696b16c6093e3a96c212ef55531709f4fe51aef27692d2775a7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-atomic-sampled-uint32-private-private-base-own-chained-commands-serial-threadgroup-heapnamed-kernel-same-fenced-arguments-queue/13:fence",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-atomic-sampled-uint32-private-private-base-own-chained-commands-serial-threadgroup-heapnamed-kernel-same-fenced-arguments-queue/14:fence",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-atomic-sampled-uint32-private-private-base-own-chained-commands-serial-threadgroup-heapnamed-kernel-same-fenced-arguments-queue/15:fence",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-atomic-sampled-uint32-private-private-base-own-chained-commands-serial-threadgroup-heapnamed-kernel-same-fenced-arguments-queue/16:fence",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-atomic-sampled-uint32-private-private-base-own-chained-commands-serial-threadgroup-heapnamed-kernel-same-fenced-arguments-queue/17:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf97adeedb59e05bfd73a2b4c2a8885708c4f4f70c84c64b27120e72ab733b72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-atomic-sampled-uint32-private-private-base-own-chained-commands-serial-threadgroup-heapnamed-kernel-same-fenced-arguments-queue/18:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5eb6da0e0e522104c6d50b0748e6893762f7f2c00a7163a46ccbb535bfd61a0d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-atomic-sampled-uint32-private-private-base-own-chained-commands-serial-threadgroup-heapnamed-kernel-same-fenced-arguments-queue/19:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1e961d39d2d491783110598fc80a534e6557a7bd594b93185bcffcbcaf24fb09"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:forms/option_pairs",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "715054ad147b90f35def37ef196e3603538ebbf6fa3c48ef2863e80cf675a610"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:forms/option_pairs",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e2e3919e665de5bdf6f49a3f84682ef08d7ac37d856e1576d68719a6d4a44d6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-atomic-sampled-uint32-private-private-base-own-chained-commands-serial-threadgroup-heapnamed-kernel-same-fenced-arguments-queue/20:compute-pipeline-with-constants",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8da130f26f8fd2d9010a59c8677eac6b952c071ddf18ead55274e4260eee2226"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-atomic-sampled-uint32-private-private-base-own-chained-commands-serial-threadgroup-heapnamed-kernel-same-fenced-arguments-queue/21:compute-pipeline-of",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c10e5d86d36ab8721d5e52a083e4756ce1241875e3bc0b6a24afefebafcb1383"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-atomic-sampled-uint32-private-private-base-own-chained-commands-serial-threadgroup-heapnamed-kernel-same-fenced-arguments-queue/22:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f8e61bdfdfa12a9109c3edb3b82bcc126b3b507deea592eaf48c2e11ad99cfd4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-atomic-sampled-uint32-private-private-base-own-chained-commands-serial-threadgroup-heapnamed-kernel-same-fenced-arguments-queue/23:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4322fd2bc0a137d1375b37b3b2e2b4715b3d3dd7ca9682438d4fea0f8437fad3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-atomic-sampled-uint32-private-private-base-own-chained-commands-serial-threadgroup-heapnamed-kernel-same-fenced-arguments-queue/24:indirect-commands",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "edb736fb473aea78151be5ae69a602bf5ba8796672c1e322cf874989d752924a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-atomic-sampled-uint32-private-private-base-own-chained-commands-serial-threadgroup-heapnamed-kernel-same-fenced-arguments-queue/25:heap",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "70a9d46d8a2a4c05c5a562ab2d060d06ff892ffeb17dd2e37466ecbdd0c17212"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-atomic-sampled-uint32-private-private-base-own-chained-commands-serial-threadgroup-heapnamed-kernel-same-fenced-arguments-queue/26:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d080319e19d938493a9c79f7e4407ccd23f555b9771ad0d5692a13ad06097ed3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-atomic-sampled-uint32-private-private-base-own-chained-commands-serial-threadgroup-heapnamed-kernel-same-fenced-arguments-queue/27:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "72a5426a9b4f3983fc29934fe32fa117314d9d2234a88c0f41761ad6066c2b72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-atomic-sampled-uint32-private-private-base-own-chained-commands-serial-threadgroup-heapnamed-kernel-same-fenced-arguments-queue/28:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b37fe79ef0c6e58f8ccac69ac526fcb8adaafe38dad7077b0abe11ae78044344"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-atomic-sampled-uint32-private-private-base-own-chained-commands-serial-threadgroup-heapnamed-kernel-same-fenced-arguments-queue/29:render-on-queues",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d8d78dfd624f4b01f08fbaeb0f07329be86ec7f79bc5a23bf349d6afd99711f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-atomic-sampled-uint32-private-private-base-own-chained-commands-serial-threadgroup-heapnamed-kernel-same-fenced-arguments-queue/30:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d080319e19d938493a9c79f7e4407ccd23f555b9771ad0d5692a13ad06097ed3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "027-atomic-sampled-uint32-private-private-base-own-chained-commands-serial-threadgroup-heapnamed-kernel-same-fenced-arguments-queue/31:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "76bf3d20e06083e29584a2e087d906d11deff1302e6427c441afb90d4d9bb60a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "032-word-texture-uint32-sharedheap-managed-base-own-arguments-uneven-serial-threadgroup-alone-copy-next-none-arguments-buffer/0:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c3b8c6415a1387958980202c513beb631cc2790e066fa7fb263008c9f7c444c5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "032-word-texture-uint32-sharedheap-managed-base-own-arguments-uneven-serial-threadgroup-alone-copy-next-none-arguments-buffer/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f024236403db916a0ca78eb55203a97357cc1e343b221949387e3b45342fc236"
+                        }
+                      }
+                    },
+                    {
+                      "name": "032-word-texture-uint32-sharedheap-managed-base-own-arguments-uneven-serial-threadgroup-alone-copy-next-none-arguments-buffer/2:heap",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6a6a371539dae80a76336ceea66f8699854af4ce5028bb4519e1582d1b046937"
+                        }
+                      }
+                    },
+                    {
+                      "name": "032-word-texture-uint32-sharedheap-managed-base-own-arguments-uneven-serial-threadgroup-alone-copy-next-none-arguments-buffer/3:heap-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "335c1ef3045e7aeca7c08425237532f747000017855f76a4fb12db11f28f0dfc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "032-word-texture-uint32-sharedheap-managed-base-own-arguments-uneven-serial-threadgroup-alone-copy-next-none-arguments-buffer/4:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9c0095c04ef53d9df41602f3783c90ef3c3e27cc9d0b38262d23930db6313f5a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "032-word-texture-uint32-sharedheap-managed-base-own-arguments-uneven-serial-threadgroup-alone-copy-next-none-arguments-buffer/5:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6e650de4e0a64b0a8e37408134f5f0752e8e391af5a4622ecf98b58a354087a0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "032-word-texture-uint32-sharedheap-managed-base-own-arguments-uneven-serial-threadgroup-alone-copy-next-none-arguments-buffer/6:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d080319e19d938493a9c79f7e4407ccd23f555b9771ad0d5692a13ad06097ed3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "032-word-texture-uint32-sharedheap-managed-base-own-arguments-uneven-serial-threadgroup-alone-copy-next-none-arguments-buffer/7:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf97adeedb59e05bfd73a2b4c2a8885708c4f4f70c84c64b27120e72ab733b72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "032-word-texture-uint32-sharedheap-managed-base-own-arguments-uneven-serial-threadgroup-alone-copy-next-none-arguments-buffer/8:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5eb6da0e0e522104c6d50b0748e6893762f7f2c00a7163a46ccbb535bfd61a0d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "032-word-texture-uint32-sharedheap-managed-base-own-arguments-uneven-serial-threadgroup-alone-copy-next-none-arguments-buffer/9:render-on-queues",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9ea191de67f42d9f616b47ad50444a2e36b8b6880dc6a133595ec968172f054e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "032-word-texture-uint32-sharedheap-managed-base-own-arguments-uneven-serial-threadgroup-alone-copy-next-none-arguments-buffer/10:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf97adeedb59e05bfd73a2b4c2a8885708c4f4f70c84c64b27120e72ab733b72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "032-word-texture-uint32-sharedheap-managed-base-own-arguments-uneven-serial-threadgroup-alone-copy-next-none-arguments-buffer/11:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5eb6da0e0e522104c6d50b0748e6893762f7f2c00a7163a46ccbb535bfd61a0d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "032-word-texture-uint32-sharedheap-managed-base-own-arguments-uneven-serial-threadgroup-alone-copy-next-none-arguments-buffer/12:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ea66f638a7b471d62866784ee2604ea59388ad43d4666e80966799b3f326c15c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "032-word-texture-uint32-sharedheap-managed-base-own-arguments-uneven-serial-threadgroup-alone-copy-next-none-arguments-buffer/13:compute-pipeline-of",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6b2866599ff668bcd8101751c6d6d2ba6ca87d6a958e8908761d3cf510ff765b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "032-word-texture-uint32-sharedheap-managed-base-own-arguments-uneven-serial-threadgroup-alone-copy-next-none-arguments-buffer/14:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f8e61bdfdfa12a9109c3edb3b82bcc126b3b507deea592eaf48c2e11ad99cfd4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "032-word-texture-uint32-sharedheap-managed-base-own-arguments-uneven-serial-threadgroup-alone-copy-next-none-arguments-buffer/15:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d080319e19d938493a9c79f7e4407ccd23f555b9771ad0d5692a13ad06097ed3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "032-word-texture-uint32-sharedheap-managed-base-own-arguments-uneven-serial-threadgroup-alone-copy-next-none-arguments-buffer/16:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "72a5426a9b4f3983fc29934fe32fa117314d9d2234a88c0f41761ad6066c2b72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "032-word-texture-uint32-sharedheap-managed-base-own-arguments-uneven-serial-threadgroup-alone-copy-next-none-arguments-buffer/17:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b37fe79ef0c6e58f8ccac69ac526fcb8adaafe38dad7077b0abe11ae78044344"
+                        }
+                      }
+                    },
+                    {
+                      "name": "032-word-texture-uint32-sharedheap-managed-base-own-arguments-uneven-serial-threadgroup-alone-copy-next-none-arguments-buffer/18:render-on-queues",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "469cfb608efce8e56349dd58d2cd8a19367d9d1ba1d2aebef35596082a3750a4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "032-word-texture-uint32-sharedheap-managed-base-own-arguments-uneven-serial-threadgroup-alone-copy-next-none-arguments-buffer/19:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d080319e19d938493a9c79f7e4407ccd23f555b9771ad0d5692a13ad06097ed3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "032-word-texture-uint32-sharedheap-managed-base-own-arguments-uneven-serial-threadgroup-alone-copy-next-none-arguments-buffer/20:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "76bf3d20e06083e29584a2e087d906d11deff1302e6427c441afb90d4d9bb60a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "046-word-sampled-uint32-shared-shared-base-own-chained-commands-serial-none-conflicting-pass-buffer-none-arguments-next/0:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d43bb4d59d5c4bc0e3b9ee7c50fe6ccb4f38fa63f099f825885df2d2cd4462d4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "046-word-sampled-uint32-shared-shared-base-own-chained-commands-serial-none-conflicting-pass-buffer-none-arguments-next/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f024236403db916a0ca78eb55203a97357cc1e343b221949387e3b45342fc236"
+                        }
+                      }
+                    },
+                    {
+                      "name": "046-word-sampled-uint32-shared-shared-base-own-chained-commands-serial-none-conflicting-pass-buffer-none-arguments-next/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9c0095c04ef53d9df41602f3783c90ef3c3e27cc9d0b38262d23930db6313f5a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "046-word-sampled-uint32-shared-shared-base-own-chained-commands-serial-none-conflicting-pass-buffer-none-arguments-next/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9c0095c04ef53d9df41602f3783c90ef3c3e27cc9d0b38262d23930db6313f5a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "046-word-sampled-uint32-shared-shared-base-own-chained-commands-serial-none-conflicting-pass-buffer-none-arguments-next/4:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6e650de4e0a64b0a8e37408134f5f0752e8e391af5a4622ecf98b58a354087a0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "046-word-sampled-uint32-shared-shared-base-own-chained-commands-serial-none-conflicting-pass-buffer-none-arguments-next/5:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d080319e19d938493a9c79f7e4407ccd23f555b9771ad0d5692a13ad06097ed3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "046-word-sampled-uint32-shared-shared-base-own-chained-commands-serial-none-conflicting-pass-buffer-none-arguments-next/6:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf97adeedb59e05bfd73a2b4c2a8885708c4f4f70c84c64b27120e72ab733b72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "046-word-sampled-uint32-shared-shared-base-own-chained-commands-serial-none-conflicting-pass-buffer-none-arguments-next/7:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5eb6da0e0e522104c6d50b0748e6893762f7f2c00a7163a46ccbb535bfd61a0d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "046-word-sampled-uint32-shared-shared-base-own-chained-commands-serial-none-conflicting-pass-buffer-none-arguments-next/8:render-on-queues",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9ea191de67f42d9f616b47ad50444a2e36b8b6880dc6a133595ec968172f054e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "046-word-sampled-uint32-shared-shared-base-own-chained-commands-serial-none-conflicting-pass-buffer-none-arguments-next/9:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf97adeedb59e05bfd73a2b4c2a8885708c4f4f70c84c64b27120e72ab733b72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "046-word-sampled-uint32-shared-shared-base-own-chained-commands-serial-none-conflicting-pass-buffer-none-arguments-next/10:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5eb6da0e0e522104c6d50b0748e6893762f7f2c00a7163a46ccbb535bfd61a0d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "046-word-sampled-uint32-shared-shared-base-own-chained-commands-serial-none-conflicting-pass-buffer-none-arguments-next/11:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6af150eb902334a045b60cdfaeda7d659efff2251a09e37fe10105736c466ad7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "046-word-sampled-uint32-shared-shared-base-own-chained-commands-serial-none-conflicting-pass-buffer-none-arguments-next/12:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "388380a10f9b0aa920632e70624079f68a7b6909878c7b675e71a294d337f5eb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "046-word-sampled-uint32-shared-shared-base-own-chained-commands-serial-none-conflicting-pass-buffer-none-arguments-next/13:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "26b25d457597a7b0463f9620f666dd10aa2c4373a505967c7c8d70922a2d6ece"
+                        }
+                      }
+                    },
+                    {
+                      "name": "046-word-sampled-uint32-shared-shared-base-own-chained-commands-serial-none-conflicting-pass-buffer-none-arguments-next/14:compute-pipeline-with-constants",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dffadac1128e4c4975c78c4b7a1cd29e5b51876ce1efc75d2f5aa99e19e63e78"
+                        }
+                      }
+                    },
+                    {
+                      "name": "046-word-sampled-uint32-shared-shared-base-own-chained-commands-serial-none-conflicting-pass-buffer-none-arguments-next/15:compute-pipeline-of",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f537f274ecdb9d4351bb93530cd015f33a3b39db512c17c584f5e93464bf6b04"
+                        }
+                      }
+                    },
+                    {
+                      "name": "046-word-sampled-uint32-shared-shared-base-own-chained-commands-serial-none-conflicting-pass-buffer-none-arguments-next/16:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f8e61bdfdfa12a9109c3edb3b82bcc126b3b507deea592eaf48c2e11ad99cfd4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "046-word-sampled-uint32-shared-shared-base-own-chained-commands-serial-none-conflicting-pass-buffer-none-arguments-next/17:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4322fd2bc0a137d1375b37b3b2e2b4715b3d3dd7ca9682438d4fea0f8437fad3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "046-word-sampled-uint32-shared-shared-base-own-chained-commands-serial-none-conflicting-pass-buffer-none-arguments-next/18:indirect-commands",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6f9423cca4c5fe252c352036fe150d44f472a8b8a39bad741582dd4364ed2eef"
+                        }
+                      }
+                    },
+                    {
+                      "name": "046-word-sampled-uint32-shared-shared-base-own-chained-commands-serial-none-conflicting-pass-buffer-none-arguments-next/19:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d080319e19d938493a9c79f7e4407ccd23f555b9771ad0d5692a13ad06097ed3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "046-word-sampled-uint32-shared-shared-base-own-chained-commands-serial-none-conflicting-pass-buffer-none-arguments-next/20:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "72a5426a9b4f3983fc29934fe32fa117314d9d2234a88c0f41761ad6066c2b72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "046-word-sampled-uint32-shared-shared-base-own-chained-commands-serial-none-conflicting-pass-buffer-none-arguments-next/21:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b37fe79ef0c6e58f8ccac69ac526fcb8adaafe38dad7077b0abe11ae78044344"
+                        }
+                      }
+                    },
+                    {
+                      "name": "046-word-sampled-uint32-shared-shared-base-own-chained-commands-serial-none-conflicting-pass-buffer-none-arguments-next/22:render-on-queues",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "840cbb89132edf9506eca6c1ce0dfdc9a528f4d18b1dc5a5d4b6339a21088b7e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "046-word-sampled-uint32-shared-shared-base-own-chained-commands-serial-none-conflicting-pass-buffer-none-arguments-next/23:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d080319e19d938493a9c79f7e4407ccd23f555b9771ad0d5692a13ad06097ed3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "046-word-sampled-uint32-shared-shared-base-own-chained-commands-serial-none-conflicting-pass-buffer-none-arguments-next/24:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "76bf3d20e06083e29584a2e087d906d11deff1302e6427c441afb90d4d9bb60a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-atomic-bytes-uint32-heap-managed-base-own-chained-groups-concurrent-none-apart-host-buffer-none-arguments-next/0:heap",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "531bb25268a0a499c057e25ef7f0b1847ad1efc90b05b837232e33108688fce0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-atomic-bytes-uint32-heap-managed-base-own-chained-groups-concurrent-none-apart-host-buffer-none-arguments-next/1:heap-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "335c1ef3045e7aeca7c08425237532f747000017855f76a4fb12db11f28f0dfc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-atomic-bytes-uint32-heap-managed-base-own-chained-groups-concurrent-none-apart-host-buffer-none-arguments-next/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9c0095c04ef53d9df41602f3783c90ef3c3e27cc9d0b38262d23930db6313f5a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-atomic-bytes-uint32-heap-managed-base-own-chained-groups-concurrent-none-apart-host-buffer-none-arguments-next/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6e650de4e0a64b0a8e37408134f5f0752e8e391af5a4622ecf98b58a354087a0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-atomic-bytes-uint32-heap-managed-base-own-chained-groups-concurrent-none-apart-host-buffer-none-arguments-next/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d080319e19d938493a9c79f7e4407ccd23f555b9771ad0d5692a13ad06097ed3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-atomic-bytes-uint32-heap-managed-base-own-chained-groups-concurrent-none-apart-host-buffer-none-arguments-next/5:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf97adeedb59e05bfd73a2b4c2a8885708c4f4f70c84c64b27120e72ab733b72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-atomic-bytes-uint32-heap-managed-base-own-chained-groups-concurrent-none-apart-host-buffer-none-arguments-next/6:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5eb6da0e0e522104c6d50b0748e6893762f7f2c00a7163a46ccbb535bfd61a0d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-atomic-bytes-uint32-heap-managed-base-own-chained-groups-concurrent-none-apart-host-buffer-none-arguments-next/7:render-on-queues",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9cfd8edde44d0147fb8e43c7f7d3445af62277e66dc55875eefdef8fe86ef9ae"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-atomic-bytes-uint32-heap-managed-base-own-chained-groups-concurrent-none-apart-host-buffer-none-arguments-next/8:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf97adeedb59e05bfd73a2b4c2a8885708c4f4f70c84c64b27120e72ab733b72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-atomic-bytes-uint32-heap-managed-base-own-chained-groups-concurrent-none-apart-host-buffer-none-arguments-next/9:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5eb6da0e0e522104c6d50b0748e6893762f7f2c00a7163a46ccbb535bfd61a0d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-atomic-bytes-uint32-heap-managed-base-own-chained-groups-concurrent-none-apart-host-buffer-none-arguments-next/10:compute-pipeline-of",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6ab5a1e3973b5cb4034e7a3701328bccea43b48982c3c543961d7a0ca3e17e9d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-atomic-bytes-uint32-heap-managed-base-own-chained-groups-concurrent-none-apart-host-buffer-none-arguments-next/11:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4f622043286c2f9dd1a1bf889038aa47881403ded6d4a05de487ae5981614f83"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-atomic-bytes-uint32-heap-managed-base-own-chained-groups-concurrent-none-apart-host-buffer-none-arguments-next/12:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4322fd2bc0a137d1375b37b3b2e2b4715b3d3dd7ca9682438d4fea0f8437fad3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-atomic-bytes-uint32-heap-managed-base-own-chained-groups-concurrent-none-apart-host-buffer-none-arguments-next/13:compute-pipeline-with-constants",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4cd45799cfd04f8144ea3df0bd62c23c3c4ebe418edbf99f90c005f9ba07a6fc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-atomic-bytes-uint32-heap-managed-base-own-chained-groups-concurrent-none-apart-host-buffer-none-arguments-next/14:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d080319e19d938493a9c79f7e4407ccd23f555b9771ad0d5692a13ad06097ed3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-atomic-bytes-uint32-heap-managed-base-own-chained-groups-concurrent-none-apart-host-buffer-none-arguments-next/15:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "72a5426a9b4f3983fc29934fe32fa117314d9d2234a88c0f41761ad6066c2b72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-atomic-bytes-uint32-heap-managed-base-own-chained-groups-concurrent-none-apart-host-buffer-none-arguments-next/16:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b37fe79ef0c6e58f8ccac69ac526fcb8adaafe38dad7077b0abe11ae78044344"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-atomic-bytes-uint32-heap-managed-base-own-chained-groups-concurrent-none-apart-host-buffer-none-arguments-next/17:render-on-queues",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c94bbb71f774ccd6cf8dfb88a3791e16cff98111312ad09bb90676633dc986fe"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-atomic-bytes-uint32-heap-managed-base-own-chained-groups-concurrent-none-apart-host-buffer-none-arguments-next/18:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d080319e19d938493a9c79f7e4407ccd23f555b9771ad0d5692a13ad06097ed3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "054-atomic-bytes-uint32-heap-managed-base-own-chained-groups-concurrent-none-apart-host-buffer-none-arguments-next/19:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "76bf3d20e06083e29584a2e087d906d11deff1302e6427c441afb90d4d9bb60a"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "008-word-bytes-uint32-alias-sharedheap-base-own-arguments-indirect-concurrent-none-heapnamed-host-buffer-fenced-arguments-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAACAAAAAwAAAAQAAAAFAAAABgAAAAcAAAAIAAAACQAAAAoAAAALAAAADAAAAA0AAAAOAAAA/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "words",
+                      "observed": {
+                        "value": {
+                          "bytes": "BwAAAAEAAAAAAAAAAAAAAA8AAAABAAAAAAAAAAAAAAAGAAAAAQAAAAAAAAAAAAAADgAAAAEAAAAAAAAAAAAAAAUAAAABAAAAAAAAAAAAAAANAAAAAQAAAAAAAAAAAAAABAAAAAEAAAAAAAAAAAAAAAwAAAABAAAAAAAAAAAAAAADAAAAAQAAAAAAAAAAAAAACwAAAAEAAAAAAAAAAAAAAAMAAAABAAAAAAAAAAAAAAAKAAAAAQAAAAAAAAAAAAAAAgAAAAEAAAAAAAAAAAAAAAkAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAACAAAAAEAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 260
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 65,
+                            "row_pitch": 260,
+                            "rows": 1,
+                            "image_pitch": 260,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "009-atomic-buffer-uint32-managed-heap-base-own-slot-groups-serial-threadgroup-commandsrun-fill-queue-none-arguments-next",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAACAAAAAwAAAAQAAAAFAAAABgAAAAcAAAAIAAAACQAAAP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "words",
+                      "observed": {
+                        "value": {
+                          "bytes": "AwAAAAEAAAAAAAAAAAAAAAoAAAABAAAAAAAAAAAAAAACAAAAAQAAAAAAAAAAAAAACQAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAAIAAAAAQAAAAAAAAAAAAAAEAAAAAEAAAAAAAAAAAAAAAgAAAABAAAAAAAAAAAAAAAPAAAAAQAAAAAAAAAAAAAABwAAAAEAAAAAAAAAAAAAAA4AAAABAAAAAAAAAAAAAAAGAAAAAQAAAAAAAAAAAAAADQAAAAEAAAAAAAAAAAAAAAUAAAABAAAAAAAAAAAAAAAMAAAAAQAAAAAAAAAAAAAABAAAAAEAAAAAAAAAAAAAAEAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 260
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 65,
+                            "row_pitch": 260,
+                            "rows": 1,
+                            "image_pitch": 260,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "beside",
+                      "observed": {
+                        "value": {
+                          "bytes": "dWAVFybaTLXXU4RTiM278TlH84/qwCoumzpizEy0mWr9LdEIrqcIp18hQEUQm3fjwRSvgXKO5h8jCB6+1IFVXIX7jPo2dcSY5+77NphoM9VJ4mpz+luiEavV2a9cTxFODclI7L5CgIpvvLcoIDbvxtGvJmWCKV4DM6OVoeQczT+VlgTeRhA8fPeJcxqoA6u4WX3iVgr3GfW7cFGTbOqIMR1kwM/O3fdtf1cvDDDRZqrhSp5IksTV5kM+DYX0t0QjpTF8wVars18HJev9uJ4inGkYWjoakpHYywvJdnyFABUt/zez3nhvUY/ypu9AbN6N8eUVLKJfTcpT2YRoBFO8Bg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "027-atomic-sampled-uint32-private-private-base-own-chained-commands-serial-threadgroup-heapnamed-kernel-same-fenced-arguments-queue",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAACAAAAAwAAAAQAAAAFAAAABgAAAP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "words",
+                      "observed": {
+                        "value": {
+                          "bytes": "DwAAAAEAAAAAAAAAAAAAAAcAAAABAAAAAAAAAAAAAAAOAAAAAQAAAAAAAAAAAAAABgAAAAEAAAAAAAAAAAAAAA0AAAABAAAAAAAAAAAAAAAFAAAAAQAAAAAAAAAAAAAADQAAAAEAAAAAAAAAAAAAAAQAAAABAAAAAAAAAAAAAAALAAAAAQAAAAAAAAAAAAAAAwAAAAEAAAAAAAAAAAAAAAoAAAABAAAAAAAAAAAAAAACAAAAAQAAAAAAAAAAAAAACgAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAAJAAAAAQAAAAAAAAAAAAAAEAAAAAEAAAAAAAAAAAAAAEAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 260
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 65,
+                            "row_pitch": 260,
+                            "rows": 1,
+                            "image_pitch": 260,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "032-word-texture-uint32-sharedheap-managed-base-own-arguments-uneven-serial-threadgroup-alone-copy-next-none-arguments-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAACAAAAAwAAAAQAAAAFAAAABgAAAP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "words",
+                      "observed": {
+                        "value": {
+                          "bytes": "DwAAAAEAAAAAAAAAAAAAAAcAAAABAAAAAAAAAAAAAAAOAAAAAQAAAAAAAAAAAAAABgAAAAEAAAAAAAAAAAAAAA0AAAABAAAAAAAAAAAAAAAFAAAAAQAAAAAAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAQAAAABAAAAAAAAAAAAAAALAAAAAQAAAAAAAAAAAAAAAwAAAAEAAAAAAAAAAAAAAAsAAAABAAAAAAAAAAAAAAACAAAAAQAAAAAAAAAAAAAACQAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAAJAAAAAQAAAAAAAAAAAAAAEAAAAAEAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 260
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 65,
+                            "row_pitch": 260,
+                            "rows": 1,
+                            "image_pitch": 260,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "046-word-sampled-uint32-shared-shared-base-own-chained-commands-serial-none-conflicting-pass-buffer-none-arguments-next",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAACAAAAAwAAAAQAAAAFAAAABgAAAP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "words",
+                      "observed": {
+                        "value": {
+                          "bytes": "DwAAAAEAAAAAAAAAAAAAAAcAAAABAAAAAAAAAAAAAAAOAAAAAQAAAAAAAAAAAAAABgAAAAEAAAAAAAAAAAAAAA0AAAABAAAAAAAAAAAAAAAFAAAAAQAAAAAAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAQAAAABAAAAAAAAAAAAAAALAAAAAQAAAAAAAAAAAAAAAwAAAAEAAAAAAAAAAAAAAAoAAAABAAAAAAAAAAAAAAACAAAAAQAAAAAAAAAAAAAACgAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAAJAAAAAQAAAAAAAAAAAAAAEAAAAAEAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 260
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 65,
+                            "row_pitch": 260,
+                            "rows": 1,
+                            "image_pitch": 260,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "054-atomic-bytes-uint32-heap-managed-base-own-chained-groups-concurrent-none-apart-host-buffer-none-arguments-next",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAACAAAAAwAAAAQAAAAFAAAABgAAAAcAAAAIAAAACQAAAAoAAAALAAAADAAAAA0AAAAOAAAA/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "words",
+                      "observed": {
+                        "value": {
+                          "bytes": "BwAAAAEAAAAAAAAAAAAAAA8AAAABAAAAAAAAAAAAAAAGAAAAAQAAAAAAAAAAAAAADgAAAAEAAAAAAAAAAAAAAAUAAAABAAAAAAAAAAAAAAANAAAAAQAAAAAAAAAAAAAABAAAAAEAAAAAAAAAAAAAAAwAAAABAAAAAAAAAAAAAAADAAAAAQAAAAAAAAAAAAAACwAAAAEAAAAAAAAAAAAAAAMAAAABAAAAAAAAAAAAAAAKAAAAAQAAAAAAAAAAAAAAAgAAAAEAAAAAAAAAAAAAAAkAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAACAAAAAEAAAAAAAAAAAAAAEAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 260
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 65,
+                            "row_pitch": 260,
+                            "rows": 1,
+                            "image_pitch": 260,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "beside",
+                      "observed": {
+                        "value": {
+                          "bytes": "dWAVFybaTLXXU4RTiM278TlH84/qwCoumzpizEy0mWr9LdEIrqcIp18hQEUQm3fjwRSvgXKO5h8jCB6+1IFVXIX7jPo2dcSY5+77NphoM9VJ4mpz+luiEavV2a9cTxFODclI7L5CgIpvvLcoIDbvxtGvJmWCKV4DM6OVoeQczT+VlgTeRhA8fPeJcxqoA6u4WX3iVgr3GfW7cFGTbOqIMR1kwM/O3fdtf1cvDDDRZqrhSp5IksTV5kM+DYX0t0QjpTF8wVars18HJev9uJ4inGkYWjoakpHYywvJdnyFABUt/zez3nhvUY/ypu9AbN6N8eUVLKJfTcpT2YRoBFO8Bg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

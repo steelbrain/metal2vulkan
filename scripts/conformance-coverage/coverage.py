@@ -195,8 +195,8 @@ def gate_enums(enums: set[str]) -> set[str]:
     which case reaches it, and treating it as a gate would drop the call from every family.
     """
     named: set[str] = set()
-    for path in sorted((SRC / "cases").glob("*.rs")):
-        text = metal_leg.blanked(path.read_text())
+    for source in metal_leg.case_modules(SRC).values():
+        text = metal_leg.blanked(source)
         for match in re.finditer(r"\b([A-Za-z_][A-Za-z0-9_]*)::[A-Za-z_][A-Za-z0-9_]*", text):
             if match.group(1) in enums:
                 named.add(match.group(1))
@@ -470,8 +470,7 @@ def case_families(side: list[str], enums: set[str], constructors) -> dict[str, d
     """
     shared = shared_runs(side, enums)
     out: dict[str, dict] = {}
-    for path in sorted((SRC / "cases").glob("*.rs")):
-        source = path.read_text()
+    for module, source in metal_leg.case_modules(SRC).items():
         text = metal_leg.blanked(source)
         # An allowance's site is a string, so it is read from the source as written, with the
         # comments dropped so prose about an allowance is not counted as one.
@@ -487,7 +486,7 @@ def case_families(side: list[str], enums: set[str], constructors) -> dict[str, d
             variants.update(constructors.get(name, {name}))
         for run in shared:
             calls |= run.asked(text, variants)
-        out[path.stem] = {
+        out[module] = {
             "calls": calls,
             "variants": variants,
             # What the module loosens, and what it names as the justification. Comparison is
@@ -619,9 +618,9 @@ def recordings(families: dict[str, dict]) -> list[dict]:
     """
     # The literals of each module, read from the source as written: a case's name is a string, and
     # the blanking the rest of this derivation needs would take exactly the thing being looked up.
+    sources = metal_leg.case_modules(SRC)
     literals = {
-        module: set(re.findall(r'"([^"\\\n]*)"', (SRC / "cases" / f"{module}.rs").read_text()))
-        for module in families
+        module: set(re.findall(r'"([^"\\\n]*)"', sources[module])) for module in families
     }
     if "programs" in literals:
         rows = [line.split("\t") for line in (SUITE / "programs.tsv").read_text().splitlines()]

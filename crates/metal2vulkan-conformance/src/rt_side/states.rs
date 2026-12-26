@@ -101,7 +101,17 @@ impl RtSide<'_> {
         library: Handle,
         spec: &ComputeStateSpec<'_>,
     ) -> Answer<Handle> {
-        let mut descriptor = rt::ComputePipelineDescriptor::new(self.kernel(library, spec.entry)?);
+        let kernel = match spec.constants {
+            None => self.kernel(library, spec.entry)?,
+            Some(constants) => {
+                let function = (self.held_library(library)?.function(spec.entry))
+                    .map_err(|error| self.on.translation_failure(&error))?;
+                let mut function = rt::FunctionDescriptor::new(function);
+                function.constants = crate::function_facts::constant_values(constants);
+                rt::StageSource::Function(function)
+            }
+        };
+        let mut descriptor = rt::ComputePipelineDescriptor::new(kernel);
         descriptor.support_indirect_command_buffers = spec.support_indirect_command_buffers;
         descriptor.required_threads_per_threadgroup = spec.required_threads_per_threadgroup;
         let on = self.on;

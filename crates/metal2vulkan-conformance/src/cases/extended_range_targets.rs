@@ -1571,6 +1571,10 @@ mod documented_padding {
         }
     }
 
+    /// How the names of the cases begin that leave the padding out of every word they record, which
+    /// their module's own test holds.
+    const CHANNELS_ALONE: &str = "option-pairs-";
+
     /// Whether `case` may announce `extended-range-documented-padding`.
     fn declares(case: &dyn Case) -> bool {
         let code = Degradation::ExtendedRangeDocumentedPadding.code();
@@ -1597,12 +1601,12 @@ mod documented_padding {
     /// `BGR10_XR` words' three codes (`texels`) and their two top bits (`padding`) apart. The
     /// runtime writes those bits as zeros where Metal's store writes ones under every color mask,
     /// so a case that compared whole words would put that difference in every word's row and hide
-    /// a code's difference behind it.
+    /// a code's difference behind it. A case of [`CHANNELS_ALONE`] records neither.
     #[test]
     fn every_case_that_may_announce_the_documented_padding_records_it_apart() {
         let (mut walked, mut whole) = (Vec::new(), Vec::new());
         for case in crate::cases::all() {
-            if !declares(case.as_ref()) {
+            if !declares(case.as_ref()) || case.name().starts_with(CHANNELS_ALONE) {
                 continue;
             }
             if !records_apart(case.as_ref()) {

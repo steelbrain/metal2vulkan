@@ -103,6 +103,14 @@ printed, and whether it ended, ended with a refused call, or stopped at one; wha
 would have done after that call has not run.
 
 ```sh
+conformance vary --cpu render 37              # one row of option-pairs-render.tsv
+```
+
+The `option_pairs` cases hold rows that set two dozen options each. Where a row differs between two
+devices, or from Metal, `vary` runs that row and then the row with each of its values set back to
+the first of its dimension, one at a time: the runs that agree name the values the difference needs.
+
+```sh
 conformance repeat                            # each case against itself, on devices seconds old
 ```
 
@@ -682,6 +690,7 @@ one.
 | `device_counts` | Programs within Metal's limits and past one of a Vulkan device's: twelve layers of a mesh function and 1,100 of a vertex one, 4,200 samplers, a texture buffer past 2^27 texels, 120 varying components, 20 KiB of a mesh or object thread's memory and an indirect command of fourteen buffers | run on Metal |
 | `forms_some_devices_refuse` | An indirect command that binds forty buffers, a surface a pass renders and reads, and SIMD groups that end short beside 32 KiB of threadgroup memory | run on Metal |
 | `failed_stencil_tests` | Two draws of one pass over two targets, the second failing its stencil test where the first stands, with a fetch of the first target, a write of a buffer, four samples or lines: each sample of both targets and of the stencil | run on Metal |
+| `option_pairs` | Each two options a program sets together in one render pass, one dispatch or one copy: 24, 17 and 16 dimensions of what a program sets by itself (a target's format, memory, place, view and samples; how it is drawn, blended, tested, counted and read; what stands before it and behind it, in which encoder, command buffer or queue), and 242 rows in which every two values of two dimensions meet. `option-pairs-render.tsv`, `option-pairs-compute.tsv` and `option-pairs-transfer.tsv` name the values, the pairs no program can ask for with the reason, and the rows | run on Metal |
 
 A carried answer is our own measurement of this chip, stated in the shape the case emits, and its
 case forbids re-recording with the reason why. Record mode refuses such a case rather than

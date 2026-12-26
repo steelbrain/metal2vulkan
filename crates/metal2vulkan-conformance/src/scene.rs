@@ -122,18 +122,23 @@ impl Case for Scene {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        (self.build)(&mut Bench {
-            on: On::Side {
-                side,
-                sites,
-                held: Vec::new(),
-            },
-            libraries: BTreeMap::new(),
-            row: String::new(),
-            made: 0,
-        });
+        on_side(side, sites, self.build);
         Ok(())
     }
+}
+
+/// What `build` observes on `side`.
+pub fn on_side(side: &mut dyn Side, sites: &mut Sites, build: impl FnOnce(&mut Bench<'_>)) {
+    build(&mut Bench {
+        on: On::Side {
+            side,
+            sites,
+            held: Vec::new(),
+        },
+        libraries: BTreeMap::new(),
+        row: String::new(),
+        made: 0,
+    });
 }
 
 /// What a scene feeds its run.
@@ -1005,14 +1010,24 @@ impl Bench<'_> {
         element: Element,
         lanes: u32,
     ) -> Result<(), Abort> {
-        let pitch = size[0] * lanes * element.size();
-        let mut words = at.words();
-        words.extend(pitch.to_le_bytes());
-        let texels = self.make("get-bytes-of-slice", &words, Vec::new(), |side| {
-            side.read_texture_slice(texture, at, size, pitch)
-        })?;
+        let texels = self.host_slice((texture, at), size, size[0] * lanes * element.size())?;
         self.shows(name, texels, element, size[0] * lanes);
         Ok(())
+    }
+
+    /// The bytes `getBytes:` answers of `size` texels of the level and slice `at` names, `pitch` a
+    /// row.
+    pub fn host_slice(
+        &mut self,
+        (texture, at): (Handle, ReadAt),
+        size: [u32; 2],
+        pitch: u32,
+    ) -> Result<Vec<u8>, Abort> {
+        let mut words = at.words();
+        words.extend(pitch.to_le_bytes());
+        self.make("get-bytes-of-slice", &words, Vec::new(), |side| {
+            side.read_texture_slice(texture, at, size, pitch)
+        })
     }
 
     /// Emit `value` at `name` of the row.
@@ -1217,6 +1232,7 @@ fn piece_words(piece: &RenderWork, words: &mut Vec<u8>) {
                 words.extend(number.to_le_bytes());
             }
         }
+        RenderWork::Blit(pass) => words.extend(pass.words()),
         RenderWork::GenerateMipmaps(_) => {}
         RenderWork::WaitForEvent(value) | RenderWork::SignalEvent(value) => {
             words.extend(value.to_le_bytes());

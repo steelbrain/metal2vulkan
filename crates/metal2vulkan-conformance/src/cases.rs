@@ -268,6 +268,7 @@ pub mod opencl_arguments;
 pub mod opencl_functions;
 pub mod opencl_kernels;
 pub mod opencl_types;
+pub mod option_pairs;
 pub mod order_probes;
 pub mod own_color_types;
 pub mod own_target_reads;
@@ -716,6 +717,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(handler_probes::all()),
         boxed(resource_probes::all()),
         boxed(failed_stencil_tests::all()),
+        boxed(option_pairs::all()),
         boxed(order_probes::all()),
         boxed(program_probes::all()),
         boxed(chain_probes::all()),

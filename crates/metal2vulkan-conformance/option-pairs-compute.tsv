@@ -1,0 +1,144 @@
+# What a dispatch joins in the runtime, and the rows that put each pair of it to Metal: read as
+# option-pairs-render.tsv is, whose heading says how.
+dimension	writes	word	atomic	texture	readwrite
+dimension	reads	bytes	buffer	texture	sampled
+dimension	format	uint32	rgba8	half	float32	rgb10
+dimension	memory	private	shared	managed	heap	sharedheap	alias	buffer
+dimension	given	private	shared	managed	heap	sharedheap
+dimension	place	base	level	slice	plane
+dimension	view	own	format	part
+dimension	reach	slot	arguments	chained
+dimension	grid	groups	uneven	indirect	commands
+dimension	encoder	serial	concurrent
+dimension	local	none	threadgroup
+dimension	beside	alone	apart	conflicting	heapnamed	commandsrun
+dimension	before	host	copy	fill	kernel	pass
+dimension	since	same	next	buffer	queue
+dimension	fence	none	fenced
+dimension	after	copy	host	kernel	fragment	vertices	indices	arguments
+dimension	until	same	next	buffer	queue
+never	writes=word	format=rgba8	a buffer has no format
+never	writes=word	format=half	a buffer has no format
+never	writes=word	format=float32	a buffer has no format
+never	writes=word	format=rgb10	a buffer has no format
+never	writes=atomic	format=rgba8	a buffer has no format
+never	writes=atomic	format=half	a buffer has no format
+never	writes=atomic	format=float32	a buffer has no format
+never	writes=atomic	format=rgb10	a buffer has no format
+never	writes=word	memory=buffer	the value is a texture over a buffer
+never	writes=atomic	memory=buffer	the value is a texture over a buffer
+never	writes=word	place=level	a buffer has no levels
+never	writes=word	place=slice	a buffer has no slices
+never	writes=word	place=plane	a buffer has no planes
+never	writes=atomic	place=level	a buffer has no levels
+never	writes=atomic	place=slice	a buffer has no slices
+never	writes=atomic	place=plane	a buffer has no planes
+never	writes=word	view=format	a buffer has no views
+never	writes=word	view=part	a buffer has no views
+never	writes=atomic	view=format	a buffer has no views
+never	writes=atomic	view=part	a buffer has no views
+never	writes=readwrite	format=rgb10	no read-write tier holds the format
+never	memory=buffer	place=level	a texture over a buffer has one level of one slice
+never	memory=buffer	place=slice	a texture over a buffer has one level of one slice
+never	memory=buffer	place=plane	a texture over a buffer has one level of one slice
+never	place=plane	view=part	a view of a 3D texture holds every plane
+never	grid=commands	reach=slot	a command takes a texture through an argument buffer alone
+never	grid=commands	reads=bytes	a command takes buffers alone
+never	before=host	since=same	the host writes ahead of the command buffer
+never	before=host	since=next	the host writes ahead of the command buffer
+never	before=host	since=queue	the host writes ahead of the command buffer
+never	before=copy	since=same	a compute encoder holds no copy
+never	before=fill	since=same	a compute encoder holds no copy
+never	reads=texture	before=fill	a fill takes a buffer
+never	reads=sampled	before=fill	a fill takes a buffer
+never	reads=bytes	before=fill	the bytes are the call's own
+never	before=pass	since=same	a compute encoder holds no draw
+never	reads=bytes	before=copy	the bytes are the call's own
+never	reads=bytes	before=kernel	the bytes are the call's own
+never	reads=bytes	before=pass	the bytes are the call's own
+never	given=private	before=host	the host reaches no private memory
+never	given=heap	before=host	the heap's storage is private
+never	memory=private	after=host	the host reaches no private memory
+never	memory=heap	after=host	the heap's storage is private
+never	memory=alias	after=host	the heap's storage is private
+never	after=host	until=same	the host reads behind the command buffer
+never	after=host	until=next	the host reads behind the command buffer
+never	after=host	until=queue	the host reads behind the command buffer
+never	after=copy	until=same	a compute encoder holds no copy
+never	after=fragment	until=same	a compute encoder holds no draw
+never	after=vertices	until=same	a compute encoder holds no draw
+never	after=indices	until=same	a compute encoder holds no draw
+never	after=arguments	until=same	a compute encoder holds no draw
+never	writes=texture	after=vertices	a draw takes its vertices from a buffer
+never	writes=texture	after=indices	a draw takes its indices from a buffer
+never	writes=texture	after=arguments	a draw takes its arguments from a buffer
+never	writes=readwrite	after=vertices	a draw takes its vertices from a buffer
+never	writes=readwrite	after=indices	a draw takes its indices from a buffer
+never	writes=readwrite	after=arguments	a draw takes its arguments from a buffer
+rows
+texture	buffer	rgba8	sharedheap	sharedheap	level	format	slot	groups	serial	threadgroup	heapnamed	host	buffer	fenced	copy	next
+atomic	texture	uint32	heap	heap	base	own	chained	uneven	concurrent	none	alone	kernel	same	fenced	vertices	buffer
+readwrite	sampled	half	private	shared	slice	part	arguments	indirect	concurrent	threadgroup	commandsrun	copy	queue	none	fragment	queue
+texture	sampled	rgb10	alias	private	plane	own	slot	uneven	serial	none	conflicting	pass	next	none	kernel	same
+readwrite	buffer	float32	managed	managed	plane	format	arguments	commands	concurrent	none	apart	fill	next	fenced	host	buffer
+word	texture	uint32	shared	shared	base	own	chained	commands	serial	threadgroup	apart	host	buffer	none	indices	queue
+readwrite	texture	rgba8	shared	private	level	part	chained	groups	concurrent	none	conflicting	copy	queue	fenced	kernel	next
+texture	buffer	float32	buffer	managed	base	part	chained	indirect	serial	threadgroup	alone	kernel	same	none	kernel	same
+word	bytes	uint32	alias	sharedheap	base	own	arguments	indirect	concurrent	none	heapnamed	host	buffer	fenced	arguments	buffer
+atomic	buffer	uint32	managed	heap	base	own	slot	groups	serial	threadgroup	commandsrun	fill	queue	none	arguments	next
+texture	texture	half	private	sharedheap	slice	format	chained	uneven	serial	none	commandsrun	pass	next	none	copy	buffer
+texture	sampled	rgb10	heap	heap	level	format	arguments	commands	concurrent	threadgroup	alone	kernel	queue	fenced	copy	queue
+readwrite	bytes	half	heap	managed	slice	part	slot	uneven	serial	threadgroup	heapnamed	host	buffer	fenced	kernel	same
+atomic	sampled	uint32	sharedheap	managed	base	own	arguments	groups	concurrent	threadgroup	conflicting	pass	next	fenced	indices	queue
+texture	sampled	rgb10	shared	sharedheap	slice	part	slot	groups	serial	threadgroup	apart	kernel	same	none	host	buffer
+readwrite	texture	rgba8	alias	shared	plane	own	arguments	uneven	serial	threadgroup	alone	kernel	same	fenced	fragment	next
+texture	buffer	float32	heap	shared	level	own	slot	groups	serial	none	conflicting	copy	next	none	fragment	buffer
+texture	bytes	rgb10	managed	shared	plane	format	chained	indirect	concurrent	none	heapnamed	host	buffer	none	fragment	queue
+readwrite	texture	rgba8	buffer	heap	base	part	slot	indirect	concurrent	none	apart	copy	next	none	copy	next
+word	buffer	uint32	private	private	base	own	slot	uneven	concurrent	none	alone	fill	buffer	fenced	indices	queue
+readwrite	buffer	half	sharedheap	private	level	format	arguments	commands	concurrent	none	commandsrun	kernel	same	none	kernel	same
+readwrite	texture	float32	sharedheap	heap	level	part	chained	indirect	concurrent	none	heapnamed	pass	queue	none	host	buffer
+word	sampled	uint32	managed	sharedheap	base	own	arguments	commands	serial	threadgroup	conflicting	copy	buffer	none	vertices	next
+texture	buffer	rgba8	alias	managed	slice	part	chained	commands	concurrent	none	commandsrun	fill	queue	fenced	fragment	next
+readwrite	bytes	half	buffer	shared	base	own	arguments	groups	concurrent	threadgroup	alone	host	buffer	fenced	host	buffer
+texture	texture	uint32	shared	heap	plane	format	arguments	uneven	concurrent	threadgroup	apart	copy	queue	none	kernel	same
+readwrite	bytes	float32	private	managed	level	own	chained	uneven	serial	threadgroup	commandsrun	host	buffer	none	copy	next
+atomic	sampled	uint32	private	private	base	own	chained	commands	serial	threadgroup	heapnamed	kernel	same	fenced	arguments	queue
+atomic	buffer	uint32	shared	shared	base	own	slot	indirect	serial	threadgroup	heapnamed	fill	next	fenced	vertices	queue
+texture	buffer	rgb10	buffer	sharedheap	base	format	arguments	uneven	concurrent	none	conflicting	fill	queue	none	kernel	queue
+texture	sampled	rgba8	managed	private	slice	part	slot	uneven	concurrent	threadgroup	alone	pass	next	fenced	host	buffer
+atomic	buffer	uint32	heap	private	base	own	chained	commands	concurrent	threadgroup	apart	pass	buffer	fenced	fragment	next
+word	texture	uint32	sharedheap	managed	base	own	arguments	uneven	serial	threadgroup	alone	copy	next	none	arguments	buffer
+readwrite	texture	half	managed	heap	plane	format	slot	indirect	serial	threadgroup	conflicting	kernel	same	none	copy	next
+word	buffer	uint32	heap	sharedheap	base	own	chained	indirect	serial	threadgroup	commandsrun	kernel	queue	none	indices	buffer
+texture	texture	rgb10	private	sharedheap	plane	format	arguments	groups	serial	threadgroup	commandsrun	copy	queue	none	kernel	same
+readwrite	sampled	float32	alias	sharedheap	slice	format	arguments	groups	concurrent	none	conflicting	host	buffer	none	copy	queue
+atomic	bytes	uint32	sharedheap	shared	base	own	arguments	groups	concurrent	none	apart	host	buffer	fenced	vertices	buffer
+atomic	texture	uint32	alias	heap	base	own	chained	commands	serial	threadgroup	heapnamed	copy	buffer	fenced	indices	next
+readwrite	buffer	uint32	alias	private	level	part	arguments	indirect	concurrent	threadgroup	apart	fill	buffer	none	copy	queue
+word	texture	uint32	shared	managed	base	own	slot	groups	serial	none	commandsrun	pass	queue	fenced	vertices	next
+texture	bytes	rgba8	private	shared	slice	own	arguments	uneven	concurrent	none	conflicting	host	buffer	fenced	kernel	same
+readwrite	sampled	uint32	buffer	private	base	part	arguments	commands	serial	threadgroup	commandsrun	pass	next	fenced	host	buffer
+texture	bytes	rgb10	shared	sharedheap	base	part	arguments	uneven	concurrent	threadgroup	alone	host	buffer	none	fragment	next
+readwrite	texture	uint32	sharedheap	heap	slice	format	slot	indirect	serial	none	conflicting	kernel	buffer	none	fragment	buffer
+word	buffer	uint32	private	heap	base	own	slot	groups	concurrent	none	apart	kernel	same	none	kernel	same
+word	sampled	uint32	shared	shared	base	own	chained	commands	serial	none	conflicting	pass	buffer	none	arguments	next
+atomic	buffer	uint32	managed	sharedheap	base	own	arguments	indirect	concurrent	none	commandsrun	fill	queue	fenced	kernel	same
+readwrite	buffer	rgba8	heap	shared	plane	format	chained	commands	serial	none	conflicting	fill	next	none	copy	queue
+readwrite	buffer	half	sharedheap	shared	plane	format	chained	uneven	concurrent	threadgroup	apart	fill	buffer	none	kernel	buffer
+texture	buffer	rgb10	sharedheap	managed	plane	format	slot	uneven	serial	none	conflicting	copy	next	none	host	buffer
+readwrite	texture	float32	shared	private	level	format	chained	commands	concurrent	threadgroup	conflicting	kernel	next	fenced	copy	next
+texture	texture	rgb10	buffer	managed	base	own	arguments	groups	serial	threadgroup	heapnamed	kernel	same	fenced	fragment	buffer
+atomic	texture	uint32	managed	private	base	own	slot	uneven	concurrent	threadgroup	commandsrun	kernel	same	none	indices	next
+atomic	bytes	uint32	heap	managed	base	own	chained	groups	concurrent	none	apart	host	buffer	none	arguments	next
+atomic	texture	uint32	private	private	base	own	arguments	indirect	serial	threadgroup	commandsrun	copy	buffer	none	vertices	queue
+word	texture	uint32	managed	heap	base	own	chained	indirect	concurrent	none	heapnamed	pass	buffer	fenced	host	buffer
+atomic	buffer	uint32	alias	heap	base	own	arguments	commands	concurrent	none	commandsrun	fill	buffer	fenced	copy	next
+word	buffer	uint32	alias	managed	base	own	arguments	commands	serial	threadgroup	commandsrun	host	buffer	fenced	copy	queue
+texture	bytes	half	managed	managed	level	part	chained	indirect	serial	none	heapnamed	host	buffer	fenced	copy	buffer
+texture	texture	half	shared	managed	level	own	slot	indirect	concurrent	threadgroup	heapnamed	pass	queue	fenced	copy	next
+word	sampled	uint32	alias	heap	base	own	slot	indirect	serial	threadgroup	commandsrun	kernel	same	fenced	vertices	queue
+word	sampled	uint32	shared	managed	base	own	arguments	indirect	concurrent	none	alone	kernel	same	none	fragment	buffer
+word	bytes	uint32	alias	managed	base	own	arguments	groups	concurrent	threadgroup	commandsrun	host	buffer	fenced	indices	next
+readwrite	sampled	half	alias	private	plane	format	chained	groups	concurrent	threadgroup	alone	pass	queue	fenced	kernel	same
+atomic	texture	uint32	managed	sharedheap	base	own	arguments	groups	serial	none	apart	copy	next	fenced	host	buffer

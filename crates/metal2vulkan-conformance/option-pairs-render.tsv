@@ -1,0 +1,197 @@
+# What a render pass joins in the runtime, and the rows that put each pair of it to Metal.
+#
+# A `dimension` line names what a program sets by itself, then its values. A `never` line names two
+# values that no row joins, or more, and why; two that leave a third dimension no value stand in
+# none either. `heap` and `sharedheap` stand for a heap a program places its textures in and for one
+# that places them itself: the runtime gives a texture of the second an offset and goes on alike.
+# Every other pair of two dimensions' values stands in a row.
+# scripts/option-pairs/option_pairs.py writes the rows (from the line `rows` on) out of the lines
+# above them; src/cases/option_pairs.rs draws them, says what each value is, and holds the table.
+dimension	format	rgba8	srgb8	rgb10	half	float32	uint32	rgb9e5	b5g6r5	xr10
+dimension	memory	private	shared	managed	heap	sharedheap	alias	buffer
+dimension	samples	one	resolved	kept
+dimension	place	base	level	slice	face	plane	layers
+dimension	view	own	format	part
+dimension	load	clear	load	dontcare
+dimension	store	stated	late
+dimension	blend	none	over	constant	max	masked	nomask
+dimension	reads	none	fetch	sibling
+dimension	draw	direct	indexed	instanced	indirect	indexedindirect	commands	mesh	patches
+dimension	primitive	triangles	strip	lines	points
+dimension	indices	none	short	word
+dimension	vertices	number	buffer	attributes
+dimension	source	bytes	buffer	arguments	texture
+dimension	writes	none	buffer	texture	vertex
+dimension	depth	none	tested	still	stencil
+dimension	counts	none	boolean	counting
+dimension	raster	plain	scissor	viewport	culled	clamped	area
+dimension	others	alone	second	hole	memoryless
+dimension	before	nothing	host	copy	kernel	pass
+dimension	since	next	copying	buffer	queue
+dimension	fence	none	fenced
+dimension	after	copy	host	kernel	sampled	loaded	copied
+dimension	until	next	copying	buffer	queue
+never	format=uint32	samples=resolved	an integer format does not resolve
+never	format=uint32	samples=kept	an integer format does not resolve
+never	format=uint32	blend=over	an integer format does not blend
+never	format=uint32	blend=constant	an integer format does not blend
+never	format=uint32	blend=max	an integer format does not blend
+never	format=srgb8	before=kernel	no kernel writes the format on every GPU family
+never	format=rgb9e5	before=kernel	no kernel writes the format on every GPU family
+never	format=rgb9e5	blend=masked	Metal's validation takes a write mask of all channels or of none for the format
+never	format=b5g6r5	before=kernel	no kernel writes the format
+never	format=xr10	before=kernel	no kernel writes the format on every GPU family
+never	memory=buffer	place=level	a texture over a buffer has one level of one slice
+never	memory=buffer	place=slice	a texture over a buffer has one level of one slice
+never	memory=buffer	place=face	a texture over a buffer has one level of one slice
+never	memory=buffer	place=plane	a texture over a buffer has one level of one slice
+never	memory=buffer	place=layers	a texture over a buffer has one level of one slice
+never	memory=buffer	reads=sibling	a texture over a buffer has one level of one slice
+never	place=base	reads=sibling	the sibling is another level or slice than the one the pass renders
+never	place=plane	reads=sibling	a view of a 3D texture holds every plane, the rendered one too
+never	place=layers	reads=sibling	the pass renders every slice
+never	place=plane	view=part	a view of a 3D texture holds every plane
+never	memory=private	before=host	the host reaches no private texture
+never	memory=heap	before=host	the heap's storage is private
+never	memory=alias	before=host	the heap's storage is private
+never	memory=private	after=host	the host reaches no private texture
+never	memory=heap	after=host	the heap's storage is private
+never	memory=alias	after=host	the heap's storage is private
+never	load=load	before=nothing	what a new texture holds is undefined
+never	load=load	samples=resolved	a memoryless attachment holds nothing to load
+never	load=dontcare	raster=scissor	what no fragment covers is undefined
+never	load=dontcare	raster=viewport	what no fragment covers is undefined
+never	load=dontcare	raster=culled	what no fragment covers is undefined
+never	load=dontcare	raster=area	what lies past the render area is undefined
+never	load=dontcare	blend=over	the blend reads what the pass began with
+never	load=dontcare	blend=constant	the blend reads what the pass began with
+never	load=dontcare	blend=max	the blend reads what the pass began with
+never	load=dontcare	blend=masked	the masked channels keep what the pass began with
+never	load=dontcare	blend=nomask	the target keeps what the pass began with
+never	load=dontcare	reads=fetch	the fetch reads what the pass began with
+never	load=dontcare	depth=tested	a fragment behind another leaves what the pass began with
+never	load=dontcare	depth=still	a fragment behind another leaves what the pass began with
+never	load=dontcare	depth=stencil	a fragment the stencil drops leaves what the pass began with
+never	before=nothing	since=copying	nothing stands before the pass
+never	before=nothing	since=buffer	nothing stands before the pass
+never	before=nothing	since=queue	nothing stands before the pass
+never	before=host	since=copying	the host writes ahead of the command buffer
+never	before=host	since=buffer	the host writes ahead of the command buffer
+never	before=host	since=queue	the host writes ahead of the command buffer
+never	after=host	until=copying	the host reads behind the command buffer
+never	after=host	until=buffer	the host reads behind the command buffer
+never	after=host	until=queue	the host reads behind the command buffer
+never	draw=commands	source=bytes	a command takes buffers alone
+never	draw=commands	source=texture	a pipeline for indirect commands takes no texture but through a buffer
+never	draw=commands	reads=sibling	a pipeline for indirect commands takes no texture but through a buffer
+never	draw=commands	writes=texture	a pipeline for indirect commands takes no texture but through a buffer
+never	draw=mesh	vertices=attributes	a mesh function takes no vertex attributes
+never	draw=patches	vertices=number	a patch's function takes its control points from a buffer
+never	draw=direct	indices=short	the draw takes no indices
+never	draw=direct	indices=word	the draw takes no indices
+never	draw=indirect	indices=short	the draw takes no indices
+never	draw=indirect	indices=word	the draw takes no indices
+never	draw=mesh	indices=short	the draw takes no indices
+never	draw=mesh	indices=word	the draw takes no indices
+never	draw=patches	indices=short	the draw takes no indices
+never	draw=patches	indices=word	the draw takes no indices
+never	draw=indexed	indices=none	the draw takes indices
+never	draw=indexedindirect	indices=none	the draw takes indices
+never	draw=instanced	indices=none	the draw takes indices
+never	draw=patches	primitive=strip	a patch is drawn as triangles
+never	draw=patches	primitive=lines	a patch is drawn as triangles
+never	draw=patches	primitive=points	a patch is drawn as triangles
+never	draw=mesh	primitive=strip	a mesh function names each primitive's vertices
+never	format=xr10	blend=constant	the runtime refuses it on every device (its README, Known gaps of textures)
+never	draw=mesh	reads=fetch	place=layers	the runtime refuses it (its README, Known gaps of render encoders)
+never	draw=mesh	reads=fetch	place=plane	the runtime refuses it (its README, Known gaps of render encoders)
+never	samples=resolved	reads=fetch	depth=stencil	others=second	Metal's second target takes what failed its stencil test (the case failed-stencil-tests-beside-a-fetch)
+never	samples=kept	reads=fetch	depth=stencil	others=second	Metal's second target takes what failed its stencil test (the case failed-stencil-tests-beside-a-fetch)
+rows
+srgb8	private	one	slice	own	clear	stated	constant	fetch	indirect	points	none	buffer	arguments	vertex	stencil	none	plain	alone	copy	buffer	fenced	loaded	next
+half	buffer	kept	base	format	load	stated	max	none	indexedindirect	strip	word	attributes	texture	buffer	none	boolean	scissor	memoryless	kernel	next	none	sampled	copying
+rgb9e5	heap	resolved	face	part	dontcare	late	none	sibling	indexedindirect	triangles	short	number	bytes	none	none	counting	clamped	hole	pass	queue	fenced	kernel	buffer
+xr10	shared	kept	layers	own	load	late	over	fetch	indexed	lines	short	number	buffer	texture	tested	none	culled	second	host	next	none	copied	queue
+uint32	alias	one	level	format	clear	late	masked	sibling	direct	lines	none	attributes	bytes	vertex	still	boolean	area	second	kernel	copying	fenced	copy	queue
+b5g6r5	sharedheap	resolved	plane	own	clear	stated	nomask	none	instanced	strip	word	buffer	buffer	none	tested	counting	viewport	hole	pass	copying	none	host	next
+rgb10	managed	kept	face	part	clear	stated	over	none	patches	triangles	none	attributes	arguments	texture	still	boolean	viewport	alone	nothing	next	none	kernel	buffer
+rgba8	sharedheap	one	base	part	load	late	nomask	fetch	instanced	points	short	number	texture	texture	stencil	counting	area	memoryless	copy	buffer	fenced	sampled	copying
+rgba8	managed	one	level	own	dontcare	stated	none	none	commands	points	word	buffer	arguments	buffer	none	none	clamped	second	host	next	none	copy	queue
+float32	heap	kept	slice	format	load	stated	masked	sibling	mesh	points	none	buffer	texture	none	stencil	boolean	culled	hole	pass	queue	none	copied	next
+float32	shared	resolved	layers	part	clear	late	max	fetch	commands	strip	word	attributes	buffer	buffer	still	counting	scissor	alone	copy	queue	fenced	loaded	queue
+half	private	resolved	plane	format	dontcare	late	none	none	mesh	triangles	none	number	buffer	vertex	none	counting	plain	memoryless	nothing	next	fenced	loaded	copying
+rgb9e5	alias	kept	level	format	load	stated	constant	sibling	indexed	strip	word	buffer	bytes	texture	tested	none	scissor	memoryless	copy	buffer	none	kernel	buffer
+rgb10	buffer	one	base	own	load	late	max	fetch	patches	triangles	none	buffer	arguments	none	tested	none	viewport	second	kernel	queue	fenced	copy	copying
+srgb8	buffer	resolved	base	part	clear	stated	constant	none	indexed	lines	short	number	arguments	buffer	still	counting	culled	alone	pass	copying	fenced	copied	copying
+rgb10	shared	resolved	layers	format	dontcare	late	none	none	indirect	lines	none	attributes	texture	texture	none	boolean	clamped	alone	kernel	buffer	fenced	host	next
+b5g6r5	sharedheap	kept	slice	own	load	late	max	sibling	instanced	lines	short	attributes	bytes	vertex	still	boolean	plain	hole	host	next	none	loaded	buffer
+xr10	heap	one	plane	own	clear	stated	over	fetch	direct	strip	none	buffer	arguments	buffer	stencil	none	area	hole	nothing	next	fenced	sampled	buffer
+srgb8	private	kept	face	part	load	late	nomask	fetch	direct	strip	none	attributes	texture	vertex	tested	none	plain	second	pass	copying	none	kernel	queue
+uint32	managed	one	face	own	clear	late	masked	fetch	indexedindirect	triangles	word	number	arguments	texture	stencil	none	scissor	memoryless	host	next	fenced	host	next
+rgb10	alias	resolved	slice	part	clear	stated	masked	sibling	indexed	points	short	number	buffer	buffer	stencil	counting	viewport	second	kernel	buffer	fenced	sampled	next
+rgba8	heap	kept	plane	format	load	late	constant	none	commands	lines	word	attributes	buffer	none	stencil	boolean	clamped	memoryless	copy	copying	fenced	sampled	queue
+xr10	alias	kept	level	part	load	late	over	sibling	indirect	triangles	none	number	texture	none	still	counting	scissor	hole	pass	buffer	none	copy	copying
+uint32	shared	one	plane	format	clear	stated	nomask	fetch	indexedindirect	points	short	buffer	bytes	buffer	tested	boolean	culled	alone	nothing	next	none	copy	buffer
+xr10	managed	resolved	layers	format	clear	stated	over	none	patches	triangles	none	attributes	bytes	vertex	none	boolean	viewport	memoryless	copy	copying	fenced	copied	next
+half	shared	one	layers	part	clear	stated	masked	none	direct	points	none	buffer	buffer	none	stencil	counting	area	alone	host	next	none	kernel	copying
+b5g6r5	sharedheap	one	face	format	load	stated	constant	fetch	mesh	triangles	none	number	arguments	buffer	none	none	culled	second	copy	buffer	fenced	kernel	queue
+rgb9e5	managed	one	face	own	clear	late	max	sibling	mesh	points	none	buffer	texture	texture	still	boolean	area	alone	pass	copying	none	loaded	next
+float32	alias	kept	slice	own	dontcare	late	none	sibling	instanced	strip	short	number	arguments	buffer	none	none	clamped	second	kernel	copying	none	copied	buffer
+rgba8	private	resolved	layers	format	clear	late	over	none	instanced	triangles	word	number	bytes	vertex	still	none	culled	hole	kernel	queue	fenced	sampled	buffer
+half	managed	kept	slice	own	load	late	nomask	sibling	indexed	lines	short	attributes	arguments	texture	tested	none	plain	hole	kernel	queue	fenced	host	next
+float32	buffer	one	base	own	clear	late	masked	fetch	commands	triangles	short	number	buffer	vertex	tested	boolean	clamped	hole	nothing	next	fenced	kernel	buffer
+srgb8	private	kept	level	format	clear	late	max	sibling	indexed	lines	word	number	buffer	none	stencil	boolean	scissor	second	nothing	next	fenced	copied	next
+b5g6r5	buffer	resolved	base	part	clear	stated	none	none	direct	points	none	attributes	bytes	texture	still	boolean	culled	memoryless	copy	queue	fenced	host	next
+rgb9e5	shared	kept	slice	part	clear	late	constant	none	patches	triangles	none	attributes	buffer	vertex	stencil	counting	area	hole	nothing	next	fenced	copy	queue
+uint32	heap	one	level	part	load	late	none	fetch	mesh	lines	none	buffer	texture	none	tested	none	viewport	alone	kernel	buffer	none	loaded	copying
+rgb10	heap	resolved	level	format	clear	stated	nomask	sibling	instanced	strip	short	number	bytes	vertex	still	none	scissor	memoryless	pass	copying	fenced	copy	queue
+float32	managed	resolved	plane	format	clear	late	nomask	none	indirect	strip	none	buffer	texture	texture	tested	counting	area	memoryless	host	next	fenced	sampled	buffer
+uint32	alias	one	layers	format	load	stated	nomask	none	commands	triangles	none	buffer	buffer	none	none	counting	plain	hole	pass	buffer	none	copied	next
+srgb8	sharedheap	kept	level	own	dontcare	stated	none	sibling	patches	triangles	none	buffer	texture	texture	none	counting	clamped	alone	pass	queue	none	sampled	next
+rgba8	alias	kept	face	format	clear	stated	max	sibling	indirect	strip	none	buffer	buffer	buffer	tested	boolean	culled	alone	nothing	next	fenced	copied	next
+rgb9e5	buffer	kept	base	own	load	stated	constant	fetch	instanced	points	short	buffer	bytes	texture	still	boolean	plain	second	host	next	none	host	next
+b5g6r5	private	one	face	own	dontcare	late	none	none	indexed	triangles	short	buffer	texture	texture	none	boolean	clamped	alone	copy	buffer	none	copy	copying
+rgb10	private	resolved	plane	own	clear	late	masked	none	indexedindirect	strip	word	attributes	buffer	vertex	still	none	area	hole	copy	copying	none	copied	next
+half	alias	one	plane	own	load	stated	max	fetch	patches	triangles	none	attributes	bytes	buffer	stencil	boolean	scissor	second	kernel	buffer	fenced	kernel	next
+float32	sharedheap	resolved	slice	own	clear	late	constant	fetch	direct	triangles	none	number	bytes	vertex	none	boolean	scissor	memoryless	kernel	buffer	fenced	copied	copying
+half	shared	resolved	face	format	clear	late	over	sibling	mesh	lines	none	number	bytes	texture	still	counting	clamped	memoryless	pass	copying	none	sampled	buffer
+half	sharedheap	kept	layers	own	load	stated	constant	none	indirect	strip	none	attributes	bytes	texture	stencil	counting	viewport	second	copy	queue	none	copy	queue
+xr10	sharedheap	resolved	slice	part	clear	stated	over	fetch	indexedindirect	points	word	buffer	arguments	texture	stencil	boolean	plain	alone	copy	queue	none	kernel	next
+xr10	buffer	one	base	format	clear	late	over	fetch	mesh	points	none	buffer	texture	buffer	none	counting	area	second	copy	queue	none	host	next
+b5g6r5	managed	one	layers	format	clear	stated	constant	none	instanced	points	short	attributes	texture	vertex	stencil	boolean	scissor	memoryless	nothing	next	fenced	host	next
+rgb10	managed	kept	face	format	clear	stated	over	none	commands	points	short	attributes	buffer	none	tested	counting	culled	memoryless	kernel	buffer	fenced	loaded	copying
+srgb8	shared	kept	layers	format	load	stated	over	none	indexedindirect	lines	word	attributes	arguments	none	tested	boolean	viewport	memoryless	host	next	fenced	kernel	buffer
+uint32	heap	one	base	own	clear	stated	masked	none	indirect	strip	none	number	bytes	texture	tested	counting	clamped	second	copy	queue	none	kernel	buffer
+rgb9e5	private	kept	layers	format	clear	stated	nomask	fetch	commands	points	word	attributes	arguments	buffer	none	counting	viewport	hole	pass	next	none	copied	copying
+rgba8	shared	resolved	level	own	clear	late	masked	sibling	patches	triangles	none	buffer	buffer	buffer	stencil	counting	plain	memoryless	pass	queue	fenced	host	next
+srgb8	managed	one	base	part	clear	stated	none	fetch	mesh	lines	none	buffer	bytes	vertex	stencil	none	area	hole	host	next	none	copy	next
+float32	heap	resolved	plane	own	clear	stated	over	none	indexed	lines	short	number	bytes	vertex	tested	boolean	plain	hole	kernel	queue	none	copy	copying
+xr10	buffer	one	base	own	clear	late	nomask	none	instanced	triangles	short	attributes	buffer	texture	stencil	boolean	clamped	alone	copy	buffer	none	loaded	queue
+rgba8	alias	kept	base	own	clear	stated	nomask	none	mesh	points	none	number	arguments	buffer	still	none	scissor	alone	copy	queue	none	loaded	next
+b5g6r5	sharedheap	resolved	level	format	clear	stated	masked	none	commands	lines	short	number	arguments	vertex	none	boolean	area	memoryless	copy	next	fenced	sampled	next
+rgb10	sharedheap	kept	level	format	load	late	constant	none	patches	triangles	none	buffer	bytes	buffer	tested	none	culled	hole	host	next	fenced	loaded	next
+xr10	private	one	base	format	dontcare	late	none	none	direct	strip	none	buffer	texture	vertex	none	none	clamped	hole	pass	next	fenced	loaded	queue
+rgba8	managed	kept	slice	part	clear	stated	max	fetch	direct	points	none	buffer	arguments	vertex	none	counting	viewport	hole	pass	next	none	kernel	queue
+b5g6r5	alias	kept	level	part	load	late	constant	sibling	indexedindirect	points	word	number	bytes	texture	still	counting	plain	memoryless	copy	buffer	none	copied	queue
+uint32	sharedheap	one	slice	own	dontcare	stated	none	none	indexed	strip	short	number	texture	texture	none	none	plain	alone	copy	buffer	fenced	sampled	queue
+rgb9e5	sharedheap	kept	plane	format	clear	stated	over	none	indirect	strip	none	number	buffer	vertex	none	counting	culled	alone	pass	copying	fenced	sampled	next
+srgb8	sharedheap	one	plane	format	clear	late	max	none	commands	triangles	word	number	buffer	none	none	boolean	clamped	hole	nothing	next	fenced	host	next
+half	heap	kept	layers	format	load	late	max	fetch	instanced	lines	short	buffer	texture	texture	tested	none	culled	second	pass	buffer	fenced	copied	queue
+xr10	shared	one	face	format	load	stated	masked	none	instanced	triangles	short	number	texture	buffer	none	counting	culled	memoryless	pass	buffer	fenced	kernel	copying
+float32	private	one	face	own	load	stated	nomask	none	patches	triangles	none	buffer	texture	none	tested	none	viewport	hole	kernel	buffer	fenced	copied	next
+b5g6r5	shared	one	base	part	load	stated	over	none	patches	triangles	none	buffer	arguments	texture	tested	boolean	viewport	hole	pass	copying	fenced	host	next
+rgba8	buffer	one	base	part	clear	stated	none	fetch	indexed	strip	word	number	buffer	vertex	stencil	boolean	area	second	nothing	next	none	loaded	next
+float32	managed	resolved	level	own	clear	late	none	fetch	indexedindirect	strip	word	number	texture	vertex	stencil	counting	scissor	memoryless	copy	copying	fenced	host	next
+rgb10	private	one	layers	own	clear	late	masked	none	mesh	points	none	number	bytes	texture	tested	none	plain	second	nothing	next	fenced	copy	next
+srgb8	alias	one	face	part	load	stated	masked	sibling	instanced	lines	short	buffer	texture	texture	tested	none	area	memoryless	pass	copying	none	copied	copying
+xr10	sharedheap	resolved	slice	format	clear	late	max	none	commands	triangles	short	number	arguments	buffer	tested	counting	scissor	alone	pass	queue	none	sampled	buffer
+uint32	buffer	one	base	part	dontcare	late	none	none	indirect	strip	none	attributes	buffer	vertex	none	none	clamped	hole	pass	copying	none	sampled	copying
+uint32	heap	one	level	format	clear	stated	masked	sibling	patches	triangles	none	buffer	texture	vertex	none	none	scissor	alone	nothing	next	none	sampled	buffer
+uint32	private	one	layers	own	load	late	masked	none	instanced	triangles	word	attributes	texture	none	none	none	viewport	hole	copy	copying	none	sampled	next
+b5g6r5	heap	kept	level	format	clear	late	max	none	indirect	triangles	none	number	arguments	buffer	stencil	none	clamped	memoryless	nothing	next	fenced	loaded	next
+float32	alias	one	face	format	clear	late	masked	sibling	indexedindirect	points	short	buffer	arguments	none	stencil	none	area	second	kernel	buffer	none	loaded	next
+half	shared	resolved	level	part	clear	stated	nomask	fetch	commands	strip	short	number	buffer	buffer	still	boolean	culled	hole	pass	copying	none	loaded	copying
+rgb10	shared	kept	level	own	dontcare	late	none	sibling	direct	triangles	none	number	bytes	vertex	none	counting	clamped	alone	kernel	queue	fenced	copied	next
+rgba8	buffer	one	base	format	load	late	constant	fetch	indexedindirect	points	word	attributes	texture	vertex	stencil	boolean	viewport	alone	host	next	none	loaded	next
+rgb9e5	alias	one	face	part	dontcare	stated	none	none	direct	lines	none	buffer	bytes	none	none	counting	clamped	alone	nothing	next	none	loaded	next
+srgb8	heap	resolved	layers	format	clear	late	masked	fetch	indexedindirect	points	short	attributes	texture	buffer	stencil	boolean	scissor	alone	pass	next	fenced	kernel	copying

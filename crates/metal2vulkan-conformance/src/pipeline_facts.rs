@@ -33,6 +33,7 @@
 //! [`Side::static_threadgroup_memory_length`]: crate::case::Side::static_threadgroup_memory_length
 
 use crate::case::{field, Field};
+use crate::function_facts::ConstantValue;
 use crate::transcript::{Node, NodeName, Observed, Value};
 
 /// A compute pipeline state a case makes from a whole descriptor:
@@ -45,6 +46,8 @@ use crate::transcript::{Node, NodeName, Observed, Value};
 pub struct ComputeStateSpec<'a> {
     /// The kernel's name in the library.
     pub entry: &'a str,
+    /// The values of its library's function constants, where its function is made with any.
+    pub constants: Option<&'a [ConstantValue]>,
     /// `label`; `None` is Metal's nil, which the state answers as nil.
     pub label: Option<&'a str>,
     /// `supportIndirectCommandBuffers`.
@@ -58,10 +61,18 @@ impl<'a> ComputeStateSpec<'a> {
     pub const fn new(entry: &'a str) -> Self {
         Self {
             entry,
+            constants: None,
             label: None,
             support_indirect_command_buffers: false,
             required_threads_per_threadgroup: None,
         }
+    }
+
+    /// The descriptor of the kernel made with `constants`.
+    #[must_use]
+    pub const fn specialized(mut self, constants: &'a [ConstantValue]) -> Self {
+        self.constants = Some(constants);
+        self
     }
 
     /// The descriptor with `label`.
@@ -94,6 +105,9 @@ impl<'a> ComputeStateSpec<'a> {
         out.push(u8::from(self.support_indirect_command_buffers));
         for axis in self.required_threads_per_threadgroup.unwrap_or([0, 0, 0]) {
             out.extend(axis.to_le_bytes());
+        }
+        for value in self.constants.unwrap_or_default() {
+            out.extend(value.words());
         }
         out
     }

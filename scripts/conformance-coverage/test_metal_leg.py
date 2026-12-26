@@ -853,5 +853,25 @@ class ClosureParameters(unittest.TestCase):
             self.assertEqual(self.items(source % body), [("MTLThing", "setLabel:")], body)
 
 
+class CaseModules(unittest.TestCase):
+    """The text of a case module: its own file and its directory's."""
+
+    def test_a_directory_s_files_are_its_module_s(self) -> None:
+        held = tempfile.TemporaryDirectory()
+        MADE.append(held)
+        cases = Path(held.name) / "cases"
+        (cases / "large").mkdir(parents=True)
+        (cases / "large.rs").write_text("mod scene;")
+        (cases / "large/scene.rs").write_text('const NAME: &str = "large-one";')
+        (cases / "small.rs").write_text('const NAME: &str = "small-one";')
+        self.assertEqual(
+            metal_leg.case_modules(Path(held.name)),
+            {
+                "large": 'mod scene;\nconst NAME: &str = "large-one";',
+                "small": 'const NAME: &str = "small-one";',
+            },
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

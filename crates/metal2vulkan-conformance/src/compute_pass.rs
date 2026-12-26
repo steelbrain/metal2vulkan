@@ -251,6 +251,16 @@ pub enum ComputeStep {
         offset: u64,
         threads: [u32; 3],
     } => "dispatchThreadgroupsWithIndirectBuffer",
+    /// `waitForFence:`.
+    WaitForFence { fence: Handle } => "waitForFence",
+    /// `updateFence:`.
+    UpdateFence { fence: Handle } => "updateFence",
+    /// `executeCommandsInBuffer:withRange:` of `count` commands from `first`.
+    ExecuteCommands {
+        commands: Handle,
+        first: u64,
+        count: u64,
+    } => "executeCommandsInBuffer",
     /// `dispatchThreads:threadsPerThreadgroup:`: a grid of `grid` threads, which need not be a
     /// whole number of threadgroups, so the last threadgroup along an axis may run only the
     /// threads left.
@@ -266,6 +276,7 @@ impl ComputeStep {
             ComputeStep::DispatchThreadgroups { .. }
                 | ComputeStep::DispatchThreadgroupsIndirect { .. }
                 | ComputeStep::DispatchThreads { .. }
+                | ComputeStep::ExecuteCommands { .. }
         )
     }
 }

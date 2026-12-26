@@ -1534,6 +1534,12 @@ pub struct MeshPipelineSpec<'a> {
     pub rasterization: bool,
     /// `supportIndirectCommandBuffers`.
     pub indirect_commands: bool,
+    /// `rasterSampleCount`.
+    pub samples: u32,
+    /// `depthAttachmentPixelFormat`, where the state has one.
+    pub depth_format: Option<PixelFormat>,
+    /// `stencilAttachmentPixelFormat`, where it has one.
+    pub stencil_format: Option<PixelFormat>,
 }
 
 impl<'a> MeshPipelineSpec<'a> {
@@ -1551,6 +1557,9 @@ impl<'a> MeshPipelineSpec<'a> {
             max_amplification: 1,
             rasterization: true,
             indirect_commands: false,
+            samples: 1,
+            depth_format: None,
+            stencil_format: None,
         }
     }
 
@@ -1564,6 +1573,9 @@ impl<'a> MeshPipelineSpec<'a> {
             max_amplification: 1,
             rasterization: false,
             indirect_commands: false,
+            samples: 1,
+            depth_format: None,
+            stencil_format: None,
         }
     }
 
@@ -1578,6 +1590,20 @@ impl<'a> MeshPipelineSpec<'a> {
     #[must_use]
     pub const fn launched_by(mut self, object: StageFunction<'a>) -> Self {
         self.object = Some(object);
+        self
+    }
+
+    /// The pipeline of `samples` samples over the depth and stencil attachments of these formats.
+    #[must_use]
+    pub const fn over(
+        mut self,
+        samples: u32,
+        depth: Option<PixelFormat>,
+        stencil: Option<PixelFormat>,
+    ) -> Self {
+        self.samples = samples;
+        self.depth_format = depth;
+        self.stencil_format = stencil;
         self
     }
 
@@ -1611,6 +1637,13 @@ impl<'a> MeshPipelineSpec<'a> {
         // A pipeline of the defaults keeps the words its recordings hold.
         if !self.rasterization || self.indirect_commands {
             bytes.push(u8::from(self.rasterization) | u8::from(self.indirect_commands) << 1);
+        }
+        if self.samples != 1 || self.depth_format.is_some() || self.stencil_format.is_some() {
+            bytes.extend(b"rasterSampleCount");
+            bytes.extend(self.samples.to_le_bytes());
+            for format in [self.depth_format, self.stencil_format] {
+                bytes.extend(format.map_or(0, PixelFormat::as_raw).to_le_bytes());
+            }
         }
         bytes
     }
@@ -3046,6 +3079,205 @@ impl ReadAt {
     }
 }
 
+/// One blit encoder: the fence it waits for ahead of its commands, the commands in their order, and
+/// the fence it updates behind them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BlitPass {
+    pub waits: Option<Handle>,
+    pub steps: Vec<BlitStep>,
+    pub updates: Option<Handle>,
+}
+
+impl BlitPass {
+    /// The encoder of `steps` beside no fence.
+    pub const fn new(steps: Vec<BlitStep>) -> Self {
+        Self {
+            waits: None,
+            steps,
+            updates: None,
+        }
+    }
+
+    /// The words a case's input fingerprint covers.
+    pub fn words(&self) -> Vec<u8> {
+        let mut words = vec![
+            u8::from(self.waits.is_some()),
+            u8::from(self.updates.is_some()),
+        ];
+        for step in &self.steps {
+            words.extend(step.words());
+        }
+        words
+    }
+}
+
+/// Where a copy stands in a texture: the level, slice and plane, and the first texel of each row and
+/// column in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TexelPlace {
+    pub at: ReadAt,
+    pub origin: [u32; 2],
+}
+
+impl TexelPlace {
+    /// The first texel of `at`.
+    pub const fn first(at: ReadAt) -> Self {
+        Self { at, origin: [0, 0] }
+    }
+
+    fn words(&self) -> Vec<u8> {
+        let ReadAt {
+            level,
+            slice,
+            depth_plane,
+        } = self.at;
+        [level, slice, depth_plane, self.origin[0], self.origin[1]]
+            .into_iter()
+            .flat_map(u32::to_le_bytes)
+            .collect()
+    }
+}
+
+/// The texels of a copy that lie in a buffer: where they start, and the bytes from one row to the
+/// next.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BufferRows {
+    pub buffer: Handle,
+    pub offset: u64,
+    pub row_pitch: u32,
+}
+
+impl BufferRows {
+    fn words(&self) -> Vec<u8> {
+        let mut words = self.offset.to_le_bytes().to_vec();
+        words.extend(self.row_pitch.to_le_bytes());
+        words
+    }
+}
+
+/// One command of a [`BlitPass`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlitStep {
+    /// `copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toTexture:destinationSlice:
+    /// destinationLevel:destinationOrigin:`.
+    Across {
+        from: Handle,
+        from_place: TexelPlace,
+        size: [u32; 2],
+        into: Handle,
+        into_place: TexelPlace,
+    },
+    /// `copyFromBuffer:...:toTexture:...:options:`.
+    In {
+        from: BufferRows,
+        size: [u32; 2],
+        into: Handle,
+        into_place: TexelPlace,
+        plane: Plane,
+    },
+    /// `copyFromTexture:...:toBuffer:...:options:`.
+    Out {
+        from: Handle,
+        from_place: TexelPlace,
+        size: [u32; 2],
+        into: BufferRows,
+        plane: Plane,
+    },
+    /// `copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:`.
+    Bytes {
+        from: Handle,
+        from_offset: u64,
+        into: Handle,
+        into_offset: u64,
+        length: u64,
+    },
+    /// `fillBuffer:range:value:`.
+    Fill {
+        buffer: Handle,
+        offset: u64,
+        length: u64,
+        value: u8,
+    },
+    /// `generateMipmapsForTexture:`.
+    Mipmaps(Handle),
+    /// `synchronizeResource:` of a managed buffer or texture.
+    Synchronize(StepResource),
+}
+
+impl BlitStep {
+    /// The words a case's input fingerprint covers: the call's name and its numbers.
+    fn words(&self) -> Vec<u8> {
+        let numbers = |numbers: &[u64]| numbers.iter().flat_map(|n| n.to_le_bytes()).collect();
+        let size = |size: &[u32; 2]| size.map(u32::to_le_bytes).concat();
+        let (call, parts): (&str, Vec<Vec<u8>>) = match self {
+            BlitStep::Across {
+                from: _,
+                from_place,
+                size: extent,
+                into: _,
+                into_place,
+            } => (
+                "copyFromTextureToTexture",
+                vec![from_place.words(), size(extent), into_place.words()],
+            ),
+            BlitStep::In {
+                from,
+                size: extent,
+                into: _,
+                into_place,
+                plane,
+            } => (
+                "copyFromBufferToTexture",
+                vec![
+                    from.words(),
+                    size(extent),
+                    into_place.words(),
+                    format!("{plane:?}").into_bytes(),
+                ],
+            ),
+            BlitStep::Out {
+                from: _,
+                from_place,
+                size: extent,
+                into,
+                plane,
+            } => (
+                "copyFromTextureToBuffer",
+                vec![
+                    from_place.words(),
+                    size(extent),
+                    into.words(),
+                    format!("{plane:?}").into_bytes(),
+                ],
+            ),
+            BlitStep::Bytes {
+                from: _,
+                from_offset,
+                into: _,
+                into_offset,
+                length,
+            } => (
+                "copyFromBufferToBuffer",
+                vec![numbers(&[*from_offset, *into_offset, *length])],
+            ),
+            BlitStep::Fill {
+                buffer: _,
+                offset,
+                length,
+                value,
+            } => (
+                "fillBuffer",
+                vec![numbers(&[*offset, *length, u64::from(*value)])],
+            ),
+            BlitStep::Mipmaps(_) => ("generateMipmapsForTexture", Vec::new()),
+            BlitStep::Synchronize(_) => ("synchronizeResource", Vec::new()),
+        };
+        let mut words = call.as_bytes().to_vec();
+        words.extend(parts.concat());
+        words
+    }
+}
+
 /// One command buffer of [`crate::case::Side::render_on_queues`]: its work, and whether it is of the
 /// device's other queue ([`crate::case::Side::other_queue`]).
 #[derive(Clone, Debug, PartialEq)]
@@ -3277,6 +3509,8 @@ pub enum RenderWork {
         into: Handle,
         into_origin: [u32; 2],
     } => "copyFromTextureToTexture",
+    /// One blit encoder of several commands ([`BlitPass`]).
+    Blit(value: BlitPass) => "blitCommandEncoder",
     /// `encodeWaitForEvent:value:` of the shared event [`crate::case::Side::render_on_queues`]
     /// makes.
     WaitForEvent(value: u64) => "encodeWaitForEvent",

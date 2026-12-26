@@ -12,9 +12,9 @@ use crate::case::{Answer, Failure, Handle, PassOutcome, Side};
 use crate::compute_pass::{ComputePass, ComputeStep};
 use crate::function_facts::{ConstantAt, ConstantValue};
 use crate::render::{
-    let_go, AttachmentPlace, CommitsAt, MeshPipelineSpec, NewFunctions, NewPipelines, Queued,
-    Released, RenderPass, RenderPipelineSpec, RenderStep, RenderWork, ScissorBox, StageFunction,
-    StageLinked, StepResource, TargetSpec, ViewportRect,
+    let_go, AttachmentPlace, BlitStep, BufferRows, CommitsAt, MeshPipelineSpec, NewFunctions,
+    NewPipelines, Queued, Released, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
+    ScissorBox, StageFunction, StageLinked, StepResource, TargetSpec, TexelPlace, ViewportRect,
 };
 use crate::transcript::{Negative, Value};
 use crate::values::{
@@ -22,7 +22,7 @@ use crate::values::{
     StoreActionOptions, VisibilityResultMode, VisibilityResultType,
 };
 use crate::work::Plane;
-use metal2vulkan::metal::{DataType, PrimitiveType, TriangleFillMode};
+use metal2vulkan::metal::{DataType, PixelFormat, PrimitiveType, TriangleFillMode};
 use metal2vulkan::pipeline::LinkedFunctions;
 use metal2vulkan_runtime as rt;
 
@@ -37,6 +37,24 @@ fn flat_place(origin: [u32; 2]) -> rt::TexturePlace {
         slice: 0,
         level: 0,
         origin: [origin[0], origin[1], 0],
+    }
+}
+
+/// The runtime's place for a case's.
+const fn texel_place(place: &TexelPlace) -> rt::TexturePlace {
+    rt::TexturePlace {
+        slice: place.at.slice,
+        level: place.at.level,
+        origin: [place.origin[0], place.origin[1], place.at.depth_plane],
+    }
+}
+
+/// The runtime's layout of rows of `size` texels in a buffer.
+fn rows_layout(rows: &BufferRows, size: [u32; 2]) -> rt::BufferLayout {
+    rt::BufferLayout {
+        offset: rows.offset,
+        bytes_per_row: rows.row_pitch.into(),
+        bytes_per_image: u64::from(rows.row_pitch) * u64::from(size[1]),
     }
 }
 
@@ -407,16 +425,100 @@ impl RtSide<'_> {
         for (at, color) in spec.colors.iter().enumerate() {
             let slot = (descriptor.color_attachments.get_mut(at))
                 .ok_or_else(|| Failure::named("NoSuchAttachment", format!("color {at}")))?;
-            *slot = Some(super::fields::color_descriptor(color));
+            // Metal's own `MTLPixelFormatInvalid`, an attachment the state has none of.
+            if color.format != PixelFormat::Invalid {
+                *slot = Some(super::fields::color_descriptor(color));
+            }
         }
         descriptor.max_vertex_amplification_count = spec.max_amplification;
         descriptor.rasterization_enabled = spec.rasterization;
         descriptor.support_indirect_command_buffers = spec.indirect_commands;
+        descriptor.raster_sample_count = spec.samples;
+        descriptor.depth_format = spec.depth_format;
+        descriptor.stencil_format = spec.stencil_format;
         let on = self.on;
         let state = (on.device)
             .new_mesh_render_pipeline_state(&descriptor, |samplers| Ok(on.sampler_ids(samplers)))
             .map_err(|error| on.failure(&error))?;
         Ok(keep(&mut self.render_pipelines, state))
+    }
+
+    /// One command of a blit encoder.
+    fn encode_blit_step(&self, blit: &mut rt::BlitCommandEncoder, step: &BlitStep) -> Answer<()> {
+        let whole = |size: &[u32; 2]| [size[0], size[1], 1];
+        let done = match step {
+            BlitStep::Across {
+                from,
+                from_place,
+                size,
+                into,
+                into_place,
+            } => blit.copy_from_texture(
+                self.held_texture(*from)?,
+                texel_place(from_place),
+                whole(size),
+                self.held_texture(*into)?,
+                texel_place(into_place),
+            ),
+            BlitStep::In {
+                from,
+                size,
+                into,
+                into_place,
+                plane,
+            } => blit.copy_from_buffer_with_options(
+                self.held(from.buffer)?,
+                rows_layout(from, *size),
+                whole(size),
+                self.held_texture(*into)?,
+                texel_place(into_place),
+                option_of(*plane)?,
+            ),
+            BlitStep::Out {
+                from,
+                from_place,
+                size,
+                into,
+                plane,
+            } => blit.copy_from_texture_to_buffer_with_options(
+                self.held_texture(*from)?,
+                texel_place(from_place),
+                whole(size),
+                self.held(into.buffer)?,
+                rows_layout(into, *size),
+                option_of(*plane)?,
+            ),
+            BlitStep::Bytes {
+                from,
+                from_offset,
+                into,
+                into_offset,
+                length,
+            } => blit.copy_from_buffer_to_buffer(
+                self.held(*from)?,
+                *from_offset,
+                self.held(*into)?,
+                *into_offset,
+                *length,
+            ),
+            BlitStep::Fill {
+                buffer,
+                offset,
+                length,
+                value,
+            } => blit.fill_buffer(self.held(*buffer)?, *offset..*offset + *length, *value),
+            BlitStep::Mipmaps(texture) => blit.generate_mipmaps(self.held_texture(*texture)?),
+            BlitStep::Synchronize(resource) => blit.synchronize_resource(match resource {
+                StepResource::Texture(texture) => {
+                    rt::Resource::Texture(self.held_texture(*texture)?)
+                }
+                StepResource::Buffer(buffer) => rt::Resource::Buffer(self.held(*buffer)?),
+                StepResource::Commands(_) => {
+                    return Err(Failure::unavailable("synchronizeResource: of commands"));
+                }
+            }),
+        };
+        done.map_err(|error| Failure::of_rt(&error))
     }
 
     /// `newRenderPipelineStateWithDescriptor:error:` of the descriptor the spec states, but for the
@@ -656,7 +758,7 @@ impl RtSide<'_> {
                 } => (|| {
                     let texture = self.held_texture(*texture)?.clone();
                     let region = rt::Region {
-                        origin: [0; 3],
+                        origin: [0, 0, at.depth_plane],
                         size: [size[0], size[1], 1],
                     };
                     let place = (region, at.level, at.slice);
@@ -778,6 +880,20 @@ impl RtSide<'_> {
                     );
                     blit.end_encoding();
                     copied.map_err(of_rt)
+                })(),
+                RenderWork::Blit(pass) => (|| {
+                    let mut blit = command_buffer.blit_command_encoder().map_err(of_rt)?;
+                    if let Some(fence) = pass.waits {
+                        blit.wait_for_fence(self.held_fence(fence)?)
+                            .map_err(of_rt)?;
+                    }
+                    let encoded = (pass.steps.iter())
+                        .try_for_each(|step| self.encode_blit_step(&mut blit, step));
+                    if let Some(fence) = pass.updates {
+                        blit.update_fence(self.held_fence(fence)?).map_err(of_rt)?;
+                    }
+                    blit.end_encoding();
+                    encoded
                 })(),
                 RenderWork::WaitForEvent(value) => (event.ok_or_else(no_event)).and_then(|event| {
                     (command_buffer.encode_wait_for_event(event.as_event(), *value)).map_err(of_rt)

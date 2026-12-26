@@ -4034,7 +4034,7 @@ const RDNA3: [&str; 2] = ["780M", "RX 7900 XTX"];
 /// Metal: jobs 137842 (RX 7900 XTX) and 137867 (Radeon 780M), for the authored programs
 /// (`program-*`) 144445 and 144395, and for the cases of `RGB9E5Float` targets, which an RX 550 does
 /// not offer, 146728 and 146727.
-const RX_550_ALONE: [&str; 27] = [
+const RX_550_ALONE: [&str; 28] = [
     "border-swizzles-a8unorm",
     "border-swizzles-bgra8unorm",
     "border-swizzles-r16float",
@@ -4050,6 +4050,7 @@ const RX_550_ALONE: [&str; 27] = [
     "half-write-nans-rg16f",
     "half-write-nans-rgba16f",
     "mipmaps-of-a-drawn-line",
+    "option-pairs-render-rgb9e5",
     "pixel-samplers-rgba16f-nearest-border",
     "pixel-samplers-rgba16f-nearest-zero",
     "pixel-samplers-rgba8-nearest-border",
@@ -4072,8 +4073,9 @@ const RX_550_ALONE: [&str; 27] = [
 /// depth level that was written: jobs 130078, 130220 and 130439. In six more
 /// cases it keeps the rounding of a conversion to `half` and back, sums a dot product as Metal does,
 /// and packs Metal's sRGB code, where the RTX 2080 does not: jobs 132191 and 131757. The Radeon 780M
-/// has unified memory as Metal's GPU has, and the RX 7900 XTX has not.
-const AS_METAL: [(&str, &str); 12] = [
+/// has unified memory as Metal's GPU has, and the RX 7900 XTX has not; and it takes a heap's depth
+/// texture at an offset of 64 KiB, where the RX 7900 XTX asks for 128: jobs 146727 and 146728.
+const AS_METAL: [(&str, &str); 15] = [
     ("texture-routes-slots", "RTX 5080"),
     ("program-kernel-pixel-types-narrow-wide", "RTX 5080"),
     ("program-hlf-half-buffer", "RTX 5080"),
@@ -4086,6 +4088,9 @@ const AS_METAL: [(&str, &str); 12] = [
     (STENCIL_BESIDE_DEPTH, "RTX 3090"),
     (STENCIL_BESIDE_DEPTH, "RTX 2080"),
     ("device-answers-and-types", "780M"),
+    ("option-pairs-transfer-into", "780M"),
+    ("option-pairs-transfer-out", "780M"),
+    ("option-pairs-transfer-across", "780M"),
 ];
 const STENCIL_BESIDE_DEPTH: &str = "depth-written-in-one-level-or-slice-then-tested";
 

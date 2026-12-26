@@ -733,19 +733,19 @@ def stated(
     # Each module to the types its text is about, so a type a module names and states no value of
     # can be reported as one whose depth is unreadable here rather than as one nothing reaches.
     about: dict[str, set[str]] = {}
-    for path in sorted((src / "cases").glob("*.rs")):
-        if path.stem not in ran:
+    for module, source in metal_leg.case_modules(src).items():
+        if module not in ran:
             continue
-        text = without_tests(path.read_text())
+        text = without_tests(source)
         stated_here = _stated_in(text, by_rust, by_metal, by_vocab)
         own = set(re.findall(r"\b(?:fn|const)\s+(\w+)", text))
         for name in set(re.findall(r"\w+", text)) & tables.keys() - own:
             stated_here |= tables[name]
         for pair in stated_here:
-            in_effect.setdefault(pair, set()).add(path.stem)
+            in_effect.setdefault(pair, set()).add(module)
         said = {metal for metal, _ in stated_here}
         for metal in _types_named_in(text, types) - said:
-            about.setdefault(metal, set()).add(path.stem)
+            about.setdefault(metal, set()).add(module)
     shared: set[tuple[str, str]] = set()
     for _, _, text in sources:
         shared |= _stated_in(text, by_rust, by_metal, by_vocab)
