@@ -1,0 +1,134 @@
+{
+  "format": 1,
+  "case": "eight-colors-one-of-two-planes-drawn",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "shader_programs/attachment_texels.ll",
+      "entry": "at_box",
+      "source_sha256": "ab181d0d7193bed6a98363f05e54933ba76f30911972855c09c4e947e24ace7d"
+    },
+    {
+      "fixture": "shader_programs/attachment_texels.air.ll",
+      "entry": "at_box",
+      "source_sha256": "a94375abbcc8091a58dd4e7436a3e78564c1ebe4a563a549e0b7c2065c968b40"
+    },
+    {
+      "fixture": "shader_programs/attachment_texels.ll",
+      "entry": "at_color",
+      "source_sha256": "ab181d0d7193bed6a98363f05e54933ba76f30911972855c09c4e947e24ace7d"
+    },
+    {
+      "fixture": "shader_programs/attachment_texels.air.ll",
+      "entry": "at_color",
+      "source_sha256": "a94375abbcc8091a58dd4e7436a3e78564c1ebe4a563a549e0b7c2065c968b40"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:shader_programs/attachment_texels",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ab181d0d7193bed6a98363f05e54933ba76f30911972855c09c4e947e24ace7d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:shader_programs/attachment_texels",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a94375abbcc8091a58dd4e7436a3e78564c1ebe4a563a549e0b7c2065c968b40"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-state/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3b283d41316dc49d3c8a18577847f0189b3e78a92c842accf459319b71400951"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a-state",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

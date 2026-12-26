@@ -155,6 +155,7 @@ pub mod fixture_programs;
 pub mod fold_frames;
 pub mod format_copies;
 pub mod format_footprints;
+pub mod forms_some_devices_refuse;
 pub mod fragment_imageblock_reflection;
 pub mod frame_chains;
 pub mod frame_queues;
@@ -910,6 +911,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(own_color_types::all()),
         boxed(refused_constants::all()),
         boxed(once_set_bindings::all()),
+        boxed(forms_some_devices_refuse::all()),
         viewport_cuts::all(),
         viewport_maps::all(),
     ];
