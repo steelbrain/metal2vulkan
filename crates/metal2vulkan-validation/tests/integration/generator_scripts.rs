@@ -51,3 +51,9 @@ fn every_generators_suite_passes() {
 fn the_lavapipe_images_suite_passes() {
     python(&["-m", "unittest", "discover", "-s", "scripts/lavapipe-image"]);
 }
+
+/// The kernels drawn by lot are what their generator draws of the seeds it names.
+#[test]
+fn the_kernels_drawn_by_lot_are_as_drawn() {
+    python(&["scripts/drawn-programs/drawn_programs.py", "--check"]);
+}

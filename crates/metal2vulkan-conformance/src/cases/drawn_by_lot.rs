@@ -3,6 +3,11 @@
 //! - `programs-drawn-by-lot`: seven kernels, each a dozen statements over scalars and vectors of every
 //!   type, structures, tables, threadgroup memory, atomics and textures, with a hash of all it kept.
 //! - `programs-drawn-by-lot-unoptimized`: three more, of a library built without optimization.
+//! - `programs-drawn-by-lot-structures`: fourteen that also pass structures by value, by reference and
+//!   by pointer, and hold packed vectors, matrices, compare-and-exchange loops and textures they write
+//!   and read.
+//! - `programs-drawn-by-lot-structures-unoptimized`: six such of a library built without optimization.
+//! - `programs-drawn-by-lot-specialized`: four such that take function constants of five types.
 //!
 //! No kernel was written for a form: together they put side by side what the cases of one form each
 //! hold apart. Every float is a multiple of 1/8 below 16 and each step exact in its type, so nothing
@@ -12,10 +17,14 @@
 //!
 //! One dispatch of 32 threads a row. Each loop runs three or four times, each index is taken within
 //! its buffer, table or texture, each shift within its type, no divisor is zero, and no thread waits
-//! but at a barrier its whole threadgroup reaches.
+//! but at a barrier its whole threadgroup reaches. A word or texel that a kernel writes and reads back
+//! is the thread's own.
+
+use metal2vulkan::metal::DataType;
 
 use crate::case::Case;
 use crate::degradation::Degradation;
+use crate::function_facts::{ConstantAt, ConstantValue};
 use crate::replay::notice_allowance;
 use crate::shader_programs::{answer, f32s, u32s, Buffer, Image, Row, ShaderPrograms};
 use crate::transcript::Element::U32;
@@ -25,9 +34,15 @@ type Program = (&'static str, fn() -> Vec<Row>);
 
 /// Every case of the family.
 pub fn all() -> Vec<Box<dyn Case>> {
-    let programs: [Program; 2] = [
+    let programs: [Program; 5] = [
         ("programs-drawn-by-lot", optimized),
         ("programs-drawn-by-lot-unoptimized", plain),
+        ("programs-drawn-by-lot-structures", structures),
+        (
+            "programs-drawn-by-lot-structures-unoptimized",
+            structures_plain,
+        ),
+        ("programs-drawn-by-lot-specialized", specialized),
     ];
     (programs.into_iter())
         .map(|(name, rows)| -> Box<dyn Case> {
@@ -113,7 +128,13 @@ fn rows(fixture: &'static str, kernels: &'static [Drawn]) -> Vec<Row> {
         answer(4, WORDS, U32),
         answer(5, WORDS, U32),
     ];
-    let textures = [Image::Square, Image::Colour(0), Image::Depth];
+    let textures = [
+        Image::Square,
+        Image::Colour(0),
+        Image::Depth,
+        Image::Stacked,
+        Image::Line,
+    ];
     (kernels.iter())
         .map(|kernel| {
             let used = kernel
@@ -156,4 +177,80 @@ fn plain() -> Vec<Row> {
             ]
         },
     )
+}
+
+fn structures() -> Vec<Row> {
+    rows(
+        "shader_programs/drawn_by_lot_structures",
+        const {
+            &[
+                drawn(["drawn_0"], &[0, 1, 2, 3, 5], &[4]),
+                drawn(["drawn_1"], &[0, 1, 2, 3, 4, 5], &[0, 1]),
+                drawn(["drawn_2"], &[0, 1, 2, 3, 4, 5], &[1, 3]),
+                drawn(["drawn_3"], &[0, 1, 2, 3, 4, 5], &[0, 1, 2, 4]),
+                drawn(["drawn_4"], &[0, 1, 2, 3, 4, 5], &[0, 2]),
+                drawn(["drawn_5"], &[0, 1, 2, 3], &[1]),
+                drawn(["drawn_6"], &[0, 1, 2, 3, 4], &[3, 4]),
+                drawn(["drawn_7"], &[0, 1, 2, 3, 4, 5], &[0, 2, 4]),
+                drawn(["drawn_8"], &[0, 3, 4, 5], &[4]),
+                drawn(["drawn_9"], &[0, 1, 2, 3, 4], &[0]),
+                drawn(["drawn_10"], &[0, 1, 3, 4], &[]),
+                drawn(["drawn_11"], &[0, 1, 2, 3, 4, 5], &[3]),
+                drawn(["drawn_12"], &[0, 1, 3], &[]),
+                drawn(["drawn_13"], &[0, 3], &[1]),
+            ]
+        },
+    )
+}
+
+fn structures_plain() -> Vec<Row> {
+    rows(
+        "shader_programs/drawn_by_lot_structures_plain",
+        const {
+            &[
+                drawn(["drawn_0"], &[0, 2, 3, 5], &[1]),
+                drawn(["drawn_1"], &[0, 2, 3, 4, 5], &[0]),
+                drawn(["drawn_2"], &[0, 2, 3, 4, 5], &[0, 2]),
+                drawn(["drawn_3"], &[0, 1, 3, 5], &[3]),
+                drawn(["drawn_4"], &[0, 1, 3], &[0, 1, 2, 4]),
+                drawn(["drawn_5"], &[0, 3, 4, 5], &[]),
+            ]
+        },
+    )
+}
+
+fn specialized() -> Vec<Row> {
+    rows(
+        "shader_programs/drawn_by_lot_specialized",
+        const {
+            &[
+                drawn(["drawn_0"], &[0, 1, 2, 3], &[2]),
+                drawn(["drawn_1"], &[0, 1, 2, 3], &[2, 3]),
+                drawn(["drawn_2"], &[0, 3], &[4]),
+                drawn(["drawn_3"], &[0, 1, 3, 4], &[2]),
+            ]
+        },
+    )
+    .into_iter()
+    .map(|row| row.constants(constants()))
+    .collect()
+}
+
+/// The function constants of the specialized kernels, one of each type.
+fn constants() -> Vec<ConstantValue> {
+    let constants = [
+        (DataType::UInt, u32s([0x8000_0007])),
+        (DataType::Short, (-300i16).to_le_bytes().to_vec()),
+        (DataType::UChar, vec![200]),
+        (DataType::Float, f32s([-2.625])),
+        (DataType::Float2, f32s([11.5, -7.125])),
+    ];
+    (0..)
+        .zip(constants)
+        .map(|(at, (data_type, bytes))| ConstantValue {
+            at: ConstantAt::Index(at),
+            data_type,
+            bytes,
+        })
+        .collect()
 }
