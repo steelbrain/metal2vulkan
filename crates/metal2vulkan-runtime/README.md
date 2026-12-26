@@ -9738,9 +9738,12 @@ cache is answered compile-required on both.
   encode a render encoder of one draw and its copy: on the host of an Iris Xe, the least of 60
   frames in each of two runs is 2.9 and 3.0 µs in command buffers of 16 such encoders, and 2.2 µs in
   both with 100, which hold up to 100 ranges. A larger bound is not measured.
-- A mesh pipeline state whose rasterization is disabled draws only in a pass of its own formats and
-  sample count (`DrawKind::AttachmentFormats`): a mesh state keeps no descriptor to make another
-  from.
+- A mesh pipeline state draws only in a pass its own content renders into
+  (`DrawKind::AttachmentFormats`), as a mesh state keeps no descriptor to make another from: one
+  whose rasterization is disabled in a pass of its own formats and sample count, and any other in a
+  pass that has each colour its descriptor names and, for a colour its fragment function fetches
+  (`[[color(n)]]`) that the device does not read in place, whose attachment there is neither a 2D
+  array rendered in layers nor a 3D texture.
 - On a device without the attachment feedback loop, every pass renders through a render pass
   object (Render encoders). Each render pipeline content's `VkPipeline`s are made against a
   render pass object in place of dynamic rendering, so a pipeline cache a device without the loop
