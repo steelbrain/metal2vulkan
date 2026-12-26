@@ -41,7 +41,7 @@ Its limits, measured rather than asserted:
 | of those exercised, no case reaching it loosens anything | 385 |
 | of those exercised, a case reaching it loosens some site | 349 |
 | case modules | 404 |
-| committed recordings | 2917 |
+| committed recordings | 2918 |
 | of those, our side answers nothing of the case on any venue | 164 |
 | distinct SDK items the Metal leg reaches, of any status | 1018 |
 | of those, reached only where this cannot name the family | 2 |
@@ -386,12 +386,12 @@ An implemented container no case's Metal leg touches. These are the families of 
 | | |
 |---|---|
 | case modules | 404 |
-| committed recordings | 2917 |
+| committed recordings | 2918 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
 | cases whose recording holds more than one outcome | 0 |
-| cases running a committed shader fixture | 2343 |
-| cases whose Metal answer is `metal_run` | 2803 |
+| cases running a committed shader fixture | 2344 |
+| cases whose Metal answer is `metal_run` | 2804 |
 | cases whose Metal answer is `carried` | 110 |
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 30 |
@@ -407,7 +407,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 | Metal call sites in the leg | 3871 |
 | distinct selectors the leg sends | 903 |
 | of those, resolved to an item of the coverage map | 815 |
-| oracles the recordings name | `apple-m3-max` ×2917 |
+| oracles the recordings name | `apple-m3-max` ×2918 |
 
 ## By family
 
@@ -649,7 +649,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `pipelines_made_or_not` | 3 | 3 | 0 | every field | 0 |
 | `pixel_downscales` | 7 | 7 | 0 | every field | 58 |
 | `pixel_samplers` | 20 | 20 | 0 | every field | 58 |
-| `place_actions` | 3 | 3 | 0 | every field | 0 |
+| `place_actions` | 4 | 4 | 0 | every field | 0 |
 | `plane_textures` | 3 | 3 | 0 | every field | 0 |
 | `primitive_places` | 2 | 2 | 0 | every field | 135 |
 | `primitive_type_crossings` | 1 | 1 | 0 | every field | 132 |

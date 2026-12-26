@@ -2717,8 +2717,12 @@ pub enum RenderPassKind {
     /// level is not the attachment level's width and height; of an attachment of one sample; of
     /// an extended-range color attachment but `BGR10_XR` and `BGRA10_XR` (whose codes average as
     /// their values do), or a bfloat or YCbCr one, whose image Vulkan's average would read in its
-    /// own encoding; or of a depth and a stencil attachment into two views
-    /// (VUID-VkRenderingInfo-pDepthAttachment-06086).
+    /// own encoding; of a depth and a stencil attachment into two views
+    /// (VUID-VkRenderingInfo-pDepthAttachment-06086); or of a colour into depth planes of a 3D
+    /// texture that the resolve command does not take, where either image is of another format than
+    /// the view of it, renders through a word, or lies in a heap over bytes another resource holds.
+    /// The runtime resolves into such planes by `vkCmdResolveImage` alone, as a rendering's own
+    /// resolve can leave one as it was (the runtime's README, Known gaps of textures).
     Resolve,
     /// A resolve into a texture made without `RenderTarget` usage (and not of Metal's unknown
     /// usage) whose image has no attachment usage and that has no resolve image: a depth or

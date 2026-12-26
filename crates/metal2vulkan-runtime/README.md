@@ -3739,10 +3739,13 @@ same colour with the larger mantissas.
   and the other widths up to 20 are right in that program. In the source of Mesa 26.2.6 the driver
   lays level 0 out linear and the others tiled, and reads them all as level 0. Other formats and
   other GFX8 cards are not measured. No query tells it.
-- On an RTX 5080 Laptop GPU under NVIDIA's driver 615.71.09 a pass that resolves into plane 1 of a 3D
-  texture leaves the plane as it was. Plane 0 and every plane from 2 on are right, and so are a
-  clear of plane 1 as an attachment and the resolve command into it. A plain Vulkan program shows
-  it. An RTX 2080 and an RTX 3090 at 620.85.02 are right. No query tells it.
+- A pass's colour resolve into planes of a 3D texture is the resolve command (`vkCmdResolveImage`)
+  behind its rendering, on every device: on an RTX 5080 Laptop GPU under NVIDIA's driver 615.71.09 a
+  rendering that resolves into plane 1 leaves the plane as it was, as a plain Vulkan program shows.
+  Two barriers go with it (`Metrics::other_barriers`). What the command does not take is
+  `RenderPassKind::Resolve`: samples or a 3D texture seen through a view of another format, held
+  through a word, or in a heap over bytes another resource holds. The samples of a `Memoryless`
+  texture on transient memory resolve in the rendering: no command reads them.
 - On a Radeon 780M a `Depth32Float` target of 4 samples can hold a block of 8 x 8 pixels in another
   state than its compression entry says, for one frame: a shader then reads an earlier triangle's
   depth there, or compressed words as depths, infinities and NaNs among them. A plain Vulkan program
@@ -8655,7 +8658,8 @@ cache is answered compile-required on both.
   clears as it begins.
 - A store action that resolves (`MultisampleResolve`, `StoreAndMultisampleResolve`, and `Unknown`
   where the attachment names a resolve texture) uses Vulkan's own resolve. Except for the
-  drawless colour resolve below, the attachment's `VkRenderingAttachmentInfo` names a view
+  drawless colour resolve below, and a resolve into planes of a 3D texture, which the resolve
+  command makes behind the rendering (Known gaps of textures), the attachment's `VkRenderingAttachmentInfo` names a view
   of the resolve texture's `resolve_level` and `resolve_slice` and a resolve mode. This adds
   no extra pass, copy or barrier. A resolve texture whose home is shader-read-only moves to
   the attachment layout and back with the pass, as an attachment does (on a device with

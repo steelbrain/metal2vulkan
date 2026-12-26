@@ -248,6 +248,7 @@ const WRITES: &[(&str, &str, Ordered)] = &[
         Ordered::Marked,
     ),
     ("render_encoder.rs", "resolve_loaded", Ordered::Marked),
+    ("render_encoder.rs", "resolve_planes", Ordered::Marked),
     ("render_encoder.rs", "shadow_copies", Ordered::Closed),
     ("render_encoder.rs", "store_converted", Ordered::Marked),
     ("visibility.rs", "write", Ordered::Marked),

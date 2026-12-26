@@ -62,7 +62,8 @@
 //! - Under a device cfg, on every device of the cfg's kind, with the attachment feedback loop and
 //!   without: two 4-sample colours of one pass resolve into planes 1 and 3 of a 3D texture's level
 //!   0, and another into plane 1 of its level 1; every other plane keeps its texels, and a plane
-//!   past the depth is refused, as is a texture only read (`ResolveUsage`).
+//!   past the depth is refused, as are a texture only read (`ResolveUsage`) and one resolved into
+//!   through a view of another format (`Resolve`).
 //! - With transient memory available and the attachment feedback loop hidden, only an uninterrupted
 //!   `MultisampleResolve` of a transient colour discards the source. Check both store operations
 //!   and the resolved pixels, including after a late change of the store action.
@@ -2074,6 +2075,24 @@ pub(crate) mod on_device {
                     .to_string()
                 ),
                 "{name}: a plane past the depth"
+            );
+            // Through a view of another format the command would average the codes of the image's.
+            let srgb = PixelFormat::RGBA8UnormSRGB;
+            let index = IndexClass::Texture.range().start;
+            let _grant = (device.grant_indices(IndexClass::Texture, index, 1)).expect("a grant");
+            td.usage = TextureUsage::RENDER_TARGET | TextureUsage::PIXEL_FORMAT_VIEW;
+            let planes = (device.new_texture_for_views(&td))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut into = cleared(0, &[(0, 1)]);
+            let c = &mut into.color_attachments[0];
+            c.texture = (four_of(name, device, srgb, SIDE)).ok();
+            let view = planes.new_texture_view(srgb, TextureType::Type3D, 0..1, 0..1, Some(index));
+            c.resolve_texture =
+                Some(view.unwrap_or_else(|error| panic!("{name}: an sRGB view: {error}")));
+            assert_eq!(
+                refused(device, &into).map(|e| e.to_string()),
+                Some(gap(RenderPassKind::Resolve).to_string()),
+                "{name}: into a view of another format"
             );
             td.usage = TextureUsage::SHADER_READ;
             let read = (device.new_texture_for_views(&td))

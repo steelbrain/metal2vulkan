@@ -644,6 +644,12 @@ pub(crate) struct Resolve {
     /// attachment resolves into: a barrier names every plane of the level ([`range`]), so the
     /// earlier one's moves it.
     pub(crate) follows: bool,
+    /// Into planes of a 3D texture, of samples and a texture that both take the transfer usages:
+    /// the resolve command makes it behind the pass's rendering, which resolves nothing there
+    /// (`RenderCommandEncoder::resolve_planes`), as a driver's rendering can leave such a plane as
+    /// it was. Its image stays at home until then. The first of those planes, which the
+    /// attachment's layer does not name (a 3D level has one).
+    pub(crate) behind: Option<u32>,
 }
 
 impl Resolve {
@@ -1000,7 +1006,8 @@ impl Target {
 
     /// Its `VkRenderingAttachmentInfo`; `resumed`, for a rendering the pass begins again, which
     /// loads what the pass stored.
-    /// Where it resolves, the rendering resolves it as it ends, each time it begins.
+    /// Where it resolves, the rendering resolves it as it ends, each time it begins, but for a
+    /// resolve made behind it.
     pub(crate) fn info(&self, resumed: bool) -> vk::RenderingAttachmentInfo<'static> {
         let (view, layout) = match &self.stand_in {
             Some(s) => (s.view.handle(), s.layout),
@@ -1013,7 +1020,7 @@ impl Target {
             .load_op(load)
             .store_op(store)
             .clear_value(self.clear);
-        match &self.resolve {
+        match self.resolve_in_rendering() {
             Some(r) => {
                 let (view, layout) = match &r.stand_in {
                     Some(s) => (s.view.handle(), s.layout),
@@ -1025,6 +1032,11 @@ impl Target {
             }
             None => info,
         }
+    }
+
+    /// Its resolve where the rendering makes it.
+    pub(crate) fn resolve_in_rendering(&self) -> Option<&Resolve> {
+        self.resolve.as_deref().filter(|r| r.behind.is_none())
     }
 
     /// The barrier that moves its level and layers, every aspect, from `old` to `new`, after
@@ -1862,9 +1874,11 @@ impl Pass {
                     .any(|earlier| earlier.image == a.image && earlier.level == a.level);
             if let Some(r) = t.resolve.as_deref_mut().filter(|r| r.attachment.volume) {
                 r.follows = (self.colors.iter().flatten())
-                    .filter_map(|earlier| Some(&earlier.resolve.as_deref()?.attachment))
+                    .filter_map(|earlier| earlier.resolve.as_deref())
                     .any(|earlier| {
-                        earlier.image == r.attachment.image && earlier.level == r.attachment.level
+                        earlier.attachment.image == r.attachment.image
+                            && earlier.attachment.level == r.attachment.level
+                            && earlier.behind.is_some() == r.behind.is_some()
                     });
             }
             self.colors.push(Some(t));
@@ -2268,7 +2282,8 @@ struct ResolveInto<'a> {
 /// another pixel format, of more than one sample, or whose level is not the attachment level's
 /// width and height; what the resolve texture's resolve attachment returns, [`Gap::RenderPass`]
 /// of [`RenderPassKind::ResolveUsage`] for a resolve texture whose image has no attachment usage
-/// and that has no resolve image among it.
+/// and that has no resolve image among it; and of [`RenderPassKind::Resolve`] for planes of a 3D
+/// texture the resolve command does not write from the attachment.
 fn resolve(
     core: &Arc<Core>,
     texture: &Texture,
@@ -2292,8 +2307,24 @@ fn resolve(
     if view.extent != attachment.extent || view.format != attachment.format {
         return gap(RenderPassKind::Resolve);
     }
+    let (from, to) = (
+        vk::ImageUsageFlags::TRANSFER_SRC,
+        vk::ImageUsageFlags::TRANSFER_DST,
+    );
+    let behind = into.plane.filter(|_| {
+        view.volume
+            && (texture.object()).can_transfer_resolve(attachment, from, false)
+            && (into.texture.object()).can_transfer_resolve(&view, to, false)
+    });
+    // Left to the rendering, a driver can drop it without a word (the runtime's README, Known gaps
+    // of textures), so only the samples no command takes stay there: a transient image's.
+    let transient = vk::ImageUsageFlags::TRANSIENT_ATTACHMENT;
+    if view.volume && behind.is_none() && !attachment.view_usage.contains(transient) {
+        return gap(RenderPassKind::Resolve);
+    }
     // A resolve image's home is the layout its copy reads it in.
     let layout = match view.home {
+        home if behind.is_some() => home,
         vk::ImageLayout::TRANSFER_SRC_OPTIMAL => vk::ImageLayout::ATTACHMENT_OPTIMAL,
         home => rendered_in(home),
     };
@@ -2306,6 +2337,7 @@ fn resolve(
         stand_in: None,
         at_home: false,
         follows: false,
+        behind,
     })
 }
 

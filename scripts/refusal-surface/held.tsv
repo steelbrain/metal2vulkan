@@ -254,7 +254,7 @@ rt:Gap	RenderPass:ResolveFilter	case depth-samples-from-each-writer-then-used
 rt:Gap	RenderPass:LateStore	metal	An M3 Max's validation layer stops it (macOS 27.0.1): "Store action for color attachment index 0 must be one of MTLStoreActionMultisampleResolve or MTLStoreActionStoreAndMultisampleResolve"
 rt:Gap	RenderPass:SamplePositions	case depth-at-custom-positions
 rt:Gap	RenderPass:OpenGlMode	host	Every test machine's driver lists `VK_EXT_depth_clip_control` and reports its feature (RADV, ANV, NVIDIA's, lavapipe, MoltenVK, KosmicKrisp); the runtime's test `a_pass_in_opengl_mode_clips_at_minus_w_through_the_pipeline_its_state_was_made_with` meets the refusal on a device made without the extension
-rt:Gap	RenderPass:TextureType	case color-written-in-one-plane-or-face-then-used
+rt:Gap	RenderPass:TextureType	metal	What is left of it is a 1D texture as an attachment, which Metal's validation layer stops (the conformance family `one_pass_limits`)
 rt:Gap	RenderPass:StoreAction	case depth-at-custom-positions
 rt:Gap	RenderPass:ClearFormat	none	Every format of which the runtime makes a target has a clear value: the others get no texture for the usage
 rt:Gap	RenderPass:NoAttachment	host	Every test device renders 16384 texels a side or more, Metal's largest

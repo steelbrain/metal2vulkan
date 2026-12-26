@@ -8557,7 +8557,6 @@ impl TextureInner {
         copy: bool,
     ) -> bool {
         if a.word.is_some()
-            || a.volume
             || a.aspects != vk::ImageAspectFlags::COLOR
             || self.placement().is_some_and(|p| p.linked())
         {

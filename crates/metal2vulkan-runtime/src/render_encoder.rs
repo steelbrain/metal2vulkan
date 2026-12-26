@@ -9123,6 +9123,11 @@ impl RenderCommandEncoder {
                 return false;
             }
             let Some(r) = &t.resolve else { continue };
+            // A resolve into a 3D texture's planes names them by offset
+            // (`resolve_planes`).
+            if r.attachment.volume {
+                return false;
+            }
             // A move already recorded for a rendering must stay paired with
             // that rendering. A move still owed can take the transfer layout.
             if (t.moves() && !t.at_home)
@@ -9195,6 +9200,93 @@ impl RenderCommandEncoder {
         // No rendering ran, whose end notes the images it wrote.
         self.building().wrote_memory();
         true
+    }
+
+    /// Resolves each colour the pass resolves into planes of a 3D texture behind its rendering
+    /// ([`Resolve::behind`]), by the resolve command: both images move from home to the transfer
+    /// layouts and back around it. The barrier that orders it before later commands is owed.
+    fn resolve_planes(&self, building: &mut Building) {
+        let (mut out, mut back) = (InlineBarriers::new(), InlineBarriers::new());
+        let away = |home, transfer| match home {
+            vk::ImageLayout::GENERAL => vk::ImageLayout::GENERAL,
+            _ => transfer,
+        };
+        let pairs = || {
+            let colors = self.pass.colors.iter().flatten();
+            colors.filter_map(|t| {
+                let r = t.resolve.as_deref()?;
+                let plane = r.behind?;
+                let from = away(t.attachment.home, vk::ImageLayout::TRANSFER_SRC_OPTIMAL);
+                let into = away(r.attachment.home, vk::ImageLayout::TRANSFER_DST_OPTIMAL);
+                Some((t, from, r, into, plane))
+            })
+        };
+        for (t, from, r, into, _) in pairs() {
+            out.push(t.barrier(t.attachment.home, from));
+            back.push(t.barrier(from, t.attachment.home));
+            if !r.follows {
+                out.push(r.barrier(r.attachment.home, into));
+                back.push(r.barrier(into, r.attachment.home));
+            }
+        }
+        if out.is_empty() {
+            return;
+        }
+        let device = &self.core.device;
+        let barrier = |moves: &InlineBarriers| {
+            let moves = vk::DependencyInfo::default().image_memory_barriers(moves.as_slice());
+            // SAFETY: the command buffer records outside any rendering and keeps both textures
+            // until it retires; each image is in the layout its barrier moves it from: at home as
+            // the pass ended, or as the first barrier left it.
+            unsafe { device.cmd_pipeline_barrier2(self.command, &moves) }
+        };
+        barrier(&out);
+        let [width, height] = self.pass.reach;
+        for (t, from, r, into, plane) in pairs() {
+            let (samples, planes) = (&t.attachment, &r.attachment);
+            for at in 0..planes.layers {
+                let layers = |a: &crate::texture::Attachment, layer| vk::ImageSubresourceLayers {
+                    aspect_mask: a.aspects,
+                    mip_level: a.level,
+                    base_array_layer: layer,
+                    layer_count: 1,
+                };
+                let region = vk::ImageResolve::default()
+                    .src_subresource(layers(samples, samples.layer + at))
+                    .dst_subresource(layers(planes, 0))
+                    .dst_offset(vk::Offset3D {
+                        x: 0,
+                        y: 0,
+                        z: (plane + at) as i32,
+                    })
+                    .extent(vk::Extent3D {
+                        width,
+                        height,
+                        depth: 1,
+                    });
+                // SAFETY: `pass::resolve` checked the sample counts, equal formats and extents and
+                // the transfer usages, and the pass's planes against the level's depth; the
+                // barrier above moved both images to these layouts, and the pass's reach fits both.
+                unsafe {
+                    device.cmd_resolve_image(
+                        self.command,
+                        samples.image,
+                        from,
+                        planes.image,
+                        into,
+                        &[region],
+                    );
+                }
+            }
+        }
+        barrier(&back);
+        building.count_by(Metric::OtherBarriers, 2);
+        building.count_by(
+            Metric::HomeMoves,
+            home_moves(out.as_slice()) + home_moves(back.as_slice()),
+        );
+        building.wrote_memory();
+        building.owe_pass();
     }
 
     fn end(&mut self) {
@@ -9294,6 +9386,9 @@ impl RenderCommandEncoder {
             }
         }
         ended(&mut building, self.command, &back);
+        if self.pass.resolving {
+            self.resolve_planes(&mut building);
+        }
         // A resolve into a resolve image copies its render area into the texture's own depth image,
         // or into the buffer's bytes at the texture's pitch, after the barrier that moved the image
         // home; the barrier that orders

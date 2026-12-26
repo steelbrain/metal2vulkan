@@ -1109,11 +1109,11 @@ pub(crate) fn begun(core: &Arc<Core>, pass: &Pass, defer: bool) -> Result<Begun,
     };
     let mut resolve = |r| push(resolved(r));
     let resolves: Vec<Option<u32>> =
-        match (pass.colors.iter().flatten()).any(|t| t.resolve.is_some()) {
+        match (pass.colors.iter().flatten()).any(|t| t.resolve_in_rendering().is_some()) {
             true => (pass.colors.iter())
                 .map(|t| {
                     t.as_ref()
-                        .and_then(|t| t.resolve.as_deref())
+                        .and_then(|t| t.resolve_in_rendering())
                         .map(&mut resolve)
                 })
                 .chain(pass.planes.iter().map(|_| None))
