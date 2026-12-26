@@ -127,15 +127,29 @@ impl RtSide<'_> {
             }
             ReflectedProgram::Drawing {
                 vertex,
-                fragment,
                 constants,
                 inputs,
                 tessellation,
+                ..
+            }
+            | ReflectedProgram::Specialized {
+                vertex,
+                constants,
+                inputs,
+                tessellation,
+                ..
             } => {
                 let mut descriptor = rt::RenderPipelineDescriptor::new(made(vertex, constants)?);
-                descriptor.fragment = fragment
-                    .map(|fragment| self.kernel(library, fragment))
-                    .transpose()?;
+                descriptor.fragment = match program {
+                    ReflectedProgram::Specialized { fragment, .. } => {
+                        Some(made(fragment, constants)?)
+                    }
+                    ReflectedProgram::Drawing {
+                        fragment: Some(fragment),
+                        ..
+                    } => Some(self.kernel(library, fragment)?),
+                    _ => None,
+                };
                 descriptor.vertex_descriptor = inputs.as_ref().map(vertex_descriptor);
                 descriptor.tessellation = tessellation.as_ref().map(tessellation_descriptor);
                 descriptor.color_attachments[0] =

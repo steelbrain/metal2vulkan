@@ -26,6 +26,10 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 
+[dev-dependencies]
+# Which function constants a specialized function still reads: a row may leave none of them out.
+metal2vulkan-air = { path = "../metal2vulkan-air" }
+
 # The host pages of a no-copy buffer (`src/host_pages.rs`), which `std` does not give.
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true

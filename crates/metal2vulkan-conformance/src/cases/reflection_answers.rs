@@ -67,25 +67,25 @@ use metal2vulkan::metal::{
 const LIBRARY: &str = "library";
 
 /// A function made with constant values: its site, its name and the values.
-type Specialized = (&'static str, &'static str, Vec<ConstantValue>);
+pub(super) type Specialized = (&'static str, &'static str, Vec<ConstantValue>);
 
 /// A pipeline of a case: its site and what makes it.
-type Pipeline = (&'static str, ReflectedProgram);
+pub(super) type Pipeline = (&'static str, ReflectedProgram);
 
 /// Every answer one fixture is asked for.
 pub struct ReflectionAnswersCase {
-    name: &'static str,
-    fixture: &'static str,
+    pub(super) name: &'static str,
+    pub(super) fixture: &'static str,
     /// The functions whose own facts the case reads.
-    functions: &'static [&'static str],
+    pub(super) functions: &'static [&'static str],
     /// The functions the library's own reflection is asked of.
-    reflected: &'static [&'static str],
-    specialized: fn() -> Vec<Specialized>,
-    pipelines: fn() -> Vec<Pipeline>,
+    pub(super) reflected: &'static [&'static str],
+    pub(super) specialized: fn() -> Vec<Specialized>,
+    pub(super) pipelines: fn() -> Vec<Pipeline>,
 }
 
 /// The `bool` constant at index 0, which every gated fixture reads.
-fn gate(value: bool) -> Vec<ConstantValue> {
+pub(super) fn gate(value: bool) -> Vec<ConstantValue> {
     vec![ConstantValue::bool_at(0, value)]
 }
 
@@ -99,7 +99,7 @@ fn int_at(index: u32, value: i32) -> ConstantValue {
 }
 
 /// The kernels `entries`, each a pipeline of its own name.
-fn kernels(entries: &[&'static str]) -> Vec<Pipeline> {
+pub(super) fn kernels(entries: &[&'static str]) -> Vec<Pipeline> {
     entries
         .iter()
         .map(|entry| (*entry, ReflectedProgram::kernel(entry)))
@@ -107,7 +107,7 @@ fn kernels(entries: &[&'static str]) -> Vec<Pipeline> {
 }
 
 /// `program` made with the gate false and with it true.
-fn gated(sites: [&'static str; 2], program: &ReflectedProgram) -> [Pipeline; 2] {
+pub(super) fn gated(sites: [&'static str; 2], program: &ReflectedProgram) -> [Pipeline; 2] {
     let [off, on] = sites;
     [
         (off, program.clone().with(gate(false))),
@@ -116,7 +116,7 @@ fn gated(sites: [&'static str; 2], program: &ReflectedProgram) -> [Pipeline; 2] 
 }
 
 /// The kernel `entry` fetching `attributes` (index, format, buffer) by `layouts` (buffer, stride).
-fn stage_in(
+pub(super) fn stage_in(
     entry: &'static str,
     attributes: &[(u32, AttributeFormat, u32)],
     layouts: &[(u32, Option<u32>)],
@@ -149,7 +149,11 @@ fn stage_in(
 }
 
 /// A buffer layout of `stride` bytes stepped by `step`.
-const fn stepped(index: u32, stride: u32, step: VertexStepFunction) -> VertexBufferLayout {
+pub(super) const fn stepped(
+    index: u32,
+    stride: u32,
+    step: VertexStepFunction,
+) -> VertexBufferLayout {
     VertexBufferLayout {
         index,
         stride: VertexStride::Bytes(stride),
@@ -269,7 +273,7 @@ const RENDERED: &[(&str, &[VertexAttribute], &[VertexBufferLayout])] = &[
 ];
 
 /// The post-tessellation function `vertex` with `fragment`, over `layout`.
-fn patches(
+pub(super) fn patches(
     vertex: &'static str,
     fragment: Option<&'static str>,
     layout: VertexLayout<'static>,
@@ -292,7 +296,7 @@ fn no_pipelines() -> Vec<Pipeline> {
 }
 
 /// A case of functions alone, each asked of itself and of its library.
-fn of_functions(
+pub(super) fn of_functions(
     name: &'static str,
     fixture: &'static str,
     functions: &'static [&'static str],

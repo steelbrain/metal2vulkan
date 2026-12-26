@@ -967,6 +967,16 @@ side! { pub trait Side {
         constants: &[crate::function_facts::ConstantValue],
     ) -> Answer<Handle>;
 
+    /// [`Side::compute_pipeline_with_constants`] of a kernel whose stage input the descriptor's
+    /// `stageInputDescriptor`, `stage_input`, lays out.
+    fn compute_pipeline_with_constants_and_stage_input(
+        &mut self,
+        library: Handle,
+        entry: &str,
+        constants: &[crate::function_facts::ConstantValue],
+        stage_input: &StageInput,
+    ) -> Answer<Handle>;
+
     /// `newComputePipelineStateWithDescriptor:options:reflection:error:` of the library's `entry`,
     /// whose `linkedFunctions` are the visible functions `linking` names, in the handle space of
     /// [`Side::compute_pipeline`].

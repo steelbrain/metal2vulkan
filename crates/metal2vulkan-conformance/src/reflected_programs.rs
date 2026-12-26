@@ -35,6 +35,14 @@ pub enum ReflectedProgram {
         inputs: Option<VertexLayout<'static>>,
         tessellation: Option<TessellationState>,
     },
+    /// [`Self::Drawing`] with the fragment function made with the constants too.
+    Specialized {
+        vertex: &'static str,
+        fragment: &'static str,
+        constants: Vec<ConstantValue>,
+        inputs: Option<VertexLayout<'static>>,
+        tessellation: Option<TessellationState>,
+    },
     /// `MTLTileRenderPipelineDescriptor`.
     Tile(TilePipelineSpec<'static>),
 }
@@ -73,7 +81,9 @@ impl ReflectedProgram {
     #[must_use]
     pub fn with(mut self, values: Vec<ConstantValue>) -> Self {
         match &mut self {
-            Self::Kernel { constants, .. } | Self::Drawing { constants, .. } => *constants = values,
+            Self::Kernel { constants, .. }
+            | Self::Drawing { constants, .. }
+            | Self::Specialized { constants, .. } => *constants = values,
             Self::Tile(_) => {}
         }
         self

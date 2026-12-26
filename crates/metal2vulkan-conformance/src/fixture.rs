@@ -9,7 +9,9 @@
 //! fingerprints, so a recording decays loudly rather than silently when a fixture changes.
 //!
 //! Two texts, one shader. The runtime parses the bitcode `llvm-as` assembles from the fixture's
-//! `.ll`; Metal's own assembler reads the fixture's `.air.ll` (typed pointers), which
+//! `.ll`, or Apple's own bitcode of it where the directory holds a `.air` (its pointers have types,
+//! which a library for macOS 12 or older needs: its metadata says no address space); Metal's own
+//! assembler reads the fixture's `.air.ll` (typed pointers), which
 //! `xcrun metal-as` reassembles and `xcrun metallib` packages. A case covers both in its input
 //! fingerprint.
 //!
@@ -31,6 +33,9 @@ use std::path::PathBuf;
 
 /// The extension of the text the runtime's side assembles.
 pub const RUNTIME_TEXT: &str = ".ll";
+
+/// The bitcode Apple's compiler or assembler wrote of the same text, which few fixtures hold.
+const APPLE_BITCODE: &str = ".air";
 
 /// The extension of the text Metal's own assembler reads.
 pub const METAL_TEXT: &str = ".air.ll";
@@ -70,8 +75,14 @@ impl Fixture {
         std::fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))
     }
 
-    /// The AIR bitcode the runtime parses, as `llvm-as` assembles the fixture's `.ll`.
+    /// The AIR bitcode the runtime parses: Apple's own where the fixture's directory holds it, whose
+    /// pointers have types, and else what `llvm-as` assembles of the fixture's `.ll`.
     pub fn bitcode(&self) -> Result<Vec<u8>, String> {
+        let committed = self.path(APPLE_BITCODE);
+        if committed.exists() {
+            return std::fs::read(&committed)
+                .map_err(|error| format!("{}: {error}", committed.display()));
+        }
         try_llvm_assemble(&self.path(RUNTIME_TEXT)).map_err(|error| match error {
             AssembleError::Missing(why) => format!("no llvm-as: {why}"),
             AssembleError::Rejected(why) => format!("llvm-as rejected {}: {why}", self.name),

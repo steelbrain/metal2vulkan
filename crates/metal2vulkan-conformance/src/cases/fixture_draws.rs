@@ -36,7 +36,8 @@
 
 use super::fixture_programs::written_out;
 use super::programs::{
-    answer, stated, Bench, Bound, Bytes, Constant, Output, Placed, Resources, Sampler, Texture,
+    answer, stated, Bench, Bound, BoundMember, Bytes, Constant, Output, Placed, Resources, Sampler,
+    Texture,
 };
 use crate::allowance::{Allowance, Justification, Loosening};
 use crate::authored_names as names;
@@ -554,6 +555,8 @@ struct Stage {
     argument_buffer_textures: Vec<Texture>,
     #[serde(default)]
     argument_buffer_samplers: Vec<Sampler>,
+    #[serde(default)]
+    argument_buffer_bound: Vec<BoundMember>,
     /// The textures whose level 0 the pass is to leave as Metal does, by their indices.
     #[serde(default)]
     texture_answers: Vec<Output>,
@@ -764,8 +767,8 @@ fn stage_written_out(stage: &mut Map<String, Value>) -> Result<(), String> {
     Ok(())
 }
 
-/// What [`stage_written_out`] has written out already.
-const WRITTEN: [&str; 3] = ["held", "same", "texture_answers"];
+/// What [`stage_written_out`] has written out already, and what states no value.
+const WRITTEN: [&str; 4] = ["argument_buffer_bound", "held", "same", "texture_answers"];
 
 /// `value` with every list of values in it, however deep, as `bytes_b64`.
 fn values_written_out(value: &mut Value) -> Result<(), String> {
@@ -858,6 +861,7 @@ impl Stage {
             argument_buffer_buffers: &self.argument_buffer_buffers,
             argument_buffer_textures: &self.argument_buffer_textures,
             argument_buffer_samplers: &self.argument_buffer_samplers,
+            argument_buffer_bound: &self.argument_buffer_bound,
         }
     }
 
@@ -1700,6 +1704,7 @@ impl Case for FixtureDraws {
 
 #[cfg(test)]
 mod tests {
+    use super::super::programs::{undefined_reads, with_constants};
     use super::*;
     use std::collections::BTreeSet;
 
@@ -1737,6 +1742,33 @@ mod tests {
                 assert!(cases.contains(case), "{}: {case} is no case", kind.code());
             }
         }
+    }
+
+    /// No stage of a row reads a function constant its row gives no value ([`undefined_reads`]). A
+    /// stage that states no constants at all is made by `newFunctionWithName:`, and Metal refuses its
+    /// pipeline where it needs one.
+    #[test]
+    fn every_constant_a_stage_reads_has_a_value() {
+        let mut held = BTreeMap::new();
+        let mut left_out = Vec::new();
+        for case in all() {
+            for (named, drawn) in case.drawn().expect("a line of the list") {
+                for stage in drawn.draws.iter().flat_map(Draw::stages) {
+                    let Some(given) = stage.constants().expect("a row's constants") else {
+                        continue;
+                    };
+                    let fixture = stage.of(case.fixture());
+                    let decoded = (held.entry(fixture))
+                        .or_insert_with(|| with_constants(Fixture::new(fixture)));
+                    let Some(library) = decoded else { continue };
+                    let reads = undefined_reads(library, &stage.entry, &given);
+                    if !reads.is_empty() {
+                        left_out.push(format!("{named:?}, {}: {reads:?}", stage.entry));
+                    }
+                }
+            }
+        }
+        assert!(left_out.is_empty(), "{}", left_out.join("\n"));
     }
 
     /// The cases that upload 32-bit float depths, and no others, declare the upload's notice, which

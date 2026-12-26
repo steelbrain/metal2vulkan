@@ -15,6 +15,10 @@
 //!   exact comparison go without saying; `"stage_in_region"` is the origin and the size of the
 //!   stage-in region.
 //!
+//! And one more is stated: `"argument_buffer_bound"` has a member of an argument buffer name a
+//! resource the row binds too, `{"buffer_binding": 1, "field_offset": 24, "names": {"buffer": 6}}`,
+//! so that what the kernel writes through the member can be an answer.
+//!
 //! `why` says what a row's inputs are there to show, where the fixture's own comment does not. A
 //! case is one fixture, so a crash or a refusal names the shader; **to rerun a row that differs**,
 //! run its case alone, `conformance replay fixture-NAME`. The shader's source is the fixture's
@@ -422,6 +426,7 @@ impl Case for FixturePrograms {
 
 #[cfg(test)]
 mod tests {
+    use super::super::programs::{undefined_reads, with_constants};
     use super::*;
     use std::collections::BTreeSet;
 
@@ -461,6 +466,26 @@ mod tests {
                 assert!(names.contains(case), "{}: {case} is no case", kind.code());
             }
         }
+    }
+
+    /// No row reads a function constant it gives no value ([`undefined_reads`]).
+    #[test]
+    fn every_constant_a_row_s_kernel_reads_has_a_value() {
+        let mut left_out = Vec::new();
+        for case in all() {
+            let Some(library) = with_constants(case.fixture()) else {
+                continue;
+            };
+            for row in &case.rows {
+                let given = row.program().and_then(|program| program.constants());
+                let given = given.unwrap_or_else(|why| panic!("{}: {why}", case.name()));
+                let reads = undefined_reads(&library, row.named.entry, &given);
+                if !reads.is_empty() {
+                    left_out.push(format!("{:?}: {reads:?}", row.named));
+                }
+            }
+        }
+        assert!(left_out.is_empty(), "{}", left_out.join("\n"));
     }
 
     /// The bytes of a list are its values', in order.

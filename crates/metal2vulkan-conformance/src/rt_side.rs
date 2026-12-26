@@ -1048,6 +1048,27 @@ impl Side for RtSide<'_> {
         Ok(keep(&mut self.pipelines, state))
     }
 
+    fn compute_pipeline_with_constants_and_stage_input(
+        &mut self,
+        library: Handle,
+        entry: &str,
+        constants: &[crate::function_facts::ConstantValue],
+        stage_input: &StageInput,
+    ) -> Answer<Handle> {
+        let function = (self.held_library(library)?.function(entry))
+            .map_err(|error| self.on.translation_failure(&error))?;
+        let mut function = rt::FunctionDescriptor::new(function);
+        function.constants = crate::function_facts::constant_values(constants);
+        let mut descriptor =
+            rt::ComputePipelineDescriptor::new(rt::StageSource::Function(function));
+        descriptor.stage_input = Some(fields::stage_input_descriptor(stage_input));
+        let on = self.on;
+        let state = (on.device)
+            .new_compute_pipeline_state(&descriptor, |samplers| Ok(on.sampler_ids(samplers)))
+            .map_err(|error| on.failure(&error))?;
+        Ok(keep(&mut self.pipelines, state))
+    }
+
     fn compute_pipeline_linking(
         &mut self,
         library: Handle,

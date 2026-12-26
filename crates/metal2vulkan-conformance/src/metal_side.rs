@@ -2776,6 +2776,29 @@ impl Side for MetalSide {
         Ok(keep(&mut self.pipelines, pipeline))
     }
 
+    fn compute_pipeline_with_constants_and_stage_input(
+        &mut self,
+        library: Handle,
+        entry: &str,
+        constants: &[ConstantValue],
+        stage_input: &StageInput,
+    ) -> Answer<Handle> {
+        let library = self.held_library(library)?;
+        let function = made_function(&library, entry, Some(constants))?;
+        let descriptor = MTLComputePipelineDescriptor::new();
+        descriptor.setComputeFunction(Some(&function));
+        descriptor.setStageInputDescriptor(Some(&stage_input_descriptor(stage_input)));
+        let pipeline = self
+            .device
+            .newComputePipelineStateWithDescriptor_options_reflection_error(
+                &descriptor,
+                MTLPipelineOption::None,
+                None,
+            )
+            .map_err(|error| Failure::named("NewComputePipelineState", error.to_string()))?;
+        Ok(keep(&mut self.pipelines, pipeline))
+    }
+
     fn compute_pipeline_linking(
         &mut self,
         library: Handle,

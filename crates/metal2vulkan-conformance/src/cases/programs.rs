@@ -323,6 +323,8 @@ pub(super) struct Program {
     argument_buffer_textures: Vec<Texture>,
     #[serde(default)]
     argument_buffer_samplers: Vec<Sampler>,
+    #[serde(default)]
+    argument_buffer_bound: Vec<BoundMember>,
     #[serde(flatten)]
     rest: Rest,
 }
@@ -431,6 +433,24 @@ pub(super) struct Bytes {
     start: Start,
     #[serde(flatten)]
     rest: Rest,
+}
+
+/// A member of an argument buffer that names a resource the row also binds, so that what the
+/// function writes through the member can be an answer.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct BoundMember {
+    buffer_binding: u32,
+    field_offset: usize,
+    names: BoundAs,
+}
+
+/// Where the resource a [`BoundMember`] names is bound.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum BoundAs {
+    Buffer(u32),
+    Texture(u32),
 }
 
 /// An authored texture's shape: `dimensions` hold a 1D array's layers second, and a 2D array's or a
@@ -713,6 +733,13 @@ pub(super) fn stated(why: String) -> Failure {
 }
 
 impl Program {
+    /// The values of the function constants the row states.
+    pub(super) fn constants(&self) -> Result<Vec<ConstantValue>, String> {
+        (self.function_constants.iter())
+            .map(Constant::value)
+            .collect()
+    }
+
     fn resources(&self) -> Resources<'_> {
         Resources {
             buffers: &self.buffers,
@@ -721,6 +748,7 @@ impl Program {
             argument_buffer_buffers: &self.argument_buffer_buffers,
             argument_buffer_textures: &self.argument_buffer_textures,
             argument_buffer_samplers: &self.argument_buffer_samplers,
+            argument_buffer_bound: &self.argument_buffer_bound,
         }
     }
 
@@ -810,6 +838,7 @@ pub(super) struct Resources<'a> {
     pub(super) argument_buffer_buffers: &'a [Bytes],
     pub(super) argument_buffer_textures: &'a [Texture],
     pub(super) argument_buffer_samplers: &'a [Sampler],
+    pub(super) argument_buffer_bound: &'a [BoundMember],
 }
 
 impl Resources<'_> {
@@ -930,16 +959,18 @@ impl Bench {
         input: Option<&StageInput>,
     ) -> Answer<Handle> {
         let entry = program.entry.as_str();
+        let constants = program.constants().map_err(stated)?;
         if let Some(input) = input {
-            return match program.function_constants.is_empty() {
+            return match constants.is_empty() {
                 true => side.compute_pipeline_with_stage_input(self.library, entry, input),
-                false => Err(stated("a stage input beside function constants".to_owned())),
+                false => side.compute_pipeline_with_constants_and_stage_input(
+                    self.library,
+                    entry,
+                    &constants,
+                    input,
+                ),
             };
         }
-        let constants: Vec<ConstantValue> = (program.function_constants.iter())
-            .map(Constant::value)
-            .collect::<Result<_, _>>()
-            .map_err(stated)?;
         let key = format!("{entry}/{constants:?}");
         if let Some((_, held)) = self.pipelines.iter().find(|(of, _)| *of == key) {
             return Ok(*held);
@@ -1006,12 +1037,57 @@ impl Bench {
         }
 
         let mut buffers: Vec<(u32, Handle)> = Vec::new();
+        for member in resources.argument_buffer_bound {
+            let place = Place {
+                binding: 0,
+                buffer_binding: member.buffer_binding,
+                field_offset: member.field_offset,
+            };
+            let (slot, resource) = match member.names {
+                BoundAs::Texture(at) => {
+                    let texture = (textures.iter())
+                        .find(|(texture, ..)| texture.place.binding == at)
+                        .map(|(_, held, _)| *held)
+                        .ok_or_else(|| stated(format!("no texture at {at}")))?;
+                    (
+                        ArgumentSlot::Texture(texture),
+                        PassResource::Texture(texture),
+                    )
+                }
+                BoundAs::Buffer(at) => {
+                    let held = (buffers.iter())
+                        .find(|(index, _)| *index == at)
+                        .map(|(_, held)| *held);
+                    let buffer = match held {
+                        Some(held) => held,
+                        None => {
+                            let of = (resources.buffers.iter())
+                                .find(|buffer| buffer.place.binding == at)
+                                .ok_or_else(|| stated(format!("no buffer at {at}")))?;
+                            let held = side.buffer(of.start.bytes().map_err(stated)?)?;
+                            buffers.push((at, held));
+                            held
+                        }
+                    };
+                    let address = ArgumentSlot::Address { buffer, offset: 0 };
+                    (address, PassResource::Buffer(buffer))
+                }
+            };
+            members.push((place, slot));
+            named.push(Member {
+                place,
+                resource,
+                written: true,
+            });
+        }
         for buffer in resources.buffers {
             let (bytes, index) = (buffer.start.bytes().map_err(stated)?, buffer.place.binding);
             let of = |(place, _): &&(Place, ArgumentSlot)| place.buffer_binding == index;
-            let held = match members.iter().any(|member| of(&member)) {
-                false => side.buffer(bytes)?,
-                true => {
+            let made = (buffers.iter()).find(|(at, _)| *at == index);
+            let held = match (made.copied(), members.iter().any(|member| of(&member))) {
+                (Some((_, held)), _) => held,
+                (None, false) => side.buffer(bytes)?,
+                (None, true) => {
                     let held: Vec<_> = members.iter().filter(of).collect();
                     side.argument_buffer(&argument_words(bytes, &held)?)?
                 }
@@ -1021,7 +1097,9 @@ impl Bench {
                 offset: buffer.offset,
                 index,
             });
-            buffers.push((index, held));
+            if made.is_none() {
+                buffers.push((index, held));
+            }
         }
         for of in named {
             if !(buffers.iter()).any(|(index, _)| *index == of.place.buffer_binding) {
@@ -1246,6 +1324,55 @@ fn read_images(
         }
     }
     side.read_buffer(into, 0, length)
+}
+
+/// `fixture`, decoded, where it declares function constants.
+#[cfg(test)]
+pub(super) fn with_constants(fixture: Fixture) -> Option<metal2vulkan_air::Decoded> {
+    let text = (fixture.text(crate::fixture::RUNTIME_TEXT)).expect("a committed fixture");
+    text.contains("air.function_constant").then(|| {
+        let mut meter = metal2vulkan_air::budget::Meter::new(&metal2vulkan::Budget::standard());
+        let bitcode = fixture.bitcode().expect("a fixture that assembles");
+        metal2vulkan_air::decode(&bitcode, &mut meter)
+            .unwrap_or_else(|why| panic!("{}: {why}", fixture.name))
+    })
+}
+
+/// The function constants without a value that `entry` of `library`, made with `given`, still reads.
+///
+/// `newFunctionWithName:constantValues:error:` makes such a function, and Metal leaves what it reads
+/// undefined. A kernel that branched on one had no end on an M3 Max and held its GPU until the
+/// process died, where the runtime reads the constant as false and lavapipe ends it: no row may
+/// state one.
+#[cfg(test)]
+pub(super) fn undefined_reads(
+    library: &metal2vulkan_air::Decoded,
+    entry: &str,
+    given: &[ConstantValue],
+) -> Vec<u32> {
+    use metal2vulkan_air::canon::{specialize, ConstValue, SpecRequest};
+    let constants = (given.iter())
+        .map(|value| {
+            let crate::function_facts::ConstantAt::Index(index) = value.at else {
+                panic!("a row states its constants by their indices");
+            };
+            let held = ConstValue {
+                ty: value.data_type,
+                bytes: value.bytes.clone().into(),
+            };
+            (index, held)
+        })
+        .collect();
+    let request = SpecRequest {
+        call_stack_depth: 1,
+        open_cl_mode: false,
+        entry: entry.to_owned(),
+        constants,
+    };
+    let mut meter = metal2vulkan_air::budget::Meter::new(&metal2vulkan::Budget::standard());
+    specialize(library.module.clone(), &library.abi, &request, &mut meter)
+        .unwrap_or_else(|why| panic!("{entry}: {why}"))
+        .undefined_reads
 }
 
 #[cfg(test)]
