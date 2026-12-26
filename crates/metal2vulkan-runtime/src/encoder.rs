@@ -312,7 +312,7 @@ pub struct ComputeCommandEncoder {
     declared: DeclaredResources,
     /// A heap was declared ([`ComputeCommandEncoder::use_heap`]): a handle a dispatch reads may
     /// name a texture made in it after the dispatch is encoded (`Kernel::binds_words`).
-    heaps: bool,
+    pub(crate) heaps: bool,
     /// The module, workgroup size and `VkPipeline` of the last dispatch, while the state, the
     /// threadgroup memory lengths and the imageblock size are unchanged.
     pub(crate) last: Option<Last>,
@@ -657,23 +657,41 @@ impl CommandBuffer {
         let mut building = self.open_encoder()?;
         building.settle_pass();
         building.shadow_levels = None;
-        // SAFETY: the encoder holds `building`, whose device handle keeps the core, until it ends;
-        // nothing uses the borrow after that.
-        let core = unsafe { Uncounted::of(building.device.core()) };
         building.count(Metric::Passes);
         if dispatch_type == DispatchType::Concurrent {
             // Its dispatches take no barrier among themselves, so whatever earlier encoders read
             // or wrote is ordered before its first dispatch.
             building.owe_if_touched();
         }
+        Ok(ComputeCommandEncoder::over(
+            self,
+            building,
+            dispatch_type == DispatchType::Serial,
+        ))
+    }
+}
+
+impl ComputeCommandEncoder {
+    /// An encoder, `serial` or concurrent, that records into `building`, of `command_buffer`, which
+    /// is open.
+    // Inlined: a program's encoder is made and ended with no call between.
+    #[inline(always)]
+    pub(crate) fn over(
+        command_buffer: &CommandBuffer,
+        mut building: Box<Building>,
+        serial: bool,
+    ) -> ComputeCommandEncoder {
+        // SAFETY: the encoder holds `building`, whose device handle keeps the core, until it ends;
+        // nothing uses the borrow after that.
+        let core = unsafe { Uncounted::of(building.device.core()) };
         let kept = building.gpu_kept();
         let tables = Loan::new(kept.tables.take().unwrap_or_default());
         let parameters = Loan::new(kept.parameters.take().unwrap_or_default());
-        Ok(ComputeCommandEncoder {
-            command_buffer: self.clone(),
+        ComputeCommandEncoder {
+            command_buffer: command_buffer.clone(),
             core,
             building: Some(building),
-            serial: dispatch_type == DispatchType::Serial,
+            serial,
             pipeline: None,
             tables,
             past: Past::default(),
@@ -689,11 +707,9 @@ impl CommandBuffer {
             over: false,
             facts: DispatchFacts::default(),
             stage_in_region: StageIn::Words(Region::default()),
-        })
+        }
     }
-}
 
-impl ComputeCommandEncoder {
     pub(crate) fn building(&mut self) -> &mut Building {
         recording(&mut self.building)
     }
@@ -1484,26 +1500,41 @@ impl ComputeCommandEncoder {
     }
 
     fn end(&mut self) {
-        if let Some(mut building) = self.building.take() {
-            if self.wrote {
-                building.owe(Owed::EncoderEnd);
-            }
-            // The images its dispatches sampled go home. The segment that moved them records
-            // still, but where a later dispatch began another and the device had no memory for it:
-            // that dispatch answered the error, and nothing can record here either.
-            let back: Vec<_> = self.away.back().collect();
-            let _ = building.move_images(&back);
-            self.tables[0].clear();
-            if !self.past.is_empty() {
-                self.past.clear();
-            }
-            // SAFETY: an encoder ends once, `building` taken above, and uses neither after it.
-            let (tables, parameters) =
-                unsafe { (self.tables.give_back(), self.parameters.give_back()) };
-            let kept = building.gpu_kept();
-            (kept.tables, kept.parameters) = (Some(tables), Some(parameters));
+        if let Some(building) = self.ended() {
             self.command_buffer.close_encoder(building);
         }
+    }
+
+    /// Ends the encoder, of the executions left (`crate::deferred`), and answers what it recorded
+    /// into. The end of each one's segment ordered what it wrote.
+    pub(crate) fn into_building(mut self) -> Box<Building> {
+        self.wrote = false;
+        self.ended().expect("an open encoder")
+    }
+
+    /// Ends the encoder. What it recorded into, `None` where it had ended.
+    // Inlined: a program's encoder is made and ended with no call between.
+    #[inline(always)]
+    fn ended(&mut self) -> Option<Box<Building>> {
+        let mut building = self.building.take()?;
+        if self.wrote {
+            building.owe(Owed::EncoderEnd);
+        }
+        // The images its dispatches sampled go home. The segment that moved them records
+        // still, but where a later dispatch began another and the device had no memory for it:
+        // that dispatch answered the error, and nothing can record here either.
+        let back: Vec<_> = self.away.back().collect();
+        let _ = building.move_images(&back);
+        self.tables[0].clear();
+        if !self.past.is_empty() {
+            self.past.clear();
+        }
+        // SAFETY: an encoder ends once, `building` taken above, and uses neither after it.
+        let (tables, parameters) =
+            unsafe { (self.tables.give_back(), self.parameters.give_back()) };
+        let kept = building.gpu_kept();
+        (kept.tables, kept.parameters) = (Some(tables), Some(parameters));
+        Some(building)
     }
 
     /// The slot of buffer index `index`.
@@ -1513,6 +1544,19 @@ impl ComputeCommandEncoder {
         } else {
             Err(Error::Refused(Refusal::BufferIndex { index }))
         }
+    }
+
+    /// Whether an execution may be recorded at the commit (`crate::deferred`): nothing the encoder
+    /// declared orders its commands against others or moves an image for them, but as the end of a
+    /// segment does.
+    pub(crate) fn may_defer(&mut self) -> bool {
+        let declared = &self.declared;
+        let plain = !declared.samples_away
+            && declared.unstored_write.is_none()
+            && self.away.back().next().is_none();
+        let copies = self.core.counters.live(Gauge::ManagedOvers) > 0;
+        let building = recording(&mut self.building);
+        plain && !copies && !building.aliased() && !building.copies_over()
     }
 
     /// Dispatches `grid` at threadgroup size `size`: where `COMMANDS`, it is commands of an

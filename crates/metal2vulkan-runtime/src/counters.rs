@@ -3804,6 +3804,10 @@ counted! {
     /// every one, of dispatches, every one, each of commands of one pipeline, and of commands that
     /// inherit the encoder's, those of an execution of more than one. Metal counts none.
     indirect_state_runs: u64 = IndirectStateRuns,
+    /// Those of dispatches whose range held a command with no dispatch yet, recorded as their
+    /// command buffer committed, or ahead of a copy over their commands, with what each command
+    /// held then: each in a `VkCommandBuffer` of its own. Metal counts none.
+    indirect_deferred_executions: u64 = IndirectDeferredExecutions,
     /// The multi-draws over commands' records (`vkCmdDrawIndirect`, `vkCmdDrawIndirectCount`) those
     /// executions were recorded as, on a device without `VK_EXT_device_generated_commands`: one an
     /// execution, or a run of one pipeline state, of a buffer of one kind of draw, and of a buffer

@@ -10660,6 +10660,15 @@ of the record's address, on every device: no extension, and no kernel beside the
   dispatch does that reaches memory through addresses, and its records' reads as arguments wait for
   whatever wrote them, a blit's reset or copy in an earlier encoder too.
 - A command never encoded, reset, or of a count of 0 along an axis runs nothing.
+- A command first encoded behind the call that executes it, and before that command buffer's commit,
+  runs as it is at the commit, as Metal runs it, and so does every other command of that call's range,
+  whatever changed of it (`crate::deferred`). Its pipeline is not known at the call, so an execution
+  over a range that holds a command with no dispatch, or with no state where its buffer's commands
+  set their own, is recorded by the commit, into a `VkCommandBuffer` of its own between that of the
+  commands before the call and that of those after it (`Metrics::indirect_deferred_executions`). A
+  copy over the buffer's commands in the same command buffer records it ahead of the copy. What the
+  commit then refuses of a command it refuses as the call would have, and the command buffer can be
+  committed again. An execution whose every command holds a dispatch at the call is recorded there.
 - Which commands a kernel encodes, and how, only the GPU knows, and a dispatch's threadgroup size,
   threadgroup memory and barrier belong to its `VkPipeline` or to the command stream. So the
   translator states of a kernel each threadgroup size it names as a constant, each length of
@@ -10836,7 +10845,8 @@ of the record's address, on every device: no extension, and no kernel beside the
   execution draws with are the ones its commands have as it is encoded. Metal's rule is another: a
   command changed after the call that executes it, and before the commit, runs as it is when the GPU
   reaches it (the conformance cases `indirect-commands-changed-before-the-commit` and
-  `indirect-dispatches-changed-before-the-commit`). The runtime does not build that. It refuses the
+  `indirect-dispatches-changed-before-the-commit`). The runtime builds that for dispatches where a
+  command of the call's range held none (Dispatches, above), and for nothing else. It refuses the
   change instead, so that no command runs as it was: a command that a command buffer not yet
   committed executes, copies or copies over takes no other of these until that command buffer is
   committed or dropped (`IndirectCommandsKind::StateAfterExecution`). The state it has, set again, is
@@ -10968,12 +10978,21 @@ of the record's address, on every device: no extension, and no kernel beside the
   inherit the encoder's buffers read its textures and samplers too.
 - A command of more workgroups along an axis than `maxComputeWorkGroupCount` is refused at its
   execution (`DispatchCounts`), where the encoder's own dispatch of the grid is cut into several.
-- A command given another pipeline state, threadgroup size, threadgroup memory length or imageblock
-  size, or its first dispatch, between the call that executes it and that command buffer's commit is
+- A command that held a dispatch at the call that executes it, as every other of the range did, and
+  is given another pipeline state, threadgroup size, threadgroup memory length or imageblock
+  size between that call and the command buffer's commit is
   refused (`StateAfterExecution`), as a draw's state or type is, where Metal runs the command as it is
   when the GPU reaches it: the execution was recorded with the pipeline the command had. Its counts,
   where the grid then ends in a partial threadgroup or in none as it did, its buffers and a reset are
-  read as the GPU reaches it.
+  read as the GPU reaches it. A command's first dispatch behind the call is refused so too where the
+  commands inherit the encoder's buffers, where a function may have encoded some of them, and while a
+  texture over a buffer in an image of its own, or a heap placement whose bytes another shares, lives
+  on the device: the runtime records those executions at the call.
+- An execution over a range that holds a command with no dispatch costs the split of its command
+  buffer, whether or not the program encodes that command before the commit. In a release build, of
+  three dispatches: 104,480 instructions of the CPU in place of 53,099 and 15 microseconds more of
+  the GPU on an RTX 2080, and 89,351 in place of 45,948 and 3 microseconds more on an RX 7900 XTX. A
+  program that executes the range it encoded pays none of it.
 - `BlitCommandEncoder::copy_indirect_commands_to_buffer` refuses dispatches whose threadgroup memory
   length a function found as it ran (`EncodedSizes`): no record holds it.
 - With `supportIndirectCommandBuffers` Metal answers nil for a render, mesh or compute pipeline state

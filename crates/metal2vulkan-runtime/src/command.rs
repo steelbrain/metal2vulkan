@@ -11,6 +11,7 @@ use crate::command_states::Uncommitted;
 use crate::complete::{self, Completion};
 use crate::counters::{home_moves, Counters, Metric, Stage, Tally};
 use crate::declared::{Apart, Declared};
+use crate::deferred::{self, Deferred};
 use crate::device::{lock, Core, Device};
 use crate::dynamic::Dynamic;
 use crate::either::Either;
@@ -38,6 +39,7 @@ use crate::unordered::Unordered;
 use crate::unsubmitted::{Since, UnsubmittedCause};
 use crate::visibility::{Queries, Query};
 use ash::vk;
+use std::collections::VecDeque;
 use std::ops::Range;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -500,6 +502,9 @@ pub(crate) struct Building {
     /// The indirect command buffers its commands use, until its commit, whose upload writes what
     /// the CPU set of their commands (`crate::encoded`).
     commands: Vec<IndirectCommandBuffer>,
+    /// The executions of indirect command buffers its commit records, in order
+    /// (`crate::deferred`).
+    deferred: VecDeque<Deferred>,
     /// The depth textures whose making's clear to 0 its passes clear past, until its commit
     /// (`TextureInner::clears_depth_apart`).
     pub(crate) depths_cleared: Vec<Texture>,
@@ -1122,6 +1127,7 @@ impl CommandBuffer {
                         uncommitted: None,
                         queue: number,
                         commands: Vec::new(),
+                        deferred: VecDeque::new(),
                         depths_cleared: Vec::new(),
                     })),
                     ended: None,
@@ -1590,8 +1596,11 @@ impl CommandBuffer {
     ///
     /// Its commands end before it takes the device's work lock. A commit refused after their end
     /// ([`Error::Quiesced`], or what making its copy-in or its upload of the commands the CPU encoded
-    /// ([`IndirectRenderCommand`](crate::IndirectRenderCommand)) returns) leaves it refusing encoder calls
-    /// as a committed command buffer does, and a commit again submits it as it is.
+    /// ([`IndirectRenderCommand`](crate::IndirectRenderCommand)), or recording an execution it left of
+    /// dispatches encoded since
+    /// ([`Metrics::indirect_deferred_executions`](crate::Metrics::indirect_deferred_executions)),
+    /// returns) leaves it refusing encoder calls as a committed command buffer does, and a commit
+    /// again submits it as it is.
     ///
     /// Err: [`Refusal::Committed`]; [`Error::Quiesced`]; [`Error::Vulkan`] where ending the last
     /// segment's commands fails.
@@ -1608,12 +1617,29 @@ impl CommandBuffer {
         };
         // Its commands end here, off the work lock, whose number in the commit order their end
         // does not take; a sealed one's ended already.
+        let deferred = !building.deferred.is_empty();
         if !sealed {
-            building.reach();
+            match deferred {
+                true => building.resume(),
+                false => building.reach(),
+            }
             if let Err(error) = building.finish() {
                 self.state().building = Some(building);
                 return Err(error);
             }
+        }
+        // The executions it left are recorded with what their commands hold now.
+        if deferred {
+            let ended = building.ends_failed();
+            let (recorded, ran) = deferred::record(self, building);
+            building = recorded;
+            if let Err(error) = ended.and(ran) {
+                self.seal(building);
+                return Err(error);
+            }
+            building.reach();
+        }
+        if deferred || !sealed {
             building.list_handed();
         }
         // The core, not a handle: the command buffer gives its handle up before another thread
@@ -2331,12 +2357,7 @@ impl Building {
     /// layout in its last segment's end barrier, a command buffer begun for them where the
     /// segment has none, and the segment signals their semaphores.
     fn finish(&mut self) -> Result<(), Error> {
-        if let Some(result) = self.end_error {
-            return Err(Error::Vulkan {
-                call: "vkEndCommandBuffer",
-                result,
-            });
-        }
+        self.ends_failed()?;
         // The synchronizes it ends in go into the open command buffer of its last segment as the
         // submit thread ends it (`close`), but ahead of the moves of drawables it presents.
         if let Some(late) = &self.gpu.late {
@@ -2362,6 +2383,17 @@ impl Building {
         self.last().binary = ready;
         let end = self.stamps;
         self.close(&moves, end)
+    }
+
+    /// Err: the first failed end of a command buffer of it ([`end_error`](Self::end_error)).
+    fn ends_failed(&self) -> Result<(), Error> {
+        match self.end_error {
+            None => Ok(()),
+            Some(result) => Err(Error::Vulkan {
+                call: "vkEndCommandBuffer",
+                result,
+            }),
+        }
     }
 
     /// Nothing for the GPU: no segment holds commands, a wait or a signal, and no drawable is
@@ -2608,17 +2640,23 @@ impl Building {
     /// Starts a new segment after the last one, whose command buffer ended, with nothing of what
     /// that one's commands left ([`split`](Self::split)).
     fn advance_segment(&mut self) {
-        self.shadow_levels = None;
-        (self.segment, self.number) = (0, 0);
-        self.texture_written = false;
-        self.segment_look = self.number_look;
-        self.managed_turn = self.managed_turn.wrapping_add(1);
         // Another queue's work that the signal let go may write those bytes, or read them, before
         // the next segment's: its submission takes what it owes.
         if !self.last().signals.is_empty() {
             self.device_writes.clear();
         }
         self.gpu.segments.push(Segment::default());
+        self.begins_segment();
+    }
+
+    /// The last segment is another than the one recorded into before, which ended: nothing noted
+    /// of that one's commands is this one's.
+    fn begins_segment(&mut self) {
+        self.shadow_levels = None;
+        (self.segment, self.number) = (0, 0);
+        self.texture_written = false;
+        self.segment_look = self.number_look;
+        self.managed_turn = self.managed_turn.wrapping_add(1);
         self.uses = Uses::default();
         self.gpu.kept.ranges.clear();
     }
@@ -2649,6 +2687,90 @@ impl Building {
         // An attachment nothing meets yet may meet a texture placed after the draws to come.
         self.heap_uses_moved(crate::render_encoder::attachment_places(pass));
         ended
+    }
+
+    /// Ends the segment here and leaves one empty after it, whose place it answers, for commands
+    /// [`enter`](Self::enter) records; the next command goes in a segment after both, all three of
+    /// one encoder.
+    ///
+    /// Err: [`Error::Vulkan`] where the command buffer cannot record.
+    pub(crate) fn leaves_segment(&mut self) -> Result<usize, Error> {
+        // The command buffer's first commands write its start timestamp, ahead of the segment left.
+        self.current()?;
+        self.split()?;
+        self.last().continues = true;
+        let left = self.gpu.segments.len() - 1;
+        self.split()?;
+        self.last().continues = true;
+        Ok(left)
+    }
+
+    /// Ends the segment here, where it has commands and executions were left, for them to be
+    /// recorded ahead of the next command, which goes in a new one.
+    ///
+    /// Err: [`Error::Vulkan`] where its commands cannot end.
+    pub(crate) fn ends_for_deferred(&mut self) -> Result<(), Error> {
+        self.settle_pass();
+        self.resume();
+        let last = self.last();
+        if last.command.is_some() || last.ahead.is_some() {
+            self.split()?;
+            self.last().continues = true;
+        }
+        Ok(())
+    }
+
+    /// Records into segment `at`, left empty, from here on, until [`leave`](Self::leave) takes the
+    /// segments after it back, which this answers. No command buffer records: that of the last
+    /// segment ended, or never began.
+    pub(crate) fn enter(&mut self, at: usize) -> Vec<Segment> {
+        debug_assert!(self.gpu.late.is_none() && self.ahead.is_none());
+        let after = self.gpu.segments.split_off(at + 1);
+        self.begins_segment();
+        after
+    }
+
+    /// Ends the commands recorded since [`enter`](Self::enter), which answered `after`. Where they
+    /// failed, by `ran`, the segment is empty again.
+    ///
+    /// Err: `ran`'s; [`Error::Vulkan`] where they cannot end.
+    pub(crate) fn leave(
+        &mut self,
+        after: Vec<Segment>,
+        ran: Result<(), Error>,
+    ) -> Result<(), Error> {
+        let ended = match ran {
+            Ok(()) => self.close(&[], None),
+            Err(error) => {
+                *self.last() = Segment {
+                    continues: true,
+                    ..Segment::default()
+                };
+                self.owed = None;
+                self.hazards().restart(true);
+                Err(error)
+            }
+        };
+        self.gpu.segments.extend(after);
+        self.begins_segment();
+        self.forget_bindings();
+        ended
+    }
+
+    /// Leaves `execution` for the commit, in the order of the segments left.
+    pub(crate) fn defer(&mut self, execution: Deferred) {
+        let at = (self.deferred).partition_point(|left| left.segment < execution.segment);
+        self.deferred.insert(at, execution);
+    }
+
+    /// Takes the first of the executions left.
+    pub(crate) fn next_deferred(&mut self) -> Option<Deferred> {
+        self.deferred.pop_front()
+    }
+
+    /// Whether an execution of `commands` was left.
+    pub(crate) fn defers(&self, commands: &IndirectCommandBuffer) -> bool {
+        (self.deferred.iter()).any(|left| left.commands.is(commands))
     }
 
     /// Lists what each segment hands over of memory another API shares ([`Segment::handed`])

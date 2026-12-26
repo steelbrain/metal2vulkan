@@ -321,6 +321,18 @@ impl BlitCommandEncoder {
         self.parts().1
     }
 
+    /// Records the executions of dispatches left so far, ahead of what the encoder records next.
+    ///
+    /// Err: as [`crate::deferred::record`]; [`Error::Vulkan`] where the recording cannot end ahead
+    /// of them.
+    fn record_deferred(&mut self) -> Result<(), Error> {
+        self.building().ends_for_deferred()?;
+        let building = self.building.take().expect("an open encoder");
+        let (building, recorded) = crate::deferred::record(&self.command_buffer, building);
+        self.building = Some(building);
+        recorded
+    }
+
     /// The device and the recording, borrowed apart.
     fn parts(&mut self) -> (&Arc<Core>, &mut Building) {
         self.finish_run();
@@ -1647,6 +1659,10 @@ impl BlitCommandEncoder {
         if copy.iter().all(Option::is_none) {
             return Ok(());
         }
+        if building.defers(destination) {
+            self.record_deferred()?;
+        }
+        let building = self.building();
         let by = building.uncommitted();
         let into = (destination.states(), destination.size());
         let first = CommandStates::copy(by, source.states(), copied, into, destination_index)?;

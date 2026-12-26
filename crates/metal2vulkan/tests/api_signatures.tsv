@@ -3274,6 +3274,7 @@ macro-member	metal2vulkan-runtime::Metrics::imports_held	imports_held: u64 = Imp
 macro-member	metal2vulkan-runtime::Metrics::imports_held_bytes_max	imports_held_bytes_max: u64 = ImportsHeldBytesMax,
 macro-member	metal2vulkan-runtime::Metrics::imports_held_max	imports_held_max: u64 = ImportsHeldMax,
 macro-member	metal2vulkan-runtime::Metrics::in_pass_barriers	in_pass_barriers: u64 = InPassBarriers,
+macro-member	metal2vulkan-runtime::Metrics::indirect_deferred_executions	indirect_deferred_executions: u64 = IndirectDeferredExecutions,
 macro-member	metal2vulkan-runtime::Metrics::indirect_execution_commands	indirect_execution_commands: u64 = IndirectExecutionCommands,
 macro-member	metal2vulkan-runtime::Metrics::indirect_executions	indirect_executions: u64 = IndirectExecutions,
 macro-member	metal2vulkan-runtime::Metrics::indirect_record_draws	indirect_record_draws: u64 = IndirectRecordDraws,

@@ -17,7 +17,9 @@
 //! command as the GPU reaches it. So a command that a command buffer not yet committed executes,
 //! copies or copies over keeps what it had there: setting another is refused
 //! ([`IndirectCommandsKind::StateAfterExecution`]). A blit's copy gives its commands what their
-//! sources hold as it is encoded, for what is encoded after it.
+//! sources hold as it is encoded, for what is encoded after it. An execution of dispatches over a
+//! command that holds none reads the commands at the commit instead (`crate::deferred`), and until
+//! then each may change.
 //!
 //! A function names a draw's primitive type too, and which command it gives one only the GPU knows.
 //! So a buffer keeps the types functions may give its commands ([`Types`]), and a run of commands
@@ -244,6 +246,12 @@ impl Dispatched {
             && (&self.lengths, self.beyond) == (&other.lengths, other.beyond)
     }
 
+    /// Whether it runs nothing in an execution of commands that `inherits` the encoder's pipeline
+    /// state: the CPU encoded no dispatch of it, or gave it no state where each has its own.
+    fn runs_nothing(&self, inherits: bool) -> bool {
+        self.size.is_none() || !inherits && self.state.is_none()
+    }
+
     /// Makes `length` its threadgroup memory length at `index`.
     pub(crate) fn set_length(&mut self, length: u32, index: u32) {
         let at = self.lengths.binary_search_by_key(&index, |&(at, _)| at);
@@ -391,6 +399,9 @@ struct States {
     read: Vec<(Weak<Uncommitted>, Range<u32>, bool)>,
     /// The length of the list at which it is next swept.
     sweep: usize,
+    /// The commands command buffers not yet committed read at their commit (`crate::deferred`), and
+    /// some of dropped ones since an execution was last left.
+    deferred: Vec<(Weak<Uncommitted>, Range<u32>)>,
     /// The primitive types functions may give the draws.
     types: Types,
     /// What functions may encode of the dispatches that no record holds; none before the first.
@@ -414,6 +425,8 @@ struct Gathered {
     range: Range<u32>,
     /// Whether with the commands that have no state where they set their own.
     all: bool,
+    /// Whether one of its commands runs nothing that the CPU may still encode.
+    awaits: bool,
     runs: Arc<Vec<Run>>,
 }
 
@@ -434,9 +447,8 @@ impl Look<'_> {
     /// Where functions may have `encoded` dispatches, any command may hold one.
     fn runs_nothing(&self, inherits: bool, encoded: bool) -> bool {
         match self.dispatched {
-            Some(dispatched) => {
-                dispatched.size.is_none() && !encoded || !inherits && dispatched.state.is_none()
-            }
+            Some(dispatched) if encoded => !inherits && dispatched.state.is_none(),
+            Some(dispatched) => dispatched.runs_nothing(inherits),
             None => !inherits && self.state.is_none(),
         }
     }
@@ -484,6 +496,14 @@ impl States {
             self.sweep = (2 * list.len()).max(SWEEP);
         }
         self.read.push((Arc::downgrade(by), range, reads));
+    }
+
+    /// Whether a command buffer not yet committed, other than `by`, reads one of `range` at its
+    /// commit.
+    fn deferred_by_others(&self, by: &Arc<Uncommitted>, range: &Range<u32>) -> bool {
+        (self.deferred.iter())
+            .filter(|(of, _)| of.strong_count() > 0 && of.as_ptr() != Arc::as_ptr(by))
+            .any(|(_, left)| left.start < range.end && range.start < left.end)
     }
 
     /// `by` executes or copies the commands, or lets something write them where `writes`. The list
@@ -646,6 +666,7 @@ impl CommandStates {
                 commands: commands as usize,
                 read: Vec::new(),
                 sweep: SWEEP,
+                deferred: Vec::new(),
                 types: Types::default(),
                 encoded: None,
                 running: Vec::new(),
@@ -917,6 +938,46 @@ impl CommandStates {
         self.gather(by, range, false)
     }
 
+    /// Whether one of commands `range`, dispatches, runs nothing now that the CPU may still encode
+    /// one of. None does where functions may have encoded some.
+    pub(crate) fn awaits(&self, range: &Range<u32>) -> bool {
+        let states = lock(&self.states);
+        let known = (states.gathered.as_ref()).filter(|g| !g.all && g.range == *range);
+        if let Some(gathered) = known {
+            return gathered.awaits;
+        }
+        let encoded = (states.encoded.as_ref()).is_some_and(|encoded| encoded.dispatches());
+        !encoded
+            && (states.dispatched[places(range)].iter())
+                .any(|command| command.runs_nothing(self.inherits))
+    }
+
+    /// The runs of commands `range` as they are, which nothing reads yet.
+    pub(crate) fn now(&self, range: Range<u32>) -> Runs {
+        self.gathers(&mut lock(&self.states), &range, false)
+    }
+
+    /// `by` reads commands `range` at its commit: each may change until then.
+    pub(crate) fn defer(&self, by: &Arc<Uncommitted>, range: Range<u32>) {
+        let mut states = lock(&self.states);
+        states.runs_with(by, false);
+        states.deferred.retain(|(by, _)| by.strong_count() > 0);
+        states.deferred.push((Arc::downgrade(by), range));
+    }
+
+    /// `by` recorded an execution of commands `range` that it [`defer`](Self::defer)red, as they
+    /// are [`now`](Self::now): none changes until it commits.
+    pub(crate) fn deferred(&self, by: &Arc<Uncommitted>, range: Range<u32>) {
+        let mut states = lock(&self.states);
+        let own = |(of, left): &(Weak<Uncommitted>, Range<u32>)| {
+            of.as_ptr() == Arc::as_ptr(by) && *left == range
+        };
+        if let Some(at) = states.deferred.iter().position(own) {
+            states.deferred.remove(at);
+        }
+        states.reads(by, range);
+    }
+
     /// What the CPU set of commands `range` that `by` copies out, in runs, those with no state of
     /// their own among them.
     pub(crate) fn snapshot(&self, by: &Arc<Uncommitted>, range: Range<u32>) -> Runs {
@@ -928,19 +989,24 @@ impl CommandStates {
     /// between is the runs it was.
     fn gather(&self, by: &Arc<Uncommitted>, range: Range<u32>, all: bool) -> Runs {
         let mut states = lock(&self.states);
+        let runs = self.gathers(&mut states, &range, all);
+        states.reads(by, range);
+        runs
+    }
+
+    /// [`gather`](Self::gather), of commands nothing reads yet.
+    fn gathers(&self, states: &mut States, range: &Range<u32>, all: bool) -> Runs {
         if !self.kept() {
-            states.reads(by, range.clone());
             return Runs::One(Run {
-                commands: range,
+                commands: range.clone(),
                 state: None,
                 primitives: Primitives::TRIANGLES,
                 barrier: false,
                 other: None,
             });
         }
-        let gathered = (states.gathered.as_ref()).filter(|g| g.range == range && g.all == all);
+        let gathered = (states.gathered.as_ref()).filter(|g| g.range == *range && g.all == all);
         if let Some(runs) = gathered.map(|gathered| Arc::clone(&gathered.runs)) {
-            states.reads(by, range);
             return Runs::Several(runs);
         }
         #[cfg(test)]
@@ -952,7 +1018,7 @@ impl CommandStates {
         let states_alone = states.states_alone();
         let encoded = states.encoded.clone();
         let dispatches = encoded.as_ref().is_some_and(|encoded| encoded.dispatches());
-        let mut barrier = false;
+        let (mut barrier, mut awaits) = (false, false);
         for command in range.clone() {
             if let (true, Some(run)) = (states_alone, runs.last_mut()) {
                 match (&run.state, &states.of[command as usize]) {
@@ -966,6 +1032,7 @@ impl CommandStates {
             let mut look = states.look(command as usize);
             if !all && look.runs_nothing(self.inherits, dispatches) {
                 barrier |= look.dispatched.is_some() && look.barrier;
+                awaits |= !dispatches;
                 continue;
             }
             look.barrier |= barrier;
@@ -994,9 +1061,9 @@ impl CommandStates {
         states.gathered = Some(Gathered {
             range: range.clone(),
             all,
+            awaits,
             runs: Arc::clone(&runs),
         });
-        states.reads(by, range);
         Runs::Several(runs)
     }
 
@@ -1022,6 +1089,10 @@ impl CommandStates {
             states.runs_with(by, false);
             (states.encoded.clone(), states.types)
         };
+        // One that another command buffer reads at its commit, which may come before this one's.
+        if lock(&destination.states).deferred_by_others(by, &into) {
+            return after_execution();
+        }
         if let Some(encoded) = encoded {
             lock(&destination.states).join(by, &encoded)?;
         }
@@ -1052,6 +1123,7 @@ impl CommandStates {
                 commands: range.len(),
                 read: Vec::new(),
                 sweep: SWEEP,
+                deferred: Vec::new(),
                 types: Types::default(),
                 encoded: None,
                 running: Vec::new(),

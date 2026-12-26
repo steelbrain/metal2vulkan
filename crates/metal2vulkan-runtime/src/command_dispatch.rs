@@ -10,7 +10,8 @@
 //! pipeline is made for (its state, the size of the threadgroups, their memory) the CPU encoded,
 //! and is the buffer's lists' (`crate::command_states`), as they were when the execution was
 //! encoded: the neighbours alike in it are a run, which binds one pipeline. A command never encoded
-//! is in no run.
+//! is in no run, and an execution over one is recorded at the commit, as a program may still encode
+//! it (`crate::deferred`).
 //!
 //! Commands a function may have encoded (`crate::command_functions`) run at the size their record
 //! holds. A run of a kernel that runs in tiles of its grid takes one pipeline whatever the size,
@@ -43,6 +44,7 @@ use crate::buffer::{Buffer, BufferObject};
 use crate::command::{Building, Owed};
 use crate::command_states::{Dispatched, Run};
 use crate::counters::Metric;
+use crate::deferred::Deferred;
 use crate::device::Core;
 use crate::encoder::{size_checked, Choice, ComputeCommandEncoder, Grid, Launch, Module};
 use crate::error::{Error, Gap, IndirectCommandsKind, Refusal};
@@ -223,8 +225,12 @@ impl ComputeCommandEncoder {
     /// once for neighbours that share it, the threadgroups' size, their memory lengths and their
     /// imageblock's size ([`Metrics::indirect_state_runs`](crate::Metrics::indirect_state_runs)).
     /// The states are those the commands had when the call was made; the dispatches and the buffers
-    /// are what the records hold when the GPU reads them. The command buffer keeps the records and
-    /// the states until it retires; the resources the commands name are the program's to keep, and
+    /// are what the records hold when the GPU reads them. Where a command of the range held no
+    /// dispatch at the call, or no state where each sets its own, the states are those of the
+    /// command buffer's commit, or of its next copy over the buffer's commands, and what this call
+    /// would refuse of a command encoded since, that one does
+    /// ([`Metrics::indirect_deferred_executions`](crate::Metrics::indirect_deferred_executions)).
+    /// The command buffer keeps the records and the states until it retires; the resources the commands name are the program's to keep, and
     /// to declare with [`use_resource`](Self::use_resource) or [`use_heap`](Self::use_heap), as
     /// with Metal.
     ///
@@ -254,9 +260,8 @@ impl ComputeCommandEncoder {
         buffer.check_range(self.building().device.core(), &range)?;
         let layout = buffer.dispatches()?;
         let commands = range.end - range.start;
-        let runs = (buffer.states()).runs(self.building().uncommitted(), range);
-        self.execute((buffer, layout), &runs, None)?;
-        self.count_execution(&runs, commands);
+        self.run_commands((buffer, layout), range, None)?;
+        self.count_execution(commands);
         Ok(())
     }
 
@@ -294,22 +299,76 @@ impl ComputeCommandEncoder {
             return Err(Error::Refused(Refusal::CommandRange));
         }
         range_buffer.argument_place(offset, 4)?;
-        let runs = (buffer.states()).runs(self.building().uncommitted(), 0..buffer.size());
-        self.execute((buffer, layout), &runs, Some((range_buffer, offset)))?;
-        self.count_execution(&runs, buffer.size());
+        let every = 0..buffer.size();
+        self.run_commands((buffer, layout), every, Some((range_buffer, offset)))?;
+        self.count_execution(buffer.size());
         Ok(())
     }
 
-    /// Runs `runs`, of `buffer`'s commands, those of the range `held` alone where the GPU reads it,
-    /// then sets the encoder's own state again, or none.
-    fn execute(
+    /// Runs commands `range` of `buffer`, those of the range `held` alone where the GPU reads it,
+    /// or leaves them for the commit, where one of them holds no dispatch yet (`crate::deferred`).
+    fn run_commands(
         &mut self,
         (buffer, layout): (&IndirectCommandBuffer, IndirectDispatchLayout),
-        runs: &[Run],
+        range: Range<u32>,
         held: Option<(&Buffer, u64)>,
     ) -> Result<(), Error> {
+        let states = buffer.states();
+        if !buffer.inherits_buffers() && states.awaits(&range) && self.may_defer() {
+            // What the others hold is refused here where the commit would refuse it.
+            self.passes(buffer, &states.now(range.clone()))?;
+            let state = states.inherits().then(|| self.pipeline.as_deref().cloned());
+            let heaps = self.heaps;
+            let building = self.building();
+            let segment = building.leaves_segment()?;
+            states.defer(building.uncommitted(), range.clone());
+            building.keep_commands(buffer);
+            building.count(Metric::IndirectDeferredExecutions);
+            building.defer(Deferred {
+                segment,
+                commands: buffer.clone(),
+                range,
+                held: held.map(|(buffer, offset)| (buffer.clone(), offset)),
+                state: state.flatten(),
+                heaps,
+            });
+            self.last = None;
+            self.changed();
+            return Ok(());
+        }
+        let runs = states.runs(self.building().uncommitted(), range);
+        self.execute((buffer, layout), &runs, held)?;
+        (self.building()).count_by(Metric::IndirectStateRuns, runs.len() as u64);
+        Ok(())
+    }
+
+    /// Runs the commands of `left`, with what they hold now.
+    pub(crate) fn run_deferred(&mut self, left: &Deferred) -> Result<(), Error> {
+        self.heaps = left.heaps;
+        self.pipeline = None;
+        if let Some(state) = &left.state {
+            self.set_compute_pipeline_state(state)?;
+        }
+        let buffer = &left.commands;
+        let layout = buffer.dispatches()?;
+        let runs = buffer.states().now(left.range.clone());
+        let held = left.held.as_ref().map(|(buffer, offset)| (buffer, *offset));
+        self.execute((buffer, layout), &runs, held)?;
+        let by = self.building().uncommitted();
+        buffer.states().deferred(by, left.range.clone());
+        (self.building()).count_by(Metric::IndirectStateRuns, runs.len() as u64);
+        Ok(())
+    }
+
+    /// What each of `runs`, of `buffer`'s commands, dispatches, and how.
+    ///
+    /// Err: as [`execute_commands_in_buffer`](Self::execute_commands_in_buffer) for the states.
+    fn passes<'a>(
+        &self,
+        buffer: &IndirectCommandBuffer,
+        runs: &'a [Run],
+    ) -> Result<Vec<Vec<Pass<'a>>>, Error> {
         let inherits = buffer.inherits_buffers();
-        // What each run dispatches, and how: every state is looked at before anything is recorded.
         let mut of = Vec::with_capacity(runs.len());
         for run in runs {
             let Some(dispatches) = run.dispatches() else {
@@ -350,6 +409,19 @@ impl ComputeCommandEncoder {
             });
             of.push(passes.collect());
         }
+        Ok(of)
+    }
+
+    /// Runs `runs`, of `buffer`'s commands, those of the range `held` alone where the GPU reads it,
+    /// then sets the encoder's own state again, or none.
+    fn execute(
+        &mut self,
+        (buffer, layout): (&IndirectCommandBuffer, IndirectDispatchLayout),
+        runs: &[Run],
+        held: Option<(&Buffer, u64)>,
+    ) -> Result<(), Error> {
+        // Every state is looked at before anything is recorded.
+        let of = self.passes(buffer, runs)?;
         if of.is_empty() {
             return Ok(());
         }
@@ -510,12 +582,11 @@ impl ComputeCommandEncoder {
         Ok(counts)
     }
 
-    /// Counts an execution of `commands` commands in `runs`.
-    fn count_execution(&mut self, runs: &[Run], commands: u32) {
+    /// Counts an execution of `commands` commands.
+    fn count_execution(&mut self, commands: u32) {
         let building = self.building();
         building.count(Metric::IndirectExecutions);
         building.count_by(Metric::IndirectExecutionCommands, u64::from(commands));
-        building.count_by(Metric::IndirectStateRuns, runs.len() as u64);
     }
 }
 

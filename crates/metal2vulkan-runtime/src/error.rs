@@ -2314,8 +2314,10 @@ pub enum IndirectCommandsKind {
     /// by a function what it may give a command that none before it could, a primitive type or a
     /// threadgroup size among it, while such a command buffer, or one of another queue not yet
     /// complete, does: the execution was recorded with what the command had when it was encoded,
-    /// where Metal draws with what it has when the GPU reaches it. The same set again is no change,
-    /// and once every such command buffer is committed the command takes any.
+    /// where Metal draws with what it has when the GPU reaches it. An execution of dispatches over
+    /// a range with a command that held none is recorded at the commit, and its commands take any
+    /// ([`Metrics::indirect_deferred_executions`](crate::Metrics::indirect_deferred_executions)).
+    /// The same set again is no change, and once every such command buffer is committed the command takes any.
     StateAfterExecution,
     /// A dispatch or a draw of a function that copies render commands
     /// (`render_command::copy_command`) while an indirect command buffer lives on the device whose
