@@ -10956,7 +10956,11 @@ of the record's address, on every device: no extension, and no kernel beside the
   command changed after the call that executes it, and before the commit, runs as it is when the GPU
   reaches it (the conformance cases `indirect-commands-changed-before-the-commit` and
   `indirect-dispatches-changed-before-the-commit`). The runtime builds that for dispatches where a
-  command of the call's range held none (Dispatches, above), and for nothing else. It refuses the
+  command of the call's range held none (Dispatches, above), and for nothing else: what a command
+  that held one is given cannot be seen coming, so every execution would have to be left for the
+  commit, and every program that executes commands would pay for it: an execution of dispatches
+  takes twice the CPU instructions there and more GPU time (its cost is below), and one of
+  draws would split its render pass too. It refuses the
   change instead, so that no command runs as it was: a command that a command buffer not yet
   committed executes, copies or copies over takes no other of these until that command buffer is
   committed or dropped (`IndirectCommandsKind::StateAfterExecution`). The state it has, set again, is
@@ -11115,9 +11119,10 @@ of the record's address, on every device: no extension, and no kernel beside the
   translator's refusal, as is its `set_render_pipeline_state`.
 - Mesh draw commands (`MTLIndirectCommandTypeDrawMeshThreadgroups` and
   `MTLIndirectCommandTypeDrawMeshThreads`, alone or beside other types) are refused as
-  `CommandTypes`. They take a
-  command layout of their own (the `VK_INDIRECT_COMMANDS_TOKEN_TYPE_DRAW_MESH_TASKS_EXT` token),
-  with each draw's group counts and threadgroup sizes, as a direct mesh draw pushes them.
+  `CommandTypes`. They need a record of their own (each draw's group counts, threadgroup sizes,
+  object threadgroup memory and the buffers of three stages), object and mesh functions that read
+  their buffers from it, and an execution that draws the records
+  (`vkCmdDrawMeshTasksIndirectEXT`).
 
 ## Presenting
 
