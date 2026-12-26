@@ -18,10 +18,13 @@
 //!   texel's leading lanes and every later lane is 0, alpha included, in every pixel format: a
 //!   4-lane element is the whole texel, a 1-lane one `(v, 0, 0, 0)`, a 2-lane one `(x, y, 0, 0)`,
 //!   which the format then keeps as a texture write keeps any texel (an `R` format the first
-//!   lane, `A8Unorm` the alpha of 0). Measured on an M4 and the M3 Max (a probe `slice`) for
-//!   `half`, `float`, `short` and `int` elements of each width into formats of one, two and four
-//!   components, through a texture slot and through an argument buffer, with Metal's validation
-//!   layer on and off alike.
+//!   lane, `A8Unorm` the alpha of 0). Metal defines no such write: "The storage type of the
+//!   imageblock slice must be compatible with the texture format of the target texture, as listed
+//!   in Table 2.8" (Metal Shading Language Specification, 2.11), which pairs an element with
+//!   formats of as many channels. An M4 and an M3 Max gave the zeros where nothing lies behind the
+//!   member in its cell (`half`, `float`, `short` and `int` elements of each width into formats of
+//!   one, two and four components, through a slot and through an argument buffer); with members
+//!   behind it, the M3 Max wrote their bytes into the later channels.
 //!
 //! The copy is one counted loop over the block's cells in the writing invocation (a builder
 //! loop), each iteration a contained arena leaf load

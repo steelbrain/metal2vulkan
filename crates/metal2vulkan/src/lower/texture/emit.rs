@@ -2067,8 +2067,9 @@ fn umin(fb: &mut FunctionBuilder<'_>, a: SValue, b: SValue) -> BResult<SValue> {
 }
 
 /// The four-lane held texel of a slice element `v` of `lanes` lanes: the element's lanes, then 0
-/// in every later lane, alpha included, whatever the texture's format (measured: a 1-lane element
-/// is `(v, 0, 0, 0)`, a 2-lane one `(x, y, 0, 0)`, a 4-lane one the texel).
+/// in every later lane, alpha included, whatever the texture's format: a 1-lane element is
+/// `(v, 0, 0, 0)`, a 2-lane one `(x, y, 0, 0)`, a 4-lane one the texel. Metal leaves the channels
+/// past the element undefined (`super::slice`).
 fn slice_texel(fb: &mut FunctionBuilder<'_>, form: TexelForm, v: SValue) -> BResult<SValue> {
     let elem = match form.conv {
         TexelConv::F32 | TexelConv::F16 => fb.f32_ty()?,
