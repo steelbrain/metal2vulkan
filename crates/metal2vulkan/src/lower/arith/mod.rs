@@ -8,8 +8,7 @@
 //! intrinsics). `air.sincos` stores its cosine through the access family's store. Everything not
 //! lowered yet is refused as `Unsupported{Lowering(Arith), NotImplemented}`: `air.pack` to the
 //! packed float formats `rg11b10f` and `rgb9e5` (their unpacking is lowered), `i1` results of
-//! `air.convert` from anything but a `float` or `half` (whose reading is Metal's), and the few
-//! chunked-vector operations [`chunk`] lists. A vector of other than 2 to 4 lanes is held as a
+//! `air.convert` from a `double`, and the few chunked-vector operations [`chunk`] lists. A vector of other than 2 to 4 lanes is held as a
 //! composite of chunks and operated on per chunk ([`chunk`]).
 //!
 //! This family also owns the **lowered representation of non-pointer values** ([`legal`]):
@@ -2431,10 +2430,13 @@ fn select_convert(
             to,
         });
     }
-    // A `float` or `half` to `bool` is Metal's measured reading. No reading exists of a `bfloat`
-    // (whose denormals are `f32` denormals) or `double` source.
+    // A `float`, `half` or `bfloat` to `bool` is Metal's measured reading. No reading exists of a
+    // `double` source.
     if to.is_bool() {
-        let measured = matches!(from.float_fmt(), Some(FloatFmt::F32 | FloatFmt::Half));
+        let measured = matches!(
+            from.float_fmt(),
+            Some(FloatFmt::F32 | FloatFmt::Half | FloatFmt::BFloat)
+        );
         if c.src_kind != NumKind::Float || !measured || from.lanes != to.lanes {
             return Err(not_lowered());
         }

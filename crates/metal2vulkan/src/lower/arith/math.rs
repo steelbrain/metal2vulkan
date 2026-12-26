@@ -2487,11 +2487,11 @@ pub enum ConvertKind {
         fp8: narrow::Fp8Layout,
         signed: bool,
     },
-    /// A `float` or `half` to `bool`: true unless the value is a zero or an `f32` denormal, so a
+    /// A `float`, `half` or `bfloat` to `bool`: true unless the value is a zero or an `f32` denormal, so a
     /// NaN is true. Metal's reading (A1 cases 099ba79b and 9a824047, with and without fast math) is
     /// C++'s `x != 0` with `float` denormals flushed; the exponent field of the `f32` container
     /// decides it, whatever the device's denormal mode (a `half` is held widened, so its denormals
-    /// are normal `f32` values and true, as Metal answers).
+    /// are normal `f32` values and true, as Metal answers; a `bfloat`'s are `f32` denormals).
     ToBool,
     /// An integer to `bool`: C++'s `x != 0`. MSL's `bool`-vector conversion of an integer vector is
     /// what the front end emits as this `air.convert`; a scalar conversion is the front end's own

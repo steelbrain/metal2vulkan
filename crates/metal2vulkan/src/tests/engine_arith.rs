@@ -2453,9 +2453,9 @@ fn packed_float_stores_are_computed_on_their_bits() {
 fn unlowered_arithmetic_refuses_as_not_implemented() {
     let cases = [
         k(
-            "a_bfloat_as_a_bool",
+            "the_bits_of_a_narrow_integer_reversed",
             format!(
-                "{}  %h = fptrunc float %a to bfloat\n  %b = call i1 @air.convert.u.i1.f.bf16(bfloat %h)\n  %r = zext i1 %b to i32\n",
+                "{}  %w = bitcast float %a to i32\n  %n = trunc i32 %w to i7\n  %b = call i7 @llvm.bitreverse.i7(i7 %n)\n  %r = zext i7 %b to i32\n",
                 of("a", 1.0)
             ),
             0,
@@ -2463,7 +2463,7 @@ fn unlowered_arithmetic_refuses_as_not_implemented() {
     ];
     let text = module(&cases).replace(
         DECLS,
-        &format!("{DECLS}declare i1 @air.convert.u.i1.f.bf16(bfloat)\n"),
+        &format!("{DECLS}declare i7 @llvm.bitreverse.i7(i7)\n"),
     );
     let bitcode = llvm_assemble_text(&text);
     let p = profile("moltenvk-m3").expect("profile");

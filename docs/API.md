@@ -4381,6 +4381,12 @@ named states the rule in full.
   `nan-to-integer-conversions`). A plain LLVM `fptosi` or `fptoui`, which Metal's compiler does not
   emit, is Vulkan's `OpConvertFToS` or `OpConvertFToU`, whose result for a NaN or a value its
   integer cannot hold SPIR-V leaves undefined: the device's own.
+- **A vector of `long` or `ulong` converted to a vector of `bool` is false where a number is zero and
+  true elsewhere, where Metal's answer does not depend on the numbers.** MSL converts zero to false and
+  any other number to true. Metal on an Apple M3 Max (macOS 27.0.1) answers `bool2`, `bool3` and
+  `bool4` of a `long` vector with true in every lane and of a `ulong` vector with false in every lane,
+  zeros and others alike; its `bool` of one `long` or `ulong`, and its vectors from every other type
+  of a number, are MSL's (conformance case `fixture-forms-number-conversions`).
 
 **Inline assembly**
 
