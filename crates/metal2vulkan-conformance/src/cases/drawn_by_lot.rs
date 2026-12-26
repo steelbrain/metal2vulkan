@@ -15,6 +15,8 @@
 //! but at a barrier its whole threadgroup reaches.
 
 use crate::case::Case;
+use crate::degradation::Degradation;
+use crate::replay::notice_allowance;
 use crate::shader_programs::{answer, f32s, u32s, Buffer, Image, Row, ShaderPrograms};
 use crate::transcript::Element::U32;
 
@@ -32,7 +34,8 @@ pub fn all() -> Vec<Box<dyn Case>> {
             Box::new(ShaderPrograms {
                 name,
                 rows,
-                allowances: Vec::new,
+                // The depth texture the kernels sample.
+                allowances: || vec![notice_allowance(Degradation::RestrictedDepthUpload.code())],
             })
         })
         .collect()
