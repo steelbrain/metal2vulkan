@@ -133,7 +133,7 @@ fn median3_words(t: [u64; 3]) -> [u32; WORDS] {
 
 /// One workgroup of `threads` threads running `m` with `buffers` bound at slots 0, 1, ...: the
 /// bytes of every buffer afterwards, identical in both scheduling orders.
-pub(super) fn run_kernel(
+fn run_kernel(
     what: &str,
     plan: &Plan,
     m: &TypedModule,
