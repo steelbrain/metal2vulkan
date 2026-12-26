@@ -4045,8 +4045,9 @@ const RX_550_ALONE: [&str; 20] = [
 /// RTX 2080 (NVIDIA 620.85.02) does not: job 136608. It alone loses stencil beside a
 /// depth level that was written: jobs 130078, 130220 and 130439. In six more
 /// cases it keeps the rounding of a conversion to `half` and back, sums a dot product as Metal does,
-/// and packs Metal's sRGB code, where the RTX 2080 does not: jobs 132191 and 131757.
-const AS_METAL: [(&str, &str); 11] = [
+/// and packs Metal's sRGB code, where the RTX 2080 does not: jobs 132191 and 131757. The Radeon 780M
+/// has unified memory as Metal's GPU has, and the RX 7900 XTX has not.
+const AS_METAL: [(&str, &str); 12] = [
     ("texture-routes-slots", "RTX 5080"),
     ("program-kernel-pixel-types-narrow-wide", "RTX 5080"),
     ("program-hlf-half-buffer", "RTX 5080"),
@@ -4058,6 +4059,7 @@ const AS_METAL: [(&str, &str); 11] = [
     ("ten-bit-codes-unpacked", "RTX 5080"),
     (STENCIL_BESIDE_DEPTH, "RTX 3090"),
     (STENCIL_BESIDE_DEPTH, "RTX 2080"),
+    ("device-answers-and-types", "780M"),
 ];
 const STENCIL_BESIDE_DEPTH: &str = "depth-written-in-one-level-or-slice-then-tested";
 
