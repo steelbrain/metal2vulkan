@@ -10982,7 +10982,8 @@ of the record's address, on every device: no extension, and no kernel beside the
   is given another pipeline state, threadgroup size, threadgroup memory length or imageblock
   size between that call and the command buffer's commit is
   refused (`StateAfterExecution`), as a draw's state or type is, where Metal runs the command as it is
-  when the GPU reaches it: the execution was recorded with the pipeline the command had. Its counts,
+  when the GPU reaches it (the conformance case `indirect-dispatches-changed-in-a-whole-range`): the
+  execution was recorded with the pipeline the command had. Its counts,
   where the grid then ends in a partial threadgroup or in none as it did, its buffers and a reset are
   read as the GPU reaches it. A command's first dispatch behind the call is refused so too where the
   commands inherit the encoder's buffers, where a function may have encoded some of them, and while a

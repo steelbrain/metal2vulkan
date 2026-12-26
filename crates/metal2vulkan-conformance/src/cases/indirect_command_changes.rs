@@ -4,7 +4,8 @@
 //! | case | what its rows change, and by what |
 //! |---|---|
 //! | `indirect-commands-changed-before-the-commit` | a draw's pipeline, count, buffer or type, a reset, and a command encoded for the first time, by the host behind the encoded execution |
-//! | `indirect-dispatches-changed-before-the-commit` | the same of a dispatch, and its threadgroup's size |
+//! | `indirect-dispatches-changed-before-the-commit` | the same of a dispatch, and its threadgroup's size, in a range whose last command holds none as it is executed |
+//! | `indirect-dispatches-changed-in-a-whole-range` | the same, in a range whose every command holds a dispatch as it is executed |
 //! | `indirect-dispatches-over-held-ranges` | no command: the range a buffer holds, which another range, a copy or a command of the same command buffer writes or follows |
 //! | `indirect-dispatches-between-gpu-changes` | commands a blit copies over or resets between two executions of one command buffer, commands that read what the ones before them wrote, and grids of no threadgroups along one axis |
 //! | `indirect-dispatches-of-many-threadgroups` | no command: each dispatches 65,535 threadgroups in a row, the least a Vulkan device takes, or one more |
@@ -38,6 +39,7 @@ pub fn all() -> Vec<Scene> {
     vec![
         Scene::new("indirect-commands-changed-before-the-commit", draws),
         Scene::new("indirect-dispatches-changed-before-the-commit", dispatches),
+        Scene::new("indirect-dispatches-changed-in-a-whole-range", whole_range),
         Scene::new("indirect-dispatches-over-held-ranges", held_ranges),
         Scene::new("indirect-dispatches-between-gpu-changes", gpu_changes),
         Scene::new(
@@ -369,47 +371,63 @@ fn ran(b: &mut Bench<'_>, work: &[RenderWork], out: Handle, segments: u32) -> Re
     Ok(())
 }
 
+/// What a command is given behind the execution, of the lines, the pipeline of every command and
+/// another one, and which command it is.
+type Change = fn(Lines, Handle, Handle) -> (Vec<ComputeCommandStep>, u64);
+
+/// Changes of command 1.
+const CHANGES: [(&str, Change); 7] = [
+    ("unchanged", |_, _, _| (Vec::new(), 1)),
+    ("pipeline", |_, _, regions| {
+        (vec![ComputeCommandStep::Pipeline(regions)], 1)
+    }),
+    ("threads", |_, _, _| (vec![threads(3, 4)], 1)),
+    ("fewer-threadgroups", |_, _, _| (vec![threads(0, 4)], 1)),
+    ("threadgroup-size", |_, _, regions| {
+        (
+            vec![ComputeCommandStep::Pipeline(regions), threads(4, 2)],
+            1,
+        )
+    }),
+    ("buffer", |held, _, _| (bound(held, 6, 1).to_vec(), 1)),
+    ("reset", |_, _, _| (vec![ComputeCommandStep::Reset], 1)),
+];
+
 fn dispatches(b: &mut Bench<'_>) {
-    type Change = fn(Lines, Handle, Handle) -> (Vec<ComputeCommandStep>, u64);
-    // What command 1 is given behind the execution, or in the last row command 3, which held no
-    // dispatch when the execution was encoded.
-    let rows: [(&str, Change); 8] = [
-        ("unchanged", |_, _, _| (Vec::new(), 1)),
-        ("pipeline", |_, _, regions| {
-            (vec![ComputeCommandStep::Pipeline(regions)], 1)
-        }),
-        ("threads", |_, _, _| (vec![threads(3, 4)], 1)),
-        ("fewer-threadgroups", |_, _, _| (vec![threads(0, 4)], 1)),
-        ("threadgroup-size", |_, _, regions| {
-            (
-                vec![ComputeCommandStep::Pipeline(regions), threads(4, 2)],
-                1,
-            )
-        }),
-        ("buffer", |held, _, _| (bound(held, 6, 1).to_vec(), 1)),
-        ("reset", |_, _, _| (vec![ComputeCommandStep::Reset], 1)),
-        ("first-encoded", |held, line_state, _| {
-            (line(held, line_state, 3, 3), 3)
-        }),
-    ];
-    for (name, change) in rows {
-        b.row(name, |b| {
-            let pipeline = b.kernel_for_commands(LINE, LINE)?;
-            let regions = b.kernel_for_commands(REGIONS, REGIONS_ENTRY)?;
-            let held = lines(b, COMMANDS)?;
-            let commands = buffer(b, held, pipeline, COMMANDS - 1)?;
-            let (change, at) = change(held, pipeline, regions);
-            let work = [
-                executed(held, commands, 0, COMMANDS),
-                RenderWork::EncodeCommand {
-                    commands,
-                    at,
-                    command: EncodedCommand::Compute(change),
-                },
-            ];
-            ran(b, &work, held.out, COMMANDS)
-        });
+    for (name, change) in CHANGES {
+        changed(b, name, COMMANDS - 1, change);
     }
+    // Command 3, which held no dispatch when the execution was encoded.
+    changed(b, "first-encoded", COMMANDS - 1, |held, line_state, _| {
+        (line(held, line_state, 3, 3), 3)
+    });
+}
+
+fn whole_range(b: &mut Bench<'_>) {
+    for (name, change) in CHANGES {
+        changed(b, name, COMMANDS, change);
+    }
+}
+
+/// A row that executes every command, of which the first `encoded` hold a dispatch, and then makes
+/// `change`.
+fn changed(b: &mut Bench<'_>, name: &str, encoded: u32, change: Change) {
+    b.row(name, |b| {
+        let pipeline = b.kernel_for_commands(LINE, LINE)?;
+        let regions = b.kernel_for_commands(REGIONS, REGIONS_ENTRY)?;
+        let held = lines(b, COMMANDS)?;
+        let commands = buffer(b, held, pipeline, encoded)?;
+        let (change, at) = change(held, pipeline, regions);
+        let work = [
+            executed(held, commands, 0, COMMANDS),
+            RenderWork::EncodeCommand {
+                commands,
+                at,
+                command: EncodedCommand::Compute(change),
+            },
+        ];
+        ran(b, &work, held.out, COMMANDS)
+    });
 }
 
 fn held_ranges(b: &mut Bench<'_>) {
