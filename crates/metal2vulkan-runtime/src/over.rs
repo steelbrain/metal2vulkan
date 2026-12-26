@@ -173,6 +173,16 @@ pub(crate) fn reaches_managed<'a>(
 /// [`reaches_managed`] of one thing a command reaches, with its access.
 #[inline]
 pub(crate) fn is_managed(through: Through<'_>, access: Access) -> bool {
+    match through {
+        Through::Buffer(buffer) => buffer.held().1.is_some(),
+        _ => texture_managed(through, access),
+    }
+}
+
+/// [`is_managed`] of a texture. A call, so that a buffer's answer, which each draw asks of every
+/// buffer it reaches, stays part of the draw however long this one grows.
+#[inline(never)]
+fn texture_managed(through: Through<'_>, access: Access) -> bool {
     through.device_copy().is_some()
         || matches!(through, Through::Texture(texture) | Through::Whole(texture)
             if access.writes() && texture.managed_over().is_some())
