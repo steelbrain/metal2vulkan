@@ -39,7 +39,7 @@
 //!   texels at `coord + offset` written to `out`, and their residency bytes to `status` where it
 //!   is not null. Canonicalization expands each into reads (`canon::block_read`).
 //! - a read's or write's texel is `f32` or `f16`, `s`/`u` `i32` or `i16`, or, for Metal's
-//!   `ulong` textures (1D, 1D array, 2D, 2D array, 3D, and buffer), `u` `i64`.
+//!   `ulong` textures (every shape but the multisampled), `u` `i64`.
 //! - a `ulong` texture's atomics are `atomic_{min,max}_explicit` (no `fetch_`) of a `u` `v4i64`
 //!   texel, which return nothing: `void (tex, coord, [array: layer], [2d/3d: offset], T value,
 //!   i32 order, i32 access)`.
@@ -407,7 +407,7 @@ pub(super) const OPS: &[(&str, OpName, &[&str], &[&str])] = {
     const LOD_T: &[&str] = &["2d", "2d_array", "3d", "cube", "cube_array"];
     // The textures Metal's atomics take. MSL 4.0 declares them on a `texturecube` and a
     // `texturecube_array` too, which the Metal Feature Set Tables list from Apple10, a family the
-    // runtime does not answer.
+    // runtime does not answer and no conformance case can record.
     const ATOMIC_T: &[&str] = &["1d", "1d_array", "2d", "2d_array", "3d", "buffer_1d"];
     // The images whose format a pipeline of OpenCL mode answers (OpenCL C's image types but the
     // buffer and depth ones, whose queries Metal refuses).
@@ -829,11 +829,11 @@ impl Texture {
 
     /// Whether the texel, `.i16`, and operation agree.
     fn valid(&self) -> bool {
-        // Metal's `ulong` textures: unsigned 64-bit texels of 1D, 1D array, 2D, 2D array, 3D, and
-        // buffer textures, which Apple's compiler reads, writes, and updates with
-        // `atomic_{min,max}` only (it compiles no multisampled or depth `ulong` texture, and no
-        // `long` one). MSL 4.0 declares a cube `ulong` texture too, which is not decoded.
-        let ulong_shape = !self.image.depth && !self.image.ms && self.image.dim != ImageDim::Cube;
+        // Metal's `ulong` textures: unsigned 64-bit texels of every shape that is neither
+        // multisampled nor depth (Apple's compiler compiles none of those, and no `long` one),
+        // which it reads, writes, updates with `atomic_{min,max}` and gathers. A gather of one is
+        // not decoded: Metal refuses its pipeline too (an M3 Max, macOS 27.0.1).
+        let ulong_shape = !self.image.depth && !self.image.ms;
         let ulong_op = matches!(
             self.op,
             TexOp::Read | TexOp::Write | TexOp::Atomic(AtomicOp::Min | AtomicOp::Max)

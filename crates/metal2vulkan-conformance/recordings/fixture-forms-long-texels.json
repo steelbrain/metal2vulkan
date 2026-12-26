@@ -1,0 +1,1139 @@
+{
+  "format": 1,
+  "case": "fixture-forms-long-texels",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/long_texels.ll",
+      "entry": "line_at_32_bits",
+      "source_sha256": "9f5f3bc79f31ac4c3d2c8152416360c98bb160e4379fd41ffa536896af9a8d2a"
+    },
+    {
+      "fixture": "forms/long_texels.air.ll",
+      "entry": "line_at_32_bits",
+      "source_sha256": "63ec861aeddbe7ad84c47575118b4911983988ccece3b20efd47228268a0e441"
+    },
+    {
+      "fixture": "forms/long_texels.ll",
+      "entry": "line_at_16_bits",
+      "source_sha256": "9f5f3bc79f31ac4c3d2c8152416360c98bb160e4379fd41ffa536896af9a8d2a"
+    },
+    {
+      "fixture": "forms/long_texels.air.ll",
+      "entry": "line_at_16_bits",
+      "source_sha256": "63ec861aeddbe7ad84c47575118b4911983988ccece3b20efd47228268a0e441"
+    },
+    {
+      "fixture": "forms/long_texels.ll",
+      "entry": "lines_at_32_bits",
+      "source_sha256": "9f5f3bc79f31ac4c3d2c8152416360c98bb160e4379fd41ffa536896af9a8d2a"
+    },
+    {
+      "fixture": "forms/long_texels.air.ll",
+      "entry": "lines_at_32_bits",
+      "source_sha256": "63ec861aeddbe7ad84c47575118b4911983988ccece3b20efd47228268a0e441"
+    },
+    {
+      "fixture": "forms/long_texels.ll",
+      "entry": "lines_at_16_bits",
+      "source_sha256": "9f5f3bc79f31ac4c3d2c8152416360c98bb160e4379fd41ffa536896af9a8d2a"
+    },
+    {
+      "fixture": "forms/long_texels.air.ll",
+      "entry": "lines_at_16_bits",
+      "source_sha256": "63ec861aeddbe7ad84c47575118b4911983988ccece3b20efd47228268a0e441"
+    },
+    {
+      "fixture": "forms/long_texels.ll",
+      "entry": "row_at_32_bits",
+      "source_sha256": "9f5f3bc79f31ac4c3d2c8152416360c98bb160e4379fd41ffa536896af9a8d2a"
+    },
+    {
+      "fixture": "forms/long_texels.air.ll",
+      "entry": "row_at_32_bits",
+      "source_sha256": "63ec861aeddbe7ad84c47575118b4911983988ccece3b20efd47228268a0e441"
+    },
+    {
+      "fixture": "forms/long_texels.ll",
+      "entry": "row_at_16_bits",
+      "source_sha256": "9f5f3bc79f31ac4c3d2c8152416360c98bb160e4379fd41ffa536896af9a8d2a"
+    },
+    {
+      "fixture": "forms/long_texels.air.ll",
+      "entry": "row_at_16_bits",
+      "source_sha256": "63ec861aeddbe7ad84c47575118b4911983988ccece3b20efd47228268a0e441"
+    },
+    {
+      "fixture": "forms/long_texels.ll",
+      "entry": "plane_at_32_bits",
+      "source_sha256": "9f5f3bc79f31ac4c3d2c8152416360c98bb160e4379fd41ffa536896af9a8d2a"
+    },
+    {
+      "fixture": "forms/long_texels.air.ll",
+      "entry": "plane_at_32_bits",
+      "source_sha256": "63ec861aeddbe7ad84c47575118b4911983988ccece3b20efd47228268a0e441"
+    },
+    {
+      "fixture": "forms/long_texels.ll",
+      "entry": "plane_at_16_bits",
+      "source_sha256": "9f5f3bc79f31ac4c3d2c8152416360c98bb160e4379fd41ffa536896af9a8d2a"
+    },
+    {
+      "fixture": "forms/long_texels.air.ll",
+      "entry": "plane_at_16_bits",
+      "source_sha256": "63ec861aeddbe7ad84c47575118b4911983988ccece3b20efd47228268a0e441"
+    },
+    {
+      "fixture": "forms/long_texels.ll",
+      "entry": "planes_at_32_bits",
+      "source_sha256": "9f5f3bc79f31ac4c3d2c8152416360c98bb160e4379fd41ffa536896af9a8d2a"
+    },
+    {
+      "fixture": "forms/long_texels.air.ll",
+      "entry": "planes_at_32_bits",
+      "source_sha256": "63ec861aeddbe7ad84c47575118b4911983988ccece3b20efd47228268a0e441"
+    },
+    {
+      "fixture": "forms/long_texels.ll",
+      "entry": "planes_at_16_bits",
+      "source_sha256": "9f5f3bc79f31ac4c3d2c8152416360c98bb160e4379fd41ffa536896af9a8d2a"
+    },
+    {
+      "fixture": "forms/long_texels.air.ll",
+      "entry": "planes_at_16_bits",
+      "source_sha256": "63ec861aeddbe7ad84c47575118b4911983988ccece3b20efd47228268a0e441"
+    },
+    {
+      "fixture": "forms/long_texels.ll",
+      "entry": "block_at_32_bits",
+      "source_sha256": "9f5f3bc79f31ac4c3d2c8152416360c98bb160e4379fd41ffa536896af9a8d2a"
+    },
+    {
+      "fixture": "forms/long_texels.air.ll",
+      "entry": "block_at_32_bits",
+      "source_sha256": "63ec861aeddbe7ad84c47575118b4911983988ccece3b20efd47228268a0e441"
+    },
+    {
+      "fixture": "forms/long_texels.ll",
+      "entry": "block_at_16_bits",
+      "source_sha256": "9f5f3bc79f31ac4c3d2c8152416360c98bb160e4379fd41ffa536896af9a8d2a"
+    },
+    {
+      "fixture": "forms/long_texels.air.ll",
+      "entry": "block_at_16_bits",
+      "source_sha256": "63ec861aeddbe7ad84c47575118b4911983988ccece3b20efd47228268a0e441"
+    },
+    {
+      "fixture": "forms/long_texels.ll",
+      "entry": "cube_at_32_bits",
+      "source_sha256": "9f5f3bc79f31ac4c3d2c8152416360c98bb160e4379fd41ffa536896af9a8d2a"
+    },
+    {
+      "fixture": "forms/long_texels.air.ll",
+      "entry": "cube_at_32_bits",
+      "source_sha256": "63ec861aeddbe7ad84c47575118b4911983988ccece3b20efd47228268a0e441"
+    },
+    {
+      "fixture": "forms/long_texels.ll",
+      "entry": "cube_at_16_bits",
+      "source_sha256": "9f5f3bc79f31ac4c3d2c8152416360c98bb160e4379fd41ffa536896af9a8d2a"
+    },
+    {
+      "fixture": "forms/long_texels.air.ll",
+      "entry": "cube_at_16_bits",
+      "source_sha256": "63ec861aeddbe7ad84c47575118b4911983988ccece3b20efd47228268a0e441"
+    },
+    {
+      "fixture": "forms/long_texels.ll",
+      "entry": "cubes_at_32_bits",
+      "source_sha256": "9f5f3bc79f31ac4c3d2c8152416360c98bb160e4379fd41ffa536896af9a8d2a"
+    },
+    {
+      "fixture": "forms/long_texels.air.ll",
+      "entry": "cubes_at_32_bits",
+      "source_sha256": "63ec861aeddbe7ad84c47575118b4911983988ccece3b20efd47228268a0e441"
+    },
+    {
+      "fixture": "forms/long_texels.ll",
+      "entry": "cubes_at_16_bits",
+      "source_sha256": "9f5f3bc79f31ac4c3d2c8152416360c98bb160e4379fd41ffa536896af9a8d2a"
+    },
+    {
+      "fixture": "forms/long_texels.air.ll",
+      "entry": "cubes_at_16_bits",
+      "source_sha256": "63ec861aeddbe7ad84c47575118b4911983988ccece3b20efd47228268a0e441"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9f5f3bc79f31ac4c3d2c8152416360c98bb160e4379fd41ffa536896af9a8d2a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "63ec861aeddbe7ad84c47575118b4911983988ccece3b20efd47228268a0e441"
+                        }
+                      }
+                    },
+                    {
+                      "name": "64-bit texels of a 1D texture, at 32-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ebabd3b6f4b8c81837363ae1ea9517e0ebcc2faeeb65e25c20b6c40c96b182a7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "64-bit texels of a 1D texture, at 16-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fd96afadf8b4df77e5935cdf139d981c322f78d4e891ed1045c87c0eee06161d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "64-bit texels of a 1D array, at 32-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b55da89d74448ada0750280348cb0e062ae372b1c67fd8e872431b990bc0e35d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "64-bit texels of a 1D array, at 16-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0f559accc989dfb8eb3c790fd3ad5369e78ea44a264cd36e7000110c319c6da4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "64-bit texels of a texture buffer, at 32-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "16fa5518599850c10c65f5802aa8147556c9ec534d572d337025357835708da6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "64-bit texels of a texture buffer, at 16-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1b77e20921c5808a193c622a558e3068c6948f9251516d41065bf9ad95c4148c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "64-bit texels of a 2D texture, at 32-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b2dd1b65ea75a7c3c65b2cd5642dad7d6dacb2be99f4f48dbd740706635e2aa5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "64-bit texels of a 2D texture, at 16-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d899af90bebe0bcd0fc6b393c5353879603cba445546ca1c4ca33bcd9b176b65"
+                        }
+                      }
+                    },
+                    {
+                      "name": "64-bit texels of a 2D array, at 32-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "12dd463fd5f12e2a9ec401014f3703219d3fa7fa749d37d3e7eef69d8262f622"
+                        }
+                      }
+                    },
+                    {
+                      "name": "64-bit texels of a 2D array, at 16-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5f1b2c96c0b13669d544f042e0054c7eff2bc0cb5249d055c5b609b0cb90606d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "64-bit texels of a 3D texture, at 32-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9c42ee525f0869bc337ac1113e9dad07fb8da10dd51e38b3b9c4b44baed83eba"
+                        }
+                      }
+                    },
+                    {
+                      "name": "64-bit texels of a 3D texture, at 16-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e40f151c58bacb6706f52b4e60fd235c1b8873e614ee27570a40c9ac54f4f2d3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "64-bit texels of a cube, at 32-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eaf2156be4c2b182183052923c4703ba7aae7374a69d0689eeb12d0b0d0bfc44"
+                        }
+                      }
+                    },
+                    {
+                      "name": "64-bit texels of a cube, at 16-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "672e2b6126b8c4f249e39e043d899d0fb212a92a08f086d6979cd16e3794a892"
+                        }
+                      }
+                    },
+                    {
+                      "name": "64-bit texels of a cube array, at 32-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9e114867d7237aa0d3b3b5714d28d406c30eed986907161fa2808d27438364ef"
+                        }
+                      }
+                    },
+                    {
+                      "name": "64-bit texels of a cube array, at 16-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d29305479e782473fa9e9be86e8c88877a9534a9e2382429fe70ee213fe398d4"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "64-bit texels of a 1D texture, at 32-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "Ogx3QgMAAAAnrqaPAgAAABRQ1twBAAAAAfIFKgEAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "64-bit texels of a 1D texture, at 16-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "Ogx3QgMAAAAnrqaPAgAAABRQ1twBAAAAAfIFKgEAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "64-bit texels of a 1D array, at 32-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "0vz52AgAAAC/nikmCAAAAKxAWXMHAAAAmeKIwAYAAACGhLgNBgAAAHMm6FoFAAAAYMgXqAQAAABNakf1AwAAADoMd0IDAAAAJ66mjwIAAAAUUNbcAQAAAAHyBSoBAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 96
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 3,
+                            "image_pitch": 96,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "64-bit texels of a 1D array, at 16-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "0vz52AgAAAC/nikmCAAAAKxAWXMHAAAAmeKIwAYAAACGhLgNBgAAAHMm6FoFAAAAYMgXqAQAAABNakf1AwAAADoMd0IDAAAAJ66mjwIAAAAUUNbcAQAAAAHyBSoBAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 96
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 3,
+                            "image_pitch": 96,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "64-bit texels of a texture buffer, at 32-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "Ogx3QgMAAAAnrqaPAgAAABRQ1twBAAAAAfIFKgEAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "64-bit texels of a texture buffer, at 16-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "Ogx3QgMAAAAnrqaPAgAAABRQ1twBAAAAAfIFKgEAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "64-bit texels of a 2D texture, at 32-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "HnU7pAsAAAALF2vxCgAAAPi4mj4KAAAA5VrKiwkAAADS/PnYCAAAAL+eKSYIAAAArEBZcwcAAACZ4ojABgAAAIaEuA0GAAAAcyboWgUAAABgyBeoBAAAAE1qR/UDAAAAOgx3QgMAAAAnrqaPAgAAABRQ1twBAAAAAfIFKgEAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "64-bit texels of a 2D texture, at 16-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "HnU7pAsAAAALF2vxCgAAAPi4mj4KAAAA5VrKiwkAAADS/PnYCAAAAL+eKSYIAAAArEBZcwcAAACZ4ojABgAAAIaEuA0GAAAAcyboWgUAAABgyBeoBAAAAE1qR/UDAAAAOgx3QgMAAAAnrqaPAgAAABRQ1twBAAAAAfIFKgEAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "64-bit texels of a 2D array, at 32-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "fjdH/iEAAABr2XZLIQAAAFh7ppggAAAARR3W5R8AAAAyvwUzHwAAAB9hNYAeAAAADANlzR0AAAD5pJQaHQAAAOZGxGccAAAA0+jztBsAAADAiiMCGwAAAK0sU08aAAAAms6CnBkAAACHcLLpGAAAAHQS4jYYAAAAYbQRhBcAAABOVkHRFgAAADv4cB4WAAAAKJqgaxUAAAAVPNC4FAAAAALe/wUUAAAA738vUxMAAADcIV+gEgAAAMnDju0RAAAAtmW+OhEAAACjB+6HEAAAAJCpHdUPAAAAfUtNIg8AAABq7XxvDgAAAFePrLwNAAAARDHcCQ0AAAAx0wtXDAAAAB51O6QLAAAACxdr8QoAAAD4uJo+CgAAAOVayosJAAAA0vz52AgAAAC/nikmCAAAAKxAWXMHAAAAmeKIwAYAAACGhLgNBgAAAHMm6FoFAAAAYMgXqAQAAABNakf1AwAAADoMd0IDAAAAJ66mjwIAAAAUUNbcAQAAAAHyBSoBAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 384
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 12,
+                            "image_pitch": 384,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "64-bit texels of a 2D array, at 16-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "fjdH/iEAAABr2XZLIQAAAFh7ppggAAAARR3W5R8AAAAyvwUzHwAAAB9hNYAeAAAADANlzR0AAAD5pJQaHQAAAOZGxGccAAAA0+jztBsAAADAiiMCGwAAAK0sU08aAAAAms6CnBkAAACHcLLpGAAAAHQS4jYYAAAAYbQRhBcAAABOVkHRFgAAADv4cB4WAAAAKJqgaxUAAAAVPNC4FAAAAALe/wUUAAAA738vUxMAAADcIV+gEgAAAMnDju0RAAAAtmW+OhEAAACjB+6HEAAAAJCpHdUPAAAAfUtNIg8AAABq7XxvDgAAAFePrLwNAAAARDHcCQ0AAAAx0wtXDAAAAB51O6QLAAAACxdr8QoAAAD4uJo+CgAAAOVayosJAAAA0vz52AgAAAC/nikmCAAAAKxAWXMHAAAAmeKIwAYAAACGhLgNBgAAAHMm6FoFAAAAYMgXqAQAAABNakf1AwAAADoMd0IDAAAAJ66mjwIAAAAUUNbcAQAAAAHyBSoBAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 384
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 12,
+                            "image_pitch": 384,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "64-bit texels of a 3D texture, at 32-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "rhhNKy0AAACbunx4LAAAAIhcrMUrAAAAdf7bEisAAABioAtgKgAAAE9CO60pAAAAPORq+igAAAAphppHKAAAABYoypQnAAAAA8r54SYAAADwaykvJgAAAN0NWXwlAAAAyq+IySQAAAC3UbgWJAAAAKTz52MjAAAAkZUXsSIAAAB+N0f+IQAAAGvZdkshAAAAWHummCAAAABFHdblHwAAADK/BTMfAAAAH2E1gB4AAAAMA2XNHQAAAPmklBodAAAA5kbEZxwAAADT6PO0GwAAAMCKIwIbAAAArSxTTxoAAACazoKcGQAAAIdwsukYAAAAdBLiNhgAAABhtBGEFwAAAE5WQdEWAAAAO/hwHhYAAAAomqBrFQAAABU80LgUAAAAAt7/BRQAAADvfy9TEwAAANwhX6ASAAAAycOO7REAAAC2Zb46EQAAAKMH7ocQAAAAkKkd1Q8AAAB9S00iDwAAAGrtfG8OAAAAV4+svA0AAABEMdwJDQAAADHTC1cMAAAAHnU7pAsAAAALF2vxCgAAAPi4mj4KAAAA5VrKiwkAAADS/PnYCAAAAL+eKSYIAAAArEBZcwcAAACZ4ojABgAAAIaEuA0GAAAAcyboWgUAAABgyBeoBAAAAE1qR/UDAAAAOgx3QgMAAAAnrqaPAgAAABRQ1twBAAAAAfIFKgEAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 16,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "64-bit texels of a 3D texture, at 16-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "rhhNKy0AAACbunx4LAAAAIhcrMUrAAAAdf7bEisAAABioAtgKgAAAE9CO60pAAAAPORq+igAAAAphppHKAAAABYoypQnAAAAA8r54SYAAADwaykvJgAAAN0NWXwlAAAAyq+IySQAAAC3UbgWJAAAAKTz52MjAAAAkZUXsSIAAAB+N0f+IQAAAGvZdkshAAAAWHummCAAAABFHdblHwAAADK/BTMfAAAAH2E1gB4AAAAMA2XNHQAAAPmklBodAAAA5kbEZxwAAADT6PO0GwAAAMCKIwIbAAAArSxTTxoAAACazoKcGQAAAIdwsukYAAAAdBLiNhgAAABhtBGEFwAAAE5WQdEWAAAAO/hwHhYAAAAomqBrFQAAABU80LgUAAAAAt7/BRQAAADvfy9TEwAAANwhX6ASAAAAycOO7REAAAC2Zb46EQAAAKMH7ocQAAAAkKkd1Q8AAAB9S00iDwAAAGrtfG8OAAAAV4+svA0AAABEMdwJDQAAADHTC1cMAAAAHnU7pAsAAAALF2vxCgAAAPi4mj4KAAAA5VrKiwkAAADS/PnYCAAAAL+eKSYIAAAArEBZcwcAAACZ4ojABgAAAIaEuA0GAAAAcyboWgUAAABgyBeoBAAAAE1qR/UDAAAAOgx3QgMAAAAnrqaPAgAAABRQ1twBAAAAAfIFKgEAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 16,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "64-bit texels of a cube, at 32-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "DttYhUMAAAD7fIjSQgAAAOgeuB9CAAAA1cDnbEEAAADCYhe6QAAAAK8ERwdAAAAAnKZ2VD8AAACJSKahPgAAAHbq1e49AAAAY4wFPD0AAABQLjWJPAAAAD3QZNY7AAAAKnKUIzsAAAAXFMRwOgAAAAS28705AAAA8VcjCzkAAAAedTukCwAAAAsXa/EKAAAA+LiaPgoAAADlWsqLCQAAANL8+dgIAAAAv54pJggAAACsQFlzBwAAAJniiMAGAAAAhoS4DQYAAABzJuhaBQAAAGDIF6gEAAAATWpH9QMAAAA6DHdCAwAAACeupo8CAAAAFFDW3AEAAAAB8gUqAQAAAE5WQdEWAAAAO/hwHhYAAAAomqBrFQAAABU80LgUAAAAAt7/BRQAAADvfy9TEwAAANwhX6ASAAAAycOO7REAAAC2Zb46EQAAAKMH7ocQAAAAkKkd1Q8AAAB9S00iDwAAAGrtfG8OAAAAV4+svA0AAABEMdwJDQAAADHTC1cMAAAAfjdH/iEAAABr2XZLIQAAAFh7ppggAAAARR3W5R8AAAAyvwUzHwAAAB9hNYAeAAAADANlzR0AAAD5pJQaHQAAAOZGxGccAAAA0+jztBsAAADAiiMCGwAAAK0sU08aAAAAms6CnBkAAACHcLLpGAAAAHQS4jYYAAAAYbQRhBcAAACuGE0rLQAAAJu6fHgsAAAAiFysxSsAAAB1/tsSKwAAAGKgC2AqAAAAT0I7rSkAAAA85Gr6KAAAACmGmkcoAAAAFijKlCcAAAADyvnhJgAAAPBrKS8mAAAA3Q1ZfCUAAADKr4jJJAAAALdRuBYkAAAApPPnYyMAAACRlRexIgAAAN75Ulg4AAAAy5uCpTcAAAC4PbLyNgAAAKXf4T82AAAAkoERjTUAAAB/I0HaNAAAAGzFcCc0AAAAWWegdDMAAABGCdDBMgAAADOr/w4yAAAAIE0vXDEAAAAN716pMAAAAPqQjvYvAAAA5zK+Qy8AAADU1O2QLgAAAMF2Hd4tAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 768
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 24,
+                            "image_pitch": 768,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "64-bit texels of a cube, at 16-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "DttYhUMAAAD7fIjSQgAAAOgeuB9CAAAA1cDnbEEAAADCYhe6QAAAAK8ERwdAAAAAnKZ2VD8AAACJSKahPgAAAHbq1e49AAAAY4wFPD0AAABQLjWJPAAAAD3QZNY7AAAAKnKUIzsAAAAXFMRwOgAAAAS28705AAAA8VcjCzkAAAAedTukCwAAAAsXa/EKAAAA+LiaPgoAAADlWsqLCQAAANL8+dgIAAAAv54pJggAAACsQFlzBwAAAJniiMAGAAAAhoS4DQYAAABzJuhaBQAAAGDIF6gEAAAATWpH9QMAAAA6DHdCAwAAACeupo8CAAAAFFDW3AEAAAAB8gUqAQAAAE5WQdEWAAAAO/hwHhYAAAAomqBrFQAAABU80LgUAAAAAt7/BRQAAADvfy9TEwAAANwhX6ASAAAAycOO7REAAAC2Zb46EQAAAKMH7ocQAAAAkKkd1Q8AAAB9S00iDwAAAGrtfG8OAAAAV4+svA0AAABEMdwJDQAAADHTC1cMAAAAfjdH/iEAAABr2XZLIQAAAFh7ppggAAAARR3W5R8AAAAyvwUzHwAAAB9hNYAeAAAADANlzR0AAAD5pJQaHQAAAOZGxGccAAAA0+jztBsAAADAiiMCGwAAAK0sU08aAAAAms6CnBkAAACHcLLpGAAAAHQS4jYYAAAAYbQRhBcAAACuGE0rLQAAAJu6fHgsAAAAiFysxSsAAAB1/tsSKwAAAGKgC2AqAAAAT0I7rSkAAAA85Gr6KAAAACmGmkcoAAAAFijKlCcAAAADyvnhJgAAAPBrKS8mAAAA3Q1ZfCUAAADKr4jJJAAAALdRuBYkAAAApPPnYyMAAACRlRexIgAAAN75Ulg4AAAAy5uCpTcAAAC4PbLyNgAAAKXf4T82AAAAkoERjTUAAAB/I0HaNAAAAGzFcCc0AAAAWWegdDMAAABGCdDBMgAAADOr/w4yAAAAIE0vXDEAAAAN716pMAAAAPqQjvYvAAAA5zK+Qy8AAADU1O2QLgAAAMF2Hd4tAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 768
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 24,
+                            "image_pitch": 768,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "64-bit texels of a cube array, at 32-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1536
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 48,
+                            "image_pitch": 1536,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "64-bit texels of a cube array, at 16-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1536
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 48,
+                            "image_pitch": 1536,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

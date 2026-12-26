@@ -913,6 +913,10 @@ const OBSERVED: &[(&str, &str)] = &[
         "v64f16 (v64f32, v64f16, v64f32)",
     ),
     (
+        "air.simdgroup_matrix_8x8_multiply_accumulate.v64bf16.v64f32.v64f16.v64bf16",
+        "v64bf16 (v64f32, v64f16, v64bf16)",
+    ),
+    (
         "air.simdgroup_matrix_8x8_multiply_accumulate.v64f32.v64f8e5m2.v64f8e5m2.v64f32",
         "v64f32 (v64i8, v64i8, v64f32)",
     ),
@@ -2115,8 +2119,8 @@ fn texture_layouts_name_every_position() {
 }
 
 /// The reads and writes of Metal's `ulong` textures, as Apple's metal 32023.921 declares them: `u`
-/// `v4i64` texels of 1D, 1D array, 2D, 2D array, 3D, and buffer textures, at 32- and 16-bit
-/// coordinates, in the layouts of every other texel.
+/// `v4i64` texels of every shape that is not multisampled, at 32- and 16-bit coordinates, in the
+/// layouts of every other texel.
 const ULONG_OBSERVED: &str = "\
 air.read_texture_1d.u.v4i64 {v4i64} (p1, p2, i32, i32, i32)
 air.read_texture_1d_array.u.v4i64 {v4i64} (p1, p2, i32, i32, i32, i32)
@@ -2125,6 +2129,10 @@ air.read_texture_2d.i16.u.v4i64 {v4i64} (p1, p2, v2i16, v2i16, i16, i32)
 air.read_texture_2d_array.u.v4i64 {v4i64} (p1, p2, v2i32, i32, v2i32, i32, i32)
 air.read_texture_3d.u.v4i64 {v4i64} (p1, p2, v3i32, v3i32, i32, i32)
 air.read_texture_buffer_1d.u.v4i64 {v4i64} (p1, p2, i32, i32)
+air.read_texture_cube.u.v4i64 {v4i64} (p1, p2, v2i32, i32, i32, i32)
+air.read_texture_cube_array.i16.u.v4i64 {v4i64} (p1, p2, v2i16, i16, i16, i16, i32)
+air.write_texture_cube.i16.u.v4i64 void (p1, v2i16, i16, v4i64, i16, i32)
+air.write_texture_cube_array.u.v4i64 void (p1, v2i32, i32, i32, v4i64, i32, i32)
 air.write_texture_1d.u.v4i64 void (p1, i32, v4i64, i32, i32)
 air.write_texture_1d_array.u.v4i64 void (p1, i32, i32, v4i64, i32, i32)
 air.write_texture_2d.u.v4i64 void (p1, v2i32, v4i64, i32, i32)
@@ -2172,13 +2180,11 @@ fn ulong_texture_reads_and_writes_decode() {
             "{name}"
         );
     }
-    // Apple's compiler builds no other `ulong` texture or operation, and no `long` texture.
+    // Apple's compiler builds no `ulong` texture that is multisampled or depth, and no `long` one;
+    // a gather of a `ulong` texture and an atomic of a cube are not decoded.
     for name in [
-        "air.read_texture_cube.u.v4i64",
-        "air.read_texture_cube_array.u.v4i64",
         "air.read_texture_2d_ms.u.v4i64",
         "air.read_depth_2d.u.v4i64",
-        "air.write_texture_cube.u.v4i64",
         "air.read_texture_2d.s.v4i64",
         "air.write_texture_2d.s.v4i64",
         "air.read_texture_2d.v4i64",
@@ -3612,6 +3618,10 @@ fn known_families_decode_or_are_listed() {
         "air.get_stride_private_tensor.i32",
         // `patch_control_point<T>::size()` without a stated count.
         "air.get_num_patch_control_points",
+        // MSL 4.1's packed numbers.
+        "air.pack.f.pn4e4m3.f.v4f32",
+        "air.unpack.u.v8i8.f.v8bf16",
+        "air.extract.s.pn8i4.pn32i4",
         // MSL's `__builtin_trap`: listed, not decoded (an `llvm.*` name never decodes as `air.*`).
         "llvm.trap",
     ];

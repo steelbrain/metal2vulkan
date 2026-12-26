@@ -7595,7 +7595,10 @@ cache is answered compile-required on both.
   neither `rayQuery` nor `accelerationStructure`, so a function that takes an acceleration
   structure is refused when its state is made, as the translator refuses it on a device without
   them (`Unsupported{RayTracing}` naming the two features, the translator's
-  `tests::engine_ray_tracing`).
+  `tests::engine_ray_tracing`). On a device with both features the
+  translator refuses such a function too (`Unsupported{IdentityDomains}`, not implemented), and on
+  every device `get_acceleration_structure(instance)` and a pointer to an instance structure's records
+  (`air.get_data_pointer_instance_acceleration_structure`, whose layout Metal documents nowhere).
 - A sample at a texel offset the shader computes, on a device without `maintenance8` (Chosen by a
   query): the sample branches over the offset's values, one branch per combination of the 16
   values of each lane the shader computes (256 for a 2D offset), each with its value as
@@ -7702,6 +7705,9 @@ cache is answered compile-required on both.
   `Unsupported{ImageAtomics}`, not implemented. Its one exact form is a 64-bit image atomic
   (`shaderImageInt64Atomics`), which device creation does not enable; no form over 32-bit
   atomics is exact.
+- An atomic of a `texturecube` or `texturecube_array`, which Metal's feature set tables give from the
+  Apple10 family alone, is refused on every device, as `Error::Translation` of
+  `Unsupported{UnknownIntrinsic}`, not implemented.
 - A kernel that calls `mpp::tensor_ops::matmul2d` and was compiled for a deployment target of macOS
   27.3 is refused (`Tensors`, not implemented): that target's header calls the `_v3` forms of
   the functions, which the translator does not read. Of the forms of 27.0 and before it takes a
@@ -7779,6 +7785,9 @@ cache is answered compile-required on both.
   (`NeedsInput(StorageTextureFormat)`): Metal compiles it for whichever integer format is bound,
   and the runtime states a slot's format for a texture's storage alias alone. Metal gives
   imageblocks from the Apple4 family, which no device of the consumer's guests answers.
+- A multisample imageblock's operations (`get_num_samples`, `get_num_colors`,
+  `get_color_coverage_mask` and a `write` with a coverage mask) are refused on every device
+  (`Unsupported{Imageblocks}`, not implemented), for the same family.
 - An image-only kernel's first dispatch over a grid more than one deep at a tile no state of its
   content has run makes that tile's `VkPipeline` on the calling thread, which waits for it
   (`Metrics::first_use_waits`), through the device's pipeline cache. In each of the two recorded
