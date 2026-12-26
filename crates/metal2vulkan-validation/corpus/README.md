@@ -171,7 +171,8 @@ public source rows. The product's golden table
 `engine/` compiles to.
 A module's `air_sha256` is the SHA-256 of the whole `.ll` text, comments included, so an edited
 fixture is a new AIR: its cases are reinstalled under the new hash and their observations
-re-recorded. A module that declares one entry point is one row with that identity;
+re-recorded. An edit of a source's path in the module's metadata alone, which no instruction reads,
+moves the hash of its cases and observations instead, by a proof that nothing else differs. A module that declares one entry point is one row with that identity;
 a row of a module that declares several is keyed by the module and its entry (below). Every
 committed `.ll` here and below (again except `<name>.air.ll`) must assemble with `llvm-as` of the
 LLVM that `engine/TOOLCHAIN` pins, the oldest the gates use

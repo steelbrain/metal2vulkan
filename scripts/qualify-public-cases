@@ -28,7 +28,7 @@ cases=(
     1e54315eb0ffcac633d4992c577f3e6ac384ed1bdf2321887c1f37242c00c887
     # A kernel that asks two bound visible-function tables whether they are null and their sizes,
     # and one that calls through a table of four entries, one of them null.
-    3a8f75e182b71ba42a94dd39d178cf6789010fbe1355b56944adf0a1c75ba807
+    67c8eaca12dc5a67c91d99c2aa9754c6937a4c7e16eb6ffb949c9d74ea9d3134
     af884d65cb584518fcb8b7319dfe9deff15b20604cfc68f6d72dd97ca3113536
     # An AIR 1.8 fragment (engine/air_1_8_sampling) that samples plainly and by gradient through
     # an argument sampler: the forms an AIR library declares before AIR 2.0.

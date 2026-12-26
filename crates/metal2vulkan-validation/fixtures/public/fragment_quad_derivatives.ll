@@ -155,4 +155,4 @@ attributes #4 = { nounwind willreturn memory(none) }
 !17 = !{!"Apple metal version 32023.883 (metalfe-32023.883)"}
 !18 = !{i32 2, i32 8, i32 0}
 !19 = !{!"Metal", i32 4, i32 0, i32 0}
-!20 = !{!"/Users/aneesiqbal/Projects/steelbrain/metal2vulkan/validation/fixtures/public/fragment_quad_derivatives.metal"}
+!20 = !{!"fragment_quad_derivatives.metal"}

@@ -114,4 +114,4 @@ attributes #6 = { nounwind willreturn memory(none) }
 !22 = !{!"Apple metal version 32023.883 (metalfe-32023.883)"}
 !23 = !{i32 2, i32 8, i32 0}
 !24 = !{!"Metal", i32 4, i32 0, i32 0}
-!25 = !{!"/Users/aneesiqbal/Projects/steelbrain/metal2vulkan/validation/fixtures/public/kernel_atomic_xor_and_subtract.metal"}
+!25 = !{!"kernel_atomic_xor_and_subtract.metal"}

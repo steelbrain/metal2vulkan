@@ -35,6 +35,7 @@ mod generator_scripts;
 mod half_division_cases;
 mod metal_coverage;
 mod no_conflict_markers;
+mod no_machine_paths;
 mod no_quiet_grep_under_pipefail;
 mod pipeline_selection;
 mod private_corpus_root;
