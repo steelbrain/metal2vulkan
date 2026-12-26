@@ -685,10 +685,13 @@ pub enum Feature {
         /// The module block's record code.
         code: u32,
     },
-    /// An instruction record outside the closed instruction set.
+    /// An instruction record outside the closed instruction set, or of a form the typed model has
+    /// not.
     Instruction {
         /// The function block's record code.
         code: u32,
+        /// What of the record is refused.
+        form: InstructionForm,
     },
     /// A type outside the typed model.
     Type {
@@ -1195,6 +1198,32 @@ pub enum ConstantRecord {
     /// the type table refuses too.
     Byte,
     /// A `ptrtoaddr` cast constant expression (`CST_CODE_CE_CAST` with `CAST_PTRTOADDR`, 13).
+    PtrToAddr,
+}
+
+/// What of an instruction record is refused (`Feature::Instruction`): the record's code says which
+/// instruction it is, and most codes have forms that are read beside the one refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
+pub enum InstructionForm {
+    /// The code itself: no form of it is read.
+    Code,
+    /// An `alloca` of an argument passed `inalloca`.
+    InAlloca,
+    /// An `alloca` that is a `swifterror` value.
+    SwiftError,
+    /// A `getelementptr` over a vector of pointers or indices.
+    VectorPointers,
+    /// A `switch` whose cases are ranges.
+    CaseRanges,
+    /// An `atomicrmw` of an operation the typed model has not.
+    AtomicOperation,
+    /// A `cmpxchg` that does not state whether it is weak, as writers before LLVM 3.5 spell it: it
+    /// yields the loaded value without the success bit.
+    LoadedValueAlone,
+    /// A call's argument that is a label or metadata.
+    LabelOrMetadata,
+    /// A `ptrtoaddr` cast.
     PtrToAddr,
 }
 

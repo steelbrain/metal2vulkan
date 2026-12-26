@@ -51,6 +51,8 @@ pub use crate::air::error::{BudgetExceeded, InternalError, InternalKind, Limit, 
 pub use crate::air::error::{Feature, LowerFamily, PrivateRenderField};
 // The constants-block records a refusal names (`Feature::Constant`).
 pub use crate::air::error::ConstantRecord;
+// What of an instruction record a refusal names (`Feature::Instruction`).
+pub use crate::air::error::InstructionForm;
 // How a refused generic pointer holds a space only the run knows (`Feature::GenericPointer`).
 pub use crate::air::error::GenericPointer;
 use crate::air::error::{MissingInput, RequestError};
@@ -784,7 +786,11 @@ pub enum AccessCause {
     /// An address computation (`getelementptr`) the lowering cannot place: a struct field index
     /// that is not a constant or names no field, or an element type with no size.
     AddressComputation,
-    /// An `alloca` whose count is not a constant integer.
+    /// An `alloca` whose count is not a constant integer once the function constants are bound, one
+    /// with a known bound included. Metal takes none either, as far as measured: Apple's offline GPU
+    /// compiler (`metal-tt` of Metal 32023.928) stops at a kernel's `__builtin_alloca` of a count
+    /// read from a buffer and held to 8, for each of six Apple GPUs (`applegpu_g13g`, `g13s`,
+    /// `g14g`, `g15s`, `g16g`, `g17p`), and compiles the same kernel with a constant count.
     AllocaCount,
     /// An access to an argument table (a buffer argument of buffer pointers, `memory::plan`'s
     /// buffer table) other than a load of one of its elements: a pointer into another table, a

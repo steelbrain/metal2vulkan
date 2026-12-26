@@ -491,6 +491,7 @@ enum	metal2vulkan-air::error::Error	#[derive(Clone, Debug, PartialEq, Eq)] pub e
 enum	metal2vulkan-air::error::Feature	#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum Feature
 enum	metal2vulkan-air::error::GenericPointer	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum GenericPointer
 enum	metal2vulkan-air::error::InputErrorKind	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum InputErrorKind
+enum	metal2vulkan-air::error::InstructionForm	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum InstructionForm
 enum	metal2vulkan-air::error::InternalKind	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum InternalKind
 enum	metal2vulkan-air::error::IntrinsicError	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum IntrinsicError
 enum	metal2vulkan-air::error::Limit	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum Limit
@@ -715,6 +716,7 @@ enum	metal2vulkan::error::GenericPointer	#[derive(Clone, Copy, Debug, PartialEq,
 enum	metal2vulkan::error::IdentityCause	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum IdentityCause
 enum	metal2vulkan::error::ImageblockCause	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum ImageblockCause
 enum	metal2vulkan::error::InputErrorKind	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum InputErrorKind
+enum	metal2vulkan::error::InstructionForm	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum InstructionForm
 enum	metal2vulkan::error::InternalKind	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum InternalKind
 enum	metal2vulkan::error::IntrinsicError	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum IntrinsicError
 enum	metal2vulkan::error::Limit	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum Limit
@@ -7975,7 +7977,7 @@ variant	metal2vulkan-air::error::Feature::Imageblocks	Imageblocks
 variant	metal2vulkan-air::error::Feature::IndependentBlending	IndependentBlending
 variant	metal2vulkan-air::error::Feature::IndirectRenderState	IndirectRenderState
 variant	metal2vulkan-air::error::Feature::InlineAsm	InlineAsm
-variant	metal2vulkan-air::error::Feature::Instruction	Instruction { code: u32 }
+variant	metal2vulkan-air::error::Feature::Instruction	Instruction { code: u32, form: InstructionForm }
 variant	metal2vulkan-air::error::Feature::Int64Atomics	Int64Atomics
 variant	metal2vulkan-air::error::Feature::InterfaceComponents	InterfaceComponents
 variant	metal2vulkan-air::error::Feature::IntersectionFunctionTable	IntersectionFunctionTable
@@ -8050,6 +8052,15 @@ variant	metal2vulkan-air::error::InputErrorKind::Canon	Canon(CanonError)
 variant	metal2vulkan-air::error::InputErrorKind::Container	Container(ContainerError)
 variant	metal2vulkan-air::error::InputErrorKind::Intrinsic	Intrinsic(IntrinsicError)
 variant	metal2vulkan-air::error::InputErrorKind::Verify	Verify(VerifyError)
+variant	metal2vulkan-air::error::InstructionForm::AtomicOperation	AtomicOperation
+variant	metal2vulkan-air::error::InstructionForm::CaseRanges	CaseRanges
+variant	metal2vulkan-air::error::InstructionForm::Code	Code
+variant	metal2vulkan-air::error::InstructionForm::InAlloca	InAlloca
+variant	metal2vulkan-air::error::InstructionForm::LabelOrMetadata	LabelOrMetadata
+variant	metal2vulkan-air::error::InstructionForm::LoadedValueAlone	LoadedValueAlone
+variant	metal2vulkan-air::error::InstructionForm::PtrToAddr	PtrToAddr
+variant	metal2vulkan-air::error::InstructionForm::SwiftError	SwiftError
+variant	metal2vulkan-air::error::InstructionForm::VectorPointers	VectorPointers
 variant	metal2vulkan-air::error::InternalKind::AllocationFailed	AllocationFailed
 variant	metal2vulkan-air::error::InternalKind::Build	Build
 variant	metal2vulkan-air::error::InternalKind::Invariant	Invariant
@@ -10120,7 +10131,7 @@ variant	metal2vulkan::error::Feature::Imageblocks	Imageblocks
 variant	metal2vulkan::error::Feature::IndependentBlending	IndependentBlending
 variant	metal2vulkan::error::Feature::IndirectRenderState	IndirectRenderState
 variant	metal2vulkan::error::Feature::InlineAsm	InlineAsm
-variant	metal2vulkan::error::Feature::Instruction	Instruction { code: u32 }
+variant	metal2vulkan::error::Feature::Instruction	Instruction { code: u32, form: InstructionForm }
 variant	metal2vulkan::error::Feature::Int64Atomics	Int64Atomics
 variant	metal2vulkan::error::Feature::InterfaceComponents	InterfaceComponents
 variant	metal2vulkan::error::Feature::IntersectionFunctionTable	IntersectionFunctionTable
@@ -10227,6 +10238,15 @@ variant	metal2vulkan::error::InputErrorKind::Canon	Canon(CanonError)
 variant	metal2vulkan::error::InputErrorKind::Container	Container(ContainerError)
 variant	metal2vulkan::error::InputErrorKind::Intrinsic	Intrinsic(IntrinsicError)
 variant	metal2vulkan::error::InputErrorKind::Verify	Verify(VerifyError)
+variant	metal2vulkan::error::InstructionForm::AtomicOperation	AtomicOperation
+variant	metal2vulkan::error::InstructionForm::CaseRanges	CaseRanges
+variant	metal2vulkan::error::InstructionForm::Code	Code
+variant	metal2vulkan::error::InstructionForm::InAlloca	InAlloca
+variant	metal2vulkan::error::InstructionForm::LabelOrMetadata	LabelOrMetadata
+variant	metal2vulkan::error::InstructionForm::LoadedValueAlone	LoadedValueAlone
+variant	metal2vulkan::error::InstructionForm::PtrToAddr	PtrToAddr
+variant	metal2vulkan::error::InstructionForm::SwiftError	SwiftError
+variant	metal2vulkan::error::InstructionForm::VectorPointers	VectorPointers
 variant	metal2vulkan::error::InternalKind::AllocationFailed	AllocationFailed
 variant	metal2vulkan::error::InternalKind::Build	Build
 variant	metal2vulkan::error::InternalKind::Invariant	Invariant

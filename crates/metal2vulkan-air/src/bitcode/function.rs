@@ -24,7 +24,7 @@
 //! # Records
 //!
 //! Every record of the closed instruction set is decoded exactly as LLVM's reader lays it out.
-//! Codes LLVM defines outside the set are `Unsupported(Instruction { code })`, as are spellings
+//! Codes LLVM defines outside the set are `Unsupported(Instruction { .. })`, as are spellings
 //! the IR cannot represent: vector GEPs, `inalloca`/`swifterror` allocas, label or metadata call
 //! arguments, and calling conventions other than C and fast. `DEBUG_LOC`, `DEBUG_LOC_AGAIN`,
 //! `BLOCKADDR_USERS`, and the debug records are skipped. Poison-generating flags the IR does not
@@ -85,7 +85,7 @@ use super::types::{BitcodeTypes, TypeIds, NO_TYPE_ID};
 use super::ModuleValue;
 use crate::budget::Meter;
 use crate::error::{BitcodeError, DiagName, InputError, InputErrorKind, IntrinsicError, Location};
-use crate::error::{Error, Feature, Limit};
+use crate::error::{Error, Feature, InstructionForm, Limit};
 use crate::intrinsics::{self, Bound, DeclClass, LegacyAlignmentError};
 use crate::ir::{
     AddrSpace, Arena, Atomic, AtomicRmwOp, Block, BlockId, Body, Call, CallAttrs, Callee, CastOp,
@@ -914,7 +914,7 @@ impl FnDecoder {
                 let to_raw = r.next(s)?;
                 let to = bc_ty(s, cx, to_raw)?;
                 let op = match r.next(s)? {
-                    CAST_PTRTOADDR => return Err(s.unsupported(Feature::Instruction { code })),
+                    CAST_PTRTOADDR => return Err(refused(s, code, InstructionForm::PtrToAddr)),
                     op => cast_op(op).ok_or_else(bad)?,
                 };
                 if let Some(raw) = r.opt() {
@@ -1097,7 +1097,7 @@ impl FnDecoder {
             FUNC_SWITCH => {
                 let opty_raw = r.next(s)?;
                 if opty_raw >> 16 == SWITCH_INST_MAGIC {
-                    return Err(s.unsupported(Feature::Instruction { code }));
+                    return Err(refused(s, code, InstructionForm::CaseRanges));
                 }
                 let opty = bc_ty(s, cx, opty_raw)?;
                 let v = self.typed(s, cx, &mut r, opty, m)?;
@@ -1141,8 +1141,11 @@ impl FnDecoder {
                 let opty = bc_ty(s, cx, r.next(s)?)?;
                 let count = self.absolute(s, cx, r.next(s)?, opty)?;
                 let rec = r.next(s)?;
-                if rec & (ALLOCA_INALLOCA | ALLOCA_SWIFTERROR) != 0 {
-                    return Err(s.unsupported(Feature::Instruction { code }));
+                if rec & ALLOCA_INALLOCA != 0 {
+                    return Err(refused(s, code, InstructionForm::InAlloca));
+                }
+                if rec & ALLOCA_SWIFTERROR != 0 {
+                    return Err(refused(s, code, InstructionForm::SwiftError));
                 }
                 // Without the explicit-type bit (pre-3.7 writers) the record names the pointer
                 // type the `alloca` yields, which must be a typed one, as LLVM 3.7's reader
@@ -1246,7 +1249,7 @@ impl FnDecoder {
                     return Err(bad());
                 }
                 let op = rmw_op(r.next(s)?)
-                    .ok_or_else(|| s.unsupported(Feature::Instruction { code }))?;
+                    .ok_or_else(|| refused(s, code, InstructionForm::AtomicOperation))?;
                 let volatile = flag(s, code, r.next(s)?)?;
                 let atomic = self.atomic(s, cx, code, &mut r)?;
                 let align = match r.opt() {
@@ -1277,7 +1280,7 @@ impl FnDecoder {
                 match (code, r.left()) {
                     (FUNC_CMPXCHG, 3..=6) | (_, 5) => {}
                     (FUNC_CMPXCHG_OLD, 3..=4) => {
-                        return Err(s.unsupported(Feature::Instruction { code }))
+                        return Err(refused(s, code, InstructionForm::LoadedValueAlone));
                     }
                     _ => return Err(bad()),
                 }
@@ -1351,7 +1354,7 @@ impl FnDecoder {
                     m.tick(1)?;
                     let (v, t) = self.pair(s, cx, &mut r, m)?;
                     if cx.types.lanes(t).is_some() {
-                        return Err(s.unsupported(Feature::Instruction { code }));
+                        return Err(refused(s, code, InstructionForm::VectorPointers));
                     }
                     idx.push(v);
                 }
@@ -1359,7 +1362,7 @@ impl FnDecoder {
                     Some(Type::Ptr { space }) => *space,
                     // A vector of pointers: a vector GEP.
                     Some(Type::Vector { .. }) => {
-                        return Err(s.unsupported(Feature::Instruction { code }))
+                        return Err(refused(s, code, InstructionForm::VectorPointers));
                     }
                     _ => return Err(bad()),
                 };
@@ -1381,7 +1384,7 @@ impl FnDecoder {
             FUNC_CALL => self.call(s, cx, &mut r, m),
             FUNC_DEBUG_LOC | FUNC_DEBUG_LOC_AGAIN | FUNC_BLOCKADDR_USERS => Ok(()),
             c if FUNC_DEBUG_RECORDS.contains(&c) => Ok(()),
-            c if FUNC_UNSUPPORTED.contains(&c) => Err(s.unsupported(Feature::Instruction { code })),
+            c if FUNC_UNSUPPORTED.contains(&c) => Err(refused(s, code, InstructionForm::Code)),
             _ => Err(s.err(BitcodeError::UnknownRecord { block: B, code })),
         }
     }
@@ -1550,7 +1553,7 @@ impl FnDecoder {
                 // not kept.
                 Some(Type::Metadata) if dropped => self.metadata_operand(s, cx, r)?,
                 Some(Type::Label | Type::Metadata) => {
-                    return Err(s.unsupported(Feature::Instruction { code }))
+                    return Err(refused(s, code, InstructionForm::LabelOrMetadata));
                 }
                 _ => args.push(self.typed(s, cx, r, p, m)?),
             }
@@ -1643,7 +1646,7 @@ impl FnDecoder {
                     (e, _) => {
                         return Err(
                             InputError::new(InputErrorKind::Intrinsic(e), s.location()).into()
-                        )
+                        );
                     }
                 },
             },
@@ -2114,6 +2117,11 @@ fn rmw_op(raw: u64) -> Option<AtomicRmwOp> {
         16 => AtomicRmwOp::UDecWrap,
         _ => return None,
     })
+}
+
+/// The refusal of a record of `code` for `form`.
+fn refused(s: &Stream<'_>, code: u32, form: InstructionForm) -> Error {
+    s.unsupported(Feature::Instruction { code, form })
 }
 
 /// A 0/1 flag operand.

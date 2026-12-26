@@ -11,7 +11,7 @@ use super::tests::{
 use super::ModuleTables;
 use crate::bitstream::writer::Writer;
 use crate::error::BitcodeError;
-use crate::error::{Error, Feature};
+use crate::error::{Error, Feature, InstructionForm};
 use crate::intrinsics::{LlvmIntrinsic, Template};
 use crate::ir::print::print;
 use crate::ir::{
@@ -407,7 +407,13 @@ fn record_errors_are_typed() {
     };
 
     // Instructions outside the closed set, and codes LLVM does not define.
-    unsupported(replaced(8, (13, vec![])), Feature::Instruction { code: 13 });
+    unsupported(
+        replaced(8, (13, vec![])),
+        Feature::Instruction {
+            code: 13,
+            form: InstructionForm::Code,
+        },
+    );
     let e = replaced(8, (99, vec![])).unwrap_err();
     assert_eq!(
         bitcode_kind(&e),
@@ -875,7 +881,10 @@ fn debug_marker_calls_are_dropped_and_their_locations_checked() {
         let e = decode(&debug_marker_module(name, alloca)).unwrap_err();
         assert_eq!(
             unsupported_feature(&e),
-            Some(&Feature::Instruction { code: 34 }),
+            Some(&Feature::Instruction {
+                code: 34,
+                form: InstructionForm::LabelOrMetadata,
+            }),
             "{}: {e}",
             String::from_utf8_lossy(name)
         );
@@ -1067,11 +1076,11 @@ fn typed_pointer_records_without_their_types_read_as_with_them() {
         let e = r.unwrap_err();
         assert_eq!(bitcode_kind(&e), Some(&BitcodeError::BadType), "{e}");
     };
-    let unsupported = |r: Result<ModuleTables, Error>, code: u32| {
+    let unsupported = |r: Result<ModuleTables, Error>, code: u32, form: InstructionForm| {
         let e = r.unwrap_err();
         assert_eq!(
             unsupported_feature(&e),
-            Some(&Feature::Instruction { code }),
+            Some(&Feature::Instruction { code, form }),
             "{e}"
         );
     };
@@ -1125,8 +1134,16 @@ fn typed_pointer_records_without_their_types_read_as_with_them() {
     // `swifterror`.
     bad_type(legacy(12, (19, vec![1, 0, 3, 3])));
     bad_type(legacy(12, (19, vec![11, 0, 3, 3])));
-    unsupported(legacy(12, (19, vec![13, 0, 3, (1 << 5) | 3])), 19);
-    unsupported(legacy(12, (19, vec![13, 0, 3, (1 << 7) | 3])), 19);
+    unsupported(
+        legacy(12, (19, vec![13, 0, 3, (1 << 5) | 3])),
+        19,
+        InstructionForm::InAlloca,
+    );
+    unsupported(
+        legacy(12, (19, vec![13, 0, 3, (1 << 7) | 3])),
+        19,
+        InstructionForm::SwiftError,
+    );
     // The others through a value that is not a pointer, a `load atomic` and a `store` through an
     // opaque pointer, and a stored value that is not the pointee's type.
     let i = |next: u64| rel(next, 6);
@@ -1149,8 +1166,12 @@ fn typed_pointer_records_without_their_types_read_as_with_them() {
         let ops = [&[rel(21, 14), rel(21, 15), rel(21, 20)], rest].concat();
         legacy(19, (37, ops))
     };
-    unsupported(cmpxchg(&[0, 5, 1]), 37);
-    unsupported(cmpxchg(&[0, 5, 1, 3]), 37);
+    unsupported(cmpxchg(&[0, 5, 1]), 37, InstructionForm::LoadedValueAlone);
+    unsupported(
+        cmpxchg(&[0, 5, 1, 3]),
+        37,
+        InstructionForm::LoadedValueAlone,
+    );
     malformed(cmpxchg(&[0, 5, 1, 3, 1, 3]), 37);
 }
 

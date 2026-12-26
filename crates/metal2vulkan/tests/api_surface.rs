@@ -212,6 +212,7 @@ surface! {
         enum Limit N;
         enum BudgetExceeded N;
         enum ConstantRecord N;
+        enum InstructionForm N;
         enum GenericPointer N;
         struct InternalError N;
         enum InternalKind N;
