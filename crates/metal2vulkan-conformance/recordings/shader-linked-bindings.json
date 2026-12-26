@@ -1,0 +1,813 @@
+{
+  "format": 1,
+  "case": "shader-linked-bindings",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "shader_programs/linked_bindings.ll",
+      "entry": "lb_reads",
+      "source_sha256": "1c7bd74d82a3da3ffcdb215c9b0b5b3351fc5058e0f4e7b74c1a6c51030780bd"
+    },
+    {
+      "fixture": "shader_programs/linked_bindings.air.ll",
+      "entry": "lb_reads",
+      "source_sha256": "ef914a7c12f985339a3429ae1b6ff3a41c1fd3519df98a854048fb51bb78b136"
+    },
+    {
+      "fixture": "shader_programs/linked_binding_functions.ll",
+      "entry": "lb_words",
+      "source_sha256": "34c9692f0a369bdfd34abaceefc0481fc436d1cf97eaf09526cbb12e933a8266"
+    },
+    {
+      "fixture": "shader_programs/linked_binding_functions.air.ll",
+      "entry": "lb_words",
+      "source_sha256": "7d09eccb25bf8e712f3278c8f28de998899f03dbd5ed4ddb57ce937dec0bd677"
+    },
+    {
+      "fixture": "shader_programs/linked_binding_functions.ll",
+      "entry": "lb_keeps",
+      "source_sha256": "34c9692f0a369bdfd34abaceefc0481fc436d1cf97eaf09526cbb12e933a8266"
+    },
+    {
+      "fixture": "shader_programs/linked_binding_functions.air.ll",
+      "entry": "lb_keeps",
+      "source_sha256": "7d09eccb25bf8e712f3278c8f28de998899f03dbd5ed4ddb57ce937dec0bd677"
+    },
+    {
+      "fixture": "shader_programs/linked_bindings.ll",
+      "entry": "lb_both",
+      "source_sha256": "1c7bd74d82a3da3ffcdb215c9b0b5b3351fc5058e0f4e7b74c1a6c51030780bd"
+    },
+    {
+      "fixture": "shader_programs/linked_bindings.air.ll",
+      "entry": "lb_both",
+      "source_sha256": "ef914a7c12f985339a3429ae1b6ff3a41c1fd3519df98a854048fb51bb78b136"
+    },
+    {
+      "fixture": "shader_programs/linked_bindings.ll",
+      "entry": "lb_argument",
+      "source_sha256": "1c7bd74d82a3da3ffcdb215c9b0b5b3351fc5058e0f4e7b74c1a6c51030780bd"
+    },
+    {
+      "fixture": "shader_programs/linked_bindings.air.ll",
+      "entry": "lb_argument",
+      "source_sha256": "ef914a7c12f985339a3429ae1b6ff3a41c1fd3519df98a854048fb51bb78b136"
+    },
+    {
+      "fixture": "shader_programs/linked_bindings.ll",
+      "entry": "lb_texels",
+      "source_sha256": "1c7bd74d82a3da3ffcdb215c9b0b5b3351fc5058e0f4e7b74c1a6c51030780bd"
+    },
+    {
+      "fixture": "shader_programs/linked_bindings.air.ll",
+      "entry": "lb_texels",
+      "source_sha256": "ef914a7c12f985339a3429ae1b6ff3a41c1fd3519df98a854048fb51bb78b136"
+    },
+    {
+      "fixture": "shader_programs/linked_binding_functions.ll",
+      "entry": "lb_samples",
+      "source_sha256": "34c9692f0a369bdfd34abaceefc0481fc436d1cf97eaf09526cbb12e933a8266"
+    },
+    {
+      "fixture": "shader_programs/linked_binding_functions.air.ll",
+      "entry": "lb_samples",
+      "source_sha256": "7d09eccb25bf8e712f3278c8f28de998899f03dbd5ed4ddb57ce937dec0bd677"
+    },
+    {
+      "fixture": "shader_programs/linked_bindings.ll",
+      "entry": "lb_shared",
+      "source_sha256": "1c7bd74d82a3da3ffcdb215c9b0b5b3351fc5058e0f4e7b74c1a6c51030780bd"
+    },
+    {
+      "fixture": "shader_programs/linked_bindings.air.ll",
+      "entry": "lb_shared",
+      "source_sha256": "ef914a7c12f985339a3429ae1b6ff3a41c1fd3519df98a854048fb51bb78b136"
+    },
+    {
+      "fixture": "shader_programs/linked_binding_functions.ll",
+      "entry": "lb_shares",
+      "source_sha256": "34c9692f0a369bdfd34abaceefc0481fc436d1cf97eaf09526cbb12e933a8266"
+    },
+    {
+      "fixture": "shader_programs/linked_binding_functions.air.ll",
+      "entry": "lb_shares",
+      "source_sha256": "7d09eccb25bf8e712f3278c8f28de998899f03dbd5ed4ddb57ce937dec0bd677"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "row:lb_reads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "04b4d6721dd4ba8e9c7ce6f267568fe0329f2acab6c3ef3b1b82cf7d6b4c7c38"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row:lb_both",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0555d7f23d7747de7dbd55cc5568d962d83ceecb1e647a2dffa8cffb974a6894"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row:lb_argument",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "136ab6ab580fd6cdfbe20bf5cd2d561d3df5deceb4c5a11b6b6fff5f6813f38c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row:lb_texels",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e877313f30fc83c989188024bb9b8e6ae6a2bf1f3c17f2ced8d5f8175b405fa3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture:Square",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8198cb9681acaa8423c1470bdf8f6b1f8d488ab13539b642bd1c39428344c5dd"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row:lb_shared",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0cb36155682b9a292fc05736794bcfabc9c58aca57716e18acafc1b2ee9dd13e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler:Repeat",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ec8dd83adeba70bc4f7a692e25b17f82dc993c6411d35769d06f8f5b805ca11c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler:Clamp",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1fe49d153be76f3ad0f109b0e495a7b49d0623845e19205b2a23566bb876a677"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library/shader_programs/linked_bindings",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library/shader_programs/linked_binding_functions",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "lb_reads/pipeline/lb_reads",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "lb_reads/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "lb_reads/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "lb_reads/buffer/2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "lb_reads/pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "lb_reads/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "lb_reads/read-back/2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "lb_reads",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "BAAAABkAAAAuAAAAQwAAAFgAAABtAAAAggAAAJcAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AwAAAAgAAAANAAAAEgAAABcAAAAcAAAAIQAAACYAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "lb_both/pipeline/lb_both",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "lb_both/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "lb_both/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "lb_both/pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "lb_both/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "lb_both",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "U8MAABCoAADNjAAAinEAAEdWAAAEOwAAwR8AAH4EAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "lb_argument/pipeline/lb_argument",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "lb_argument/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "lb_argument/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "lb_argument/pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "lb_argument/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "lb_argument",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "U8MAABCoAADNjAAAinEAAEdWAAAEOwAAwR8AAH4EAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "lb_texels/pipeline/lb_texels",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "texture/Square",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "lb_texels/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampler/Clamp",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "lb_texels/pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "lb_texels/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "lb_texels",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACAQQAAiEEAAJBBAACYQQAAoEEAAKhBAACwQQAAuEEAAMBBAADIQQAA0EEAANhBAADgQQAA6EEAAPBBAAD4QQAAAEIAAARCAAAIQgAADEIAABBCAAAUQgAAGEIAABxCAAAgQgAAJEIAAChCAAAsQgAAMEIAADRCAAA4QgAAPEIAAEBCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAQg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "lb_shared/pipeline/lb_shared",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "lb_shared/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "lb_shared/pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "lb_shared/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "lb_shared",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "DQAAABgAAAAjAAAALgAAADkAAABEAAAATwAAAAIAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "compute_pass",
+          "message": "unused binding in compute encoder at Buffer index 1.\nunused binding in compute encoder at Buffer index 2."
+        }
+      }
+    }
+  ]
+}

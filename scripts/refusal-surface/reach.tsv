@@ -127,7 +127,6 @@ budget	Time	none	a translation past its deadline: a defect of ours to fix on any
 feature	PrivateRenderState	none	Apple-private pipeline fields of OpenGL on Metal (no public header)
 feature	CommandPredication	none	Apple-private command predication on a device without buffer device addresses
 feature	ProgramScopeSharedSlot	rare	MSL 3.2 program-scope arguments aliasing another argument of another type at one index
-feature	ProgramScopeLinked	rare	MSL 3.2 program-scope bindings in a linked visible function or a dynamic library
 feature	ProgramScopeRead	none	a read of a program-scope argument's global that Apple's compiler is not seen to write
 feature	ExternalInitialization	system	a constant of a library of the system's own that takes its value from outside it
 feature	GenericPointer	system	MSL 4.1 generic pointers held in memory or of two spaces (macOS 27 and later)

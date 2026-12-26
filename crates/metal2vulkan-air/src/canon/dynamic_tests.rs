@@ -447,7 +447,7 @@ fn an_imported_variable_is_one_object() {
         libraries: vec![library("libV", &[get], &[("v", 4242)])],
         unloaded: None,
     };
-    let (parts, stubs, _, _) = link::link(
+    let (parts, stubs, _, _, _) = link::link(
         module.into_parts(),
         &abi,
         (&[], &links),
@@ -525,26 +525,6 @@ fn what_the_search_cannot_answer_is_refused() {
         }];
     }
     linking(refused(vec![constants]), "air.function_constants");
-    // A library whose module carries program-scope bindings: what they read is the calling
-    // stage's argument table, which the import does not reach.
-    let mut bound = library("libA", &[def("f", 3)], &[]);
-    if let Ok(code) = bound.code.as_mut().map(Arc::make_mut) {
-        code.abi.global_bindings = vec![crate::abi::GlobalBinding {
-            global: GlobalId::new(0),
-            role: ParamRole::Sampler { location: slot(0) },
-            ty: ArgTypeInfo::default(),
-            name: None,
-        }];
-    }
-    match refused(vec![bound]) {
-        Error::Unsupported(u) => {
-            assert_eq!(u.feature, Feature::ProgramScopeLinked, "{u}");
-            let at =
-                Location::metadata(Some(DiagName::new("f")), None, Some("air.global_bindings"));
-            assert_eq!(u.location, Some(at), "{u}");
-        }
-        other => panic!("{other}"),
-    }
 }
 
 /// A declaration no flat table names is no import: a call to it is still `Linking`, whatever

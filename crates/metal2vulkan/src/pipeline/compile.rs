@@ -2873,6 +2873,7 @@ impl Specialized {
             undefined_reads,
             opencl_math,
             function_tables,
+            bound_by_linked,
             call_stack,
             unmeasured_speculation,
         } = spec;
@@ -2901,6 +2902,7 @@ impl Specialized {
             && *undefined_reads == o.undefined_reads
             && *opencl_math == o.opencl_math
             && *function_tables == o.function_tables
+            && *bound_by_linked == o.bound_by_linked
             && *call_stack == o.call_stack
             && *unmeasured_speculation == o.unmeasured_speculation
             && *module == o.module

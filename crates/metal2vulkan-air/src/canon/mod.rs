@@ -324,6 +324,9 @@ pub struct Entry {
     /// words: `ep` states each as a read-only device `Buffer`, and the interface says the slot
     /// holds a table.
     pub function_tables: BTreeSet<u32>,
+    /// The parameters of `ep` that program-scope bindings became which only functions linking
+    /// imported read: the entry binds them, and Metal's reflection of its pipeline lists none.
+    pub bound_by_linked: BTreeSet<u32>,
     /// The call stack of the entry's recursion through visible functions: `None` when the entry has
     /// none.
     pub call_stack: Option<CallStack>,
@@ -516,7 +519,7 @@ pub fn specialize_dynamic(
                 Err(_) => true,
             })
     });
-    let (mut parts, mut stubs, linked_samplers, candidates) = link::link(
+    let (mut parts, mut stubs, linked_samplers, candidates, linked_bindings) = link::link(
         module.into_parts(),
         abi,
         (linked, dynamic),
@@ -869,7 +872,8 @@ pub fn specialize_dynamic(
     };
     // Program-scope bindings: each load of a bound argument's pointer or handle becomes a read of
     // the entry's own parameter of that argument, or of one added to it.
-    let (body, bound) = global_binding::expand(body, &mut parts, ep, &abi.global_bindings, m)?;
+    let bindings = (&abi.global_bindings[..], &linked_bindings[..]);
+    let (body, bound) = global_binding::expand(body, &mut parts, ep, bindings, m)?;
     // Global built-in variables: each read becomes a read of a built-in parameter added to the
     // entry, but one Metal refuses in the entry's stage.
     let (body, global_builtins) = global_builtin::expand(body, &mut parts, func, &ep.stage, m)?;
@@ -904,6 +908,11 @@ pub fn specialize_dynamic(
     }
     // The parameters the program-scope bindings' reads became, each at a slot no other
     // parameter binds.
+    let bound_by_linked = (bound.iter())
+        .filter(|(_, only_linked)| *only_linked)
+        .map(|(p, _)| p.param)
+        .collect();
+    let bound: Vec<ParamBinding> = bound.into_iter().map(|(p, _)| p).collect();
     global_binding::shared_slot(&ep.name, &ep.params, &bound)?;
     ep.params.extend(bound);
     // The built-in parameters the global built-ins' reads became.
@@ -943,9 +952,11 @@ pub fn specialize_dynamic(
     }
     // A program-scope binding whose global the entry still reaches was read other than as a
     // parameter.
-    global_binding::left(&ep.name, &abi.global_bindings, |g| {
-        pruned.gmap.get(g.index()).copied().flatten().is_some()
-    })?;
+    for bindings in [&abi.global_bindings, &linked_bindings] {
+        global_binding::left(&ep.name, bindings, |g| {
+            pruned.gmap.get(g.index()).copied().flatten().is_some()
+        })?;
+    }
     // A constant that takes its value from outside the module, which nothing here gives.
     if let Some(e) = external(abi, |g| {
         pruned.gmap.get(g.index()).copied().flatten().is_some()
@@ -1017,6 +1028,7 @@ pub fn specialize_dynamic(
         undefined_reads: undefined_reads.into_iter().collect(),
         opencl_math,
         function_tables,
+        bound_by_linked,
         call_stack,
         unmeasured_speculation,
         module,

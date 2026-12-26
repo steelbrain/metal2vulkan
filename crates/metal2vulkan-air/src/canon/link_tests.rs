@@ -355,14 +355,47 @@ fn a_linked_module_s_signature_is_read_as_the_entry_s() {
     assert!(t.contains("add i32 %a1, i32 5"), "{t}");
 }
 
-/// A linked module carrying program-scope bindings is refused at the call of its function, naming
-/// it: what the bindings read is the calling stage's argument table, which the import does not
-/// reach.
-#[test]
-fn a_linked_module_with_program_scope_bindings_is_refused() {
-    let mut l = callee("f", &[]);
-    code(&mut l).abi.global_bindings = vec![crate::abi::GlobalBinding {
-        global: GlobalId::new(0),
+/// A visible function `f`, `i32 (i32 x)`, that reads element `x` of the `constant i32 *` its module
+/// binds at program scope at buffer 5.
+fn reads_a_bound_buffer() -> LinkedModule {
+    let mut m = ModuleBuilder::new();
+    let i32t = m.int(32);
+    let ptr = m.ptr(AddrSpace::Constant);
+    let (undef, name) = (m.constant(ptr, Const::Undef), m.sym("words"));
+    let words = m.global(Global {
+        name,
+        value_ty: ptr,
+        space: AddrSpace::Constant,
+        constant: true,
+        init: Some(undef),
+        externally_initialized: true,
+        thread_local: false,
+        visibility: Default::default(),
+        unnamed_addr: Default::default(),
+        linkage: Linkage::Internal,
+        align: None,
+        section: None,
+    });
+    let from = m.global_addr(words);
+    let fty = m.fn_ty(i32t, &[i32t]);
+    let mut f = m.define("f", fty);
+    let base = f.push(ptr, InstKind::load(from, Align::from_bytes(8)));
+    let at = f.push(
+        ptr,
+        InstKind::Gep {
+            src_ty: i32t,
+            base,
+            indices: vec![arg(0)].into(),
+            inbounds: true,
+        },
+    );
+    let word = f.push(i32t, InstKind::load(at, Align::from_bytes(4)));
+    f.ret(Some(word));
+    let func = f.finish();
+    let mut abi = abi(Vec::new(), Vec::new());
+    abi.visible_functions = vec![visible(func, "f")];
+    abi.global_bindings = vec![crate::abi::GlobalBinding {
+        global: words,
         role: ParamRole::Buffer(BufferArg {
             location: slot(5),
             access: Access::Read,
@@ -372,11 +405,25 @@ fn a_linked_module_with_program_scope_bindings_is_refused() {
             raster_order_group: None,
         }),
         ty: ArgTypeInfo::default(),
-        name: None,
+        name: Some(DiagName::new("words")),
     }];
-    let u = refusal(link(&[l]));
-    assert_eq!(u.feature, Feature::ProgramScopeLinked, "{u}");
-    assert_eq!(u.symbol, Some(DiagName::new("f")), "{u}");
+    linked("f", m.finish().unwrap(), abi)
+}
+
+/// What a linked function's module binds at program scope is the calling stage's argument: the
+/// entry takes a parameter of the binding's slot and reads it, and says that only a linked function
+/// does, which Metal's reflection leaves out.
+#[test]
+fn a_linked_functions_program_scope_binding_is_an_argument_of_the_entry() {
+    let e = link(&[reads_a_bound_buffer()]).unwrap_or_else(|e| panic!("{e}"));
+    let added = e.ep.params.iter().find(|p| match &p.role {
+        ParamRole::Buffer(b) => b.location == slot(5) && b.space == AddrSpace::Constant,
+        _ => false,
+    });
+    let added = added.expect("a parameter of buffer 5").param;
+    assert_eq!(e.bound_by_linked, [added].into());
+    let t = text(&e);
+    assert!(t.contains(&format!("%a{added}")), "{t}");
 }
 
 /// The visible functions of a linked module that declares the `i32` function constant `c`

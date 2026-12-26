@@ -19,6 +19,10 @@
 //! to them in thread memory, as Apple's compiler passes one: the address each load reads is built
 //! again from that parameter, with the same indices.
 //!
+//! A function linking imports ([`super::link`]) reads the bindings of its own module the same way:
+//! the argument table is the calling stage's, whose reflection does not list a binding that such a
+//! function alone reads.
+//!
 //! What stays refused, each where it is found: an added parameter whose slot another parameter of
 //! the entry binds ([`shared_slot`]), and, through what pruning keeps, any read of a binding that
 //! did not become a parameter ([`left`]): an array whose address goes elsewhere than to a load, a
@@ -214,14 +218,17 @@ fn address(
 
 /// Make each load of a binding's global in the entry `ep`'s `body` a read of a parameter (see the
 /// module), returning the new body and the parameters added for them (none, and `body` unchanged,
-/// when it loads none).
+/// when it loads none), each with whether only functions linking imported read it. The bindings are
+/// the entry's module's and then the `linked` functions'.
 pub(super) fn expand(
     body: Body,
     parts: &mut ModuleParts,
     ep: &EntryPoint,
-    bindings: &[GlobalBinding],
+    (own_bindings, linked): (&[GlobalBinding], &[GlobalBinding]),
     m: &mut Meter,
-) -> Result<(Body, Vec<ParamBinding>), Error> {
+) -> Result<(Body, Vec<(ParamBinding, bool)>), Error> {
+    let bindings = [own_bindings, linked].concat();
+    let bindings = &bindings[..];
     if bindings.is_empty() {
         return Ok((body, Vec::new()));
     }
@@ -237,7 +244,7 @@ pub(super) fn expand(
     let space = AddrSpace::Thread;
     let thread = parts.types.intern(Type::Ptr { space }, m)?;
     // The parameters to add, in the order the body first loads them: one per role and type.
-    let mut added: Vec<(&GlobalBinding, TypeId)> = Vec::new();
+    let mut added: Vec<(&GlobalBinding, TypeId, bool)> = Vec::new();
     let mut loads = false;
     for (_, inst) in body.insts.iter() {
         m.tick(1)?;
@@ -249,9 +256,16 @@ pub(super) fn expand(
             Some(Holds::Handles(_)) => thread,
             _ => inst.ty,
         };
-        if own(parts, ep, b, ty)?.is_none() && !added.iter().any(|(a, _)| alike(a, b)) {
-            m.reserve(&mut added, 1)?;
-            added.push((b, ty));
+        if own(parts, ep, b, ty)?.is_some() {
+            continue;
+        }
+        let only_linked = linked.iter().any(|l| l.global == b.global);
+        match added.iter_mut().find(|(a, _, _)| alike(a, b)) {
+            Some((_, _, all)) => *all &= only_linked,
+            None => {
+                m.reserve(&mut added, 1)?;
+                added.push((b, ty, only_linked));
+            }
         }
     }
     if !loads {
@@ -260,11 +274,11 @@ pub(super) fn expand(
     let first = if added.is_empty() {
         0
     } else {
-        let tys: Vec<TypeId> = added.iter().map(|&(_, ty)| ty).collect();
+        let tys: Vec<TypeId> = added.iter().map(|&(_, ty, _)| ty).collect();
         append_params(parts, ep.func, &tys, m)?
     };
     let param = |parts: &ModuleParts, b: &GlobalBinding, ty: TypeId| -> Result<Value, Error> {
-        let at = match added.iter().position(|(a, _)| alike(a, b)) {
+        let at = match added.iter().position(|(a, _, _)| alike(a, b)) {
             Some(at) => u32::try_from(at).ok().and_then(|at| first.checked_add(at)),
             None => own(parts, ep, b, ty)?,
         };
@@ -315,13 +329,16 @@ pub(super) fn expand(
     let params = added
         .iter()
         .zip(first..)
-        .map(|(&(b, _), param)| ParamBinding {
-            param,
-            role: b.role.clone(),
-            unused: false,
-            predicate: None,
-            ty: b.ty.clone(),
-            name: b.name.clone(),
+        .map(|(&(b, _, only_linked), param)| {
+            let binding = ParamBinding {
+                param,
+                role: b.role.clone(),
+                unused: false,
+                predicate: None,
+                ty: b.ty.clone(),
+                name: b.name.clone(),
+            };
+            (binding, only_linked)
         })
         .collect();
     Ok((body, params))

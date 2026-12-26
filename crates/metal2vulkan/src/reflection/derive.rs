@@ -165,10 +165,14 @@ fn args_read(module: &Module, func: FuncId) -> BTreeSet<u32> {
 /// The specialized entry `spec`'s entry point, each argument its code read before specialization
 /// (`before`) and the specialized code never reads marked unused, as Metal answers them for a
 /// function made with constant values (see [`specialization_decides_reads`]); `spec.ep` itself
-/// where its module declares no constant. An argument the code never names either way keeps the
+/// where its module declares no constant and links none that binds. An argument the code never names either way keeps the
 /// AIR's answer: an explicit imageblock, which the code reaches through its intrinsics, is used
 /// (measured, fixture `reflection/leftovers`). Control points the constants leave unread, which
 /// specialization drops, are put back unused, as Metal lists their fields inactive.
+///
+/// Without the bindings only its linked functions read at program scope ([`crate::air::Entry`]'s
+/// `bound_by_linked`), which Metal lists for no pipeline: its validation layer, which goes by the
+/// pipeline's reflection, calls a buffer bound for one alone unused (an M3 Max under macOS 27).
 ///
 /// Refused (`Unsupported(Reflection)`): such control points with a field a constant gates, whose
 /// presence the dropped input no longer resolves.
@@ -177,6 +181,8 @@ pub(crate) fn specialized_reads(
     before: &UnspecializedReads,
 ) -> Result<EntryPoint, Error> {
     let mut ep = spec.ep.clone();
+    ep.params
+        .retain(|p| !spec.bound_by_linked.contains(&p.param));
     if !spec.function_constants {
         return Ok(ep);
     }

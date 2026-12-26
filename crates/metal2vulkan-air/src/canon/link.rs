@@ -61,7 +61,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 
-use crate::abi::{AirAbi, SamplerState, StaticSampler, VisibleSymbol};
+use crate::abi::{AirAbi, GlobalBinding, SamplerState, StaticSampler, VisibleSymbol};
 use crate::bitcode::Decoded;
 use crate::budget::{vec_bytes, Meter};
 use crate::error::{DiagName, Limit, Location};
@@ -288,19 +288,6 @@ pub(super) fn not_implemented(name: &[u8], key: &'static str) -> Error {
         .into()
 }
 
-/// The linked function `name`, whose module carries program-scope bindings: what they read is the
-/// calling stage's argument table, which the import does not reach.
-fn bound(name: &[u8]) -> Error {
-    Unsupported::not_implemented(Feature::ProgramScopeLinked)
-        .naming(diag(name))
-        .at(Location::metadata(
-            Some(diag(name)),
-            None,
-            Some("air.global_bindings"),
-        ))
-        .into()
-}
-
 /// The name of the global listing a module's dynamic-library imports: AIR linker ABI.
 const FLAT_TABLE: &[u8] = b"air.dyld_flat_table";
 
@@ -368,8 +355,16 @@ fn imports(parts: &ModuleParts, m: &mut Meter) -> Result<Vec<Item>, Error> {
 }
 
 /// What linking made of a module: its parts, the state of each stub, the constexpr samplers of
-/// the imported globals, and the candidates of its calls through visible-function tables.
-pub(super) type Linked = (ModuleParts, Stubs, LinkedSamplers, Vec<Candidate>);
+/// the imported globals, the candidates of its calls through visible-function tables, and the
+/// program-scope bindings of the imported globals, in the order of the imports: what one reads is
+/// the calling stage's argument table (MSL 4.1 §5.9), as the module's own do.
+pub(super) type Linked = (
+    ModuleParts,
+    Stubs,
+    LinkedSamplers,
+    Vec<Candidate>,
+    Vec<GlobalBinding>,
+);
 
 /// The constexpr samplers linking brought: one group per import that brought any, in the order of
 /// the imports, each in its module's order (`!air.sampler_states`), with where it came from; then
@@ -437,7 +432,7 @@ pub(super) fn link(
             unimported,
             unknown,
         };
-        return Ok((parts, stubs, samplers, Vec::new()));
+        return Ok((parts, stubs, samplers, Vec::new(), Vec::new()));
     }
     scoped(m, |m, held| {
         link_in(
@@ -461,6 +456,7 @@ fn link_in(
 ) -> Result<Linked, Error> {
     let mut brought = Brought {
         samplers: Vec::new(),
+        bindings: Vec::new(),
         queue,
         libs: Libraries::new(dynamic, m, held)?,
         stubs: Stubs {
@@ -602,7 +598,10 @@ fn link_in(
         brought.stubs.of.insert(stub, state);
     }
     let Brought {
-        samplers, stubs, ..
+        samplers,
+        bindings,
+        stubs,
+        ..
     } = brought;
     redirect(&mut parts, &stubs, m)?;
     let (unimported, unknown) = unimported_samplers(
@@ -621,6 +620,7 @@ fn link_in(
             unknown,
         },
         candidates,
+        bindings,
     ))
 }
 
@@ -702,6 +702,8 @@ struct Brought<'a> {
     /// The constexpr samplers of the imported globals, in the module's ids, one group per import
     /// that brought any (and what brought it).
     samplers: Vec<(Vec<StaticSampler>, SamplerOrigin)>,
+    /// The program-scope bindings of the imported globals, in the module's ids.
+    bindings: Vec<GlobalBinding>,
     /// The stubs still to resolve.
     queue: VecDeque<(FuncId, VisibleSymbol)>,
     /// The dynamic libraries' search, and the imports still to search for.
@@ -803,9 +805,6 @@ fn plan<'c>(
     let name = &*f.name;
     if super::unread_signature(&l.abi) {
         return Ok(Err(not_implemented(name, "air.signature")));
-    }
-    if !l.abi.global_bindings.is_empty() {
-        return Ok(Err(bound(name)));
     }
     if l.module.data_layout() != layout {
         return Ok(Err(link_problem(name, LinkProblem::DataLayout)));
@@ -1239,6 +1238,7 @@ fn bring(
 ) -> Result<Item, Error> {
     let Brought {
         samplers,
+        bindings,
         queue,
         libs,
         stubs,
@@ -1295,7 +1295,7 @@ fn bring(
         }
     }
     let from = (code, plan, &*pairs);
-    let (gmap, fmap, imported) = import(from, &places, into, bodies, m, held)?;
+    let (gmap, fmap, imported) = import(from, &places, into, bindings, bodies, m, held)?;
     if !imported.is_empty() {
         samplers.push((imported, origin));
     }
@@ -1403,11 +1403,13 @@ type Maps = (Vec<Option<GlobalId>>, Vec<Option<FuncId>>);
 /// destination types they take (a reference's, a declaration's) before anything is renumbered.
 /// `known` is the destination's identified structs by body, built at the first import. Returns the
 /// destination id of each global and function of `l` that the import kept, and the constexpr
-/// samplers of the globals it brought.
+/// samplers of the globals it brought; the program-scope bindings of those globals go to
+/// `bindings`.
 fn import(
     (l, plan, pairs): (&Decoded, &Plan, &[(TypeId, TypeId)]),
     places: &Places,
     into: &mut ModuleParts,
+    bindings: &mut Vec<GlobalBinding>,
     known: &mut Option<Bodies>,
     m: &mut Meter,
     held: &mut usize,
@@ -1438,22 +1440,30 @@ fn import(
         number(&plan.keep_f, &places.funcs, funcs.len())?,
     );
     // The module's facts about the globals it brings: its constexpr samplers, which the memory
-    // analysis recognizes by global. Its other per-global facts are refused by `plan` (function
+    // analysis recognizes by global, and its program-scope bindings. Its other per-global facts are refused by `plan` (function
     // constants) or name no global a function reaches (entry predicates).
+    let brought = |g: GlobalId| match places.globals.get(g.index()) {
+        Some(Place::Existing(_)) => None,
+        _ => gmap.get(g.index()).copied().flatten(),
+    };
     let mut samplers = Vec::new();
     for s in &l.abi.static_samplers {
         m.tick(1)?;
-        if matches!(
-            places.globals.get(s.global.index()),
-            Some(Place::Existing(_))
-        ) {
-            continue;
-        }
-        if let Some(global) = gmap.get(s.global.index()).copied().flatten() {
+        if let Some(global) = brought(s.global) {
             m.charge(std::mem::size_of::<StaticSampler>())?;
             samplers.push(StaticSampler {
                 global,
                 state: s.state,
+            });
+        }
+    }
+    for b in &l.abi.global_bindings {
+        m.tick(1)?;
+        if let Some(global) = brought(b.global) {
+            m.charge(std::mem::size_of::<GlobalBinding>())?;
+            bindings.push(GlobalBinding {
+                global,
+                ..b.clone()
             });
         }
     }
@@ -1647,7 +1657,6 @@ impl<'a> Libraries<'a> {
             return Ok(match (visibility, exports.blocked) {
                 (Visibility::Hidden, _) => Found::Refused(not_implemented(name, "visibility")),
                 (_, Some(key)) => Found::Refused(not_implemented(name, key)),
-                _ if !code.abi.global_bindings.is_empty() => Found::Refused(bound(name)),
                 _ => Found::At(i, item),
             });
         }

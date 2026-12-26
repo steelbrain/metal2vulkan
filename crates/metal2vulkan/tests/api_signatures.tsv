@@ -833,6 +833,7 @@ field	metal2vulkan-air::DynamicLinks.unloaded	pub unloaded: Option<Error>
 field	metal2vulkan-air::DynamicModule.code	pub code: Result<Arc<Decoded>, Error>
 field	metal2vulkan-air::DynamicModule.install_name	pub install_name: Box<[u8]>
 field	metal2vulkan-air::Entry.absent_handles	pub absent_handles: Vec<ParamBinding>
+field	metal2vulkan-air::Entry.bound_by_linked	pub bound_by_linked: BTreeSet<u32>
 field	metal2vulkan-air::Entry.call_stack	pub call_stack: Option<CallStack>
 field	metal2vulkan-air::Entry.cfg	pub cfg: Cfg<BlockId>
 field	metal2vulkan-air::Entry.compile	pub compile: CompileOptions
@@ -8083,7 +8084,6 @@ variant	metal2vulkan-air::error::Feature::PostDepthCoverage	PostDepthCoverage
 variant	metal2vulkan-air::error::Feature::PrimitiveId	PrimitiveId
 variant	metal2vulkan-air::error::Feature::PrivateMemory	PrivateMemory
 variant	metal2vulkan-air::error::Feature::PrivateRenderState	PrivateRenderState(PrivateRenderField)
-variant	metal2vulkan-air::error::Feature::ProgramScopeLinked	ProgramScopeLinked
 variant	metal2vulkan-air::error::Feature::ProgramScopeRead	ProgramScopeRead
 variant	metal2vulkan-air::error::Feature::ProgramScopeSharedSlot	ProgramScopeSharedSlot
 variant	metal2vulkan-air::error::Feature::PullModelInterpolation	PullModelInterpolation
@@ -10254,7 +10254,6 @@ variant	metal2vulkan::error::Feature::PostDepthCoverage	PostDepthCoverage
 variant	metal2vulkan::error::Feature::PrimitiveId	PrimitiveId
 variant	metal2vulkan::error::Feature::PrivateMemory	PrivateMemory
 variant	metal2vulkan::error::Feature::PrivateRenderState	PrivateRenderState(PrivateRenderField)
-variant	metal2vulkan::error::Feature::ProgramScopeLinked	ProgramScopeLinked
 variant	metal2vulkan::error::Feature::ProgramScopeRead	ProgramScopeRead
 variant	metal2vulkan::error::Feature::ProgramScopeSharedSlot	ProgramScopeSharedSlot
 variant	metal2vulkan::error::Feature::PullModelInterpolation	PullModelInterpolation

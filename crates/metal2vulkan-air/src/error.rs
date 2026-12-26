@@ -1051,12 +1051,6 @@ pub enum Feature {
     /// bound there.
     /// Basis: metal-takes (an Apple M3 Max under macOS 27.0.1)
     ProgramScopeSharedSlot,
-    /// A program-scope binding in the module of a function a pipeline links (a visible function,
-    /// or a dynamic library's). Metal takes it: on an Apple M3 Max under macOS 27.0.1, a kernel's
-    /// pipeline links another library's visible function, which reads the buffer the kernel's
-    /// stage binds at the global's index.
-    /// Basis: metal-takes (an Apple M3 Max under macOS 27.0.1)
-    ProgramScopeLinked,
     /// A read of an argument bound at program scope other than a load of the pointer or handle its
     /// global holds (`xcrun metal` 32023.928 writes every read as one, `&p` and a copied array of
     /// textures included), a read of an acceleration structure or a function table bound there, and

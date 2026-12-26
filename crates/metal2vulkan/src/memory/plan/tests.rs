@@ -148,6 +148,7 @@ fn entry(
         function_tables: Default::default(),
         call_stack: None,
         opencl_math: false,
+        bound_by_linked: Default::default(),
         unmeasured_speculation: false,
         module,
     }
