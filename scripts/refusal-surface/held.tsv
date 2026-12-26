@@ -12,11 +12,11 @@ feature	QuadOperations	host	Every test device's subgroups hold 4 lanes or more a
 feature	SimdgroupMatrix	case matrices-multiplied-by-an-object-function
 feature	SimdgroupMatrix16x16x16	host
 feature	ArgumentBufferTextures	owed
-feature	ArgumentBufferObjects	owed
+feature	ArgumentBufferObjects	case words-beside-a-pipeline-of-a-table
 feature	DereferenceLoadedPointer	owed
 feature	HandleAsPointer	no-oracle
 feature	ConstantGlobalEscaping	owed
-feature	ThreadgroupMemorySize	host ?
+feature	ThreadgroupMemorySize	case simd-groups-beside-threadgroup-memory-of-two-kinds
 feature	ZeroedThreadgroupMemory	host	The runtime's floor requires `shaderZeroInitializeWorkgroupMemory`
 feature	CoherentMemory	host	The runtime's floor requires `vulkanMemoryModel` and `vulkanMemoryModelDeviceScope`
 feature	Int64Atomics	lacks edge-functions-wide-atomics
@@ -33,7 +33,7 @@ feature	StorageImageMultisample	none
 feature	StorageTextureInVertexStage	host	The runtime's floor requires `vertexPipelineStoresAndAtomics`
 feature	CubeArray	host	The runtime's floor requires `imageCubeArray`
 feature	SamplerAnisotropy	host	The runtime's floor requires `samplerAnisotropy`
-feature	SamplerLodBias	host ?
+feature	SamplerLodBias	lacks sampler-bias-past-fifteen
 feature	SamplerCompare	host	Only a portability-subset device without `mutableComparisonSamplers` lacks it, which no test device is
 feature	RasterOrderGroups	lacks draw-facts-raster-order
 feature	FramebufferFetch	host	Every test device has the attachment feedback loop or orders its colour input reads
@@ -47,7 +47,7 @@ feature	StencilExport	lacks stencil-outputs-of-samples
 feature	SampleRateShading	host	The runtime's floor requires `sampleRateShading`, and every test device interpolates at an offset from the pixel's centre
 feature	PullModelInterpolation	host	The runtime's floor requires `sampleRateShading`, and every test device interpolates at an offset from the pixel's centre
 feature	PixelCoverageAtSampleRate	case drawn-coverage-loop
-feature	InterfaceComponents	host ?
+feature	InterfaceComponents	lacks eight-colors-one-of-two-planes-drawn
 feature	UnmatchedVarying	none
 feature	VertexStepRate	host ?
 feature	VertexInputLayout	metal
@@ -85,7 +85,7 @@ feature	ExternalInitialization	no-oracle	Metal documents no way to give such a c
 feature	GenericPointer	owed
 feature	PostDepthCoverage	case drawn-pdc-post-depth-coverage
 limit	InlinedInstructions	case fragment-function-of-a-million-calls
-limit	OutputBlocks	owed
+limit	OutputBlocks	none	400 nested loops left from every level are `ConstructNesting`'s first
 limit	SpirvWords	cost
 limit	WorkUnits	cost
 limit	LedgerBytes	cost
@@ -202,7 +202,7 @@ rt:Gap	KernelInput:Specialization	none	The translator specializes a kernel only 
 rt:Gap	KernelInput:Workgroup	none	Metal's language has no derivative group in a kernel
 rt:Gap	KernelInput:UniformConstantBuffer	consumer
 rt:Gap	ImageblockLength	case pipeline-facts-compute-imageblock
-rt:Gap	PartialSimdgroups	owed
+rt:Gap	PartialSimdgroups	case simd-groups-beside-threadgroup-memory-of-two-kinds
 rt:Gap	PartialThreadgroups	host ?	a device whose subgroups cannot take the kernel's SIMD-group width
 rt:Gap	TextureBufferSwizzle	case texel-swizzles-r32float
 rt:Gap	TextureFormat	case astc-10x10-hdr
@@ -212,12 +212,12 @@ rt:Gap	ChromaPairsUse:CompiledFunction	consumer
 rt:Gap	TwoPlaneUse:CompiledFunction	consumer
 rt:Gap	TwoPlaneUse:Swizzle	case texture-forms-read
 rt:Gap	TwoPlaneUse:TexelPitch	case heap-sizes-two-plane-extended-range
-rt:Gap	YCbCrPlanes:SecondPlaneArray	host ?
-rt:Gap	YCbCrPlanes:RenderTarget	no-oracle ?
+rt:Gap	YCbCrPlanes:SecondPlaneArray	host	Every test device holds the second planes' set of 262,400 sampled images
+rt:Gap	YCbCrPlanes:RenderTarget	case ten-bit-two-planes-cleared
 rt:Gap	YCbCrPlanes:Swizzle	case texture-forms-read
 rt:Gap	YCbCrPlanes:View	case ycbcr-plane-views
 rt:Gap	YCbCrPlanes:Displaced	consumer
-rt:Gap	YCbCrPlanes:LinearStorage	host ?
+rt:Gap	YCbCrPlanes:LinearStorage	host	Every test device takes the planes' formats as storage images of linear tiling, or holds the surface as a copy
 rt:Gap	MipmapFilter	case texture-forms-copied
 rt:Gap	TextureBytes:BothAspects	metal
 rt:Gap	TextureBytes:NoSuchAspect	metal	Metal's validation layer refuses a stencil option of `Depth32Float` (macOS 27.0.1)
@@ -252,7 +252,7 @@ rt:Gap	TextureView:SecondPlane	owed
 rt:Gap	RenderPass:DepthStencilViews	metal	An M3 Max's validation layer stops it (macOS 27.0.1): "the texture bound to the depth and stencil render pass attachments must be the same depth and stencil texture"
 rt:Gap	RenderPass:ClearDepth	metal	An M3 Max's validation layer stops it (macOS 27.0.1): "clear depth (1.500000) is outside of the range [0..1]"
 rt:Gap	RenderPass:SampleCounts	metal	Metal's validation layer refuses attachments of 1 and of 4 samples in one pass (macOS 27.0.1)
-rt:Gap	RenderPass:Resolve	case extended-range-srgb-target-cleared
+rt:Gap	RenderPass:Resolve	case extended-range-srgb-samples-resolved
 rt:Gap	RenderPass:ResolveUsage	consumer	Every kind of texture a Metal program makes has the usage or a resolve image; a texture over the consumer's dma-buf has neither
 rt:Gap	RenderPass:ResolveFilter	case depth-samples-from-each-writer-then-used
 rt:Gap	RenderPass:LateStore	metal	An M3 Max's validation layer stops it (macOS 27.0.1): "Store action for color attachment index 0 must be one of MTLStoreActionMultisampleResolve or MTLStoreActionStoreAndMultisampleResolve"
@@ -277,8 +277,8 @@ rt:Gap	Draw:DividedBaseInstance	case vertex-step-rate-instances
 rt:Gap	Draw:StencilOutput	case stencil-output
 rt:Gap	Draw:SamplePositions	case interpolated-at-samples-of-custom-positions
 rt:Gap	Draw:VertexStride	consumer
-rt:Gap	Draw:AttachmentRead/StandIn	host	Only a barrier after the fragment stage orders such a read after what a draw rendered; an M3 Max takes none, and no test Mac has another GPU
-rt:Gap	Draw:AttachmentRead/StoredPlane	host	Only a barrier after the fragment stage orders such a read after what a draw rendered; an M3 Max takes none, and no test Mac has another GPU
+rt:Gap	Draw:AttachmentRead/StandIn	case a-surface-drawn-and-read-in-one-pass
+rt:Gap	Draw:AttachmentRead/StoredPlane	case two-planes-drawn-and-read-after-a-barrier
 rt:Gap	Draw:AttachmentRead/DepthStencil	metal	An M3 Max's validation layer stops it (macOS 27.0.1): "uses Texture binding at index 0 ... which is also the depth attachment. This may be a conflict as the depth attachment's storeAction == MTLStoreActionStore and depth writes are enabled"
 rt:Gap	Draw:AttachmentRead/ImageWithoutReads	case target-read-through-a-texture-buffer
 rt:Gap	Draw:AttachmentRead/NoShadowView	none	A texture a function reads has a sampled view and an index, and so a view of the shadow
