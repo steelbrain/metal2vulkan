@@ -22,6 +22,12 @@
 //! alone, as the runtime's README names their borders a known gap, and a 4:2:2 texture's reads are
 //! compared inside it alone, as docs/API.md accepts another answer outside.
 //!
+//! `texture-routes-planes-slots` and `texture-routes-planes-handles` ask the same of the two-plane
+//! formats whose texels Metal converts, over surfaces of each `IOSurfaceYCbCrMatrix`: the three
+//! `_sRGB` twins over full-range surfaces of BT.601, BT.709 and BT.2020, two of them over
+//! video-range ones of BT.709, and the formats without the curve over BT.709 and BT.2020 ones
+//! (`CONVERTED`). BT.601 is a surface with no matrix attached.
+//!
 //! `texture-routes-buffers` asks the same of texture buffers, of the three packed formats
 //! `RGB10A2Unorm`, `RG11B10Float` and `RGB9E5Float`: the fixture `tb_word_formats` reads one texel a
 //! thread, past the last ones too, at a slot (`tb_word_formats`) and through an argument buffer
@@ -32,7 +38,7 @@
 
 use std::ops::Range;
 
-use crate::allowance::Allowance;
+use crate::allowance::{Allowance, Justification, Loosening};
 use crate::case::{
     made, Abort, ArgumentSlot, Bindings, Case, Failure, Handle, Input, MetalSource, PlaneTexture,
     SamplerSpec, Side,
@@ -43,7 +49,9 @@ use crate::recording::ShaderRef;
 use crate::texture::{TextureRequest, Upload};
 use crate::texture_views::{ViewCall, ViewRequest};
 use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
-use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
+use metal2vulkan::metal::format::{
+    ycbcr_format, ChromaSubsampling, YCbCrMatrix, YCbCrRange, YCbCrReads,
+};
 use metal2vulkan::metal::{
     PixelFormat, SamplerAddressMode as Edge, SamplerBorderColor as Border,
     SamplerMinMagFilter as Filter, TextureSwizzle, TextureSwizzleChannels, TextureType,
@@ -63,6 +71,8 @@ const FILL: u8 = 0xab;
 /// The bytes of one access's results, and of a row's.
 const ACCESS_BYTES: usize = THREADS as usize * 16;
 const OUTPUT_BYTES: usize = ACCESS_BYTES * ACCESSES.len();
+/// The step of a `half` in `[0.5, 1)`, the widest below 1.
+const HALF_STEP: f64 = 1.0 / 2048.0;
 /// The accesses compared, of the fixture's: the nearest ones.
 const COMPARED: [&str; 8] = [
     "read",
@@ -99,40 +109,101 @@ const SOURCES: [(&str, PixelFormat); 11] = [
 ];
 const VIEWED: &str = "swizzled-view";
 
-/// The surfaces, by the name of their sites: each with its OSType and its range.
-const SURFACES: [(&str, [u8; 4], YCbCrRange); 2] = [
-    ("420v", *b"420v", YCbCrRange::Video),
-    ("420f", *b"420f", YCbCrRange::Full),
-];
+/// A surface: the name of its sites, its OSType, the format it is read in, its range and its matrix.
+type Surface = (&'static str, [u8; 4], PixelFormat, YCbCrRange, YCbCrMatrix);
+
+/// The surfaces among [`SOURCES`].
+const SURFACES: [Surface; 2] = {
+    use PixelFormat::YCBCR84202P as F420;
+    use YCbCrMatrix::Bt601;
+    [
+        ("420v", *b"420v", F420, YCbCrRange::Video, Bt601),
+        ("420f", *b"420f", F420, YCbCrRange::Full, Bt601),
+    ]
+};
+
+/// The surfaces of the `planes` cases: each converted format under each matrix.
+const CONVERTED: [Surface; 16] = {
+    use PixelFormat::{
+        YCBCR104202P as TEN, YCBCR104202PSRGB as TEN_SRGB, YCBCR84202P as F420,
+        YCBCR84202PSRGB as F420_SRGB, YCBCR84442P as F444, YCBCR84442PSRGB as F444_SRGB,
+    };
+    use YCbCrMatrix::{Bt2020, Bt601, Bt709};
+    use YCbCrRange::{Full, Video};
+    [
+        ("420f-srgb-601", *b"420f", F420_SRGB, Full, Bt601),
+        ("420f-srgb-709", *b"420f", F420_SRGB, Full, Bt709),
+        ("420f-srgb-2020", *b"420f", F420_SRGB, Full, Bt2020),
+        ("444f-srgb-601", *b"444f", F444_SRGB, Full, Bt601),
+        ("444f-srgb-709", *b"444f", F444_SRGB, Full, Bt709),
+        ("444f-srgb-2020", *b"444f", F444_SRGB, Full, Bt2020),
+        ("xf20-srgb-601", *b"xf20", TEN_SRGB, Full, Bt601),
+        ("xf20-srgb-709", *b"xf20", TEN_SRGB, Full, Bt709),
+        ("xf20-srgb-2020", *b"xf20", TEN_SRGB, Full, Bt2020),
+        ("420v-srgb-709", *b"420v", F420_SRGB, Video, Bt709),
+        ("x420-srgb-709", *b"x420", TEN_SRGB, Video, Bt709),
+        ("420f-709", *b"420f", F420, Full, Bt709),
+        ("420f-2020", *b"420f", F420, Full, Bt2020),
+        ("444f-709", *b"444f", F444, Full, Bt709),
+        ("xf20-709", *b"xf20", TEN, Full, Bt709),
+        ("420v-709", *b"420v", F420, Video, Bt709),
+    ]
+};
+
+/// The surface of the texture whose sites are named `name`, where it is over one.
+fn surface_of(name: &str) -> Option<Surface> {
+    (SURFACES.into_iter().chain(CONVERTED)).find(|surface| surface.0 == name)
+}
+
 /// The bytes between rows of either plane of a surface, and the chroma plane's first byte.
 const PLANE_ROW: u32 = 64;
 const CHROMA_AT: u32 = PLANE_ROW * N;
 
-/// The bytes of a surface: each luma and chroma code a different one, between the two ranges' ends.
-fn surface() -> Vec<u8> {
-    let mut bytes = vec![0; (CHROMA_AT + PLANE_ROW * N / 2) as usize];
+/// The bytes of a surface read in `format`: each luma and chroma code a different one, those of a
+/// 4:2:0 surface's bytes between the two ranges' ends. A 10-bit code stands in the high ten bits of
+/// a 16-bit word: a byte's code four times, and the lowest two bits of its place.
+fn surface_bytes(format: PixelFormat) -> Vec<u8> {
+    let layout = ycbcr_format(format);
+    let whole = layout.is_some_and(|f| f.subsampling == ChromaSubsampling::Chroma444);
+    let ten = layout.is_some_and(|f| f.bits == 10);
+    // The rows of the chroma plane, and the codes in one of them.
+    let (rows, codes) = if whole { (N, 2 * N) } else { (N / 2, N) };
+    let mut bytes = vec![0; (CHROMA_AT + PLANE_ROW * rows) as usize];
+    let mut put = |plane: u32, [row, column]: [u32; 2], place: u32, code: u32| {
+        let at = (plane + row * PLANE_ROW) as usize;
+        let column = column as usize;
+        if ten {
+            let word = ((code & 255) << 2 | place & 3) << 6;
+            bytes[at + 2 * column..][..2].copy_from_slice(&(word as u16).to_le_bytes());
+        } else {
+            bytes[at + column] = code as u8;
+        }
+    };
     for row in 0..N {
         for column in 0..N {
-            bytes[(row * PLANE_ROW + column) as usize] = (24 + 13 * (row * N + column)) as u8;
-            if row < N / 2 {
-                let at = CHROMA_AT + row * PLANE_ROW + column;
-                bytes[at as usize] = (40 + 23 * (row * N + column)) as u8;
-            }
+            let place = row * N + column;
+            put(0, [row, column], place, 24 + 13 * place);
+        }
+    }
+    for row in 0..rows {
+        for column in 0..codes {
+            let place = row * codes + column;
+            put(CHROMA_AT, [row, column], place, 40 + 23 * place);
         }
     }
     bytes
 }
 
-/// The texture over the surface of OSType `ostype` and range `range`.
-fn over_surface(ostype: [u8; 4], range: YCbCrRange) -> PlaneTexture {
+/// The texture over `surface`.
+fn over_surface((_, ostype, format, range, matrix): Surface) -> PlaneTexture {
     let row = u64::from(PLANE_ROW);
     PlaneTexture {
         ostype: Some(ostype),
-        format: PixelFormat::YCBCR84202P.as_raw(),
+        format: format.as_raw(),
         size: [N, N],
         plane: 0,
         planes: [(0, row), (u64::from(CHROMA_AT), row)],
-        conversion: Some((range, YCbCrMatrix::Bt601)),
+        conversion: Some((range, matrix)),
     }
 }
 
@@ -243,21 +314,39 @@ enum Route {
     Handles,
 }
 
+/// The textures a case reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Set {
+    /// [`SOURCES`].
+    Formats,
+    /// The textures over the surfaces of [`CONVERTED`].
+    Planes,
+}
+
 /// One case of this module.
-pub struct TextureRoutes(Route);
+pub struct TextureRoutes(Set, Route);
 
 /// Every case of this module.
 pub fn all() -> Vec<Box<dyn Case>> {
-    [Route::Slots, Route::Handles]
+    [Set::Formats, Set::Planes]
         .into_iter()
-        .map(|route| Box::new(TextureRoutes(route)) as Box<dyn Case>)
+        .flat_map(|set| [Route::Slots, Route::Handles].map(|route| TextureRoutes(set, route)))
+        .map(|case| Box::new(case) as Box<dyn Case>)
         .chain([Box::new(BufferRoutes) as Box<dyn Case>])
         .collect()
 }
 
 impl TextureRoutes {
-    fn entry(&self) -> &'static str {
+    /// The textures, by the name of their sites, and the format each is read in.
+    fn sources(&self) -> Vec<(&'static str, PixelFormat)> {
         match self.0 {
+            Set::Formats => SOURCES.to_vec(),
+            Set::Planes => CONVERTED.map(|surface| (surface.0, surface.2)).to_vec(),
+        }
+    }
+
+    fn entry(&self) -> &'static str {
+        match self.1 {
             Route::Slots => "pph_slot",
             Route::Handles => "pph_handle",
         }
@@ -270,9 +359,10 @@ impl TextureRoutes {
         sites: &mut Sites,
         (name, format): (&str, PixelFormat),
     ) -> Result<Handle, Abort> {
-        if let Some((_, ostype, range)) = SURFACES.into_iter().find(|surface| surface.0 == name) {
-            let held = made(sites, &format!("{name}/surface"), side.buffer(&surface()))?;
-            let texture = side.plane_texture(held, &over_surface(ostype, range));
+        if let Some(surface) = surface_of(name) {
+            let held = side.buffer(&surface_bytes(format));
+            let held = made(sites, &format!("{name}/surface"), held)?;
+            let texture = side.plane_texture(held, &over_surface(surface));
             return made(sites, &format!("{name}/texture"), texture);
         }
         let (bytes, row) = texels(format);
@@ -295,9 +385,11 @@ const USAGE: TextureUsage = TextureUsage::SHADER_READ.union(TextureUsage::PIXEL_
 
 impl Case for TextureRoutes {
     fn name(&self) -> &'static str {
-        match self.0 {
-            Route::Slots => "texture-routes-slots",
-            Route::Handles => "texture-routes-handles",
+        match (self.0, self.1) {
+            (Set::Formats, Route::Slots) => "texture-routes-slots",
+            (Set::Formats, Route::Handles) => "texture-routes-handles",
+            (Set::Planes, Route::Slots) => "texture-routes-planes-slots",
+            (Set::Planes, Route::Handles) => "texture-routes-planes-handles",
         }
     }
 
@@ -306,12 +398,24 @@ impl Case for TextureRoutes {
     }
 
     fn allowances(&self) -> Vec<Allowance> {
-        let mut allowances = match self.0 {
+        let mut allowances = match self.1 {
             Route::Slots => declared(&NOTICES),
             Route::Handles => declared(&HANDLE_NOTICES),
         };
-        // The two-plane textures' own note; every value still compares exactly.
+        // The two-plane textures' own note. Every value still compares exactly but a curved
+        // texel's as a `half`, whose tie Metal rounds up and a device its own way.
         allowances.extend(declared(&[Degradation::PlaneSampleConversion]));
+        for (surface, format) in self.sources() {
+            if ycbcr_format(format).is_some_and(|planes| planes.reads == YCbCrReads::Srgb) {
+                for (sampler, _) in sampled(format, &samplers()) {
+                    allowances.push(Allowance::new(
+                        format!("case/{surface}/{sampler}/sample-half"),
+                        Loosening::Absolute(HALF_STEP),
+                        Justification::notice(Degradation::PlaneSampleConversion),
+                    ));
+                }
+            }
+        }
         allowances
     }
 
@@ -324,20 +428,27 @@ impl Case for TextureRoutes {
         inputs.push(Input::bytes("entry", self.entry().as_bytes()));
         inputs.push(Input::bytes("points", &points()));
         inputs.push(Input::bytes("buffer:fill", &[FILL]));
-        for (name, format) in SOURCES {
+        for (name, format) in self.sources() {
             let format_words = format.as_raw().to_le_bytes();
             inputs.push(Input::bytes(format!("format:{name}"), &format_words));
-            match SURFACES.iter().find(|surface| surface.0 == name) {
-                Some((_, ostype, _)) => {
-                    inputs.push(Input::bytes(format!("ostype:{name}"), ostype));
-                    inputs.push(Input::bytes(format!("surface:{name}"), &surface()));
+            match surface_of(name) {
+                Some((_, ostype, _, _, matrix)) => {
+                    let bytes = surface_bytes(format);
+                    inputs.push(Input::bytes(format!("ostype:{name}"), &ostype));
+                    inputs.push(Input::bytes(format!("surface:{name}"), &bytes));
+                    if self.0 == Set::Planes {
+                        let matrix = format!("{matrix:?}");
+                        inputs.push(Input::bytes(format!("matrix:{name}"), matrix.as_bytes()));
+                    }
                 }
                 None => {
                     inputs.push(Input::bytes(format!("texels:{name}"), &texels(format).0));
                 }
             }
         }
-        inputs.push(Input::bytes("view", &view().words()));
+        if self.0 == Set::Formats {
+            inputs.push(Input::bytes("view", &view().words()));
+        }
         for (name, spec) in samplers() {
             inputs.push(Input::bytes(format!("sampler:{name}"), &spec.words()));
         }
@@ -358,7 +469,7 @@ impl Case for TextureRoutes {
             let state = made(sites, &format!("sampler:{name}"), side.sampler(&spec))?;
             states.push((name, state));
         }
-        for source in SOURCES {
+        for source in self.sources() {
             let texture = self.source(side, sites, source)?;
             for &(sampler, state) in sampled(source.1, &states) {
                 let row = format!("{}/{sampler}", source.0);
@@ -366,7 +477,7 @@ impl Case for TextureRoutes {
                 let output = side.buffer(&[FILL; OUTPUT_BYTES]);
                 let output = made(sites, &site("output"), output)?;
                 // The points stand at buffer 0 too where the kernel takes no argument buffer.
-                let first = match self.0 {
+                let first = match self.1 {
                     Route::Slots => at,
                     Route::Handles => {
                         let slots = [
@@ -383,7 +494,7 @@ impl Case for TextureRoutes {
                 };
                 let buffers = [first, at, output];
                 let (textures, held) = ([texture, texture], [state]);
-                let bound = match self.0 {
+                let bound = match self.1 {
                     Route::Slots => Bindings::new(&textures, &buffers).sampled(&held),
                     Route::Handles => Bindings::new(&[], &buffers),
                 };
@@ -585,30 +696,53 @@ impl Case for BufferRoutes {
 mod tests {
     use super::*;
 
+    /// Metal's recorded value of each compared access of each row of `case`.
+    fn recorded(case: &TextureRoutes) -> Vec<(String, &'static str, Value)> {
+        let name = case.name();
+        let recording = crate::recording::read(name).unwrap_or_else(|why| panic!("{name}: {why}"));
+        let outcome = &recording.answers[0].outcomes[0];
+        let mut values = Vec::new();
+        for (source, format) in case.sources() {
+            for (sampler, _) in sampled(format, &samplers()) {
+                let row = format!("{source}/{sampler}");
+                let node = (outcome.transcript.root.child(&row))
+                    .unwrap_or_else(|| panic!("{name}: {row}"));
+                for access in COMPARED {
+                    let leaf = (node.child(access)).unwrap_or_else(|| panic!("{row}: {access}"));
+                    values.push((row.clone(), access, leaf.observed.value.clone()));
+                }
+            }
+        }
+        values
+    }
+
     /// The two routes answer one value: Metal's recording of each case holds the other's bytes.
     #[test]
     fn metal_answers_the_two_routes_alike() {
-        let recorded = |route| {
-            let name = TextureRoutes(route).name();
-            let recording =
-                crate::recording::read(name).unwrap_or_else(|why| panic!("{name}: {why}"));
-            let outcome = &recording.answers[0].outcomes[0];
-            let mut values = Vec::new();
-            for (source, format) in SOURCES {
-                for (sampler, _) in sampled(format, &samplers()) {
-                    let row = format!("{source}/{sampler}");
-                    let node = (outcome.transcript.root.child(&row))
-                        .unwrap_or_else(|| panic!("{name}: {row}"));
-                    for access in COMPARED {
-                        let leaf =
-                            (node.child(access)).unwrap_or_else(|| panic!("{row}: {access}"));
-                        values.push((row.clone(), access, leaf.observed.value.clone()));
-                    }
-                }
-            }
-            values
+        for set in [Set::Formats, Set::Planes] {
+            let of = |route| recorded(&TextureRoutes(set, route));
+            assert_eq!(of(Route::Slots), of(Route::Handles), "{set:?}");
+        }
+    }
+
+    /// Each matrix answers texels of its own, so a surface read under another one is seen.
+    #[test]
+    fn metal_reads_each_matrix_as_its_own() {
+        let recorded = recorded(&TextureRoutes(Set::Planes, Route::Slots));
+        let read = |name: &str| {
+            let row = format!("{name}/clamped");
+            let found = recorded
+                .iter()
+                .find(|(at, access, _)| *at == row && *access == "read");
+            found.unwrap_or_else(|| panic!("{row}")).2.clone()
         };
-        assert_eq!(recorded(Route::Slots), recorded(Route::Handles));
+        for ostype in ["420f-srgb", "444f-srgb", "xf20-srgb"] {
+            let of = ["601", "709", "2020"].map(|matrix| read(&format!("{ostype}-{matrix}")));
+            assert!(
+                of[0] != of[1] && of[1] != of[2] && of[0] != of[2],
+                "{ostype}"
+            );
+        }
     }
 
     /// The bytes of each texture are its rows', none short.

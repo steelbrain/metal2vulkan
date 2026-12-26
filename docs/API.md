@@ -3319,7 +3319,10 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   so each fraction moves the mix by at most what it is off by, half a 256th on each axis, and the
   rounding by half a step. At the cases' positions, a third of a texel apart
   (`ycbcr-plane-samples-srgb-*`), the most it can be is 0.0018, and KosmicKrisp on the M3 reaches
-  0.00179. The conformance ledger holds each venue's differences.
+  0.00179. A nearest sample of a twin is Metal's texel exactly as a `float`; as a `half`, a texel
+  midway between two of them is rounded the device's way, where an M3 Max rounds it up: one step
+  of a `half`, at most `1 / 2048` (`texture-routes-planes-*`). The conformance ledger holds each
+  venue's differences.
 - `metal2vulkan-degrade-linked-sampler-numbering` (precision).
   `PrecisionNote::LinkedSamplerNumbering`: The sampler resource IDs a pipeline state takes for the
   constexpr samplers of the visible functions its stage links may be other than Metal's: two or more
