@@ -9379,7 +9379,10 @@ cache is answered compile-required on both.
   fetching draw's own; an execution of an indirect command buffer, whose commands may each set a
   pipeline, counts as writing every colour. So a texture's read at its fragments' own pixels, in
   place or through the loop, does once a memory barrier follows it. Without the barrier the Radeon
-  RX 7900 XTX (Mesa 26.3.2) read the later draw's colour in whole passes. The reading draws count in
+  RX 7900 XTX (Mesa 26.3.2) read the later draw's colour in whole passes. After a read through the
+  loop beyond them, whatever its draw writes, and a memory barrier, the next draw that writes the
+  colour ends the rendering for one global barrier, as no region of its writes holds the read's
+  pixel. The reading draws count in
   `Metrics::colorless_attachment_reads`. A draw whose
   every fetch reads through a tile image pays none of these. The texture is a 2D
   texture (a 2D multisample one in a multisampled pass) whose first level and slice the pass
@@ -10050,10 +10053,12 @@ cache is answered compile-required on both.
   while a query counts ends that query first, and
   the mode's next draw begins another in the rendering begun again, counted in
   `Metrics::visibility_queries_split`: a memory barrier after a draw that wrote memory; a draw that
-  writes memory behind a memory barrier that followed draws that wrote none; an
-  execution of an indirect command buffer over a range a buffer holds, whose count kernel runs
-  outside the rendering; the cut of a pass at its command buffer's 256th multi-draw whose count a
-  buffer holds (Queues, command buffers and events); a draw that moves an attachment to the feedback layout, pays the barrier
+  writes memory behind a memory barrier that followed draws that wrote none; one that writes a
+  colour behind a memory barrier that followed a read of it through the loop beyond its fragments'
+  own pixels; an execution of an indirect command buffer over a range a buffer holds, whose count
+  kernel runs outside the rendering; the cut of a pass at its command buffer's 256th multi-draw
+  whose count a buffer holds (Queues, command buffers and events); a draw that moves an attachment
+  to the feedback layout, pays the barrier
   owed before an attachment read, or copies into an attachment's shadow what it reads; and a draw
   that looks at textures over a buffer in images of their own, or reaches a Managed buffer with
   textures over its device copy. A query that counts ends inside the rendering too before a

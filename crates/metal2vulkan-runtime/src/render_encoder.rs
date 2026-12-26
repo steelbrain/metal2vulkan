@@ -50,7 +50,9 @@
 //! again, which orders every pixel. A move orders everything before it, so a barrier before the
 //! pass's first move records nothing. A draw that reads a colour at its fragments' own pixels and
 //! writes none owes the next draw that writes that colour an execution dependency
-//! ([`RenderCommandEncoder::writes_ordered`]).
+//! ([`RenderCommandEncoder::writes_ordered`]). One that reads a colour through the loop beyond
+//! them owes it, once a memory barrier follows, the rendering's end before the next draw that
+//! writes that colour.
 //!
 //! Vulkan's query begins and ends inside one rendering, so a command that ends the rendering while
 //! a visibility result mode counts ends the query first, and the mode's next draw begins the next;
@@ -580,6 +582,9 @@ struct AttachmentReads {
     sampled: u8,
     /// What the draw reads in place: through input attachments, or through tile images.
     in_place: InPlace,
+    /// Bit `c` for each colour `c` of the pass it reads so other than there (`beyond`), through a
+    /// texture.
+    colors_beyond: u8,
     /// It reads, through the feedback loop, what the attachment holds other than at its
     /// fragments' own pixels: through a texture slot the fragment function does not read only at
     /// its own pixel (`Draws::own_pixel`), or in a pass whose by-region barriers do not order the
@@ -1534,6 +1539,12 @@ pub struct RenderCommandEncoder {
     read_alone: u8,
     /// The same of a read through a texture, which Metal orders once a memory barrier follows it.
     sampled_alone: u8,
+    /// Bit `c` for each Metal colour `c` a draw read through the feedback loop other than at its
+    /// fragments' own pixels, whatever it wrote, with no memory barrier since.
+    read_beyond: u8,
+    /// Such a read is among those `read_alone` holds: the draw that writes one of its colours ends
+    /// the rendering for the barrier, as no region of its own orders the read.
+    beyond_owed: bool,
     /// The pass's set 3, the input attachments, written at its first draw that reads in place.
     inputs: Option<vk::DescriptorSet>,
     /// Set 3 is bound in the pass's command buffer, and no bind since may have left it unbound.
@@ -1763,6 +1774,8 @@ impl CommandBuffer {
             unordered: state.unordered,
             read_alone: state.read_alone,
             sampled_alone: 0,
+            read_beyond: 0,
+            beyond_owed: false,
             inputs: state.inputs,
             inputs_bound: false,
             facts: Facts {
@@ -4457,8 +4470,9 @@ impl RenderCommandEncoder {
     /// `memoryBarrierWithResources:count:afterStages:beforeStages:`: after a draw of the encoder
     /// that wrote memory, the rendering ends, one global memory barrier is recorded, and the
     /// rendering begins again, loading what it stored. After draws that wrote none, the next draw
-    /// whose functions write memory does so before it, as those draws may read what it writes;
-    /// where no such draw comes, nothing is recorded for it. After draws that only rendered, where the
+    /// whose functions write memory does so before it, as those draws may read what it writes, and
+    /// so does the next that writes a colour one of them read through the feedback loop beyond its
+    /// fragments' own pixels; where no such draw comes, nothing is recorded for it. After draws that only rendered, where the
     /// pass moved an image to the feedback layout, the barrier is owed to the next draw that reads
     /// an attachment through the loop, which records it first: by region inside the rendering
     /// for a read at its fragments' own pixels alone, else the rendering ended around a global
@@ -4489,7 +4503,9 @@ impl RenderCommandEncoder {
                 shadowed.barrier();
             }
             self.pixel_owed = true;
-            self.read_alone |= std::mem::take(&mut self.sampled_alone);
+            let beyond = std::mem::replace(&mut self.read_beyond, 0);
+            self.read_alone |= std::mem::take(&mut self.sampled_alone) | beyond;
+            self.beyond_owed |= beyond != 0;
         }
         if self.wrote {
             self.ordered()?;
@@ -4655,7 +4671,9 @@ impl RenderCommandEncoder {
     /// inside the rendering from the fragment shader to the colour attachments' writes, by region:
     /// an execution dependency alone, which is all a write after a read needs. In a layered or a
     /// multisampled pass, whose regions order no such read
-    /// ([`pixel_regions`](Self::pixel_regions)), the rendering ended around a global one.
+    /// ([`pixel_regions`](Self::pixel_regions)), the rendering ended around a global one; and so
+    /// where a draw, whatever it wrote, read one of the pass's colours through the loop other than
+    /// there and a memory barrier followed it (`beyond_owed`).
     ///
     /// A draw that writes a colour owes none. Its fragment's shader runs before the fragment's own
     /// colour writes, and rasterization order puts those before a later fragment's at the pixel,
@@ -4675,7 +4693,7 @@ impl RenderCommandEncoder {
         if self.read_alone & written == 0 {
             return Ok(());
         }
-        if !self.pixel_regions() {
+        if self.beyond_owed || !self.pixel_regions() {
             return self.ordered();
         }
         // The subpass's second dependency on itself (`crate::render_pass`), or a dynamic
@@ -6347,6 +6365,7 @@ impl RenderCommandEncoder {
         if self.samples_away || self.declared.all.samples_away {
             self.sampled_away()?;
         }
+        let beyond = reads.as_ref().map_or(0, |reads| reads.colors_beyond);
         let (fetched, sampled) = (reads.as_ref())
             .filter(|_| several || written == 0)
             .map_or((0, 0), |reads| (reads.fetched, reads.sampled));
@@ -6380,6 +6399,7 @@ impl RenderCommandEncoder {
         }
         self.read_alone |= fetched;
         self.sampled_alone |= sampled;
+        self.read_beyond |= beyond;
         if inputs {
             self.inputs_written()?;
         }
@@ -7266,6 +7286,8 @@ impl RenderCommandEncoder {
             unordered: _,
             read_alone: _,
             sampled_alone: _,
+            read_beyond: _,
+            beyond_owed: _,
             inputs: _,
             inputs_bound: _,
             listed: _,
@@ -8282,6 +8304,7 @@ impl RenderCommandEncoder {
             fetched: 0,
             sampled: 0,
             in_place: InPlace::default(),
+            colors_beyond: 0,
             beyond: false,
         };
         let regions = self.pixel_regions();
@@ -8424,15 +8447,19 @@ impl RenderCommandEncoder {
             // Nor is a pixel of another texture over other rows of the attachment's buffer the
             // attachment's at that place.
             let placed = texture.image() == a.image || bytes.same_rows(&target.texture);
-            found.beyond |= reaches && !(regions && own_pixel && placed);
-            if reaches && own_pixel {
+            let beyond = !(regions && own_pixel && placed);
+            found.beyond |= reaches && beyond;
+            if reaches {
+                let mut read = 0;
                 for (color, t) in self.pass.colors.iter().enumerate() {
-                    let read = t.as_ref().is_some_and(|t| {
+                    let reached = t.as_ref().is_some_and(|t| {
                         let b = &t.attachment;
                         b.image == a.image && texture.reaches(b.level, b.layer, b.layers)
                     });
-                    found.sampled |= u8::from(read) << color;
+                    read |= u8::from(reached) << color;
                 }
+                found.sampled |= if own_pixel { read } else { 0 };
+                found.colors_beyond |= if beyond { read } else { 0 };
             }
             // The attachment's image, and the texture's own where it is another over the same
             // bytes of a buffer: its second element names the feedback layout too.
@@ -9448,6 +9475,7 @@ impl RenderCommandEncoder {
         if recorded.is_ok() {
             (self.owed, self.pixel_owed, self.wrote) = (false, false, false);
             (self.read_alone, self.sampled_alone) = (0, 0);
+            (self.read_beyond, self.beyond_owed) = (0, false);
             (self.cleared, self.unordered) = (0, 0);
             (self.follows, self.read_before) = (false, false);
         }
@@ -10058,6 +10086,7 @@ impl RenderCommandEncoder {
     fn stays_open(&self, building: &mut Building) -> bool {
         self.begun
             && !self.wrote
+            && !(self.read_beyond != 0 || self.beyond_owed)
             && self.visibility.is_none()
             && self.moved.is_empty()
             && self.shadowed.is_empty()

@@ -235,6 +235,8 @@ impl RenderCommandEncoder {
             unordered: _,
             read_alone: _,
             sampled_alone: _,
+            read_beyond: _,
+            beyond_owed: _,
             drawn: _,
         } = from;
         let Some(before) = before.as_deref_mut() else {

@@ -138,6 +138,8 @@ impl RenderCommandEncoder {
                 self.unordered,
                 self.read_alone,
                 self.sampled_alone,
+                self.read_beyond,
+                u8::from(self.beyond_owed),
             ],
             building: building.standing(),
         }
@@ -153,7 +155,7 @@ struct Standing {
     early: Option<Early>,
     /// What wrote and drew, and what a barrier owes.
     ordered: [bool; 7],
-    colors: [u8; 4],
+    colors: [u8; 6],
     building: command::Standing,
 }
 

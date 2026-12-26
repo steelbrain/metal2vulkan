@@ -12,6 +12,7 @@ mod arrays;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod aside;
 mod attached_depth_reads;
+mod attachment_after_reads;
 mod attachment_views;
 mod away_ranges;
 mod barycentrics;
