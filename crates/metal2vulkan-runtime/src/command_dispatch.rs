@@ -227,9 +227,11 @@ impl ComputeCommandEncoder {
     /// The states are those the commands had when the call was made; the dispatches and the buffers
     /// are what the records hold when the GPU reads them. Where a command of the range held no
     /// dispatch at the call, or no state where each sets its own, the states are those of the
-    /// command buffer's commit, or of its next copy over the buffer's commands, and what this call
-    /// would refuse of a command encoded since, that one does
+    /// command buffer's commit, or of its next copy over the buffer's commands
     /// ([`Metrics::indirect_deferred_executions`](crate::Metrics::indirect_deferred_executions)).
+    /// What this call would refuse of a command encoded since drops the execution there, whose error
+    /// [`CommandBuffer::take_refused_executions`](crate::CommandBuffer::take_refused_executions)
+    /// answers.
     /// The command buffer keeps the records and the states until it retires; the resources the commands name are the program's to keep, and
     /// to declare with [`use_resource`](Self::use_resource) or [`use_heap`](Self::use_heap), as
     /// with Metal.

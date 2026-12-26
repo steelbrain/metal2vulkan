@@ -3279,7 +3279,9 @@ macro-member	metal2vulkan-runtime::Metrics::indirect_deferred_executions	indirec
 macro-member	metal2vulkan-runtime::Metrics::indirect_execution_commands	indirect_execution_commands: u64 = IndirectExecutionCommands,
 macro-member	metal2vulkan-runtime::Metrics::indirect_executions	indirect_executions: u64 = IndirectExecutions,
 macro-member	metal2vulkan-runtime::Metrics::indirect_record_draws	indirect_record_draws: u64 = IndirectRecordDraws,
+macro-member	metal2vulkan-runtime::Metrics::indirect_refused_executions	indirect_refused_executions: u64 = IndirectRefusedExecutions,
 macro-member	metal2vulkan-runtime::Metrics::indirect_state_runs	indirect_state_runs: u64 = IndirectStateRuns,
+macro-member	metal2vulkan-runtime::Metrics::indirect_unsupported_executions	indirect_unsupported_executions: u64 = IndirectUnsupportedExecutions,
 macro-member	metal2vulkan-runtime::Metrics::kernel_makes_dropped	kernel_makes_dropped: u64 = KernelMakesDropped,
 macro-member	metal2vulkan-runtime::Metrics::level_field_commands	level_field_commands: u64 = LevelFieldCommands,
 macro-member	metal2vulkan-runtime::Metrics::libraries_made	libraries_made: u64,
@@ -6292,6 +6294,7 @@ method	metal2vulkan-runtime::CommandBuffer::render_command_encoder	pub fn render
 method	metal2vulkan-runtime::CommandBuffer::set_tag	pub fn set_tag(&self, tag: u64)
 method	metal2vulkan-runtime::CommandBuffer::status	pub fn status(&self) -> CommandBufferStatus
 method	metal2vulkan-runtime::CommandBuffer::tag	pub fn tag(&self) -> u64
+method	metal2vulkan-runtime::CommandBuffer::take_refused_executions	pub fn take_refused_executions(&self) -> Vec<Error>
 method	metal2vulkan-runtime::CommandBuffer::wait_until_completed	pub fn wait_until_completed(&self) -> Result<(), Error>
 method	metal2vulkan-runtime::CommandBuffer::wait_until_scheduled	pub fn wait_until_scheduled(&self) -> Result<(), Error>
 method	metal2vulkan-runtime::CommandBuffer::writes_unbound	pub fn writes_unbound(&self) -> bool

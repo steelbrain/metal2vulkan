@@ -13,8 +13,9 @@
 //! - a command first encoded behind the execution of it, before the commit, runs as it is at the
 //!   commit, between the dispatches before and after the execution, as do the others of the range,
 //!   also where several `VkCommandBuffer`s hold one of the executions;
-//!   a copy over the range takes no part in what an execution before it runs; what the commit
-//!   cannot run it refuses by its type, and once the command is reset it commits.
+//!   a copy over the range takes no part in what an execution before it runs; an execution the
+//!   commit cannot run is dropped alone, its error by its type; one the driver fails, a commit again
+//!   runs.
 //! - what an execution cannot run is refused by its type, and the encoder goes on: a buffer of the
 //!   other kind, a range past the commands, no pipeline state, a state not made for commands, a
 //!   kernel with a texture, a threadgroup of more threads than the state takes, and a grid of more
@@ -783,14 +784,158 @@ pub(crate) mod on_device {
         });
     }
 
-    /// What ends an execution left for the commit: a copy over its commands, which comes after it,
-    /// a commit that cannot run what a command holds, and the drop of the command buffer.
+    /// Three executions left for the commit, or for a copy over their commands, of which the second
+    /// is refused for what one of its commands was given behind the call: none of its commands runs,
+    /// the first and the third do, and so does the rest of the command buffer, which commits and
+    /// answers the error the call would have, once.
     #[test]
-    fn every_device_ends_what_an_execution_left_for_the_commit() {
+    fn every_device_drops_a_refused_execution_left_for_the_commit_alone() {
         let sampled = library(&fixtures_dir().join("harness/workloads.ll"));
         let library = template();
         each_device(|name, _, device| {
             let sampling = state(name, &device, (&sampled, "sample_down"), true);
+            let state = state(name, &device, (&library, ENTRY), true);
+            let mut inherits = descriptor();
+            inherits.inherit_pipeline_state = true;
+            if commands(name, &device, &descriptor(), 4).is_none() {
+                return;
+            }
+            let others = ok(name, device.new_indirect_command_buffer(&descriptor(), 1));
+            let queue = ok(name, device.new_command_queue(1));
+            let most = state.max_total_threads_per_threadgroup();
+            let past = device.core().limits.max_group_count[0].checked_add(1);
+            for (cause, copies) in ["threads", "threadgroups", "input", "no state"]
+                .into_iter()
+                .flat_map(|cause| [(cause, false), (cause, true)])
+            {
+                let late = ok(name, device.new_indirect_command_buffer(&descriptor(), 4));
+                let second = match cause {
+                    "no state" => ok(name, device.new_indirect_command_buffer(&inherits, 4)),
+                    _ => late.clone(),
+                };
+                let mut buffers = Buffers::new(&device);
+                let scene = Scene::new(&device, &mut buffers, 4);
+                let command_buffer = ok(name, queue.command_buffer());
+                let before = device.counters().metrics();
+                let mut e = ok(
+                    name,
+                    command_buffer.compute_command_encoder(DispatchType::Serial),
+                );
+                scene.used(name, &mut e);
+                for (of, range) in [(&late, 0..1), (&second, 1..3), (&late, 3..4)] {
+                    ok(name, e.execute_commands_in_buffer(of, range));
+                }
+                e.end_encoding();
+                for at in [0, 3] {
+                    encode(name, &late, at, Some(&state), Some(&scene), 4);
+                }
+                let own = (cause != "no state").then_some(&state);
+                for at in 1..3 {
+                    encode(name, &second, at, own, Some(&scene), 4);
+                }
+                // The first command of the second execution can run, the other cannot.
+                let command = ok(name, second.indirect_compute_command(2));
+                match (cause, past) {
+                    ("threads", _) => ok(
+                        name,
+                        command.concurrent_dispatch_threadgroups([1, 1, 1], [most + 1, 1, 1]),
+                    ),
+                    ("threadgroups", Some(past)) => ok(
+                        name,
+                        command.concurrent_dispatch_threadgroups([past, 1, 1], [1, 1, 1]),
+                    ),
+                    // A device that takes every count.
+                    ("threadgroups", None) => continue,
+                    ("input", _) => encode(name, &second, 2, Some(&sampling), None, 4),
+                    _ => {}
+                }
+                if copies {
+                    let mut blit = ok(name, command_buffer.blit_command_encoder());
+                    ok(
+                        name,
+                        blit.copy_indirect_command_buffer(&others, 0..1, &late, 3),
+                    );
+                    blit.end_encoding();
+                }
+                ran(name, &command_buffer);
+
+                let what = format!("{name}: {cause}, ahead of a copy {copies}");
+                let unwritten = vec![UNWRITTEN; WORDS as usize];
+                let want = [line(0, 4), unwritten.clone(), unwritten, line(3, 4)];
+                assert_eq!(scene.read(), want.concat(), "{what}");
+                let after = device.counters().metrics();
+                let since = |of: fn(&crate::Metrics) -> u64| of(&after) - of(&before);
+                assert_eq!(since(|m| m.indirect_deferred_executions), 3, "{what}");
+                let counted = [
+                    since(|m| m.indirect_refused_executions),
+                    since(|m| m.indirect_unsupported_executions),
+                ];
+                let errors = command_buffer.take_refused_executions();
+                let gap = |kind| Error::Unsupported(Gap::IndirectCommandBuffers { kind });
+                let (wanted, by) = match cause {
+                    "threads" => {
+                        let (size, max) = ([most + 1, 1, 1], most);
+                        let error = Error::Refused(Refusal::ThreadgroupSize { size, max });
+                        (error, [1, 0])
+                    }
+                    "threadgroups" => (gap(IndirectCommandsKind::DispatchCounts), [0, 1]),
+                    "input" => (gap(IndirectCommandsKind::DispatchInput), [0, 1]),
+                    _ => (Error::Refused(Refusal::NoPipeline), [1, 0]),
+                };
+                assert_eq!(format!("{errors:?}"), format!("{:?}", [wanted]), "{what}");
+                assert_eq!(counted, by, "{what}");
+                assert!(
+                    command_buffer.take_refused_executions().is_empty(),
+                    "{what}"
+                );
+            }
+            println!("{name}: a refused execution left for the commit costs itself alone");
+        });
+    }
+
+    /// An execution left for the commit that the driver fails is still left: the commit answers the
+    /// failure, and a commit again runs it.
+    #[test]
+    fn every_device_commits_again_after_a_driver_s_failure_of_an_execution_left() {
+        let library = template();
+        each_device(|name, _, device| {
+            let state = state(name, &device, (&library, ENTRY), true);
+            let Some(late) = commands(name, &device, &descriptor(), 1) else {
+                return;
+            };
+            let mut buffers = Buffers::new(&device);
+            let scene = Scene::new(&device, &mut buffers, 1);
+            let queue = ok(name, device.new_command_queue(1));
+            let command_buffer = ok(name, queue.command_buffer());
+            let mut e = ok(
+                name,
+                command_buffer.compute_command_encoder(DispatchType::Serial),
+            );
+            scene.used(name, &mut e);
+            ok(name, e.execute_commands_in_buffer(&late, 0..1));
+            e.end_encoding();
+            encode(name, &late, 0, Some(&state), Some(&scene), 4);
+            let fails = &device.core().stands.fail_begins;
+            fails.store(1, std::sync::atomic::Ordering::Relaxed);
+            match command_buffer.commit() {
+                Err(Error::Vulkan { .. }) => {}
+                other => panic!("{name}: a commit whose execution the driver fails: {other:?}"),
+            }
+            assert!(
+                command_buffer.take_refused_executions().is_empty(),
+                "{name}"
+            );
+            ran(name, &command_buffer);
+            assert_eq!(scene.read(), line(0, 4), "{name}");
+        });
+    }
+
+    /// What ends an execution left for the commit: a copy over its commands, which comes after it,
+    /// and the drop of the command buffer.
+    #[test]
+    fn every_device_ends_what_an_execution_left_for_the_commit() {
+        let library = template();
+        each_device(|name, _, device| {
             let state = state(name, &device, (&library, ENTRY), true);
             let Some(late) = commands(name, &device, &descriptor(), 2) else {
                 return;
@@ -843,21 +988,8 @@ pub(crate) mod on_device {
             assert_eq!(scene.read(), want.concat(), "{name}: about a copy");
             assert_eq!(deferred() - before, 1, "{name}");
 
-            // The commit's refusal, and the commit once the command holds nothing again.
+            // A dropped one reads nothing. The commands hold no dispatch again, so its execution is left.
             ok(name, late.reset(0..2));
-            let command_buffer = ok(name, queue.command_buffer());
-            executes(&command_buffer);
-            encode(name, &late, 1, Some(&sampling), None, 4);
-            match command_buffer.commit() {
-                Err(Error::Unsupported(Gap::IndirectCommandBuffers {
-                    kind: IndirectCommandsKind::DispatchInput,
-                })) => {}
-                other => panic!("{name}: a commit of what no command runs: {other:?}"),
-            }
-            ok(name, late.reset(1..2));
-            ran(name, &command_buffer);
-
-            // A dropped one reads nothing.
             let command_buffer = ok(name, queue.command_buffer());
             executes(&command_buffer);
             drop(command_buffer);
@@ -869,8 +1001,8 @@ pub(crate) mod on_device {
             );
             blit.end_encoding();
             ran(name, &elsewhere);
-            assert_eq!(deferred() - before, 3, "{name}");
-            println!("{name}: a copy, a refused commit and a drop each end what was left");
+            assert_eq!(deferred() - before, 2, "{name}");
+            println!("{name}: a copy and a drop each end what was left");
         });
     }
 

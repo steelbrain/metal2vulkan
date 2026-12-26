@@ -10733,8 +10733,13 @@ of the record's address, on every device: no extension, and no kernel beside the
   set their own, is recorded by the commit, into a `VkCommandBuffer` of its own between that of the
   commands before the call and that of those after it (`Metrics::indirect_deferred_executions`). A
   copy over the buffer's commands in the same command buffer records it ahead of the copy. What the
-  commit then refuses of a command it refuses as the call would have, and the command buffer can be
-  committed again. An execution whose every command holds a dispatch at the call is recorded there.
+  call would have refused of a command given since (a threadgroup of more threads than the kernel
+  takes, no pipeline state where the commands inherit it, a known gap below) drops that execution
+  alone, whole: every other command of the command buffer runs, the commit succeeds, and
+  `CommandBuffer::take_refused_executions` answers the error the call would have
+  (`Metrics::indirect_refused_executions`, `Metrics::indirect_unsupported_executions`). A failure of
+  the driver or of memory still fails the commit, which can be made again. An execution whose every
+  command holds a dispatch at the call is recorded there.
 - Which commands a kernel encodes, and how, only the GPU knows, and a dispatch's threadgroup size,
   threadgroup memory and barrier belong to its `VkPipeline` or to the command stream. So the
   translator states of a kernel each threadgroup size it names as a constant, each length of

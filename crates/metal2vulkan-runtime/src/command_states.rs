@@ -506,6 +506,16 @@ impl States {
             .any(|(_, left)| left.start < range.end && range.start < left.end)
     }
 
+    /// `by` reads commands `range` at its commit for one execution fewer.
+    fn drops(&mut self, by: &Arc<Uncommitted>, range: &Range<u32>) {
+        let own = |(of, left): &(Weak<Uncommitted>, Range<u32>)| {
+            of.as_ptr() == Arc::as_ptr(by) && left == range
+        };
+        if let Some(at) = self.deferred.iter().position(own) {
+            self.deferred.remove(at);
+        }
+    }
+
     /// `by` executes or copies the commands, or lets something write them where `writes`. The list
     /// is swept as the reads' is.
     fn runs_with(&mut self, by: &Arc<Uncommitted>, writes: bool) {
@@ -969,13 +979,14 @@ impl CommandStates {
     /// are [`now`](Self::now): none changes until it commits.
     pub(crate) fn deferred(&self, by: &Arc<Uncommitted>, range: Range<u32>) {
         let mut states = lock(&self.states);
-        let own = |(of, left): &(Weak<Uncommitted>, Range<u32>)| {
-            of.as_ptr() == Arc::as_ptr(by) && *left == range
-        };
-        if let Some(at) = states.deferred.iter().position(own) {
-            states.deferred.remove(at);
-        }
+        states.drops(by, &range);
         states.reads(by, range);
+    }
+
+    /// `by` dropped an execution of commands `range` that it [`defer`](Self::defer)red: it reads
+    /// none of them for it.
+    pub(crate) fn drops(&self, by: &Arc<Uncommitted>, range: &Range<u32>) {
+        lock(&self.states).drops(by, range);
     }
 
     /// What the CPU set of commands `range` that `by` copies out, in runs, those with no state of

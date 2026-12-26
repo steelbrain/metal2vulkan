@@ -43,7 +43,7 @@ use std::collections::VecDeque;
 use std::ops::Range;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 
 /// `MTLCommandBuffer`.
 ///
@@ -239,6 +239,10 @@ pub(crate) struct CbInner {
     scheduled: Condvar,
     /// Completion waits include handlers and recycling.
     finished: Condvar,
+    /// The errors of the executions of dispatches left (`crate::deferred`) that were refused as
+    /// they were recorded, in order, until [`CommandBuffer::take_refused_executions`] takes them:
+    /// made at the first, so one with none allocates nothing and takes no lock for them.
+    refused_executions: OnceLock<Box<Mutex<Vec<Error>>>>,
 }
 
 pub(crate) struct CbState {
@@ -1145,6 +1149,7 @@ impl CommandBuffer {
                 }),
                 scheduled: Condvar::new(),
                 finished: Condvar::new(),
+                refused_executions: OnceLock::new(),
             }),
         }
     }
@@ -1589,6 +1594,34 @@ impl CommandBuffer {
         })
     }
 
+    /// Keeps `error`, which refused an execution of dispatches left (`crate::deferred`).
+    pub(crate) fn refused_execution(&self, error: Error) {
+        lock(self.inner.refused_executions.get_or_init(Box::default)).push(error);
+    }
+
+    /// No Metal counterpart: why each execution of dispatches was refused that was recorded behind
+    /// its call, with what its commands held by then
+    /// ([`Metrics::indirect_deferred_executions`](crate::Metrics::indirect_deferred_executions)), in
+    /// the order of the calls. The call had answered `Ok`. It is what the call would have answered
+    /// of the same commands
+    /// ([`execute_commands_in_buffer`](crate::ComputeCommandEncoder::execute_commands_in_buffer)):
+    /// what Metal refuses ([`Error::Refused`]), what the runtime or the device does not run
+    /// ([`Error::Unsupported`], [`Error::Limit`]), or what the translator refuses
+    /// ([`Error::Translation`]). None of such an execution's commands runs, and everything else of
+    /// the command buffer does.
+    ///
+    /// Read once [`commit`](Self::commit) returned, on any thread. Each error is answered once, so
+    /// a second call answers none. A consumer that never calls it loses nothing else: the command
+    /// buffer runs, completes and is given back the same. The command buffer holds the errors, at
+    /// most one for each such execution, until the call takes them or its last handle goes. The
+    /// metrics count them too
+    /// ([`Metrics::indirect_refused_executions`](crate::Metrics::indirect_refused_executions),
+    /// [`Metrics::indirect_unsupported_executions`](crate::Metrics::indirect_unsupported_executions)).
+    pub fn take_refused_executions(&self) -> Vec<Error> {
+        (self.inner.refused_executions.get())
+            .map_or_else(Vec::new, |errors| std::mem::take(&mut *lock(errors)))
+    }
+
     /// `commit`: hands the command buffer to the submit thread and returns. Where nothing is held,
     /// submission follows the device's commit order, and whatever is ready goes in one
     /// `vkQueueSubmit2`. A commit after a loss ends at once with
@@ -1601,6 +1634,11 @@ impl CommandBuffer {
     /// ([`Metrics::indirect_deferred_executions`](crate::Metrics::indirect_deferred_executions)),
     /// returns) leaves it refusing encoder calls as a committed command buffer does, and a commit
     /// again submits it as it is.
+    ///
+    /// Such an execution that is refused for what the program encoded fails no commit: it is
+    /// dropped, the rest runs, and [`take_refused_executions`](Self::take_refused_executions)
+    /// answers its error. One that fails otherwise does ([`Error::Vulkan`], [`Error::Limit`] of the
+    /// memory's limits, and [`Error::StageUnfilled`], after whose fill the commit is made again).
     ///
     /// Err: [`Refusal::Committed`]; [`Error::Quiesced`]; [`Error::Vulkan`] where ending the last
     /// segment's commands fails.
