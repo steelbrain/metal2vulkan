@@ -69,6 +69,10 @@
 //! used is not removed with old. Where they do not all fit in half the cap, the rest are, and a
 //! file of a generation that another store's move left dead may be.
 //!
+//! **Reading ahead.** At a device's start the cache thread reads the files the last run used, in its
+//! order, off the threads that will look them up (`crate::read_ahead`), so a lookup finds its file in
+//! the system's page cache.
+//!
 //! **The temporaries** of the store are made in a directory of their own under the generation
 //! ([`NEW`]), which no lookup opens a file in: making a file holds its directory's lock in the
 //! kernel, for hundreds of milliseconds at times where the filesystem waits for its journal, and a
@@ -78,6 +82,7 @@
 use crate::counters::{Counters, Gauge, Metric};
 use crate::device::{lock, Core};
 use crate::pipeline::VariantRefusal;
+use crate::read_ahead::{self, ReadAhead};
 use crate::stage;
 use crate::times::host_time;
 use ash::vk;
@@ -231,6 +236,11 @@ impl Versions {
         format: ARTIFACT_FORMAT_VERSION,
     };
 
+    /// The semantics version, then the artifact format version.
+    fn pair(self) -> (u32, u32) {
+        (self.semantics, self.format)
+    }
+
     /// Whether either version is above `other`'s.
     fn newer_than(self, other: Versions) -> bool {
         self.semantics > other.semantics || self.format > other.format
@@ -317,6 +327,8 @@ pub(crate) struct Store {
     /// The files lookups left to the cache thread, at most [`LEFT_KEPT`], each under the generation
     /// the lookup found it in.
     left: Mutex<BTreeMap<String, (u64, Left)>>,
+    /// The files the last run used, read before their lookups, and those this one uses.
+    pub(crate) ahead: ReadAhead,
     /// The device's counters, which hold the lookups' time.
     counters: Counters,
     /// The removal of the dead generations while one is left to try ([`Store::remove_some`]).
@@ -368,6 +380,7 @@ impl Store {
             young: AtomicU64::new(0),
             names: Mutex::new(Vec::new()),
             left: Mutex::new(BTreeMap::new()),
+            ahead: ReadAhead::default(),
             counters,
             removal: Mutex::new(None),
             #[cfg(test)]
@@ -536,6 +549,9 @@ impl Store {
     ) -> Option<T> {
         let start = host_time();
         let found = self.find(file, fits, decode, torn);
+        if found.is_some() {
+            self.ahead.uses(file);
+        }
         (self.counters).cache_lookup(host_time().saturating_sub(start));
         found
     }
@@ -576,6 +592,61 @@ impl Store {
             return Some(value);
         }
         None
+    }
+
+    /// On the cache thread, at the device's start: takes up the list of the files the last run used
+    /// ([`read_ahead::LIST`]), for [`Store::read_ahead`] to read.
+    pub(crate) fn begin_ahead(&self) {
+        let fits = |len: u64| len <= read_ahead::LIST_BYTES;
+        let Ok(Some(text)) = read_fitting(&self.root.join(read_ahead::LIST), fits) else {
+            return;
+        };
+        let text = String::from_utf8(text).unwrap_or_default();
+        self.ahead
+            .begin(read_ahead::listed_names(self.versions.pair(), &text));
+    }
+
+    /// On the cache thread: reads the next file ahead of its lookup, from young or old as a lookup
+    /// does, and keeps none of its bytes.
+    pub(crate) fn read_ahead(&self) {
+        let (Some((file, room)), Some(young)) = (self.ahead.next(), self.young()) else {
+            return;
+        };
+        for number in [young, young.saturating_sub(1)] {
+            if self.lacks(number, &file) {
+                continue;
+            }
+            match File::open(self.generation(number).join(&file)) {
+                Err(error) if error.kind() == ErrorKind::NotFound => continue,
+                Err(_) => {}
+                Ok(opened) => {
+                    if let Ok(bytes) = io::copy(&mut opened.take(room), &mut io::sink()) {
+                        self.ahead.took(bytes);
+                        self.counters.count(Metric::CacheFilesReadAhead);
+                    }
+                }
+            }
+            return;
+        }
+    }
+
+    /// On the cache thread: writes the list of the files this run used, where the one in the
+    /// directory lacks one of them.
+    pub(crate) fn list_used(&self) {
+        let Some(names) = self.ahead.to_list().filter(|_| self.writable) else {
+            return;
+        };
+        let text = read_ahead::list_text(self.versions.pair(), &names);
+        let written = || {
+            let generation = self.generation(self.young()?);
+            let new = generation.join(NEW);
+            make_dir(&generation).and_then(|()| make_dir(&new)).ok()?;
+            let list = self.root.join(read_ahead::LIST);
+            write_through(&new, &list, &[text.as_bytes()], None).ok()
+        };
+        if written().is_some() {
+            (self.counters).count_by(Metric::CacheBytesWritten, text.len() as u64);
+        }
     }
 
     /// Leaves `file`, of generation `number`, to the cache thread ([`Store::tidy`]).
@@ -1476,7 +1547,8 @@ pub(crate) struct Caches {
     /// Creations through the cache that have not ended, those waiting for [`Caches::creations`]
     /// among them.
     creating: AtomicUsize,
-    /// When the last creation ended, in nanoseconds of [`host_time`].
+    /// When the last creation ended, in nanoseconds of [`host_time`]; before the first, when the
+    /// caches were made.
     created: AtomicU64,
     /// Set by a creation's end, cleared by the cache thread's look at the cache.
     grown: AtomicBool,
@@ -1845,9 +1917,10 @@ pub(crate) fn keep_record(
 
 /// Hands `bytes` to the cache thread, to write as `file` in the store ([`keep_translation`]).
 fn keep(core: &Core, file: String, bytes: Vec<u8>) {
-    if core.caches.store.is_none() {
+    let Some(store) = &core.caches.store else {
         return;
-    }
+    };
+    store.ahead.uses(&file);
     match core.caches.queue(file, bytes) {
         true => core.cache_thread.poke(),
         false => core.counters.count(Metric::CacheWritesDropped),
@@ -2098,7 +2171,7 @@ impl Caches {
             made: Condvar::new(),
             creations: RwLock::new(()),
             creating: AtomicUsize::new(0),
-            created: AtomicU64::new(0),
+            created: AtomicU64::new(host_time()),
             grown: AtomicBool::new(false),
             unwritten: AtomicU64::new(0),
             part_bytes: AtomicU64::new(bounds.0),
@@ -2431,7 +2504,8 @@ impl Caches {
 
     /// On the cache thread, first: makes the open part empty, which creations waiting for a cache
     /// take at once, and reads the store's file names ([`Store::list`]); then takes up the parts
-    /// the directory holds for the device ([`Caches::take_up`]). So no creation waits for a part it
+    /// the directory holds for the device ([`Caches::take_up`]), and the list of the files to read
+    /// ahead ([`Store::begin_ahead`]). So no creation waits for a part it
     /// does not need: a creation meanwhile goes through the empty cache, and what it compiles there
     /// is not in this run's parts.
     ///
@@ -2473,6 +2547,9 @@ impl Caches {
         if let (Some(dir), Some(header)) = (&self.dir, header) {
             // SAFETY: the caller's contract, and the header is the driver's.
             unsafe { self.take_up(core, dir, &header) };
+        }
+        if let Some(store) = &self.store {
+            store.begin_ahead();
         }
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         self.seeded
@@ -2833,6 +2910,46 @@ impl Caches {
         drop(pipelines);
         if write_whole(&dir.join(recent_name(header)), &[text.as_bytes()]).is_ok() {
             counters.count_by(Metric::CacheBytesWritten, text.len() as u64);
+        }
+    }
+
+    /// Whether the cache thread has a file to read ahead of its lookup.
+    pub(crate) fn is_reading_ahead(&self) -> bool {
+        (self.store.as_ref()).is_some_and(|store| store.ahead.is_reading())
+    }
+
+    /// On the cache thread: reads one file ahead ([`Store::read_ahead`]).
+    pub(crate) fn read_ahead(&self) {
+        if let Some(store) = &self.store {
+            store.read_ahead();
+        }
+    }
+
+    /// For the device tests: as if no creation had ended for long, from the cache thread's next
+    /// wake on.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn quiet_for_long(&self) {
+        self.created.store(0, Relaxed);
+    }
+
+    /// When the cache thread is to list the files this run used, at `now` in nanoseconds of
+    /// [`host_time`]: once no creation has ended for [`read_ahead::QUIET_NANOS`], zero once none
+    /// has; none where the list in the directory names them all.
+    pub(crate) fn list_in(&self, now: u64) -> Option<Duration> {
+        let unlisted = (self.store.as_ref()).is_some_and(|store| store.ahead.is_unlisted());
+        unlisted.then(|| match self.creating.load(SeqCst) {
+            0 => self.quiet_in(read_ahead::QUIET_NANOS, now),
+            _ => Duration::from_nanos(read_ahead::QUIET_NANOS),
+        })
+    }
+
+    /// On the cache thread: [`Store::list_used`]; at the device's end by `until`, past which no
+    /// write begins, as none does where the end ran out of time ([`Caches::give_up`]).
+    pub(crate) fn list_used(&self, until: Option<Instant>) {
+        let past = until.is_some_and(|until| Instant::now() >= until);
+        if let Some(store) = (self.store.as_ref()).filter(|_| !past && !self.given_up.load(SeqCst))
+        {
+            store.list_used();
         }
     }
 

@@ -2981,6 +2981,11 @@ counted! {
     /// The longest such lookup or read, in nanoseconds; a maximum since the device was made, so the
     /// difference of two reads does not apply to it.
     cache_lookup_max_nanos: u64 = CacheLookupMaxNanos,
+    /// Files of the cache directory the cache thread read at the device's start, ahead of their
+    /// lookups, because the last device on the directory used them, so each lies in the system's
+    /// page cache when a state asks for it: at most 4,096. Metal has no counterpart: Metal's
+    /// compiler service keeps its own cache.
+    cache_files_read_ahead: u64 = CacheFilesReadAhead,
     /// Lowerings, refusals and render contents' records not kept in the cache directory: each was
     /// handed to the cache thread, which writes them off every guest thread, where it would have
     /// taken the ones waiting for it past 8 MiB, and was dropped rather than waited for (one larger
@@ -3007,7 +3012,8 @@ counted! {
     /// takes that. Metal has no counterpart.
     pipeline_cache_writes_skipped: u64 = PipelineCacheWritesSkipped,
     /// Bytes written to the cache directory ([`DeviceOptions::pipeline_cache_dir`]): lowered
-    /// kernels, and the pipeline cache's open part each time it is written: once creation is
+    /// kernels, the list of the files the device used, and the pipeline cache's open part each time
+    /// it is written: once creation is
     /// quiet where it is full or its size at least doubled since the last write, after 10 s with no
     /// creation where its file lacks a second of compile time or more, and at the device's drop
     /// where it changed; and the list of the parts by last use, where that changed.

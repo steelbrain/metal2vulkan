@@ -3419,7 +3419,7 @@ attributes #1 = { convergent nounwind willreturn }
     /// A second process on a cache directory: its device takes the kernel the first process's
     /// device left there and writes none of its lowerings again; the kernel of its own adds its
     /// lowering, and its `VkPipeline`'s data grows the part, which the second process replaces,
-    /// where the device keeps one.
+    /// where the device keeps one, as it replaces the list of what to read ahead.
     #[test]
     fn every_device_shares_the_cache_directory_with_a_second_process() {
         let tiled = descriptor("a1_bool_from_float");
@@ -3447,6 +3447,11 @@ attributes #1 = { convergent nounwind willreturn }
             assert!(status.success(), "{name}: the second process");
             let after = files(&dir);
             let _ = std::fs::remove_dir_all(&dir);
+            // The list of what to read ahead names the second process's own lowering too.
+            let is_list = |file: &&(String, u64, SystemTime)| file.0 == crate::read_ahead::LIST;
+            let [list, list_after] = [&before, &after]
+                .map(|files| files.iter().find(is_list).map_or(0, |&(_, len, _)| len));
+            assert!(list > 0 && list_after > list, "{name}: the list grew");
             let (part, part_after) = (cache_parts(&before), cache_parts(&after));
             assert_eq!(
                 (part.len(), part_after.len()),
@@ -3456,7 +3461,7 @@ attributes #1 = { convergent nounwind willreturn }
             if let (Some(part), Some(part_after)) = (part.first(), part_after.first()) {
                 assert!(part_after.1 > part.1, "{name}: the part grew");
             }
-            for file in before.iter().filter(|file| !part.contains(file)) {
+            for file in (before.iter()).filter(|file| !part.contains(file) && !is_list(file)) {
                 assert!(
                     after.contains(file),
                     "{name}: {} written again or gone",
@@ -3465,6 +3470,7 @@ attributes #1 = { convergent nounwind willreturn }
             }
             let added: Vec<&String> = (after.iter())
                 .filter(|file| !before.contains(file) && !part_after.contains(file))
+                .filter(|file| !is_list(file))
                 .map(|(file, ..)| file)
                 .collect();
             assert!(!added.is_empty(), "{name}: its own kernel's lowering");
@@ -4333,6 +4339,94 @@ attributes #1 = { convergent nounwind willreturn }
             within("the teardown", || counters.gauges() == Gauges::default());
             let _ = std::fs::remove_dir_all(&dir);
             println!("end held: {name}: ended with its writes given up");
+        }
+    }
+
+    /// A device on the directory another used reads what that one used, though no state asks for
+    /// it, and lists what it used itself once no pipeline was made for a while.
+    #[test]
+    fn every_device_reads_ahead_what_the_device_before_it_used() {
+        let kernels = ["a1_sign_and_division", "a1_bool_from_float"].map(descriptor);
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let dir = std::env::temp_dir().join(format!("m2v-rt-ahead-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let list = || std::fs::read_to_string(dir.join(crate::read_ahead::LIST));
+            let listed = || list().map_or(0, |list| list.lines().skip(1).count() as u64);
+            let device = on_directory(name, physical, &dir);
+            let made = state(name, &device, &kernels[0]);
+            let caches = &device.core().caches;
+            within("the list", || {
+                caches.quiet_for_long();
+                device.core().cache_thread.poke();
+                listed() > 0
+            });
+            let first = listed();
+            drop(made);
+            let counters = device.counters();
+            drop(device);
+            within("the teardown", || counters.gauges() == Gauges::default());
+
+            let device = on_directory(name, physical, &dir);
+            let counters = device.counters();
+            within("the reading ahead", || {
+                counters.metrics().cache_files_read_ahead == first
+            });
+            drop(kernels.each_ref().map(|d| state(name, &device, d)));
+            drop(device);
+            within("the teardown", || counters.gauges() == Gauges::default());
+            assert!(listed() > first, "{name}: the second kernel's too");
+            println!("read ahead: {name}: {first} files of {}", listed());
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    /// A lowering handed to the cache thread while it reads ahead is written before the next file
+    /// is read, so a slow disk's thousands of reads hold back no write.
+    #[test]
+    fn every_device_writes_a_lowering_before_it_reads_on_ahead() {
+        let kernel = descriptor("a1_sign_and_division");
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let dir = std::env::temp_dir().join(format!("m2v-rt-behind-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let device = on_directory(name, physical, &dir);
+            let core = std::sync::Arc::clone(device.core());
+            let counters = device.counters();
+            let store = core.caches.store_for_test().expect("a store");
+            within("the start", || store.is_listed());
+            // Held behind a mark that names no entry, before what it does next.
+            core.cache_thread.hold.hold();
+            assert!(core.caches.stages_used.used(&[0; 32]), "{name}: a mark");
+            core.cache_thread.poke();
+            within("the cache thread's wait", || {
+                core.cache_thread.hold.waiting()
+            });
+            let files: Vec<String> = (0..300).map(|n| format!("translations/{n:064x}")).collect();
+            for file in &files {
+                assert!(store.put(file, &[7; 100]), "{name}: {file}");
+            }
+            let before = counters.metrics();
+            store.ahead.begin(files);
+            let made = state(name, &device, &kernel);
+            core.cache_thread.hold.release();
+            within("the reading ahead", || {
+                counters.metrics().cache_files_read_ahead > before.cache_files_read_ahead
+            });
+            assert!(
+                counters.metrics().cache_bytes_written > before.cache_bytes_written,
+                "{name}: the lowering is written before a file is read"
+            );
+            drop(made);
+            drop(device);
+            drop(core);
+            within("the teardown", || counters.gauges() == Gauges::default());
+            println!("read ahead: {name}: a lowering written first");
+            let _ = std::fs::remove_dir_all(&dir);
         }
     }
 

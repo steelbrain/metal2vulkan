@@ -2,7 +2,8 @@
 //! state waits for (`crate::cache`). It takes up the device's pipeline cache first; then it
 //! writes the lowerings the pipeline states hand it to the store, sets right the files lookups
 //! leave it, marks the stage entries makes used, looks at the pipeline cache once creation is
-//! quiet, writing its open part and removing parts past its bound, and removes a dead generation
+//! quiet, writing its open part and removing parts past its bound, reads the files the
+//! last run used ahead of their lookups (`crate::read_ahead`), and removes a dead generation
 //! of the store a few files at a time; and it writes the open part once more as it ends. It frees
 //! nothing the program dropped, which is the reaper's (`crate::reaper`), so a disk that holds a
 //! read or a write back holds no such memory back.
@@ -40,10 +41,14 @@ struct State {
 
 /// What the cache thread does next.
 enum Next {
+    /// Read a file ahead of its lookup.
+    ReadAhead,
     /// Change the cache directory.
     Change(Change),
     /// Look at the pipeline cache, creation being quiet.
     Look,
+    /// List the files this run used.
+    List,
     /// Remove a few files of a dead generation.
     Remove,
     /// End: the thread was told to, and every change is made; the pipeline cache's open part is
@@ -102,14 +107,24 @@ impl CacheThread {
             }
             // A creation that ends after this read sets its mark and then pokes under the lock,
             // which this thread holds until it waits.
-            let due = core.caches.look_in(host_time());
-            if due.is_some_and(|due| due.is_zero()) {
+            let now = host_time();
+            let look = core.caches.look_in(now);
+            if look.is_some_and(|due| due.is_zero()) {
                 return Next::Look;
+            }
+            // Behind every write, a file at a time: a slow disk reads thousands for a minute, and
+            // the lowerings handed over meanwhile are dropped past their queue's bound.
+            if core.caches.is_reading_ahead() {
+                return Next::ReadAhead;
+            }
+            let list = core.caches.list_in(now);
+            if list.is_some_and(|due| due.is_zero()) {
+                return Next::List;
             }
             if core.caches.is_removing() {
                 return Next::Remove;
             }
-            state = match due {
+            state = match look.into_iter().chain(list).min() {
                 Some(due) => match self.changed.wait_timeout(state, due) {
                     Ok((state, _)) => state,
                     Err(poisoned) => poisoned.into_inner().0,
@@ -127,6 +142,8 @@ pub(crate) fn run(core: Arc<Core>) {
     unsafe { caches.seed(&core) };
     loop {
         match core.cache_thread.next(&core) {
+            Next::ReadAhead => caches.read_ahead(),
+            Next::List => caches.list_used(None),
             Next::Change(change) => caches.change(change, &core.counters),
             // SAFETY: the caches are the core's device's.
             Next::Look => unsafe { caches.look(&core.device, &core.counters) },
@@ -134,6 +151,7 @@ pub(crate) fn run(core: Arc<Core>) {
             Next::End(until) => {
                 // SAFETY: the caches are the core's device's.
                 unsafe { caches.last_write(&core.device, &core.counters, until) };
+                caches.list_used(until);
                 return;
             }
         }

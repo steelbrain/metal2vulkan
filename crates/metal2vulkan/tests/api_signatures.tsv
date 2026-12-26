@@ -3171,6 +3171,7 @@ macro-member	metal2vulkan-runtime::Metrics::buffer_sets_written	buffer_sets_writ
 macro-member	metal2vulkan-runtime::Metrics::bytes_copied	bytes_copied: u64,
 macro-member	metal2vulkan-runtime::Metrics::bytes_zeroed	bytes_zeroed: u64 = BytesZeroed,
 macro-member	metal2vulkan-runtime::Metrics::cache_bytes_written	cache_bytes_written: u64 = CacheBytesWritten,
+macro-member	metal2vulkan-runtime::Metrics::cache_files_read_ahead	cache_files_read_ahead: u64 = CacheFilesReadAhead,
 macro-member	metal2vulkan-runtime::Metrics::cache_lookup_max_nanos	cache_lookup_max_nanos: u64 = CacheLookupMaxNanos,
 macro-member	metal2vulkan-runtime::Metrics::cache_lookup_nanos	cache_lookup_nanos: u64 = CacheLookupNanos,
 macro-member	metal2vulkan-runtime::Metrics::cache_writes_dropped	cache_writes_dropped: u64 = CacheWritesDropped,

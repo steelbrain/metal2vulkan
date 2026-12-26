@@ -194,7 +194,8 @@ from the reaper to the block-maker, so every free of device memory but a call's
 undo of what it made and did not use, and the teardown's, is the block-maker's, and a submission
 waits behind at most one. The cache thread
 makes the device's pipeline cache when it starts, writes it to the cache directory once
-pipeline creation is quiet, writes the lowerings handed to it there, and removes an old generation
+pipeline creation is quiet, writes the lowerings handed to it there, reads the files the last device
+used ahead of their lookups, and removes an old generation
 of the directory, a few files at a time between its writes. The reaper touches no file, so a disk
 that holds a read or a write back holds back no memory the program dropped, and no command buffer.
 The teardown waits for the writes handed over, but begins none later than 5 s after it stopped the
@@ -7019,6 +7020,10 @@ the lowerings from one device to the next:
   longer holds is a miss too, counted (`Metrics::render_records_stale`): the state decodes,
   specializes and lowers as with no record, and keeps the record again. Records are written and
   counted as lowerings are, within the cap below.
+- `ahead`: the names of the lowerings and records the last device used, in the order it first used
+  them, at most 4,096, under a line of the translator's versions and a checksum. A list whose first
+  line does not match, another version's or one cut short, is dropped whole (**Reading ahead**,
+  below).
 - `stages/`: the cache data of each `VkPipeline` of a kernel past the stage bound, one file per
   pipeline, which the consumer's helper compiled (Kernels past the stage bound, below). At most
   256 MiB and 256 files, apart from the pipeline cache's parts and the lowerings' cap.
@@ -7138,6 +7143,26 @@ translator's first open, begins empty and is not read. Until the names are there
 generation of more files, a lookup asks the disk. A file another device on the directory writes
 after this one read the names is a miss for this one until it is made again: a lowering made
 twice, never a wrong one.
+
+**Reading ahead.** A state's thread waits for the disk that holds its lowering: measured on an NVMe
+disk, a start whose 940 lookups found their files out of the system's page cache spent 78 ms in
+them, and 680 ms beside a process that wrote and synced, one lookup alone 569 ms; with the files in
+the page cache, 15 ms. So once the pipeline cache is taken up, the cache thread reads the files
+`ahead` names, in its order, one at a time, and keeps none of their bytes: they lie in the system's
+page cache when their lookups come (`Metrics::cache_files_read_ahead`). It reads at most 4,096 files
+and 64 MiB, on every device and whatever the directory holds, and lists no directory for it, so it
+costs the same beside a million files. No thread of the program runs or waits for any of it:
+every lowering handed over meanwhile is written before the next file is read, and the device's end
+waits for the one file under way at most. A disk that takes 10 ms a file would be 41 s at 4,096
+files (reckoned, not measured), and a lookup of a file it did not come to waits for the disk as it
+did without. A file a lookup asked for
+first is not read again, so a program that makes every state as its device is made gains nothing.
+With 3 s between the two, the same 940 lookups took 19 to 30 ms on such a start where they took 113
+to 117 ms. Once no pipeline creation has ended for 5 s, and at the device's end, the
+cache thread writes `ahead` anew where the device used a file it does not name. Not read ahead: the
+entries of `stages/`. A device that uses fewer files than the one before leaves the list as it is,
+and one that uses a new one lists its own alone; devices that run at once on one directory each
+write theirs, the last one's staying.
 
 The costs a guest thread meets do not grow with the number of files. Measured with 100,000 and 1,000,000 files of 100
 bytes (release build, btrfs on Linux / NTFS on Windows): opening the directory 10-11 µs / 106-129

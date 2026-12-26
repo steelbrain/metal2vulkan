@@ -7,7 +7,8 @@
 //! translator's open retiring both generations once and an older one's retiring nothing, a state
 //! with no versions read as older once, an earlier version's pipeline data removed at open, torn
 //! files removed, a blob that does not check refused, a blob named by its device's whole pipeline
-//! cache header, at most four blobs kept, a killed blob write's temporary file removed once a
+//! cache header, at most four blobs kept, the files the last run used read ahead of their lookups,
+//! a killed blob write's temporary file removed once a
 //! minute old, and stores in threads and processes sharing one directory without losing a count or
 //! reading a file another was writing.
 
@@ -18,6 +19,7 @@ use crate::cache::{
     NAMES_KEPT, RECORD_LEN, REFUSALS,
 };
 use crate::counters::Counters;
+use crate::read_ahead::{list_text, ReadAhead, AHEAD_BYTES, LIST, LISTED, LIST_BYTES};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -1480,4 +1482,133 @@ fn stores_in_threads_and_processes_racing_writes_moves_and_flips_corrupt_nothing
         let read = stores[0].get(&name(k), |bytes| Some(bytes == content(k)));
         assert_ne!(read, Some(false), "key {k} whole");
     }
+}
+
+/// The store on `scratch` as a device's cache thread takes it up: its names and its list read.
+fn started(scratch: &Scratch, cap: u64, counters: &Counters) -> Arc<Store> {
+    let store = Store::open(scratch.0.clone(), cap, counters.clone(), Versions::BUILT);
+    store.list();
+    store.begin_ahead();
+    store
+}
+
+/// Reads ahead until there is nothing left, and returns how many files the store's device read so.
+fn read_all(store: &Store, counters: &Counters) -> u64 {
+    while store.ahead.is_reading() {
+        store.read_ahead();
+    }
+    counters.metrics().cache_files_read_ahead
+}
+
+/// The names the list in `scratch` holds.
+fn listed(scratch: &Scratch) -> Vec<String> {
+    let list = fs::read_to_string(scratch.0.join(LIST)).expect("the list");
+    list.lines().skip(1).map(str::to_owned).collect()
+}
+
+/// The files a run looked up or wrote are listed in the order it used them, and the next run reads
+/// each once, but for those a lookup asked for first and those that are gone. A run that uses no
+/// other file writes no list, and one that does lists its own.
+#[test]
+fn a_store_reads_ahead_what_the_run_before_it_used() {
+    let scratch = Scratch::new("ahead-hits");
+    let counters = Counters::new();
+    let store = started(&scratch, 2000, &counters);
+    for n in 0..12 {
+        assert!(store.put(&name(n), &[n as u8; 100]), "file {n}");
+    }
+    // Files 0 to 9 are in old, 10 and 11 in young; the run uses 11, 3 and 10.
+    for n in [11, 3, 10, 3] {
+        assert_eq!(store.get(&name(n), whole), Some(vec![n as u8; 100]));
+    }
+    assert_eq!(read_all(&store, &counters), 0, "no run was before it");
+    store.list_used();
+    assert_eq!(
+        listed(&scratch),
+        [11, 3, 10].map(name),
+        "in the order of use"
+    );
+    drop(store);
+
+    let counters = Counters::new();
+    let store = started(&scratch, 2000, &counters);
+    assert_eq!(store.get(&name(3), whole), Some(vec![3; 100]));
+    let first = store.ahead.next().map(|(file, _)| file);
+    assert_eq!(first, Some(name(11)), "the first the run used");
+    assert_eq!(read_all(&store, &counters), 1, "10, and not 3 again");
+    let written = counters.metrics().cache_bytes_written;
+    store.list_used();
+    assert_eq!(
+        counters.metrics().cache_bytes_written,
+        written,
+        "the list names each file used"
+    );
+    assert_eq!(store.get(&name(4), whole), Some(vec![4; 100]));
+    store.list_used();
+    assert_eq!(listed(&scratch), [3, 4].map(name), "what this run used");
+    drop(store);
+
+    let counters = Counters::new();
+    for generation in ["g1", "g2"] {
+        let _ = fs::remove_file(scratch.0.join(generation).join(name(4)));
+    }
+    let store = started(&scratch, 2000, &counters);
+    assert_eq!(read_all(&store, &counters), 1, "3 alone, 4 being gone");
+}
+
+/// A list another build wrote, one cut short or changed, and one that is no text name no file. A
+/// list names at most its bound of files, in at most its bound of bytes.
+#[test]
+fn a_store_reads_nothing_ahead_from_a_list_that_does_not_check() {
+    let scratch = Scratch::new("ahead-list");
+    let store = started(&scratch, 2000, &Counters::new());
+    assert!(store.put(&name(0), &[0; 100]));
+    drop(store);
+    let built = (Versions::BUILT.semantics, Versions::BUILT.format);
+    let names = [name(7), name(0)];
+    let good = list_text(built, &names);
+    let read = |list: &[u8]| {
+        fs::write(scratch.0.join(LIST), list).expect("the list");
+        let counters = Counters::new();
+        read_all(&started(&scratch, 2000, &counters), &counters)
+    };
+    assert_eq!(read(good.as_bytes()), 1, "file 0, 7 being gone");
+    for (what, list) in [
+        ("newer semantics", list_text((built.0 + 1, built.1), &names)),
+        ("newer format", list_text((built.0, built.1 + 1), &names)),
+        ("cut short", good[..good.len() - 1].to_owned()),
+        ("changed", good.replace('7', "8")),
+        ("no first line", names.concat()),
+        ("empty", String::new()),
+    ] {
+        assert_eq!(read(list.as_bytes()), 0, "{what}");
+    }
+    assert_eq!(read(&[0xff; 64]), 0, "no text");
+    assert_eq!(read(&vec![b'a'; LIST_BYTES as usize + 1]), 0, "too long");
+
+    let store = started(&scratch, 2000, &Counters::new());
+    for n in 0..LISTED as u32 + 2 {
+        store.ahead.uses(&record_of(n).0);
+    }
+    let names = store.ahead.to_list().expect("names to list");
+    assert_eq!(names.len(), LISTED);
+    let extended: Vec<_> = (0..LISTED as u32)
+        .map(|n| Caches::record_file(&digest(n), true))
+        .collect();
+    let longest = list_text((u32::MAX, u32::MAX), &extended).len() as u64;
+    assert!(longest <= LIST_BYTES, "{longest} bytes at most");
+}
+
+/// A device reads ahead at most its bound of bytes: no more of a file than is left of it, and no
+/// file past it.
+#[test]
+fn a_store_reads_ahead_no_more_than_its_bound_of_bytes() {
+    let ahead = ReadAhead::default();
+    ahead.begin([1, 2, 3].map(name).to_vec());
+    assert_eq!(ahead.next(), Some((name(1), AHEAD_BYTES)));
+    ahead.took(AHEAD_BYTES - 5);
+    assert_eq!(ahead.next(), Some((name(2), 5)));
+    ahead.took(5);
+    assert!(!ahead.is_reading());
+    assert_eq!(ahead.next(), None);
 }
