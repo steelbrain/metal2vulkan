@@ -5,7 +5,7 @@ feature	UnknownIntrinsic	no-oracle	The names left outside the closed set are a c
 feature	StaticInitializer	owed
 feature	Recursion	host	Only a render function's call stack past 192 KiB a thread is left: Metal keeps one for every thread its GPU can run at once, 4.2 GiB measured at 18 KiB a thread on an M3 Max, so about 45 GiB (worked out, not run)
 feature	DynamicCall	owed
-feature	Linking	owed
+feature	Linking	metal	A reference no function given defines: an M3 Max makes no pipeline of it either (the case `linked-functions-by-name`), and one defined with a type whose arguments no position matches is called by no rule Metal states
 feature	SimdWidth	lacks mesh-simd-groups
 feature	PartialThreadgroups	none	The runtime answers it at the dispatch as its own `PartialThreadgroups`, which a case meets
 feature	QuadOperations	host	Every test device's subgroups hold 4 lanes or more and have the quad operations in each stage
