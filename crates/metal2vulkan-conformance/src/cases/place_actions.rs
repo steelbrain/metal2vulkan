@@ -10,6 +10,8 @@
 //! - `samples-resolved-into-planes`: the same over a 3D texture, into two of its planes.
 //! - `memoryless-samples-resolved-into-planes`: its passes that clear, over samples of memoryless
 //!   storage, which nothing but the pass itself can resolve.
+//! - `samples-resolved-into-planes-of-a-view`: `_sRGB` samples, resolved into two planes through an
+//!   `_sRGB` view of a texture without the curve. Each channel is 0 or 1, exact in both.
 //!
 //! Each target holds whole codes and each edge lies between texels, and the samples of a texel are
 //! alike, so a resolve is exact. What a pass does not store is not compared.
@@ -25,9 +27,10 @@ use crate::render::{
     RenderStep, RenderWork, TargetShape, TargetSpec,
 };
 use crate::scene::{Bench, Scene};
+use crate::texture_views::{ViewCall, ViewRequest};
 use crate::transcript::Element;
 use crate::values::{LoadAction, StoreAction};
-use metal2vulkan::metal::{PixelFormat, TextureType};
+use metal2vulkan::metal::{PixelFormat, TextureSwizzleChannels, TextureType};
 
 /// Every case of the family.
 pub fn all() -> Vec<Scene> {
@@ -36,6 +39,7 @@ pub fn all() -> Vec<Scene> {
         Scene::new("pass-actions-of-samples-at-each-place", of_samples),
         Scene::new("samples-resolved-into-planes", of_planes),
         Scene::new("memoryless-samples-resolved-into-planes", of_memoryless),
+        Scene::new("samples-resolved-into-planes-of-a-view", of_a_view),
     ]
 }
 
@@ -124,6 +128,12 @@ impl Shape {
     /// The texture, every place of it cleared to codes of its own.
     fn made(&self, b: &mut Bench<'_>) -> Result<Handle, Abort> {
         let texture = b.target(&TargetSpec::read(FORMAT, self.size).shaped(self.shape))?;
+        self.cleared(b, texture)?;
+        Ok(texture)
+    }
+
+    /// Clears every place of `texture` to codes of its own.
+    fn cleared(&self, b: &mut Bench<'_>, texture: Handle) -> Result<(), Abort> {
         let clears: Vec<_> = (1u32..)
             .zip(self.places())
             .map(|(at, place)| {
@@ -131,8 +141,7 @@ impl Shape {
                 RenderWork::Pass(RenderPass::clearing(vec![color]))
             })
             .collect();
-        b.render(&clears)?;
-        Ok(texture)
+        b.render(&clears)
     }
 
     /// The sides of `place`.
@@ -263,6 +272,45 @@ fn of_memoryless(b: &mut Bench<'_>) {
     for shape in SHAPES.iter().filter(planes) {
         resolves(b, shape, "resolved", false, |size| {
             TargetSpec::plain(FORMAT, size).multisampled(4).memoryless()
+        });
+    }
+}
+
+fn of_a_view(b: &mut Bench<'_>) {
+    const ENCODED: PixelFormat = PixelFormat::RGBA8UnormSRGB;
+    /// The codes of each pass, 0 or 1 a channel.
+    const COLORS: [[f64; 4]; 2] = [[1.0, 0.0, 1.0, 1.0], [0.0, 1.0, 0.0, 1.0]];
+    let planes = |shape: &&Shape| shape.shape.texture_type == TextureType::Type3D;
+    for shape in SHAPES.iter().filter(planes) {
+        b.row(shape.name, |b| {
+            let made = TargetSpec::read(FORMAT, shape.size).shaped(shape.shape);
+            let texture = b.target(&made.viewed())?;
+            shape.cleared(b, texture)?;
+            let view = b.view(
+                texture,
+                &ViewRequest {
+                    call: ViewCall::LevelsSlices,
+                    format: ENCODED,
+                    texture_type: TextureType::Type3D,
+                    first_level: 0,
+                    level_count: 1,
+                    first_slice: 0,
+                    slice_count: 1,
+                    swizzle: TextureSwizzleChannels::DEFAULT,
+                },
+            )?;
+            let mut work = Vec::new();
+            for (place, codes) in shape.places.into_iter().zip(COLORS) {
+                let size = shape.sides(place);
+                let samples = b.target(&TargetSpec::plain(ENCODED, size).multisampled(4))?;
+                let color = PassColor::cleared(samples, codes)
+                    .resolving(view)
+                    .placed(resolved_into(place))
+                    .stored(StoreAction::MultisampleResolve);
+                work.push(RenderWork::Pass(RenderPass::clearing(vec![color])));
+            }
+            b.render(&work)?;
+            shape.shows(b, texture, None)
         });
     }
 }
