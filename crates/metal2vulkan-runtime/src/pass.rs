@@ -1173,6 +1173,8 @@ pub(crate) struct Pass {
     /// Whether any attachment resolves: a pass that resolves nothing walks no resolve as its
     /// encoder begins and ends ([`Pass::resolves`]).
     pub(crate) resolving: bool,
+    /// Bit `id % 64` for the hazard id of each attachment's texture ([`Pass::may_render`]).
+    hazards: u64,
     /// Whether a converted colour attachment of the pass loads, so its store writes the box its
     /// draws cover ([`YCbCrTarget::drawn`]): a pass with none takes no box at a draw.
     pub(crate) boxes_draws: bool,
@@ -1219,6 +1221,7 @@ impl Default for Pass {
             samples: vk::SampleCountFlags::empty(),
             layers: 1,
             resolving: false,
+            hazards: 0,
             boxes_draws: false,
             positions: None,
             set_positions: Vec::new(),
@@ -1367,6 +1370,12 @@ impl Pass {
             .chain(&self.planes)
             .chain(&self.depth)
             .chain(&self.stencil)
+    }
+
+    /// Whether an attachment may be of the texture of hazard id `hazard`, as nearly every texture
+    /// a draw samples is not: false only where none is.
+    pub(crate) fn may_render(&self, hazard: u32) -> bool {
+        self.hazards >> (hazard % u64::BITS) & 1 == 1
     }
 
     /// Whether its rendering's load clears an attachment: the rendering's begin writes it.
@@ -2110,6 +2119,8 @@ impl Pass {
         self.layers = layers;
         self.size = [d.render_target_width, d.render_target_height];
         self.resolving = any_resolve;
+        self.hazards =
+            (self.each_target()).fold(0, |all, t| all | 1 << (t.texture.hazard_id() % u64::BITS));
         let colors = self.colors.iter().flatten();
         let resolves = (any_resolve.then(|| colors.clone()).into_iter().flatten())
             .filter_map(|t| t.resolve_in_rendering().map(|r| r.attachment.linear));

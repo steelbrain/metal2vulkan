@@ -3299,12 +3299,20 @@ impl RenderCommandEncoder {
         };
         let odd = lent.as_deref().is_some_and(|texture| {
             let hazard = texture.hazard_id();
-            !texture.plain() || (self.pass.targets()).any(|t| t.texture.hazard_id() == hazard)
+            !texture.plain()
+                || self.pass.may_render(hazard)
+                    && (self.pass.targets()).any(|t| t.texture.hazard_id() == hazard)
         });
-        if let Some(at) = self.plain_place(table, index).filter(|_| !odd) {
-            let id = lent.as_deref().map_or(0, |t| t.gpu_resource_id().to_bits());
-            let size = || lent.as_deref().map_or(0, |t| t.size_word());
-            self.push_id(at, id, size);
+        // Neither it nor what the slot holds is of a kind the tables mark.
+        if !odd && !self.tables[table].is_odd(index) {
+            match self.plain_place(table, index) {
+                Some(at) => {
+                    let id = lent.as_deref().map_or(0, |t| t.gpu_resource_id().to_bits());
+                    let size = || lent.as_deref().map_or(0, |t| t.size_word());
+                    self.push_id(at, id, size);
+                }
+                None => self.changed(),
+            }
             self.tables[table].replace_plain(index, lent);
             return Ok(());
         }
