@@ -1,0 +1,230 @@
+//! Forms of the shading language that few programs write.
+//!
+//! - `words-behind-volatile-pointers`: a kernel whose loads and stores are volatile: of a bound
+//!   buffer, of one of two buffers its thread chooses, of words and bytes an argument buffer names,
+//!   of threadgroup memory and of its own; and one whose pointers are volatile, in a buffer, behind
+//!   another pointer and in a thread's array.
+//! - `writes-behind-a-discard`: a fragment function that discards every other pixel and then writes a
+//!   buffer, a texture and an atomic counter.
+//! - `high-halves-of-wide-products`: `mulhi` of 64-bit integers of each sign, one and two at a time.
+//!
+//! # Why this family is safe
+//!
+//! One dispatch or draw a case, each access inside its resource, each thread or pixel at words of its
+//! own but for the counter, which is atomic.
+
+use crate::case::{Abort, ArgumentSlot, Handle};
+use crate::compute_pass::{ComputeStep, PassResource, USAGE_READ, USAGE_WRITE};
+use crate::render::{
+    ColorState, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
+    TargetSpec,
+};
+use crate::scene::{draw, Bench, Scene};
+use crate::transcript::Element;
+use metal2vulkan::metal::{PixelFormat, PrimitiveType};
+
+/// Every case of the family.
+pub fn all() -> Vec<Scene> {
+    vec![
+        Scene::new("words-behind-volatile-pointers", volatile),
+        Scene::new("writes-behind-a-discard", discarded),
+        Scene::new("high-halves-of-wide-products", products),
+    ]
+}
+
+const FIXTURE: &str = "shader_programs/seldom_words";
+const THREADS: u32 = 8;
+
+/// One dispatch of `kernel` over [`THREADS`] threads of one threadgroup, behind `steps`, with
+/// `buffers` bound from slot 0.
+fn dispatched(
+    b: &mut Bench<'_>,
+    kernel: Handle,
+    buffers: &[Handle],
+    mut steps: Vec<ComputeStep>,
+) -> Result<(), Abort> {
+    steps.push(ComputeStep::Pipeline(kernel));
+    for (index, &buffer) in (0..).zip(buffers) {
+        steps.push(ComputeStep::Buffer {
+            buffer,
+            offset: 0,
+            index,
+        });
+    }
+    steps.push(ComputeStep::DispatchThreads {
+        grid: [THREADS, 1, 1],
+        threads: [THREADS, 1, 1],
+    });
+    b.compute(&steps)
+}
+
+fn volatile(b: &mut Bench<'_>) {
+    b.row("a-kernel", |b| {
+        let count = |from: u32, words: u32| (from..from + words).collect::<Vec<u32>>();
+        let bound = b.words(&count(1, 24))?;
+        let other = b.words(&count(201, 8))?;
+        let words = b.words(&count(3001, 8))?;
+        let bytes = b.buffer(&[10, 20, 30, 40, 250, 251, 252, 253])?;
+        let named = b.arguments(&[
+            ArgumentSlot::Address {
+                buffer: words,
+                offset: 0,
+            },
+            ArgumentSlot::Address {
+                buffer: bytes,
+                offset: 0,
+            },
+        ])?;
+        let pick = b.words(&[0b1011_0010])?;
+        let steps = vec![
+            ComputeStep::UseResources {
+                resources: vec![PassResource::Buffer(words), PassResource::Buffer(bytes)],
+                usage: USAGE_READ | USAGE_WRITE,
+            },
+            ComputeStep::ThreadgroupMemory {
+                length: 4 * THREADS,
+                index: 0,
+            },
+        ];
+        let buffers = [bound, named, other, pick];
+        let kernel = b.kernel(FIXTURE, "sw_volatile")?;
+        dispatched(b, kernel, &buffers, steps)?;
+        for (name, buffer, length, element) in [
+            ("bound", bound, 96, Element::U32),
+            ("other", other, 32, Element::U32),
+            ("named-words", words, 32, Element::U32),
+            ("named-bytes", bytes, 8, Element::U8),
+        ] {
+            let held = b.read(buffer, length)?;
+            b.shows(name, held, element, THREADS);
+        }
+        Ok(())
+    });
+    b.row("a-kernel-of-such-pointers", |b| {
+        let counted = |from: u32| (from..from + 16).collect::<Vec<u32>>();
+        let words = [1, 101, 1001, 2001].map(|from| b.words(&counted(from)));
+        let [first, second, third, fourth] = words;
+        let kept = [first?, second?, third?, fourth?];
+        let slots = kept.map(|buffer| ArgumentSlot::Address { buffer, offset: 0 });
+        let named = b.arguments(&slots)?;
+        let outer = b.arguments(&[ArgumentSlot::Address {
+            buffer: named,
+            offset: 0,
+        }])?;
+        let out = b.zeroed(4 * THREADS as usize)?;
+        let mut resources = kept.map(PassResource::Buffer).to_vec();
+        resources.push(PassResource::Buffer(named));
+        let steps = vec![ComputeStep::UseResources {
+            resources,
+            usage: USAGE_READ | USAGE_WRITE,
+        }];
+        let kernel = b.kernel("shader_programs/volatile_pointers", "vp_kept")?;
+        dispatched(b, kernel, &[named, outer, out], steps)?;
+        for (name, buffer, length) in [
+            ("read", out, 32),
+            ("written-by-even", kept[1], 64),
+            ("written-by-odd", kept[3], 64),
+        ] {
+            let held = b.read(buffer, length)?;
+            b.shows(name, held, Element::U32, THREADS);
+        }
+        Ok(())
+    });
+}
+
+fn discarded(b: &mut Bench<'_>) {
+    const SIZE: [u32; 2] = [8, 8];
+    const COLOR: PixelFormat = PixelFormat::RGBA8Unorm;
+    const WORDS: PixelFormat = PixelFormat::RGBA32Uint;
+    b.row("a-draw", |b| {
+        let codes: Vec<u8> = (0..4 * SIZE[0] * SIZE[1]).map(|at| at as u8).collect();
+        let from = b.target(&TargetSpec::read(COLOR, SIZE))?;
+        let held = b.buffer(&codes)?;
+        b.render(&[RenderWork::WriteTexturePlane {
+            from: held,
+            offset: 0,
+            row_pitch: 4 * SIZE[0],
+            size: SIZE,
+            texture: from,
+            plane: Plane::Whole,
+            at: ReadAt::default(),
+        }])?;
+        let into = b.target(&TargetSpec::read(WORDS, SIZE).written())?;
+        let zeros = b.zeroed(16 * (SIZE[0] * SIZE[1]) as usize)?;
+        b.render(&[RenderWork::WriteTexturePlane {
+            from: zeros,
+            offset: 0,
+            row_pitch: 16 * SIZE[0],
+            size: SIZE,
+            texture: into,
+            plane: Plane::Whole,
+            at: ReadAt::default(),
+        }])?;
+        let out = b.zeroed(4 * (SIZE[0] * SIZE[1]) as usize)?;
+        let counted = b.zeroed(4)?;
+        let target = b.target(&TargetSpec::read(COLOR, SIZE))?;
+        let colors = [Some(ColorState::new(COLOR))];
+        let spec = RenderPipelineSpec::new("sw_vertex", "sw_behind_a_discard", &colors);
+        let steps = vec![
+            RenderStep::Pipeline(b.pipeline(FIXTURE, &spec)?),
+            RenderStep::fragment_buffer(out, 0),
+            RenderStep::fragment_buffer(counted, 1),
+            RenderStep::FragmentTexture {
+                texture: into,
+                index: 0,
+            },
+            RenderStep::FragmentTexture {
+                texture: from,
+                index: 1,
+            },
+            draw(PrimitiveType::Triangle, 3),
+        ];
+        let color = PassColor::cleared(target, [1.0; 4]);
+        b.render(&[RenderWork::Pass(
+            RenderPass::clearing(vec![color]).drawing(steps),
+        )])?;
+        b.shows_texels("drawn", target, SIZE, Element::U8, 4)?;
+        b.shows_texels("written", into, SIZE, Element::U32, 4)?;
+        let words = b.read(out, 4 * (SIZE[0] * SIZE[1]) as usize)?;
+        b.shows("words", words, Element::U32, SIZE[0]);
+        let count = b.read(counted, 4)?;
+        b.shows("counted", count, Element::U32, 1);
+        Ok(())
+    });
+}
+
+fn products(b: &mut Bench<'_>) {
+    /// Pairs of factors: the ends of each sign's range, words with one half alone, and mixed bits.
+    #[rustfmt::skip]
+    const FACTORS: [u64; 16] = [
+        0, u64::MAX,                                  u64::MAX, u64::MAX,
+        1 << 63, 1 << 63,                             1 << 63, u64::MAX,
+        0xffff_ffff, 0xffff_ffff_0000_0000,           0x1_0000_0000, 0xffff_ffff,
+        0x0123_4567_89ab_cdef, 0xfedc_ba98_7654_3210, 0x7fff_ffff_ffff_ffff, 3,
+    ];
+    b.row("mulhi", |b| {
+        let factors = b.buffer(&FACTORS.map(u64::to_le_bytes).concat())?;
+        let out = b.zeroed(32 * THREADS as usize)?;
+        let pipeline = b.kernel("shader_programs/wide_products", "wp_high")?;
+        b.compute(&[
+            ComputeStep::Pipeline(pipeline),
+            ComputeStep::Buffer {
+                buffer: factors,
+                offset: 0,
+                index: 0,
+            },
+            ComputeStep::Buffer {
+                buffer: out,
+                offset: 0,
+                index: 1,
+            },
+            ComputeStep::DispatchThreads {
+                grid: [THREADS, 1, 1],
+                threads: [THREADS, 1, 1],
+            },
+        ])?;
+        let read = b.read(out, 32 * THREADS as usize)?;
+        b.shows("signed, unsigned, vectors", read, Element::U64, 4);
+        Ok(())
+    });
+}

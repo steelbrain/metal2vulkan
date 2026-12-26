@@ -1,0 +1,172 @@
+{
+  "format": 1,
+  "case": "high-halves-of-wide-products",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "shader_programs/wide_products.ll",
+      "entry": "wp_high",
+      "source_sha256": "0e33c0310d9e3d75dd45f71b2338fa094b7d0635301353535e2c64e9edccdcdc"
+    },
+    {
+      "fixture": "shader_programs/wide_products.air.ll",
+      "entry": "wp_high",
+      "source_sha256": "23bd2d68c08b58213583a0227c804cc8ca46978f0ec8aa80509a5a1c49ce4c22"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "mulhi/0:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "55d8ffd3977220c0b416c9a5706b1b907747ec923b07803570af5198b31c1ccb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "mulhi/1:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e22fd435060cd5d3cf5e3ef39f79e198b35bd2c4af31974db36601b3a2f4c91"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:shader_programs/wide_products",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0e33c0310d9e3d75dd45f71b2338fa094b7d0635301353535e2c64e9edccdcdc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:shader_programs/wide_products",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "23bd2d68c08b58213583a0227c804cc8ca46978f0ec8aa80509a5a1c49ce4c22"
+                        }
+                      }
+                    },
+                    {
+                      "name": "mulhi/2:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d4febf427a593d695cafebe649a7684ede92abb7a645afefe450c34cb3cb684d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "mulhi/3:compute-pass",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0599433b71384ed17c9d8a229c0f29e730ea68d5d021c2529714f792008a185f"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "mulhi",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "signed, unsigned, vectors",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP7/////////AAAAAAAAAAD+/////////wAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAEAAAAAAAAAAAAAAAAAAAD/////////fwAAAAAAAAAA/v///////3////////////7///8AAAAA//////////8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAUwnMI5m0/v9C13etAPohAVMJzCOZtP7/AAAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAAFAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u64",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

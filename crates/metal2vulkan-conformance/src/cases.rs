@@ -333,6 +333,7 @@ pub mod screen_kinds;
 pub mod screen_memory;
 pub mod screen_sized;
 pub mod screen_video;
+pub mod seldom_words;
 pub mod self_pointing_structs;
 pub mod shader_calls;
 pub mod shader_handles;
@@ -439,6 +440,7 @@ pub mod volume_frames;
 pub mod whole_copy_pairs;
 pub mod wide_int_attributes;
 pub mod wide_points;
+pub mod worked_words;
 pub mod write_after_read;
 pub mod written_buffers;
 pub mod xr10_surface_planes;
@@ -882,7 +884,9 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(attribute_choices::all()),
         boxed(heap_pointers::all()),
         boxed(sampler_turns::all()),
+        boxed(seldom_words::all()),
         boxed(extended_range_depths::all()),
+        boxed(worked_words::all()),
         boxed(view_pairs::all()),
         boxed(counted_limits::all()),
         boxed(device_counts::all()),
