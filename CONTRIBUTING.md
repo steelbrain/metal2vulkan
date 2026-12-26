@@ -94,7 +94,7 @@ the script runs there, on such a CPU alone, over an archive of the `budgets` pro
 
 ```sh
 CARGO_PROFILE_RELEASE_RUSTFLAGS='--cfg m2v_cpu_icd' cargo nextest archive \
-  --cargo-profile budgets -p metal2vulkan-runtime --lib --all-features \
+  --cargo-profile budgets -p metal2vulkan-runtime --lib --test draw_budget --all-features \
   --archive-file target/budgets.tar.zst
 scripts/lavapipe-image/lavapipe-image ensure
 scripts/lavapipe-image/lavapipe-image budgets target/budgets.tar.zst

@@ -25,7 +25,9 @@
 # blanks). Its last line is `INSTRUCTIONS-GATE PASS: ...` or `INSTRUCTIONS-GATE FAIL: ...`, with the counts,
 # and it exits 0 only on PASS. A new budget test joins the list below in the commit that adds it.
 #
-# The counts are the test program's: the library compiled with its tests in one program, where the
+# The stream-shaped draw is counted in the library as a program links it (the integration test
+# crates/metal2vulkan-runtime/tests/draw_budget.rs), so an archive holds that test's program too. The
+# other counts are the test program's: the library compiled with its tests in one program, where the
 # compiler inlines and places code by what the program holds. In release's default codegen units a
 # count moves at commits that change no function on its path: a small draw's by 14 at one. The
 # profile `budgets` compiles the runtime in one unit, where that commit left the small draw's count
