@@ -9,7 +9,7 @@ use metal2vulkan::pipeline::{IndirectDrawLayout, RuntimeFact};
 use crate::command_functions::Types;
 use crate::command_records::{CommandRecords, RecordedDraw};
 use crate::command_states::{CommandStates, Primitives, StripIndices, Uncommitted};
-use crate::indirect::{CommandDraws, IndirectCommandType};
+use crate::indirect::{CommandDraws, IndirectCommandType, Records};
 
 /// The types of a function's draws that name `each`.
 pub(crate) fn types(each: &[PrimitiveType]) -> Types {
@@ -104,7 +104,7 @@ fn a_command_read_back_names_its_record_s_type_and_strides() {
     let draws = CommandDraws::of(IndirectCommandType::DRAW).expect("draws");
     let states = CommandStates::new(1, true);
     let runs = states.snapshot(&Uncommitted::of(0), 0..1);
-    let records = CommandRecords::new((layout, draws, 0), 0..1, runs);
+    let records = CommandRecords::new((Records::Draws(layout), draws, 0), 0, 0..1, runs);
     let commands = records.commands(&record).expect("a record");
     assert_eq!(commands[0].vertex_strides, [0, 24]);
     let Some(RecordedDraw::Primitives { primitive_type, .. }) = commands[0].draw else {
@@ -1422,6 +1422,13 @@ mod on_device {
                 assert!(
                     records.commands(&bytes[1..]).is_err(),
                     "{name}: short bytes"
+                );
+                assert!(
+                    matches!(
+                        records.dispatches(&bytes).err(),
+                        Some(Error::Refused(Refusal::CommandKind))
+                    ),
+                    "{name}: draws read as dispatches"
                 );
                 ok(name, records.commands(&bytes))
             };

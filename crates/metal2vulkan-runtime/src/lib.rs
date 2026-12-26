@@ -115,7 +115,9 @@ pub use blit::{BlitCommandEncoder, BlitOption, BufferLayout, TexturePlace};
 pub use block::Block;
 pub use buffer::{Buffer, ModifiedRange, MAX_BUFFER_LENGTH, WHOLE_COPY_IN};
 pub use command::{CommandBuffer, CommandBufferError, CommandBufferStatus, DeviceLoss};
-pub use command_records::{CommandRecord, CommandRecords, RecordedDraw};
+pub use command_records::{
+    CommandRecord, CommandRecords, DispatchRecord, RecordedDispatch, RecordedDraw,
+};
 pub use counters::{
     Counters, Gauges, IdleFrees, LenMakes, Metrics, OverCause, OverCopies, OverCopyKind,
     PlaneLayoutCause, SiteAllocations, SlowPipeline, Timed, VariantMake, VariantStart,

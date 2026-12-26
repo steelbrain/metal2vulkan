@@ -277,7 +277,8 @@ impl IndirectComputeCommand {
         let beyond = |groups: [u32; 3]| (0..3).any(|axis| groups[axis] > most[axis]);
         self.change(|dispatched| {
             dispatched.size = Some(size);
-            dispatched.ragged = ragged;
+            // One of nothing ends in no partial threadgroup.
+            dispatched.ragged = ragged && !counts.contains(&0);
             dispatched.beyond = [tiles, counts].map(beyond);
         })?;
         let held = |[x, y, z]: [u32; 3]| words([x, y, z, 0]);

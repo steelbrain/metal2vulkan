@@ -481,9 +481,8 @@ pub enum Refusal {
     CommandRange,
     /// A render command, or a render encoder's execution, of an indirect command buffer of
     /// dispatches; a compute command, or a compute encoder's execution, of one of draws; a copy
-    /// between one of each; or the records of dispatches copied out
-    /// ([`BlitCommandEncoder::copy_indirect_commands_to_buffer`](crate::BlitCommandEncoder::copy_indirect_commands_to_buffer)),
-    /// which [`CommandRecords`](crate::CommandRecords) does not read.
+    /// between one of each; or commands copied out that are read as the other kind
+    /// ([`CommandRecords`](crate::CommandRecords)).
     ///
     /// Basis: metal-documented (a buffer holds the command types its descriptor names, and each
     /// kind has the encoder that executes it).
@@ -2357,7 +2356,9 @@ pub enum IndirectCommandsKind {
     /// made for, where the runtime does not know it as the execution is encoded: a threadgroup size
     /// the kernel finds as it runs, not one it names as a constant, for a state whose kernel
     /// observes its threadgroups; and such a threadgroup memory length, or the index of one
-    /// (`set_threadgroup_memory_length`), for a kernel that takes any.
+    /// (`set_threadgroup_memory_length`), for a kernel that takes any, and for the commands copied
+    /// out
+    /// ([`BlitCommandEncoder::copy_indirect_commands_to_buffer`](crate::BlitCommandEncoder::copy_indirect_commands_to_buffer)).
     EncodedSizes,
     /// A dispatch of a kernel that encodes dispatches, or a dispatch or draw of a function that
     /// encodes draws of another primitive type than triangles, by an encoder that declares no
@@ -4035,7 +4036,8 @@ impl fmt::Display for Refusal {
             ),
             Refusal::CommandKind => f.write_str(
                 "a render command or encoder is given an indirect command buffer of dispatches, a \
-                 compute one a buffer of draws, or a copy one of each",
+                 compute one a buffer of draws, a copy one of each, or commands copied out are read as \
+                 the other kind",
             ),
             Refusal::CommandSlots {
                 source: [vertex, fragment],

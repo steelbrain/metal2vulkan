@@ -656,6 +656,7 @@ enum	metal2vulkan-runtime::PrecisionNote	#[cfg_attr(feature = "serde", derive(se
 enum	metal2vulkan-runtime::PrimitiveRestart	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] pub enum PrimitiveRestart
 enum	metal2vulkan-runtime::ProvokingVertexMode	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] #[repr(u64)] pub enum ProvokingVertexMode
 enum	metal2vulkan-runtime::RangeKind	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum RangeKind
+enum	metal2vulkan-runtime::RecordedDispatch	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum RecordedDispatch
 enum	metal2vulkan-runtime::RecordedDraw	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum RecordedDraw
 enum	metal2vulkan-runtime::Refusal	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum Refusal
 enum	metal2vulkan-runtime::RefusalBasis	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum RefusalBasis
@@ -1388,6 +1389,14 @@ field	metal2vulkan-runtime::DeviceOptions.host_memory_limit	pub host_memory_limi
 field	metal2vulkan-runtime::DeviceOptions.pipeline_cache_cap	pub pipeline_cache_cap: Option<u64>
 field	metal2vulkan-runtime::DeviceOptions.pipeline_cache_dir	pub pipeline_cache_dir: Option<PathBuf>
 field	metal2vulkan-runtime::DeviceOptions.stage_memory_ceiling	pub stage_memory_ceiling: u64
+field	metal2vulkan-runtime::DispatchRecord.barrier	pub barrier: bool
+field	metal2vulkan-runtime::DispatchRecord.compute_pipeline_state	pub compute_pipeline_state: Option<ComputePipelineState>
+field	metal2vulkan-runtime::DispatchRecord.dispatch	pub dispatch: Option<RecordedDispatch>
+field	metal2vulkan-runtime::DispatchRecord.imageblock_size	pub imageblock_size: [u32; 2]
+field	metal2vulkan-runtime::DispatchRecord.kernel_buffers	pub kernel_buffers: Vec<Option<u64>>
+field	metal2vulkan-runtime::DispatchRecord.kernel_strides	pub kernel_strides: Vec<u32>
+field	metal2vulkan-runtime::DispatchRecord.stage_in_region	pub stage_in_region: Region
+field	metal2vulkan-runtime::DispatchRecord.threadgroup_memory_lengths	pub threadgroup_memory_lengths: Vec<u32>
 field	metal2vulkan-runtime::Export.handle	pub handle: std::os::fd::OwnedFd
 field	metal2vulkan-runtime::Export.handle	pub handle: std::os::windows::io::OwnedHandle
 field	metal2vulkan-runtime::Export.memory_type	pub memory_type: u32
@@ -6278,6 +6287,7 @@ method	metal2vulkan-runtime::CommandQueue::device	pub fn device(&self) -> &Devic
 method	metal2vulkan-runtime::CommandQueue::send_now	pub fn send_now(&self, command_buffer: &CommandBuffer)
 method	metal2vulkan-runtime::CommandQueue::untimed_command_buffer	pub fn untimed_command_buffer(&self) -> Result<CommandBuffer, Error>
 method	metal2vulkan-runtime::CommandRecords::commands	pub fn commands(&self, bytes: &[u8]) -> Result<Vec<CommandRecord>, Error>
+method	metal2vulkan-runtime::CommandRecords::dispatches	pub fn dispatches(&self, bytes: &[u8]) -> Result<Vec<DispatchRecord>, Error>
 method	metal2vulkan-runtime::CommandRecords::length	pub fn length(&self) -> u64
 method	metal2vulkan-runtime::ComputeCommandEncoder::barrier_after_queue_stages	pub fn barrier_after_queue_stages(&mut self)
 method	metal2vulkan-runtime::ComputeCommandEncoder::dispatch_threadgroups	pub fn dispatch_threadgroups(&mut self, threadgroups_per_grid: [u32; 3], threads_per_threadgroup: [u32; 3]) -> Result<(), Error>
@@ -7306,6 +7316,7 @@ struct	metal2vulkan-runtime::DeviceExtension	#[derive(Clone)] pub struct DeviceE
 struct	metal2vulkan-runtime::DeviceFault	#[derive(Clone, Debug, PartialEq, Eq)] pub struct DeviceFault
 struct	metal2vulkan-runtime::DeviceLoss	#[derive(Clone, Debug, PartialEq, Eq)] pub struct DeviceLoss
 struct	metal2vulkan-runtime::DeviceOptions	#[derive(Clone, Default)] #[non_exhaustive] pub struct DeviceOptions
+struct	metal2vulkan-runtime::DispatchRecord	#[derive(Clone)] #[non_exhaustive] pub struct DispatchRecord
 struct	metal2vulkan-runtime::DispatchVariant	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct DispatchVariant
 struct	metal2vulkan-runtime::Event	#[derive(Clone)] pub struct Event
 struct	metal2vulkan-runtime::Export	#[derive(Debug)] #[non_exhaustive] pub struct Export
@@ -9305,6 +9316,8 @@ variant	metal2vulkan-runtime::RangeKind::Import	Import
 variant	metal2vulkan-runtime::RangeKind::Preprocess	Preprocess
 variant	metal2vulkan-runtime::RangeKind::RingBlock	RingBlock
 variant	metal2vulkan-runtime::RangeKind::Sparse	Sparse
+variant	metal2vulkan-runtime::RecordedDispatch::Threadgroups	Threadgroups { threadgroups_per_grid: [u32; 3], threads_per_threadgroup: [u32; 3] }
+variant	metal2vulkan-runtime::RecordedDispatch::Threads	Threads { threads_per_grid: [u32; 3], threads_per_threadgroup: [u32; 3] }
 variant	metal2vulkan-runtime::RecordedDraw::IndexedPrimitives	IndexedPrimitives { primitive_type: PrimitiveType, index_count: u32, index_type: IndexType, indices: Option<u64>, instance_count: u32, base_vertex: i32, base_instance: u32 }
 variant	metal2vulkan-runtime::RecordedDraw::Patches	Patches { patch_start: u32, patch_count: u32, instance_count: u32, base_instance: u32, factors: Option<u64>, patch_indices: Option<u64>, control_point_indices: Option<u64> }
 variant	metal2vulkan-runtime::RecordedDraw::Primitives	Primitives { primitive_type: PrimitiveType, vertex_start: u32, vertex_count: u32, instance_count: u32, base_instance: u32 }

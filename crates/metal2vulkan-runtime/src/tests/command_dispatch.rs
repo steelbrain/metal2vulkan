@@ -15,17 +15,20 @@
 //!   kernel with a texture, a threadgroup of more threads than the state takes, and a grid of more
 //!   threadgroups along an axis than the device takes, also where the command is given it behind
 //!   the execution.
+//! - commands the CPU encoded, read back through a buffer, hold what each call stated, and a second
+//!   buffer encoded from the reading alone has the same records, word for word, and reads alike.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use crate::tests::command::on_device::{dispatched, each_device, ran};
     use crate::tests::draw::on_device::{library, pass, stage, target, Buffers};
     use crate::tests::indirect::on_device::{commands, ok, words};
     use crate::{
         Buffer, ComputeCommandEncoder, ComputePipelineDescriptor, ComputePipelineState, Device,
-        DispatchType, Error, Gap, IndirectCommandBuffer, IndirectCommandBufferDescriptor,
-        IndirectCommandType, IndirectCommandsKind, IndirectComputeCommand, Library, PixelFormat,
-        Refusal, Resource, ResourceUsage, TextureUsage,
+        DispatchRecord, DispatchType, Error, Gap, IndirectCommandBuffer,
+        IndirectCommandBufferDescriptor, IndirectCommandType, IndirectCommandsKind,
+        IndirectComputeCommand, Library, MemoryClass, PixelFormat, RecordedDispatch, Refusal,
+        Region, Resource, ResourceUsage, TextureUsage,
     };
     use metal2vulkan_devtools::{engine_dir, fixtures_dir};
 
@@ -283,6 +286,264 @@ mod on_device {
                 assert_eq!(held[..], line(at, threads), "{name}: command {at}");
             }
             println!("{name}: {count} of {N} commands ran, from {first}");
+        });
+    }
+
+    /// The records of every command of `commands`, copied behind 16 bytes of a buffer, and what
+    /// they read as.
+    pub(crate) fn read_back(
+        name: &str,
+        device: &Device,
+        commands: &IndirectCommandBuffer,
+    ) -> (Vec<u8>, Vec<DispatchRecord>) {
+        let length = commands.records_length(commands.size());
+        let mut buffers = Buffers::sized(device, 16 + length);
+        let into = buffers.of(device, &vec![0xee; 16 + length as usize]);
+        let queue = ok(name, device.new_command_queue(1));
+        let command_buffer = ok(name, queue.command_buffer());
+        let mut blit = ok(name, command_buffer.blit_command_encoder());
+        let range = 0..commands.size();
+        let copied = blit.copy_indirect_commands_to_buffer(commands, range, &into, 16);
+        let records = ok(name, copied);
+        blit.end_encoding();
+        ran(name, &command_buffer);
+        assert_eq!(records.length(), length, "{name}");
+        let contents = into.contents().expect("a Shared buffer").cast::<u8>();
+        // SAFETY: the buffer is alive and holds as many bytes, and no GPU work uses it.
+        let bytes =
+            unsafe { std::slice::from_raw_parts(contents.as_ptr().add(16), length as usize) };
+        assert!(
+            matches!(
+                records.commands(bytes).err(),
+                Some(Error::Refused(Refusal::CommandKind))
+            ),
+            "{name}: dispatches read as draws"
+        );
+        assert!(
+            matches!(
+                records.dispatches(&bytes[1..]).err(),
+                Some(Error::Refused(Refusal::CommandRange))
+            ),
+            "{name}: short bytes"
+        );
+        (bytes.to_vec(), ok(name, records.dispatches(bytes)))
+    }
+
+    /// Commands of `descriptor` encoded from `read` alone, whose addresses lie in `buffers`, their
+    /// records in a block of the size the size call answers.
+    pub(crate) fn encoded_from(
+        name: &str,
+        device: &Device,
+        descriptor: &IndirectCommandBufferDescriptor,
+        buffers: &[&Buffer],
+        read: &[DispatchRecord],
+    ) -> IndirectCommandBuffer {
+        let count = read.len() as u32;
+        let size = ok(
+            name,
+            device.indirect_command_buffer_size_and_align(descriptor, count),
+        );
+        let block = ok(name, device.take_block(MemoryClass::Private, size.size));
+        let commands = device.new_indirect_command_buffer_in(descriptor, count, block.id, 0);
+        let commands = ok(name, commands);
+        // The header, then the records, and nothing past them.
+        assert_eq!(32 + commands.records_length(count), size.size, "{name}");
+        for (at, record) in (0..).zip(read) {
+            let command = ok(name, commands.indirect_compute_command(at));
+            if let Some(state) = &record.compute_pipeline_state {
+                ok(name, command.set_compute_pipeline_state(state));
+            }
+            let slots = record.kernel_buffers.iter().zip(&record.kernel_strides);
+            for (slot, (&address, &stride)) in (0..).zip(slots) {
+                let bound = address.map(|address| {
+                    let holds = |buffer: &&&Buffer| {
+                        (buffer.gpu_address()..buffer.gpu_address() + buffer.length())
+                            .contains(&address)
+                    };
+                    let buffer = *buffers.iter().find(holds).expect("a buffer at the address");
+                    (buffer, address - buffer.gpu_address())
+                });
+                let (buffer, offset) = (bound.map(|(of, _)| of), bound.map_or(0, |(_, at)| at));
+                let set = match stride {
+                    0 => command.set_kernel_buffer(buffer, offset, slot),
+                    _ => {
+                        let stride = u64::from(stride);
+                        command
+                            .set_kernel_buffer_with_attribute_stride(buffer, offset, stride, slot)
+                    }
+                };
+                ok(name, set);
+            }
+            for (index, &length) in (0..).zip(&record.threadgroup_memory_lengths) {
+                ok(name, command.set_threadgroup_memory_length(length, index));
+            }
+            let [width, height] = record.imageblock_size;
+            ok(name, command.set_imageblock_size(width, height));
+            command.set_stage_in_region(record.stage_in_region);
+            if record.barrier {
+                ok(name, command.set_barrier());
+            }
+            match record.dispatch {
+                Some(RecordedDispatch::Threadgroups {
+                    threadgroups_per_grid: grid,
+                    threads_per_threadgroup: size,
+                }) => ok(name, command.concurrent_dispatch_threadgroups(grid, size)),
+                Some(RecordedDispatch::Threads {
+                    threads_per_grid: grid,
+                    threads_per_threadgroup: size,
+                }) => ok(name, command.concurrent_dispatch_threads(grid, size)),
+                None => {}
+            }
+        }
+        commands
+    }
+
+    /// Checks that `one` and `other` hold the same of every setting.
+    pub(crate) fn alike(name: &str, one: &DispatchRecord, other: &DispatchRecord) {
+        let held = |of: &DispatchRecord| {
+            (
+                of.dispatch,
+                of.kernel_buffers.clone(),
+                of.kernel_strides.clone(),
+                of.threadgroup_memory_lengths.clone(),
+                (of.imageblock_size, of.stage_in_region, of.barrier),
+            )
+        };
+        assert_eq!(held(one), held(other), "{name}");
+        let same = match (&one.compute_pipeline_state, &other.compute_pipeline_state) {
+            (Some(one), Some(other)) => one.is(other),
+            (one, other) => one.is_none() && other.is_none(),
+        };
+        assert!(same, "{name}: the pipeline state");
+    }
+
+    /// Every setting of a dispatch, over commands of both calls, one given nothing, one reset, one
+    /// given all but a dispatch, and one of no threads.
+    #[test]
+    fn every_device_reads_dispatches_back() {
+        let library = template();
+        each_device(|name, _, device| {
+            let states = [(); 2].map(|()| state(name, &device, (&library, ENTRY), true));
+            let mut d = descriptor();
+            d.max_kernel_buffer_bind_count = 3;
+            d.max_kernel_threadgroup_memory_bind_count = 2;
+            d.support_dynamic_attribute_stride = true;
+            let Some(commands) = commands(name, &device, &d, 8) else {
+                return;
+            };
+            let mut buffers = Buffers::new(&device);
+            let scene = Scene::new(&device, &mut buffers, 8);
+            let nothing = |record: &DispatchRecord, at: usize| {
+                assert_eq!(record.dispatch, None, "{name}: command {at}");
+                assert_eq!(record.kernel_buffers, [None; 3], "{name}: command {at}");
+                assert_eq!(record.kernel_strides, [0; 3], "{name}: command {at}");
+                assert_eq!(record.threadgroup_memory_lengths, [0; 2], "{name}: {at}");
+                assert_eq!(record.imageblock_size, [1, 1], "{name}: command {at}");
+                assert_eq!(record.stage_in_region, Region::default(), "{name}: {at}");
+                assert!(record.compute_pipeline_state.is_none(), "{name}: {at}");
+                assert!(!record.barrier, "{name}: command {at}");
+            };
+            for (at, record) in read_back(name, &device, &commands).1.iter().enumerate() {
+                nothing(record, at);
+            }
+
+            let region = |at: u32| Region {
+                origin: [at + 1, 2, 3],
+                size: [at + 4, 5, 6],
+            };
+            let of = |at: u32| ok(name, commands.indirect_compute_command(at));
+            for at in [0, 1, 2, 4, 5, 6, 7] {
+                let command = of(at);
+                let state = &states[at as usize % 2];
+                ok(name, command.set_compute_pipeline_state(state));
+                let set = command.set_kernel_buffer_with_attribute_stride(
+                    Some(&scene.params),
+                    16 * u64::from(at),
+                    12,
+                    0,
+                );
+                ok(name, set);
+                // A nil buffer's stride is the slot's.
+                ok(
+                    name,
+                    command.set_kernel_buffer_with_attribute_stride(None, 0, 20, 1),
+                );
+                let own = u64::from(4 * at * WORDS);
+                ok(name, command.set_kernel_buffer(Some(&scene.out), own, 2));
+                ok(name, command.set_threadgroup_memory_length(16 * at, 0));
+                ok(name, command.set_threadgroup_memory_length(48, 1));
+                ok(name, command.set_imageblock_size(8, 1 << (at % 3)));
+                command.set_stage_in_region(region(at));
+            }
+            ok(name, of(1).set_barrier());
+            ok(name, of(2).set_barrier());
+            let groups = |at, grid, size| {
+                ok(name, of(at).concurrent_dispatch_threadgroups(grid, size));
+                Some(RecordedDispatch::Threadgroups {
+                    threadgroups_per_grid: grid,
+                    threads_per_threadgroup: size,
+                })
+            };
+            let threads = |at, grid, size| {
+                ok(name, of(at).concurrent_dispatch_threads(grid, size));
+                Some(RecordedDispatch::Threads {
+                    threads_per_grid: grid,
+                    threads_per_threadgroup: size,
+                })
+            };
+            let mut want = [
+                groups(0, [3, 2, 1], [4, 2, 1]),
+                threads(1, [13, 3, 2], [4, 2, 1]),
+                threads(2, [8, 4, 1], [4, 4, 1]),
+                None,
+                threads(4, [5_000, 1, 7], [1_024, 1, 3]),
+                None,
+                groups(6, [5, 1, 1], [2, 2, 2]),
+                threads(7, [0, 5, 1], [1, 4, 1]),
+            ];
+            // Whole threadgroups are those however they were counted.
+            want[2] = Some(RecordedDispatch::Threadgroups {
+                threadgroups_per_grid: [2, 1, 1],
+                threads_per_threadgroup: [4, 4, 1],
+            });
+            want[7] = Some(RecordedDispatch::Threadgroups {
+                threadgroups_per_grid: [0; 3],
+                threads_per_threadgroup: [1, 4, 1],
+            });
+            of(6).reset();
+            want[6] = None;
+
+            let (bytes, read) = read_back(name, &device, &commands);
+            assert_eq!(read.len(), 8, "{name}");
+            for (at, record) in read.iter().enumerate() {
+                if at == 3 || at == 6 {
+                    nothing(record, at);
+                    continue;
+                }
+                assert_eq!(record.dispatch, want[at], "{name}: command {at}");
+                let n = at as u32;
+                let params = scene.params.gpu_address() + 16 * u64::from(n);
+                let out = scene.out.gpu_address() + u64::from(4 * n * WORDS);
+                let bound = [Some(params), None, Some(out)];
+                assert_eq!(record.kernel_buffers, bound, "{name}: command {at}");
+                assert_eq!(record.kernel_strides, [12, 20, 0], "{name}: command {at}");
+                let lengths = [16 * n, 48];
+                assert_eq!(record.threadgroup_memory_lengths, lengths, "{name}: {at}");
+                assert_eq!(record.imageblock_size, [8, 1 << (at % 3)], "{name}: {at}");
+                assert_eq!(record.stage_in_region, region(n), "{name}: command {at}");
+                assert_eq!(record.barrier, at == 1 || at == 2, "{name}: command {at}");
+                let state = record.compute_pipeline_state.as_ref();
+                let own = state.is_some_and(|state| state.is(&states[at % 2]));
+                assert!(own, "{name}: the state of command {at}");
+            }
+
+            let again = encoded_from(name, &device, &d, &[&scene.params, &scene.out], &read);
+            let (words, reread) = read_back(name, &device, &again);
+            assert!(words == bytes, "{name}: the records of the second buffer");
+            for (at, (own, other)) in read.iter().zip(&reread).enumerate() {
+                alike(&format!("{name}: command {at}"), own, other);
+            }
+            println!("{name}: dispatches read back and encoded again are the same");
         });
     }
 

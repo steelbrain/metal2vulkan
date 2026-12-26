@@ -1668,14 +1668,15 @@ impl BlitCommandEncoder {
     /// this one left them, copied to `offset` of `destination`, by two `vkCmdCopyBuffer`s between a
     /// fill's two barriers. The [`CommandRecords`] it answers reads them there, once the command
     /// buffer completed, whichever of the CPU, a function and a blit encoded them
-    /// ([`CommandRecords::commands`]); they take
+    /// ([`CommandRecords::commands`] draws, [`CommandRecords::dispatches`] dispatches); they take
     /// [`IndirectCommandBuffer::records_length`] bytes, whose layout is this build's own. An empty
     /// range records nothing.
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's object; [`Refusal::CommandRange`] for a
-    /// range past the buffer's commands; [`Refusal::CommandKind`] for a buffer of dispatches;
-    /// [`Refusal::BufferCopyRange`] for records past the end of
-    /// `destination`; [`Error::Vulkan`] where the command buffer cannot record.
+    /// range past the buffer's commands; [`Refusal::BufferCopyRange`] for records past the end of
+    /// `destination`; [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::EncodedSizes`](crate::IndirectCommandsKind::EncodedSizes) for
+    /// dispatches a function gave a threadgroup memory length it found as it ran;
+    /// [`Error::Vulkan`] where the command buffer cannot record.
     pub fn copy_indirect_commands_to_buffer(
         &mut self,
         commands: &IndirectCommandBuffer,
@@ -1688,8 +1689,7 @@ impl BlitCommandEncoder {
             return Err(Error::Refused(Refusal::OtherDevice));
         }
         commands.check_range(core, &range)?;
-        commands.check_draws()?;
-        let layout = commands.commands().layout;
+        let layout = commands.layout();
         let (records, base) = commands.records();
         let from = Span {
             buffer: records,
@@ -1725,7 +1725,18 @@ impl BlitCommandEncoder {
         let [of_records, of_strips] = copies;
         let copies = [of_records?, of_strips?];
         let runs = (commands.states()).snapshot(building.uncommitted(), range.clone());
-        let read = CommandRecords::new((layout, commands.draws(), commands.nil()), range, runs);
+        if let Some(encoded) = runs
+            .first()
+            .and_then(|run| run.dispatches()?.encoded.as_deref())
+        {
+            encoded.known_lengths()?;
+        }
+        let read = CommandRecords::new(
+            (commands.layout(), commands.draws(), commands.nil()),
+            commands.threadgroup_slots(),
+            range,
+            runs,
+        );
         if copies.iter().any(Option::is_some) {
             building.keep_commands(commands);
         }

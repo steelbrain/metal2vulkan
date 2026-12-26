@@ -2022,7 +2022,10 @@ impl Device {
     /// and copies the bytes back in a command buffer committed after the call, whose upload resets
     /// the commands. The commands then draw as they did, with a render pipeline state made again,
     /// where every buffer they name is at its address again: a command holds device addresses, and
-    /// nothing else of the device that encoded it. The bytes mean the same to the same build alone
+    /// nothing else of the device that encoded it. Commands that dispatch hold more outside those
+    /// bytes than a pipeline state: the program encodes each again, before that command buffer's
+    /// commit, from the [`DispatchRecord`](crate::DispatchRecord) it read. The bytes mean the same
+    /// to the same build alone
     /// ([`Device::replay_identity`]).
     ///
     /// Err: as [`new_indirect_command_buffer`](Self::new_indirect_command_buffer), but what taking

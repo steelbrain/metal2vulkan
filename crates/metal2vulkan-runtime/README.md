@@ -10383,6 +10383,12 @@ of its command buffer reads: a render pass's end orders its writes before every 
   command buffer completed: each command's draw, the device addresses of its buffers, its strides,
   its barrier and its own pipeline state, whichever of the CPU, a function and a blit encoded it.
   `RenderPipelineState::is` says whether that state is an object the program holds.
+  Of a buffer of dispatches it reads (`CommandRecords::dispatches`) each command's dispatch, stage-in
+  region, threadgroup memory lengths and imageblock size beside its buffers, strides, barrier and
+  state (`ComputePipelineState::is`), and a buffer encoded from the reading alone runs alike. The
+  lengths and the barrier of dispatches a function encoded are those an execution runs
+  every command of the buffer with: the largest length a function or the CPU gave an index, and a
+  barrier where a function sets one.
   Metal has no such call. What Metal's calls take as a buffer and an offset is one address, and a
   patch draw's control points per patch and its factors' instance stride are not read back: no
   record holds them.
@@ -10861,8 +10867,8 @@ of the record's address, on every device: no extension, and no kernel beside the
   when the GPU reaches it: the execution was recorded with the pipeline the command had. Its counts,
   where the grid then ends in a partial threadgroup or in none as it did, its buffers and a reset are
   read as the GPU reaches it.
-- `BlitCommandEncoder::copy_indirect_commands_to_buffer` reads the records of draws alone, and
-  refuses a buffer of dispatches (`Refusal::CommandKind`).
+- `BlitCommandEncoder::copy_indirect_commands_to_buffer` refuses dispatches whose threadgroup memory
+  length a function found as it ran (`EncodedSizes`): no record holds it.
 - With `supportIndirectCommandBuffers` Metal answers nil for a render, mesh or compute pipeline state
   whose linked functions read a direct texture or sampler argument, which no command can carry; the
   runtime makes the state (`command-pipelines-direct-arguments` and

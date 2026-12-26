@@ -20,6 +20,9 @@
 //!   commands.
 //! - what no execution can run is refused by its type: a size read by a kernel for one that
 //!   observes it, and a dispatch of a kernel that encodes and declares no buffer.
+//! - commands a kernel encoded, read back through a buffer, hold what it encoded, their lengths and
+//!   barriers those an execution runs them with; a second buffer the CPU encodes from the reading
+//!   alone has the same records but for the tiles a grid is covered by, and runs alike.
 
 use std::sync::Arc;
 
@@ -112,6 +115,20 @@ fn what_two_kernels_encode_joins_by_size_and_index() {
     let sized_so = kind(read.runs(own, true, true).map(|runs| runs.len()));
     assert_eq!(sized_so, IndirectCommandsKind::EncodedSizes);
     assert_eq!(read.runs(own, true, false).expect("no memory").len(), 1);
+    // Nor can such commands be read back; the others' lengths are the largest of each index.
+    assert_eq!(
+        kind(read.known_lengths()),
+        IndirectCommandsKind::EncodedSizes
+    );
+    both.known_lengths().expect("lengths the kernels name");
+    let own = |length| {
+        let mut own = own.clone();
+        own.set_length(length, 0);
+        own.set_length(8, 2);
+        own
+    };
+    assert_eq!(both.lengths(&own(32)), [(0, 64), (2, 8)]);
+    assert_eq!(both.lengths(&own(80)), [(0, 80), (2, 8)]);
 }
 
 #[test]
@@ -206,13 +223,15 @@ fn the_list_of_command_buffers_that_run_is_swept() {
 mod on_device {
     use super::kind;
     use crate::tests::command::on_device::{dispatched_on, each_device};
+    use crate::tests::command_dispatch::on_device::{alike, encoded_from, read_back};
     use crate::tests::draw::on_device::{library, stage, Buffers};
     use crate::tests::indirect::on_device::{commands, ok, words};
     use crate::{
         Buffer, CommandQueue, ComputePipelineDescriptor, ComputePipelineState, Device,
         DispatchType, IndirectCommandBuffer, IndirectCommandBufferDescriptor, IndirectCommandType,
-        IndirectCommandsKind, Library, Metrics, Resource, ResourceUsage,
+        IndirectCommandsKind, Library, Metrics, RecordedDispatch, Resource, ResourceUsage,
     };
+    use metal2vulkan::pipeline::IndirectDispatchLayout;
     use metal2vulkan_devtools::engine_dir;
 
     /// The words a command binds, from its own first on.
@@ -236,17 +255,22 @@ mod on_device {
         out: Buffer,
     }
 
+    /// Commands that inherit the encoder's state and bind a buffer and a threadgroup memory length
+    /// of their own.
+    fn descriptor() -> IndirectCommandBufferDescriptor {
+        let mut d = IndirectCommandBufferDescriptor::new();
+        d.command_types = IndirectCommandType::CONCURRENT_DISPATCH
+            | IndirectCommandType::CONCURRENT_DISPATCH_THREADS;
+        d.inherit_pipeline_state = true;
+        d.max_kernel_buffer_bind_count = 1;
+        d.max_kernel_threadgroup_memory_bind_count = 1;
+        d
+    }
+
     impl Scene {
-        /// `count` commands that inherit the encoder's state and bind their own buffer; none on a
-        /// device that makes no such buffer.
+        /// `count` commands of [`descriptor`]; none on a device that makes no such buffer.
         fn new(name: &str, device: &Device, count: u32) -> Option<Scene> {
-            let mut d = IndirectCommandBufferDescriptor::new();
-            d.command_types = IndirectCommandType::CONCURRENT_DISPATCH
-                | IndirectCommandType::CONCURRENT_DISPATCH_THREADS;
-            d.inherit_pipeline_state = true;
-            d.max_kernel_buffer_bind_count = 1;
-            d.max_kernel_threadgroup_memory_bind_count = 1;
-            let commands = commands(name, device, &d, count)?;
+            let commands = commands(name, device, &descriptor(), count)?;
             commands.reset(0..count).expect("a reset");
             let mut buffers = Buffers::new(device);
             let word: Vec<u8> = commands.gpu_resource_id().to_le_bytes().to_vec();
@@ -474,6 +498,125 @@ mod on_device {
             let more = moved[2] - moved[1];
             assert_eq!(more, N as u64, "{name}: {moved:?}");
             println!("{name}: {N} commands ordered by {more} barriers, and by none without");
+        });
+    }
+
+    /// Three kernels' commands: at three sizes and one reset, with threadgroup memory of two
+    /// lengths, and with barriers. The CPU had encoded the first and the one a kernel resets: each
+    /// reads as an execution runs it, at the kernel's size and the larger length, and the one reset
+    /// as a dispatch of nothing.
+    #[test]
+    fn every_device_reads_back_the_dispatches_a_kernel_encodes() {
+        const PLANS: [Plan; 6] = [
+            [3, 0, GROUPS],
+            [13, 1, THREADS],
+            [9, 0, THREADS],
+            [5, 0, RESET],
+            [7, 2, GROUPS],
+            [2, 1, GROUPS],
+        ];
+        each_device(|name, _, device| {
+            for (entry, plans, length, barrier) in [
+                ("isd_encode", &PLANS[..], 0, false),
+                (
+                    "isd_encode_memory",
+                    &[[3, 0, GROUPS], [6, 1, THREADS]][..],
+                    64,
+                    false,
+                ),
+                ("isd_encode_ordered", &[[4, 0, THREADS]; 3][..], 0, true),
+            ] {
+                let what = format!("{name}: {entry}");
+                let Some(mut scene) = Scene::new(name, &device, plans.len() as u32) else {
+                    return;
+                };
+                for at in [0, 3u32] {
+                    if at < scene.commands.size() {
+                        let command = ok(name, scene.commands.indirect_compute_command(at));
+                        ok(name, command.set_threadgroup_memory_length(32, 0));
+                        ok(name, command.set_imageblock_size(4, 2));
+                        ok(
+                            name,
+                            command.concurrent_dispatch_threads([9, 2, 1], [5, 1, 1]),
+                        );
+                    }
+                }
+                let queue = scene.queue.clone();
+                scene.encode(name, &queue, entry, plans);
+                let (bytes, read) = read_back(name, &device, &scene.commands);
+                assert_eq!(read.len(), plans.len(), "{what}");
+                for (at, (&[x, choice, kind], command)) in plans.iter().zip(&read).enumerate() {
+                    let threads_per_threadgroup = match (entry, choice) {
+                        ("isd_encode", 1) => [8, 1, 1],
+                        ("isd_encode", 2) => [2, 2, 1],
+                        _ => [4, 1, 1],
+                    };
+                    let whole = x % threads_per_threadgroup[0] == 0;
+                    let groups = |x| RecordedDispatch::Threadgroups {
+                        threadgroups_per_grid: [x, 1, 1],
+                        threads_per_threadgroup,
+                    };
+                    let dispatch = match kind {
+                        GROUPS => Some(groups(x)),
+                        THREADS if whole => Some(groups(x / threads_per_threadgroup[0])),
+                        THREADS => Some(RecordedDispatch::Threads {
+                            threads_per_grid: [x, 1, 1],
+                            threads_per_threadgroup,
+                        }),
+                        _ => Some(RecordedDispatch::Threadgroups {
+                            threadgroups_per_grid: [0; 3],
+                            threads_per_threadgroup: [5, 1, 1],
+                        }),
+                    };
+                    assert_eq!(command.dispatch, dispatch, "{what}: command {at}");
+                    let encoded = at == 0 || at == 3;
+                    let size = if encoded { [4, 2] } else { [1, 1] };
+                    assert_eq!(command.imageblock_size, size, "{what}: command {at}");
+                    let length = length.max(if encoded { 32 } else { 0 });
+                    if kind != RESET {
+                        let own = match entry {
+                            "isd_encode_ordered" => 0,
+                            _ => (at * WORDS * 4) as u64,
+                        };
+                        let own = Some(scene.out.gpu_address() + own);
+                        assert_eq!(command.kernel_buffers, [own], "{what}: command {at}");
+                    }
+                    assert_eq!(command.threadgroup_memory_lengths, [length], "{what}: {at}");
+                    assert_eq!(command.barrier, barrier, "{what}: command {at}");
+                    assert!(command.compute_pipeline_state.is_none(), "{what}: {at}");
+                }
+                let again = encoded_from(name, &device, &descriptor(), &[&scene.out], &read);
+                let (words, reread) = read_back(name, &device, &again);
+                // A kernel covers a grid by other tiles than the CPU does, which run it alike, and
+                // its reset leaves the region of a dispatch of nothing, which none reads.
+                let layout = IndirectDispatchLayout::new(1).expect("a layout");
+                let tiles = [(layout.counts(true), 16), (layout.region(true), 32)];
+                let unread = |at: u32| {
+                    let (command, at) = (at / layout.stride(), at % layout.stride());
+                    let reset = plans[command as usize][2] == RESET;
+                    let region = (layout.region(false), if reset { 32 } else { 0 });
+                    (tiles.into_iter().chain([region]))
+                        .any(|(of, len)| (of..of + len).contains(&at))
+                };
+                let other: Vec<_> = (0u32..)
+                    .zip(bytes.chunks(4).zip(words.chunks(4)))
+                    .filter(|&(at, (own, again))| own != again && !unread(4 * at))
+                    .collect();
+                assert!(
+                    other.is_empty(),
+                    "{what}: words of the second buffer: {other:x?}"
+                );
+                for (own, other) in read.iter().zip(&reread) {
+                    alike(&what, own, other);
+                }
+                if entry == "isd_encode" {
+                    scene.commands = again;
+                    scene.execute(name, "isd_sizes", None);
+                    let want = PLANS.map(|plan| row(plan, side(plan))).concat();
+                    assert_eq!(scene.take(), want, "{what}: the second buffer runs alike");
+                }
+            }
+            println!("{name}: a kernel's dispatches read back and encoded again are the same");
         });
     }
 

@@ -260,6 +260,30 @@ impl Encoded {
         self.barrier
     }
 
+    /// Checks that functions named every threadgroup memory length they gave as a constant.
+    ///
+    /// Err: [`IndirectCommandsKind::EncodedSizes`] for a length, or the index of one, that a
+    /// function found as it ran.
+    pub(crate) fn known_lengths(&self) -> Result<(), Error> {
+        match self.lengths_read {
+            true => Err(sizes()),
+            false => Ok(()),
+        }
+    }
+
+    /// The threadgroup memory lengths a command runs with of which the CPU encoded `own`: by index,
+    /// in order, the largest that it or a function gave.
+    pub(crate) fn lengths(&self, own: &Dispatched) -> Vec<(u32, u32)> {
+        let mut lengths = self.lengths.clone();
+        for &(index, length) in &own.lengths {
+            match lengths.binary_search_by_key(&index, |&(at, _)| at) {
+                Ok(at) => lengths[at].1 = lengths[at].1.max(length),
+                Err(at) => lengths.insert(at, (index, length)),
+            }
+        }
+        lengths
+    }
+
     /// What the pipelines are made for that run commands of which the CPU encoded `own`, whichever
     /// of it and the functions encoded each last: one for each size, or one for all where the
     /// kernel, which takes threadgroup memory where `memory`, runs in `tiles`, whatever the size.
@@ -272,19 +296,13 @@ impl Encoded {
         tiles: bool,
         memory: bool,
     ) -> Result<Vec<Dispatched>, Error> {
-        if memory && self.lengths_read {
-            return Err(sizes());
+        if memory {
+            self.known_lengths()?;
         }
         let mut base = Dispatched {
-            lengths: self.lengths.clone(),
+            lengths: self.lengths(own),
             ..own.clone()
         };
-        for &(index, length) in &own.lengths {
-            match base.lengths.binary_search_by_key(&index, |&(at, _)| at) {
-                Ok(at) => base.lengths[at].1 = base.lengths[at].1.max(length),
-                Err(at) => base.lengths.insert(at, (index, length)),
-            }
-        }
         if tiles {
             let size = own.size.or(self.sizes.first().map(|&(size, _)| size));
             base.size = Some(size.unwrap_or([1; 3]));
