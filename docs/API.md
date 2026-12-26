@@ -4393,6 +4393,11 @@ named states the rule in full.
   `bool4` of a `long` vector with true in every lane and of a `ulong` vector with false in every lane,
   zeros and others alike; its `bool` of one `long` or `ulong`, and its vectors from every other type
   of a number, are MSL's (conformance case `fixture-forms-number-conversions`).
+- **A `bfloat` vector of eight or sixteen lanes made from `float` holds the numbers, where Metal's may
+  hold other ones.** In a kernel that makes a `half` vector of the same numbers too, Metal on an Apple
+  M3 Max (macOS 27.0.1) gives the `bfloat`s the `half`s' bits, so 0.5 reads as 2^-15. In a kernel that
+  makes the `bfloat`s alone they hold the numbers (conformance case
+  `fixture-forms-wide-conversions`).
 
 **Inline assembly**
 
