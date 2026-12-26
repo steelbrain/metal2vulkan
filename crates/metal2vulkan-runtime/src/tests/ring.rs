@@ -63,6 +63,7 @@ mod on_device {
     use crate::tests::command::on_device::{
         each_device, each_device_with, pass_events, stocked, within, Release, PATIENCE,
     };
+    use crate::tests::skips::skipped;
     use crate::{DeviceOptions, MemoryClass};
     use std::sync::atomic::Ordering;
     use std::sync::{mpsc, Arc, Barrier};
@@ -415,11 +416,8 @@ mod on_device {
             let served = first.write(core, &bytes).is_ok();
             full(0);
             assert_eq!(served, other, "{name}: a write with room in Shared");
-            println!(
-                "ring spill: {name}: the ring's type is the Shared type: {}",
-                !other
-            );
             if !other {
+                skipped(name, "the ring's own type is its Shared type");
                 return;
             }
             assert_eq!((ring.spilled(), spills()), (vec![true], 1), "{name}");
