@@ -1490,6 +1490,7 @@ pub enum DescriptorError {
 /// also fails its first compile of a kernel, code 3, over a required size of fewer threads than the
 /// descriptor's maximum, and over one of more than the kernel's own, which a later compile of the
 /// same kernel makes: neither is refused here.
+/// [`RequiredDiffer`](Self::RequiredDiffer) is MSL's own rule.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ComputePipelineProblem {
@@ -1512,6 +1513,13 @@ pub enum ComputePipelineProblem {
     /// The required threads per threadgroup, `threads` in all, above the descriptor's maximum
     /// `max`: the process ends, "must be <= maxTotalThreadsPerThreadgroup (32)".
     RequiredOverMax { threads: u64, max: u32 },
+    /// The required threads per threadgroup beside a kernel that requires another size itself,
+    /// `specified` (`[[required_threads_per_threadgroup(x, y, z)]]`): MSL says that the two must be
+    /// the same.
+    RequiredDiffer {
+        specified: [u32; 3],
+        required: [u32; 3],
+    },
 }
 
 /// A field of a mesh render pipeline descriptor (`MTLMeshRenderPipelineDescriptor`) that Metal

@@ -875,6 +875,7 @@ impl Device {
         let kernel = self.stage(&d.kernel, InputsFrom::Given(inputs), m)?;
         let a = kernel.artifact();
         check_compute_maxima(d, a)?;
+        check_stated_size(d, a)?;
         check_stage_in(a, d)?;
         check_call_stack(a, d.max_call_stack_depth)?;
         check_open_cl_mode(a, d.open_cl_mode_enabled)?;
@@ -1397,6 +1398,23 @@ fn check_compute_maxima(d: &ComputePipelineDescriptor, a: &FunctionArtifact) -> 
             max,
             limit: METAL_MAX_THREADS,
         }),
+        _ => Ok(()),
+    }
+}
+
+/// MSL's rule over compute descriptor `d`'s required size beside kernel `a`'s own: where both state
+/// one, they are the same.
+fn check_stated_size(d: &ComputePipelineDescriptor, a: &FunctionArtifact) -> Result<(), Error> {
+    let required = required_size(d.required_threads_per_threadgroup);
+    match (a.kernel.work_group_size, required) {
+        (Some(specified), Some(required)) if specified != required => {
+            Err(Error::InvalidDescriptor(DescriptorError::ComputePipeline {
+                problem: ComputePipelineProblem::RequiredDiffer {
+                    specified,
+                    required,
+                },
+            }))
+        }
         _ => Ok(()),
     }
 }

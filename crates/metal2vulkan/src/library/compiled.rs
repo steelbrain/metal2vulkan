@@ -334,8 +334,9 @@ pub struct FunctionArtifact {
 pub struct KernelFacts {
     /// `[[max_total_threads_per_threadgroup(n)]]` (`air.max_work_group_size`).
     pub max_total_threads: Option<u32>,
-    /// OpenCL C's `reqd_work_group_size(x, y, z)` (`air.work_group_size`): Metal caps the
-    /// pipeline's `maxTotalThreadsPerThreadgroup` at `x * y * z`.
+    /// The threadgroup size the kernel requires: OpenCL C's `reqd_work_group_size(x, y, z)`
+    /// (`air.work_group_size`) or MSL's `[[required_threads_per_threadgroup(x, y, z)]]`. Metal
+    /// caps the pipeline's `maxTotalThreadsPerThreadgroup` at `x * y * z`.
     pub work_group_size: Option<[u32; 3]>,
     /// The Direct or Cluster32 tier flattened the local size.
     pub flat_local_size: bool,

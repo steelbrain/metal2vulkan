@@ -10143,6 +10143,7 @@ variant	metal2vulkan::error::Cause::Tessellation	Tessellation(TessellationCause)
 variant	metal2vulkan::error::Cause::UnmatchedVarying	UnmatchedVarying(VaryingCause)
 variant	metal2vulkan::error::ComputePipelineProblem::MaxThreadsDiffer	MaxThreadsDiffer { specified: u32, max: u32 }
 variant	metal2vulkan::error::ComputePipelineProblem::MaxThreadsOverLimit	MaxThreadsOverLimit { max: u32, limit: u32 }
+variant	metal2vulkan::error::ComputePipelineProblem::RequiredDiffer	RequiredDiffer { specified: [u32; 3], required: [u32; 3] }
 variant	metal2vulkan::error::ComputePipelineProblem::RequiredEmptyAxis	RequiredEmptyAxis { required: [u32; 3] }
 variant	metal2vulkan::error::ComputePipelineProblem::RequiredOverLimit	RequiredOverLimit { threads: u64, limit: u32 }
 variant	metal2vulkan::error::ComputePipelineProblem::RequiredOverMax	RequiredOverMax { threads: u64, max: u32 }

@@ -9,14 +9,16 @@
 //! pipeline answering the least of the maxima within the device. So is each required threadgroup
 //! size (`requiredThreadsPerThreadgroup`): one of more than 1024 threads is refused
 //! (`RequiredOverLimit`), counted without wrapping, as is one with an axis of 0
-//! (`RequiredEmptyAxis`) and one above the descriptor's maximum (`RequiredOverMax`). No GPU is used.
+//! (`RequiredEmptyAxis`) and one above the descriptor's maximum (`RequiredOverMax`). A kernel of
+//! `[[required_threads_per_threadgroup(4, 2, 1)]]` (fixture `shader_programs/fixed_threadgroups`)
+//! takes no other required size (`RequiredDiffer`), as MSL says. No GPU is used.
 
 use super::engine_mesh::device;
 use crate::budget::Budget;
 use crate::error::{ComputePipelineProblem as P, DescriptorError, Error};
 use crate::library::Library;
 use crate::pipeline::descriptor::{ComputePipelineDescriptor, FunctionDescriptor, StageSource};
-use crate::pipeline::testing::engine_fixture;
+use crate::pipeline::testing::{engine_dir, engine_fixture, llvm_assemble_text};
 use crate::spirv::testing::committed_profiles;
 
 /// Each descriptor maximum of each kernel, and Metal's answer: the state's
@@ -201,5 +203,87 @@ fn a_compute_descriptors_required_size_of_no_threads_or_past_its_maximum_is_refu
             };
             assert_eq!(got, want, "{what}");
         }
+    }
+}
+
+/// A kernel that states the size of its threadgroups makes a pipeline under a descriptor that
+/// requires no size or the same, whose maximum is that size's threads, and none under one that
+/// requires another of as many, fewer or more threads. On every committed profile.
+#[test]
+fn a_kernels_own_required_size_is_the_only_one_its_descriptor_may_require() {
+    let path = engine_dir().join("../shader_programs/fixed_threadgroups.ll");
+    let text = std::fs::read_to_string(path).expect("the fixture");
+    let lib = Library::from_air(&llvm_assemble_text(&text)).expect("library");
+    let own = [4, 2, 1];
+    let cases = [
+        None,
+        Some([0; 3]),
+        Some(own),
+        Some([2, 4, 1]),
+        Some([2, 2, 1]),
+        Some([8, 2, 1]),
+    ];
+    for (stem, _) in committed_profiles().expect("committed profiles") {
+        let dev = device(&stem);
+        for required in cases {
+            let function = lib.function("ft_none").expect("function");
+            let mut d = ComputePipelineDescriptor::new(StageSource::Function(
+                FunctionDescriptor::new(function),
+            ));
+            d.required_threads_per_threadgroup = required;
+            let what = format!("{stem} {required:?}");
+            match dev.compile_compute_pipeline(&d, &Budget::standard()) {
+                Ok(made) => {
+                    let most = made.metal_info.metal_max_total_threads_per_threadgroup;
+                    assert_eq!(most, 8, "{what}");
+                    assert!(
+                        required.is_none_or(|size| size == [0; 3] || size == own),
+                        "{what}"
+                    );
+                }
+                Err(Error::InvalidDescriptor(DescriptorError::ComputePipeline { problem })) => {
+                    let required = required.expect("a size was required");
+                    assert_ne!(required, own, "{what}");
+                    let specified = own;
+                    assert_eq!(
+                        problem,
+                        P::RequiredDiffer {
+                            specified,
+                            required
+                        },
+                        "{what}"
+                    );
+                }
+                Err(other) => panic!("{what}: {other:?}"),
+            }
+        }
+    }
+}
+
+/// A size that is not three whole numbers of at least 1 is refused as the module is read.
+#[test]
+fn a_kernels_own_required_size_of_another_form_is_refused() {
+    let path = engine_dir().join("../shader_programs/fixed_threadgroups.ll");
+    let text = std::fs::read_to_string(path).expect("the fixture");
+    let stated = "\"work-group-size\"=\"4,2,1\"";
+    assert!(text.contains(stated), "the fixture states its size");
+    for size in [
+        "",
+        "4",
+        "4,2",
+        "4,2,1,1",
+        "4,0,1",
+        "4,x,1",
+        "4,2,-1",
+        "4,2,4294967296",
+    ] {
+        let other = text.replace(stated, &format!("\"work-group-size\"=\"{size}\""));
+        let read = Library::from_air(&llvm_assemble_text(&other));
+        let error = read.err().unwrap_or_else(|| panic!("{size:?} is taken"));
+        let said = error.to_string();
+        assert!(
+            said.contains("BadValue") && said.contains("work-group-size"),
+            "{size:?}: {said}"
+        );
     }
 }

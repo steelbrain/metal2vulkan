@@ -648,7 +648,8 @@ pub struct ComputePipelineDescriptor {
     /// validation stops it; measured on an M3 Max, `compute_pipeline_limits.m`). One with an
     /// axis of 0, of more than 1024 threads or of more than the descriptor's maximum is refused, as
     /// Metal's descriptor validation ends the process at it
-    /// ([`ComputePipelineProblem`](crate::error::ComputePipelineProblem)). The
+    /// ([`ComputePipelineProblem`](crate::error::ComputePipelineProblem)), and so is one other than
+    /// the kernel's own (`[[required_threads_per_threadgroup(x, y, z)]]`), as MSL says. The
     /// compiled pipeline does not depend on it, so it is not part of the key, and its
     /// `metal_info` answers the kernel's limit. The runtime's state answers the size's threads as
     /// its `maxTotalThreadsPerThreadgroup`, as Metal's state does.

@@ -16,7 +16,7 @@ use crate::bitcode::PointeeTable;
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::error::{AbiError, DiagName, Location};
-use crate::ir::{AddrSpace, Const, Md, MdId, Module, Type, TypeId, TypeLayouts};
+use crate::ir::{AddrSpace, Const, FuncId, Md, MdId, Module, Type, TypeId, TypeLayouts};
 
 /// The closed set of named metadata lists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -681,6 +681,13 @@ fn entry(
             stage_attribute(m, &mut n, &mut stage, &mut user_annotation, &site, cx.meter)?;
         }
     }
+    if let Stage::Kernel {
+        work_group_size: size @ None,
+        ..
+    } = &mut stage
+    {
+        *size = stated_size(m, func, &site, cx.meter)?;
+    }
     // Kernels, object and mesh functions return nothing: a mesh function's outputs are its
     // `air.mesh` argument.
     if matches!(
@@ -733,6 +740,34 @@ fn entry(
         mismatched_component_counts: mismatched
             && matches!(stage, Stage::Vertex { .. } | Stage::Mesh { .. }),
     })
+}
+
+/// The size MSL's `[[required_threads_per_threadgroup(x, y, z)]]` states of the kernel `func`, which
+/// Metal's compiler writes as the function's own attribute `"work-group-size"="x,y,z"` alone: the
+/// entry's node holds the product, as `air.max_work_group_size`.
+fn stated_size(
+    m: &Module,
+    func: FuncId,
+    site: &Site,
+    meter: &mut Meter,
+) -> Result<Option<[u32; 3]>, Error> {
+    const KEY: &str = "work-group-size";
+    let symbol = |sym| m.symbols().get(sym);
+    let strings = m.func(func).map_or(&[][..], |f| &f.attrs.strings);
+    meter.tick(u32::try_from(strings.len()).unwrap_or(u32::MAX))?;
+    let stated = (strings.iter()).find(|&&(key, _)| symbol(key) == Some(KEY.as_bytes()));
+    let Some(&(_, value)) = stated else {
+        return Ok(None);
+    };
+    let bad = || site.err(AbiError::BadValue, Some(KEY));
+    let text = (symbol(value).and_then(|text| std::str::from_utf8(text).ok())).ok_or_else(bad)?;
+    let mut axes = text.split(',').map(|axis| axis.parse::<u32>().ok());
+    let mut axis = || axes.next().flatten().filter(|&n| n > 0);
+    let size = (|| Some([axis()?, axis()?, axis()?]))().ok_or_else(bad)?;
+    match axes.next() {
+        None => Ok(Some(size)),
+        Some(_) => Err(bad()),
+    }
 }
 
 /// The OpenCL C hints a kernel stated, each at most once.

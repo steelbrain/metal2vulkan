@@ -439,9 +439,10 @@ pub enum Stage {
     Kernel {
         /// `air.max_work_group_size` (`[[max_total_threads_per_threadgroup]]`).
         max_total_threads: Option<u32>,
-        /// `air.work_group_size`: the threadgroup size an OpenCL C kernel requires
-        /// (`reqd_work_group_size(x, y, z)`). Metal caps the pipeline's threadgroup at its
-        /// `x * y * z` threads.
+        /// The threadgroup size the kernel requires: `air.work_group_size`, an OpenCL C kernel's
+        /// (`reqd_work_group_size(x, y, z)`), or the function attribute `"work-group-size"`, an MSL
+        /// kernel's (`[[required_threads_per_threadgroup(x, y, z)]]`). Metal caps the pipeline's
+        /// threadgroup at its `x * y * z` threads.
         work_group_size: Option<[u32; 3]>,
     },
     /// A vertex function (`!air.vertex`).
@@ -470,7 +471,7 @@ pub enum Stage {
 }
 
 impl Stage {
-    /// `air.work_group_size`, a kernel's.
+    /// The threadgroup size a kernel requires.
     pub fn work_group_size(&self) -> Option<[u32; 3]> {
         match *self {
             Stage::Kernel {
