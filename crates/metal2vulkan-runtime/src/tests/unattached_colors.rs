@@ -19,7 +19,8 @@
 //!   depth attachment, and at a raster sample count other than the pass's.
 //! - The lacking state whose content the device had no memory to make draws once it is set again
 //!   in the same encoder and the make succeeds, on a device without the attachment feedback loop,
-//!   where a content takes a render pass object the tests can fail.
+//!   where a content takes a render pass object the tests can fail; so it does where the pass was
+//!   cut (`RenderCommandEncoder::continue_in`) between the two sets.
 //!
 //! It prints, per device, the time of the make at encode.
 
@@ -32,7 +33,7 @@ mod on_device {
     };
     use crate::{
         ColorAttachmentDescriptor, DeviceOptions, DrawKind, Error, FunctionDescriptor, Gap,
-        Library, LoadAction, PixelFormat, PrimitiveType, RenderPassDescriptor,
+        Library, LoadAction, PassCut, PixelFormat, PrimitiveType, RenderPassDescriptor,
         RenderPipelineDescriptor, ScissorRect, StageSource, StorageMode, Texture,
         TextureDescriptor, TextureType, TextureUsage,
     };
@@ -286,9 +287,18 @@ mod on_device {
 
     /// The first set of the state in a pass that lacks its last colour fails: the device has no
     /// memory for the render pass object of the content it draws through there. The second set of
-    /// the same state makes that content, and the draw after it renders.
+    /// the same state makes that content, and the draw after it renders: in the same encoder, and
+    /// in one whose pass was cut between the two sets.
     #[test]
     fn every_device_makes_a_lacking_state_s_content_again_at_the_next_set() {
+        for cut in [false, true] {
+            makes_a_content_again(cut);
+        }
+    }
+
+    /// The test above, each device opened anew, so none holds the content; its pass cut between
+    /// the sets where `cut`.
+    fn makes_a_content_again(cut: bool) {
         let pair = library(&engine_dir().join("rt6_pair.ll"));
         let two = [Some(PixelFormat::BGRA8Unorm), Some(PixelFormat::RG16Float)];
         let lacking = descriptor(&pair, ("rt6_pair_vertex", "rt6_pair_two"), &two, 1);
@@ -306,8 +316,9 @@ mod on_device {
                 PixelFormat::BGRA8Unorm,
                 TextureUsage::RENDER_TARGET,
             );
-            let queue = device.new_command_queue(1).expect("a queue");
+            let queue = device.new_command_queue(2).expect("a queue");
             let command_buffer = queue.command_buffer().expect("a command buffer");
+            let next = queue.command_buffer().expect("a command buffer");
             let mut encoder = (command_buffer.render_command_encoder(&pass(&[Some(&color)])))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let failing = &device.core().stands.fail_render_passes;
@@ -321,6 +332,10 @@ mod on_device {
             let ok = |result: Result<(), Error>, what| {
                 result.unwrap_or_else(|error| panic!("{name}: {what}: {error}"))
             };
+            if cut {
+                let answer = encoder.continue_in(&next);
+                assert!(matches!(answer, Ok(PassCut::Cut)), "{name}: {answer:?}");
+            }
             ok(
                 encoder.set_render_pipeline_state(&state),
                 "the state set again",
@@ -334,12 +349,15 @@ mod on_device {
             );
             encoder.end_encoding();
             ran(name, &command_buffer);
+            ran(name, &next);
             assert_eq!(
                 read(&color, 4),
                 vec![255; (4 * SIDE * SIDE) as usize],
-                "{name}: colour 0"
+                "{name}: colour 0, the pass cut {cut}"
             );
-            println!("{name}: a state whose content failed draws once set again");
+            println!(
+                "{name}: a state whose content failed draws once set again, the pass cut {cut}"
+            );
         });
     }
 }

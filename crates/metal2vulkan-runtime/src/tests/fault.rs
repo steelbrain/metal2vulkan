@@ -3,10 +3,10 @@
 //! ranges. A queue's record keeps its last commits, each with the first and last states it set,
 //! and how each retired: completed, or ended with its error. A lost device's timing names its
 //! last completion before the loss. Under a device cfg, the report names each queue's last command
-//! buffers and the pipeline states they set, and the device's own read names them too, after a
-//! loss without a fault report; at a loss the record says how each command buffer ended, and the
-//! device's timing names the completion thread's last completion and the command buffers then in
-//! flight.
+//! buffers and the pipeline states they set, each piece of a cut pass its own, and the device's own
+//! read names them too, after a loss without a fault report; at a loss the record says how each
+//! command buffer ended, and the device's timing names the completion thread's last completion and
+//! the command buffers then in flight.
 
 use crate::fault::{
     split, Binds, FaultAddress, RangeKind, Recent, Spans, BINDS_KEPT, FREED, RECENT,
@@ -610,7 +610,7 @@ mod on_device {
         ComputePipelineDescriptor, DeviceOptions, FunctionDescriptor, Gauges, Library, StageSource,
     };
     use crate::{Device, TextureUsage};
-    use crate::{PixelFormat, RecentCommandBuffer};
+    use crate::{PassCut, PixelFormat, RecentCommandBuffer};
     use ash::vk;
     use metal2vulkan::cache::SEMANTICS_VERSION;
     use metal2vulkan_devtools::llvm_assemble_text;
@@ -802,6 +802,42 @@ mod on_device {
             drop((
                 drawn, states, x, arena, event, held, late, queue, other, device,
             ));
+        });
+    }
+
+    /// Each piece of a cut pass (`RenderCommandEncoder::continue_in`) names the state its draws
+    /// draw through, the second one though it was set in the first alone.
+    #[test]
+    fn each_piece_of_a_cut_pass_names_the_state_it_draws_through() {
+        let library = examples();
+        let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+        each_device(|name, _, device| {
+            let drawn = state(name, &device, &d);
+            drawn.set_tag(0xd);
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(2).expect("a queue");
+            let pieces = [0x100, 0x101].map(|tag| {
+                let piece = queue.command_buffer().expect("a command buffer");
+                piece.set_tag(tag);
+                piece
+            });
+            let mut encoder = (pieces[0].render_command_encoder(&pass(&color, None)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            (encoder.set_render_pipeline_state(&drawn)).expect("a state");
+            let answer = encoder.continue_in(&pieces[1]);
+            assert!(matches!(answer, Ok(PassCut::Cut)), "{name}: {answer:?}");
+            encoder.end_encoding();
+            for piece in &pieces {
+                ran(name, piece);
+            }
+            let named: Vec<_> = recent(device.core()).iter().map(seen).collect();
+            let want =
+                [0x100, 0x101].map(|tag| (tag, 1, vec![BoundState::Render(0xd)], Vec::new(), true));
+            assert_eq!(named, want, "{name}: each piece's state");
         });
     }
 

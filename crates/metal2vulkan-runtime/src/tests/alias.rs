@@ -11,6 +11,7 @@
 //! - So where the last placements that met were released before the read; and a pair placed in a
 //!   command buffer under way ends at most one segment of it.
 //! - A `useHeap:` that follows an event signal: its checks lead the segment behind the signal.
+//! - A `useHeap:` ahead of a cut of its pass: each piece checks the heap's textures.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -34,7 +35,7 @@ mod on_device {
     use crate::{
         Buffer, BufferLayout, ColorAttachmentDescriptor, CommandBuffer, CommandQueue,
         ComputeCommandEncoder, CullMode, Device, DispatchType, Error, FunctionDescriptor, Gap,
-        HeapRange, HostBytes, IndexBuffer, IndexClass, IndexType, LoadAction, PixelFormat,
+        HeapRange, HostBytes, IndexBuffer, IndexClass, IndexType, LoadAction, PassCut, PixelFormat,
         PrimitiveType, Region, RenderCommandEncoder, RenderPassDescriptor,
         RenderPipelineDescriptor, RenderPipelineState, Resource, ResourceUsage, ScissorRect,
         StageSource, StorageMode, StoreAction, Texture, TextureDescriptor, TexturePlace,
@@ -524,6 +525,43 @@ mod on_device {
             assert!(checks[1] > 0, "{name}: {checks:?}: the declaration's");
             write(name, &cb, &kernels, &p, &inputs[0]);
             ran(name, &cb);
+            drop((p, q, inputs, queue));
+            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
+    /// A `useHeap:` ahead of a cut (`RenderCommandEncoder::continue_in`), of the same heap: the
+    /// second piece checks its textures too, whose draws may reach them, for the first may go
+    /// without a commit.
+    #[test]
+    fn every_device_checks_a_heap_declared_before_a_cut_in_both_pieces() {
+        let libraries = libraries();
+        each_device(|name, _, device| {
+            let kernels = kernels(name, &device, &libraries);
+            let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 4))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let (block, heap) = private_heap(name, &device);
+            let Pair { p, q, inputs, .. } = pair(name, &device, heap);
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let [first, next] = [0, 1].map(|_| queue.command_buffer().expect("a command buffer"));
+            let mut e = (first.render_command_encoder(&pass(&color, None)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            done(name, e.use_heap(block.id));
+            let cut = e.continue_in(&next);
+            assert!(matches!(cut, Ok(PassCut::Cut)), "{name}: {cut:?}");
+            e.end_encoding();
+            let checks = [&first, &next].map(|piece| piece.alias_checks_for_test());
+            println!("heap checks: {name}: a declaration before a cut: checks {checks:?}");
+            assert!(checks[0].iter().sum::<usize>() > 0, "{name}: {checks:?}");
+            assert_eq!(checks[1], checks[0], "{name}: the second piece's");
+            drop(first);
+            write(name, &next, &kernels, &p, &inputs[0]);
+            ran(name, &next);
             drop((p, q, inputs, queue));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });

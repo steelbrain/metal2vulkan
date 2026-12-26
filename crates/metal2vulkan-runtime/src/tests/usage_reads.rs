@@ -36,6 +36,9 @@
 //!   fails, and the pass's next draw samples it where that move left it: the encoder moves it there
 //!   and back once, as one whose result was split does. On the device's view without unified image
 //!   layouts.
+//! - A pass cut (`RenderCommandEncoder::continue_in`) behind a draw that samples one draws on with
+//!   nothing set again, each piece moving what the whole pass moves, there and back once. On the
+//!   same view.
 //! - A pass into a depth texture, a multisample texture and a 3D texture made without
 //!   `RenderTarget` usage is refused, naming which.
 //!
@@ -56,7 +59,7 @@ mod on_device {
     use crate::{
         AttachmentUsageCause, Buffer, ClearColor, ColorAttachmentDescriptor, CommandBuffer,
         ComputePipelineState, Device, DeviceOptions, DispatchType, Error, FunctionDescriptor,
-        HeapRange, IndexClass, LoadAction, PixelFormat, PrimitiveType, Refusal, Region,
+        HeapRange, IndexClass, LoadAction, PassCut, PixelFormat, PrimitiveType, Refusal, Region,
         RenderCommandEncoder, RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineState,
         Resource, ResourceUsage, SamplerDescriptor, StageSource, StorageMode, Texture,
         TextureDescriptor, TextureType, TextureUsage, VisibilityResultMode,
@@ -773,6 +776,50 @@ mod on_device {
             assert!(!moves || counts[0] >= 2, "{name}: {counts:?}");
             assert_eq!(counts[1], counts[0], "{name}: there and back once");
             println!("{name}: the target moves {moves}, the encoder's moves {counts:?}");
+        });
+    }
+
+    #[test]
+    fn every_device_moves_a_sampled_target_in_each_piece_of_a_cut_pass() {
+        let libraries = libraries();
+        let options = || DeviceOptions {
+            without: crate::floor::UNIFIED_LAYOUT_EXTENSIONS,
+            ..DeviceOptions::default()
+        };
+        each_device_with(options, |name, _, device| {
+            let tools = Tools::new(name, &device, &libraries);
+            let source = tools.made(&device, FORMAT, TARGET, false);
+            let color = tools.made(&device, FORMAT, READ | TARGET, true);
+            let queue = ok(device.new_command_queue(2));
+            settled(&device);
+            // Every texture's first moves go in the first command buffer's upload.
+            let command_buffer = ok(queue.command_buffer());
+            cleared(&command_buffer, &source, 0);
+            cleared(&command_buffer, &color, 1);
+            ran(name, &command_buffer);
+            let moves = source.sampled_away().is_some();
+            // The pass's moves whole, then cut between its two draws.
+            let counts = [false, true].map(|cut| {
+                let before = device.counters().metrics().home_moves;
+                let [first, next] = [0, 1].map(|_| ok(queue.command_buffer()));
+                let mut encoder = ok(first.render_command_encoder(&clears(&color, 1)));
+                tools.draw(&mut encoder, &source, false);
+                if cut {
+                    assert_eq!(ok(encoder.continue_in(&next)), PassCut::Cut, "{name}");
+                }
+                // With nothing set since the first draw.
+                ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                encoder.end_encoding();
+                ran(name, &first);
+                ran(name, &next);
+                // Before the host's read, which moves the image of its own.
+                let after = device.counters().metrics().home_moves;
+                holds(name, &color, 0);
+                after - before
+            });
+            assert!(!moves || counts[0] >= 2, "{name}: {counts:?}");
+            assert_eq!(counts[1], 2 * counts[0], "{name}: each piece's, as whole");
+            println!("{name}: the target moves {moves}, whole and cut {counts:?}");
         });
     }
 
