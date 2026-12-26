@@ -319,6 +319,7 @@ pub mod rate_maps;
 pub mod ray_functions;
 pub mod read_through;
 pub mod read_write_tiers;
+pub mod reading_passes;
 pub mod reconvergence;
 pub mod reflection_answers;
 pub mod refusals;
@@ -920,6 +921,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed([bicubic_texel_classes::BicubicTexelClasses]),
         boxed(written_buffers::all()),
         boxed(argument_turns::all()),
+        boxed(reading_passes::all()),
         boxed(pipelines_made_or_not::all()),
         boxed(color_hand_overs::all()),
         boxed(sample_turns::all()),

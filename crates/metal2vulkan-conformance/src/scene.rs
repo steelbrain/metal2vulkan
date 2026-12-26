@@ -21,6 +21,7 @@ use crate::degradation::Degradation;
 use crate::fixture::{Fixture, OPENCL_C_TEXT, RUNTIME_TEXT};
 use crate::function_facts::ConstantValue;
 use crate::heap_query::{HeapBufferSpec, HeapSpec};
+use crate::host_pages::HostBufferSpec;
 use crate::indirect_commands::{EncodedCommand, IcbDescriptor};
 use crate::opencl_arguments::{OpenClArgument, OpenClDispatch, OpenClRange};
 use crate::pipeline_facts::ComputeStateSpec;
@@ -703,6 +704,13 @@ impl Bench<'_> {
             bytes: bytes.to_vec(),
         }])?;
         Ok(buffer)
+    }
+
+    /// A shared buffer over pages of the host's (`newBufferWithBytesNoCopy:`).
+    pub fn over_pages(&mut self, spec: &HostBufferSpec) -> Result<Handle, Abort> {
+        self.make("host-buffer", &spec.words(), Handle(0), |side| {
+            side.host_buffer(spec)
+        })
     }
 
     /// A private buffer of `length` bytes, which commands alone write and read.
