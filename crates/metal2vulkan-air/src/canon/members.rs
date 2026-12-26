@@ -99,10 +99,24 @@ pub(super) fn read(
     tables: &[TableParam],
     m: &mut Meter,
 ) -> Result<Body, Error> {
+    if !scoped(m, |m, held| {
+        concerned(&body, parts, (params, tables), m, held)
+    })? {
+        return Ok(body);
+    }
+    read_all(body, parts, params, m)
+}
+
+/// [`read`], whatever the pointers those structs hold are for: once [`super::forward`] has split the
+/// accesses of whole structs in thread memory, what one access moves to the next is a chain of
+/// insertions of members and a read of each.
+pub(super) fn read_all(
+    body: Body,
+    parts: &mut ModuleParts,
+    params: &[TypeId],
+    m: &mut Meter,
+) -> Result<Body, Error> {
     let out = scoped(m, |m, held| {
-        if !concerned(&body, parts, (params, tables), m, held)? {
-            return Ok(None);
-        }
         let Some(plan) = plan(&body, parts, params, m, held)? else {
             return Ok(None);
         };
@@ -382,8 +396,9 @@ fn plan(
     // The struct values an instruction is made for, whose own members are still to be read.
     let mut work: Vec<(usize, InstId, Box<[u32]>)> = Vec::new();
     for (i, agg, indices, ty) in reads {
+        // A member of an argument's struct (a kernel's imageblock) is the read of it: that stays.
         let Some(source) = p.member(body, parts, (agg, indices, ty), &mut work, m, held)? else {
-            return Ok(None);
+            continue;
         };
         p.subst.insert(i, source);
         while let Some((k, at, path)) = work.pop() {
@@ -427,6 +442,9 @@ fn plan(
                 made.kind = kind;
             }
         }
+    }
+    if p.subst.is_empty() {
+        return Ok(None);
     }
     // A member read as another member read is read as what that one is. In code no path reaches, a
     // value may be read through itself: such a body is left to the passes that remove the code.

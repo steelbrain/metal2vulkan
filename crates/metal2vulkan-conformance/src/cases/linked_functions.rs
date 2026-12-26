@@ -18,6 +18,7 @@
 //! | [`IN_CONSTANTS`] | functions called through pointers a program-scope constant holds, at an index the run knows: an array of linked functions and one of functions that are not visible, structs with a function beside a number, arrays in structs, and an array with nulls, compared |
 //! | [`PASSED_DOWN`] | functions that recurse and pass on another function pointer each time: one chosen by the depth, two that change places, and one read from a thread's array that holds none in one place; the same of two tables that change places, one of them the null table, and a table chosen between a bound one and none |
 //! | [`KEPT_IN_A_COPY`] | a table called through a copy of it, by a kernel compiled without optimization |
+//! | [`ENTRY_KEPT`] | a table's entry kept in a variable, and in a struct passed by value, by kernels compiled without optimization |
 //! | [`UNSET_CONSTANTS`] | a kernel made with constant values that hold none of its own: the constant is undefined, and the argument it gates is absent; and the same kernels with a value |
 //! | [`OVERLAPPING_SLOTS`] | a constant that puts two textures on one slot, which Metal refuses, and one that does not |
 //! | [`OVERLAPPING_ARGUMENTS`] | two arguments at overlapping indices, each there by a constant: buffers, an argument buffer or a function table beside a buffer, samplers, a texture in an array's range, threadgroup memory, two no code uses; refused where both are there, made with either alone or none; arguments of four tables at one index; and a buffer whose index a constant sets, or no value does |
@@ -54,6 +55,7 @@ pub const ON_DEEP_STACKS: &str = "linked-functions-on-deep-stacks";
 pub const IN_CONSTANTS: &str = "functions-held-in-program-scope-constants";
 pub const PASSED_DOWN: &str = "functions-passed-down-a-recursion";
 pub const KEPT_IN_A_COPY: &str = "function-table-kept-in-a-copy";
+pub const ENTRY_KEPT: &str = "function-table-entry-kept-in-memory";
 pub const UNSET_CONSTANTS: &str = "function-constants-left-unset";
 pub const OVERLAPPING_SLOTS: &str = "function-constants-overlapping-slots";
 pub const OVERLAPPING_ARGUMENTS: &str = "function-constants-overlapping-arguments";
@@ -75,7 +77,7 @@ pub struct LinkedFunctions {
 }
 
 /// The family.
-pub fn all() -> [LinkedFunctions; 20] {
+pub fn all() -> [LinkedFunctions; 21] {
     [
         LinkedFunctions {
             name: BY_NAME,
@@ -188,6 +190,13 @@ pub fn all() -> [LinkedFunctions; 20] {
             functions: "fpc_pointer_functions",
             another: None,
             runs: kept_in_a_copy,
+        },
+        LinkedFunctions {
+            name: ENTRY_KEPT,
+            caller: "unoptimized_structs",
+            functions: "fpc_pointer_functions",
+            another: None,
+            runs: entry_kept,
         },
         LinkedFunctions {
             name: UNSET_CONSTANTS,
@@ -667,6 +676,19 @@ fn kept_in_a_copy() -> Vec<(String, LinkedRun)> {
     vec![(run.entry.to_owned(), run)]
 }
 
+/// The kernels that keep a table's entry in thread memory, and call it from there.
+fn entry_kept() -> Vec<(String, LinkedRun)> {
+    let run = |entry: &'static str| LinkedRun {
+        linked: ["fpc_inc", "fpc_dbl", "fpc_sq"].map(Linked::named).to_vec(),
+        tables: vec![vec![Some(0), Some(1), Some(2)]],
+        second: Second::Table(0),
+        ..LinkedRun::new(entry, THREADS)
+    };
+    ["abs_entry", "abs_entry_in_struct"]
+        .map(|entry| (entry.to_owned(), run(entry)))
+        .to_vec()
+}
+
 /// Each kernel that starts a recursion through functions that pass on a function pointer or two
 /// tables, three calls deep at most on a stack of eight, and the one that chooses a table.
 fn passed_down() -> Vec<(String, LinkedRun)> {
@@ -1021,7 +1043,8 @@ mod tests {
                 })
             }),
             (IN_CONSTANTS, _) => each(|x| in_constants(site, x)),
-            (KEPT_IN_A_COPY, _) => each(|x| op(x % 3, x)),
+            (KEPT_IN_A_COPY, _) | (ENTRY_KEPT, "abs_entry") => each(|x| op(x % 3, x)),
+            (ENTRY_KEPT, _) => each(|x| op(x % 3, x) + 100 * (x & 1)),
             (PASSED_DOWN, "fpp_either_table") => each(|x| match x % 2 {
                 0 => 90 + x,
                 _ => op(x % 3, x),

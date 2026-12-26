@@ -56,7 +56,9 @@
 //! was its own object's only use outside its accesses no longer escapes, so that object is an
 //! object in the next round: the closure's fields are read as the captured locals' addresses in
 //! one round, the closure goes, and the locals are plain objects of their own, which the memory
-//! plan holds typed, at the offsets the accesses name. A round that finds neither makes the copies
+//! plan holds typed, at the offsets the accesses name. A round that finds neither splits the accesses
+//! of whole structs that hold a pointer into their members' ([`super::aggregates::of_objects`]), or,
+//! with none of those, makes the copies
 //! into the objects of the fields their loads read ([`super::copies`]), for the next to read. At most
 //! [`ROUNDS`] rounds run, each over the body the last rebuilt.
 
@@ -70,7 +72,7 @@ use crate::ir::{BlockId, Body, Callee, CastOp, Idx, Inst, InstId, InstKind, Layo
 
 use super::pieces::{gep_offset, int};
 use super::rewrite::{apply, filled, invariant, push, scoped, BodyEdit};
-use super::{copies, promote};
+use super::{aggregates, copies, promote};
 
 /// The most rounds: a round removes the objects whose stores held the next round's addresses, one
 /// for each function a front end that optimizes nothing passed an address through.
@@ -208,6 +210,7 @@ pub(super) fn forward(
 ) -> Result<(Body, Read), Error> {
     let mut body = body;
     let mut read = Read::default();
+    let mut members = false;
     for _ in 0..ROUNDS {
         match round(&mut body, parts, params, m)? {
             Round::Nothing => break,
@@ -216,6 +219,12 @@ pub(super) fn forward(
                 body.release(m);
                 body = split;
                 read.changed = true;
+            }
+            Round::Members(split) => {
+                body.release(m);
+                body = split;
+                read.changed = true;
+                members = true;
             }
             Round::Values(values) => {
                 body.release(m);
@@ -228,6 +237,9 @@ pub(super) fn forward(
             }
         }
     }
+    if members {
+        body = super::members::read_all(body, parts, params, m)?;
+    }
     Ok((body, read))
 }
 
@@ -238,6 +250,8 @@ enum Round {
     Forwarded,
     /// This is the body with the copies into its objects made of the fields that are read.
     Split(Body),
+    /// This is the body with the accesses of whole structs that hold a pointer made of their members.
+    Members(Body),
     /// It changed nothing itself, and this is the body with its fields read as values.
     Values(Body),
 }
@@ -288,6 +302,9 @@ fn round(
                 return Ok(Err(edit));
             }
             let typed = (&layouts, params);
+            if let Some(split) = aggregates::of_objects(body, parts, typed, &objects, m, held)? {
+                return Ok(Ok(Round::Members(split)));
+            }
             if let Some(split) = copies::split(body, parts, typed, (&objects, &moves), m, held)? {
                 return Ok(Ok(Round::Split(split)));
             }

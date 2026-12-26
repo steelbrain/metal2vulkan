@@ -918,10 +918,11 @@ struct Reach {
 }
 
 /// What the word `callee`, a member of `web`, may hold: the carriers' operands back to the
-/// constant addresses and the words that may be any function's.
+/// constant addresses and the words that may be any function's. `entries` says whether `body` reads
+/// an entry of any table, which a word loaded from a thread's memory may then be.
 fn reach(
     (body, parts, stubs, cx): (&Body, &ModuleParts, &Stubs, &Cx<'_>),
-    plans: &BTreeMap<InstId, Plan>,
+    (plans, entries): (&BTreeMap<InstId, Plan>, bool),
     callee: Value,
     m: &mut Meter,
     held: &mut usize,
@@ -956,8 +957,13 @@ fn reach(
         r.any = true;
         // A word an earlier pass passed to a function may be a table's entry: no other pointer is
         // made of a 32-bit integer.
-        r.table |= matches!(plans.get(&i), Some(Plan::Lookup { .. } | Plan::Param(_)))
-            || made_of_word((body, parts, cx), v).is_some();
+        r.table |= match &inst.kind {
+            InstKind::Load { ptr, .. } => entries && holds_fn_ptrs(body, parts, cx, *ptr),
+            _ => {
+                matches!(plans.get(&i), Some(Plan::Lookup { .. } | Plan::Param(_)))
+                    || made_of_word((body, parts, cx), v).is_some()
+            }
+        };
     }
     Ok(r)
 }
@@ -1491,6 +1497,20 @@ fn analyze(
                 }
             }
         }
+        let entry = |c: &Call| {
+            matches!(
+                c.callee,
+                Callee::Air {
+                    op: AirIntrinsic::FunctionTable(
+                        FunctionTable::GetFunctionPointer | FunctionTable::Word
+                    ),
+                    ..
+                }
+            )
+        };
+        m.tick(u32::try_from(body.insts.len()).unwrap_or(u32::MAX))?;
+        let entries =
+            (body.insts.values()).any(|i| matches!(&i.kind, InstKind::Call(c) if entry(c)));
         // Every use of every word.
         let mut refusals: BTreeMap<(Option<usize>, TypeId), FuncId> = BTreeMap::new();
         // The refused declaration of each return type a settled call has.
@@ -1577,7 +1597,8 @@ fn analyze(
                                     };
                                     Some(Plan::Unfolded(decl))
                                 } else {
-                                    let r = reach((body, parts, stubs, cx), &plans, word, m, held)?;
+                                    let of = (body, &*parts, &*stubs, cx);
+                                    let r = reach(of, (&plans, entries), word, m, held)?;
                                     let site = site(
                                         (parts, stubs),
                                         cx,

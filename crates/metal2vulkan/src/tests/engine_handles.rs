@@ -2310,10 +2310,11 @@ fn argument_buffer_handles_in_a_functions_own_memory_are_heap_lookups() {
 }
 
 /// The same kernels compiled without optimization (`engine/unoptimized_locals.ll`), whose structs are
-/// assigned by copies: every one translates on every profile.
+/// assigned by copies, and ones that move a struct of textures whole
+/// (`engine/unoptimized_structs.ll`): every one translates on every profile.
 #[test]
 fn argument_buffer_handles_in_unoptimized_memory_translate() {
-    let bc = engine_fixture("unoptimized_locals");
+    let bc = ["unoptimized_locals", "unoptimized_structs"].map(engine_fixture);
     let mut wrong = Vec::new();
     for (stem, p) in committed_profiles().expect("profiles") {
         if !has_sampled_heap(&p) {
@@ -2326,9 +2327,12 @@ fn argument_buffer_handles_in_unoptimized_memory_translate() {
             "abl_whole",
             "abl_beside_bound",
             "abl_samplers_beside_bound",
+            "abs_passed",
+            "abs_chosen",
         ] {
             let what = format!("{stem} {entry}");
-            match compile(&bc, entry, &p) {
+            let bc = &bc[usize::from(entry.starts_with("abs_"))];
+            match compile(bc, entry, &p) {
                 Ok(a) => {
                     if let Err(e) = link_and_validate(&a, &p) {
                         wrong.push(format!("{what}: L3: {e}"));

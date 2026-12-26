@@ -540,6 +540,29 @@ fn a_table_kept_in_a_copy_is_the_table() {
     assert_eq!(le_words(&out[0])[..N as usize], all);
 }
 
+/// A table's entry kept in thread memory by code compiled without optimization is the entry's word
+/// where it is loaded back, from a variable and from a struct passed by value.
+#[test]
+fn a_tables_entry_kept_in_memory_is_called() {
+    let p = profile("moltenvk-m3").expect("profile");
+    let fx = (
+        engine_fixture("unoptimized_structs"),
+        engine_fixture(FUNCTIONS),
+    );
+    let table = table_of(&fx.1, &LINKED, 3).to_bytes();
+    let wants: [Shape; 2] = [
+        ("abs_entry", |t| OPS[(t % 3) as usize](t)),
+        ("abs_entry_in_struct", |t| {
+            OPS[(t % 3) as usize](t) + 100 * (t & 1)
+        }),
+    ];
+    for (kernel, want) in wants {
+        let out = dispatch(&fx, kernel, 1, &p, &[(0, zeros()), (1, table.clone())]);
+        let all: Vec<u32> = (0..N).map(want).collect();
+        assert_eq!(le_words(&out[0])[..N as usize], all, "{kernel}");
+    }
+}
+
 /// A function that recurses and passes on another function pointer each time calls, compares and
 /// tests the one each of its calls was given, on every committed profile's lowering: one chosen by
 /// the depth, two that change places, and one read from the thread's own array, which holds none
