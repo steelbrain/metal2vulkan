@@ -6674,6 +6674,11 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   recently used content, which every state that took it keeps; a compiled kernel goes once its last
   state and the map have let it go. Each state numbers its own samplers. `Gauges::kernels` counts
   the compiled kernels alive and `Gauges::kernel_entries` the map's entries.
+  The bound is one count on every device, as a content is small beside what making it again costs:
+  on an RTX 2080 (NVIDIA 620.85.02), 2,047 contents of the conformance suite's that no state held
+  took 91 MiB of the process's heap, 45 KiB each, of it 8 KiB the runtime's own; larger shaders take
+  more. Lavapipe keeps more in each pipeline: 1.7 GiB for the same contents, 860 KiB each, which it
+  frees at the first submission after they go.
 - A state of a kernel function keeps its descriptor, which its later variants are lowered from,
   and its content keeps the kernel's linked functions, which number its function handles. A
   function (the translator's `Function`) keeps its own module and its library's function table,
