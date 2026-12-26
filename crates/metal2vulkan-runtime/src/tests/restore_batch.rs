@@ -17,6 +17,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::device::Core;
+    use crate::submit::HoldAt;
     use crate::tests::command::on_device::each_device;
     use crate::tests::failed_records::exported;
     use crate::tests::import::on_device::HostImport;
@@ -137,7 +138,7 @@ mod on_device {
             semaphore,
             signalled: false,
         };
-        core.work.hold_next(semaphore, 1);
+        core.work.hold_next(HoldAt::First, semaphore, 1);
         core.work.pause();
         let command_buffer = queue.command_buffer().expect("a command buffer");
         let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");

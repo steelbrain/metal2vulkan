@@ -283,10 +283,10 @@ pub(crate) struct Work {
     /// test keeps them; None where none does.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) gone_infos: Mutex<Option<Vec<GoneInfo>>>,
-    /// For the device tests: a semaphore and its value that the first segment of the next
-    /// submission of a group's command buffers waits for on the GPU ([`Work::hold_next`]).
+    /// For the device tests: a semaphore and its value that a segment of the next submission of a
+    /// group's command buffers waits for on the GPU, and which one ([`Work::hold_next`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    held_back: Mutex<Option<(vk::Semaphore, u64)>>,
+    held_back: Mutex<Option<(HoldAt, vk::Semaphore, u64)>>,
     /// For the device tests: the milliseconds that stand for [`ROOM_LIMIT`]; 0 for its own.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) room_limit: AtomicU64,
@@ -1382,15 +1382,22 @@ impl Work {
         self.lock().flush > 0
     }
 
-    /// For the device tests: the first segment of the next submission of a group's command
-    /// buffers, behind its uploads, waits on the GPU for `semaphore` to reach `value`, which the
-    /// test signals. A device test must not wait for an earlier command buffer's completion while
+    /// For the device tests: a segment of the next submission of a group's command buffers, behind
+    /// its uploads, waits on the GPU for `semaphore` to reach `value`, which the test signals: the
+    /// one at `at`. A device test must not wait for an earlier command buffer's completion while
     /// a later raw batch, such as the one this holds, waits for the test's host: on a driver whose
     /// query read waits for the device's idle (lavapipe, `lvp_query.c:122`), the earlier command
     /// buffer's status and handlers trail that batch.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fn hold_next(&self, semaphore: vk::Semaphore, value: u64) {
-        *lock(&self.held_back) = Some((semaphore, value));
+    pub(crate) fn hold_next(&self, at: HoldAt, semaphore: vk::Semaphore, value: u64) {
+        *lock(&self.held_back) = Some((at, semaphore, value));
+    }
+
+    /// For the device tests: no submission waits for a semaphore [`hold_next`](Self::hold_next)
+    /// named, but one that took it.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn hold_none(&self) {
+        lock(&self.held_back).take();
     }
 
     /// For the device tests: whether the submit thread took in every change made so far: a pass
@@ -4279,6 +4286,14 @@ pub(crate) fn put_ahead<S, C>(
     kept
 }
 
+/// Which segment with commands of a group's a device test holds ([`Work::hold_next`]).
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+pub(crate) enum HoldAt {
+    First,
+    /// Of a group that goes member by member, in the last member's own submission.
+    Last,
+}
+
 /// One part of a submission: what goes between one acquire and one release of memory another API
 /// shares, the end of which signals `value` of the progress semaphore. A group goes as one part,
 /// or, member by member, as one for each command buffer that leads in it, behind the one ahead of
@@ -4610,15 +4625,18 @@ fn submit(
         },
     };
     let mut parts = cut(segments, if apart { &starts } else { &[] }, value, handed);
-    // For the device tests: the group's first segment waits for the test's semaphore
+    // For the device tests: a segment of the group waits for the test's semaphore
     // (`Work::hold_next`).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    if let Some(first) = (parts.iter_mut())
-        .flat_map(|part| &mut part.segments)
-        .find(|staged| staged.command.is_some())
-    {
-        if let Some((semaphore, value)) = lock(&core.work.held_back).take() {
-            first.waits.push(at_all(semaphore, value));
+    if (parts.iter().flat_map(|part| &part.segments)).any(|staged| staged.command.is_some()) {
+        if let Some((at, semaphore, value)) = lock(&core.work.held_back).take() {
+            let mut held = (parts.iter_mut().flat_map(|part| &mut part.segments))
+                .filter(|staged| staged.command.is_some());
+            let held = match at {
+                HoldAt::First => held.next(),
+                HoldAt::Last => held.next_back(),
+            };
+            (held.expect("one with commands").waits).push(at_all(semaphore, value));
         }
     }
     let mut front: Vec<Staged> = (uploads.iter())

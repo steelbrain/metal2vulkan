@@ -282,7 +282,7 @@ pub(crate) mod on_device {
     use crate::device::{lock, Core};
     use crate::floor::{buffer_requirements, choose, BelowFloor};
     use crate::memory::{AheadHold, GateAt, IdleClockHold};
-    use crate::submit::{GROUP_RUN, IN_FLIGHT, UNSEEN_JOINS};
+    use crate::submit::{HoldAt, GROUP_RUN, IN_FLIGHT, UNSEEN_JOINS};
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::validation::test_name;
     use crate::{
@@ -2826,6 +2826,42 @@ pub(crate) mod on_device {
                 device.destroy_fence(self.gate, None);
                 device.destroy_semaphore(self.semaphore, None);
             }
+        }
+    }
+
+    /// One segment of the next group's submission waits on the GPU for a semaphore that only the
+    /// host signals (`Work::hold_next`), as this drops. For a device whose earlier completions are
+    /// seen while a later batch waits, as [`Busy`] says.
+    pub(crate) struct Latch {
+        device: Device,
+        semaphore: vk::Semaphore,
+    }
+
+    impl Latch {
+        pub(crate) fn on_the_next(device: &Device, at: HoldAt) -> Latch {
+            let core = device.core();
+            let semaphore = crate::complete::timeline(&core.device).expect("a timeline semaphore");
+            core.work.hold_next(at, semaphore, 1);
+            Latch {
+                device: device.clone(),
+                semaphore,
+            }
+        }
+    }
+
+    impl Drop for Latch {
+        fn drop(&mut self) {
+            let core = self.device.core();
+            core.work.hold_none();
+            let signal = vk::SemaphoreSignalInfo::default()
+                .semaphore(self.semaphore)
+                .value(1);
+            // SAFETY: only this signals it, a timeline semaphore of the device's, and once.
+            unsafe { core.device.signal_semaphore(&signal) }.expect("a host signal");
+            core.wait_idle();
+            // SAFETY: no submission takes it from here on, and the device was idle since the one
+            // that did went.
+            unsafe { core.device.destroy_semaphore(self.semaphore, None) };
         }
     }
 
@@ -7109,19 +7145,17 @@ pub(crate) mod on_device {
 
     /// A member of a group sent member by member that completes before the group's last has its
     /// writes to Shared memory settled as it retires at its own progress value, before its status
-    /// reads completed and its handlers run (`crate::coherence`): A fills one Shared buffer, then
-    /// L, long, fills another. Where the device holds a coherence state, the invalidates since the
-    /// group was held are A's one, over A's buffer's atoms, at A's handler and at A's status, each
-    /// seen before L's GPU end, and A's and L's two, over both buffers' atoms, at L's handler; each
-    /// handler reads its own fill. Where the device holds none, it makes no flush or invalidate,
-    /// and A's sight before L's end is not asked for (lavapipe retires A with L). Each device runs
-    /// it as it reads its types and, under `m2v_gpu`, through the refused device's view
-    /// ([`cached_types_incoherent`]), which builds the state, as the floor's choice
+    /// reads completed and its handlers run (`crate::coherence`): A fills one Shared buffer, then L
+    /// fills another. Where the device holds a coherence state, L's submission waits on the GPU
+    /// ([`Latch`]) until the test has seen A complete, and the invalidates since the group was held
+    /// are A's one, over A's buffer's atoms, at A's handler and at A's status, and A's and L's two,
+    /// over both buffers' atoms, at L's handler; each handler reads its own fill. Where the device
+    /// holds none, it makes no flush or invalidate, and nothing holds L (lavapipe retires A with
+    /// it). Each device runs it as it reads its types and, under `m2v_gpu`, through the refused
+    /// device's view ([`cached_types_incoherent`]), which builds the state, as the floor's choice
     /// over the view decides ([`each_device_under_the_view`]): a device whose one host-visible,
     /// host-cached buffer type also holds the parameter ring is refused under the view, and that
-    /// refusal is printed. L's copies are sized to about 10 ms and, where the device holds the
-    /// state, doubled for another attempt where A was seen complete only after L's GPU end, up to
-    /// four.
+    /// refusal is printed.
     #[test]
     fn every_device_settles_an_early_members_shared_writes_at_its_own_completion() {
         each_device(early_member_settles);
@@ -7134,13 +7168,10 @@ pub(crate) mod on_device {
 
     /// [`every_device_settles_an_early_members_shared_writes_at_its_own_completion`] on `device`.
     fn early_member_settles(name: &str, _: &Instance, device: Device) {
-        // L's GPU run aimed at.
-        const TARGET: u64 = 10_000_000;
         let atom = (device.core().coherence.as_ref()).map(|coherence| coherence.atom);
         let counters = device.counters();
         let mut arena = Arena::new(&device);
         let (first, second) = (arena.buffer(), arena.buffer());
-        let big = private(&device);
         // The first fill of each, so the group's meet no first use.
         let warm = queue(&device);
         let once = warm.command_buffer().expect("a command buffer");
@@ -7148,7 +7179,6 @@ pub(crate) mod on_device {
         fill(&once, &second, 0);
         once.commit().expect("a commit");
         finished(name, &once);
-        let mut copies = halves_for(name, &warm, &big, TARGET);
         // From `before` to `after`: the flushes, their bytes, the invalidates, their bytes, and
         // the calls that failed.
         let calls = |before: &Metrics, after: &Metrics| {
@@ -7160,117 +7190,100 @@ pub(crate) mod on_device {
                 after.shared_coherence_failures - before.shared_coherence_failures,
             ]
         };
-        for attempt in 1.. {
-            let queue = queue(&device);
-            let a = queue.command_buffer().expect("a command buffer");
-            fill(&a, &first, 0x5a5a_5a5a);
-            let l = halves(&queue, &big, copies);
-            fill(&l, &second, 0xa5a5_a5a5);
-            // At each handler, on the completion thread: the metrics, its buffer's first word and
-            // the host time.
-            let seen = Arc::new(Mutex::new(Vec::new()));
-            for (command_buffer, buffer) in [(&a, &first), (&l, &second)] {
-                let (seen, buffer, counters) =
-                    (Arc::clone(&seen), buffer.clone(), counters.clone());
-                (command_buffer.add_completed_handler(move |_| {
-                    let metrics = counters.metrics();
-                    lock(&seen).push((metrics, word(&buffer), host_time()));
-                }))
-                .expect("a handler");
+        let queue = queue(&device);
+        let a = queue.command_buffer().expect("a command buffer");
+        fill(&a, &first, 0x5a5a_5a5a);
+        let l = queue.command_buffer().expect("a command buffer");
+        fill(&l, &second, 0xa5a5_a5a5);
+        // At each handler, on the completion thread: the metrics and its buffer's first word.
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        for (command_buffer, buffer) in [(&a, &first), (&l, &second)] {
+            let (seen, buffer, counters) = (Arc::clone(&seen), buffer.clone(), counters.clone());
+            (command_buffer.add_completed_handler(move |_| {
+                let metrics = counters.metrics();
+                lock(&seen).push((metrics, word(&buffer)));
+            }))
+            .expect("a handler");
+        }
+        let (mut held, mut at_status) = (Metrics::default(), Metrics::default());
+        behind_busy(name, &device, &queue, |busy, submitted, _| {
+            for command_buffer in [&a, &l] {
+                command_buffer.commit().expect("a commit");
             }
-            let (mut held, mut at_status) = (Metrics::default(), (Metrics::default(), 0));
-            behind_busy(name, &device, &queue, |busy, submitted, _| {
-                for command_buffer in [&a, &l] {
-                    command_buffer.commit().expect("a commit");
-                }
-                for command_buffer in [&a, &l] {
-                    within(name, || {
-                        command_buffer.status() != CommandBufferStatus::Committed
-                    });
-                }
-                let count = || counters.metrics().submissions - submitted;
-                assert_eq!(count(), AHEAD, "{name}: A and L held in one group");
-                // A long run seen before the group goes: it goes member by member.
-                l.queue().ran(1_000_000_000);
-                held = counters.metrics();
-                busy.open();
-                finished(name, &a);
-                // The metrics first: read before L's GPU end, as the host time after them shows,
-                // they hold nothing of L's retirement.
-                at_status = (counters.metrics(), host_time());
-                finished(name, &l);
-                assert_eq!(count() - AHEAD, 2, "{name}: A and L, a submission each");
-            });
-            let l_end = l.gpu_end_time();
-            let seen = lock(&seen).clone();
-            let &[(at_a, a_word, a_handled), (at_l, l_word, _)] = seen.as_slice() else {
-                panic!("{name}: A's and L's handlers: {seen:?}");
-            };
-            let (status_metrics, status_seen) = at_status;
-            let early = a_handled < l_end && status_seen < l_end;
-            // Only a coherence state's calls follow A's own retirement; with none there is no call
-            // to place, and lavapipe, whose one memory type is coherent, retires A with L.
-            if atom.is_some() && !early && attempt < 4 {
-                println!(
-                    "{name}: A seen complete {} ns after L's GPU end: again with {} copies",
-                    a_handled.max(status_seen) - l_end,
-                    copies * 2
+            for command_buffer in [&a, &l] {
+                within(name, || {
+                    command_buffer.status() != CommandBufferStatus::Committed
+                });
+            }
+            let count = || counters.metrics().submissions - submitted;
+            assert_eq!(count(), AHEAD, "{name}: A and L held in one group");
+            // A long run seen before the group goes: it goes member by member.
+            l.queue().ran(1_000_000_000);
+            held = counters.metrics();
+            let latch = (atom.is_some()).then(|| Latch::on_the_next(&device, HoldAt::Last));
+            busy.open();
+            finished(name, &a);
+            at_status = counters.metrics();
+            if latch.is_some() {
+                assert_eq!(
+                    (lock(&seen).len(), l.status()),
+                    (1, CommandBufferStatus::Scheduled),
+                    "{name}: A's handler ran, and L waits on the GPU"
                 );
-                copies = (copies * 2).min(4096);
-                drop((a, l, queue));
-                continue;
             }
-            let (a_calls, status_calls, l_calls) = (
-                calls(&held, &at_a),
-                calls(&held, &status_metrics),
-                calls(&held, &at_l),
-            );
-            println!(
-                "{name}: attempt {attempt}, atom {atom:?}, A seen complete before L's GPU end: \
-                 {early}; flushes, flushed bytes, invalidates, invalidated bytes and failures \
-                 since the group was held: at A's handler {a_calls:?}, {} ns before L's GPU end; \
-                 at A's status {status_calls:?}, {} ns before it; at L's handler {l_calls:?}",
-                l_end as i64 - a_handled as i64,
-                l_end as i64 - status_seen as i64
+            drop(latch);
+            finished(name, &l);
+            assert_eq!(count() - AHEAD, 2, "{name}: A and L, a submission each");
+        });
+        let seen = lock(&seen).clone();
+        let &[(at_a, a_word), (at_l, l_word)] = seen.as_slice() else {
+            panic!("{name}: A's and L's handlers: {seen:?}");
+        };
+        let (a_calls, status_calls, l_calls) = (
+            calls(&held, &at_a),
+            calls(&held, &at_status),
+            calls(&held, &at_l),
+        );
+        println!(
+            "{name}: atom {atom:?}; flushes, flushed bytes, invalidates, invalidated bytes and \
+             failures since the group was held: at A's handler {a_calls:?}, at A's status \
+             {status_calls:?}, at L's handler {l_calls:?}"
+        );
+        assert_eq!(
+            (a_word, l_word),
+            (0x5a5a_5a5a, 0xa5a5_a5a5),
+            "{name}: each handler reads its own fill"
+        );
+        if atom.is_none() {
+            for (at, calls) in [
+                ("A's handler", a_calls),
+                ("A's status", status_calls),
+                ("L's handler", l_calls),
+            ] {
+                assert_eq!(calls, [0; 5], "{name}: no coherence state, no call at {at}");
+            }
+        } else {
+            // A block starts at a multiple of 64 KiB and the atom is a power of two of at most
+            // 256, so each 256-byte buffer of the arena is whole atoms of its own.
+            let one = first.length();
+            assert_eq!(
+                a_calls[2..],
+                [1, one, 0],
+                "{name}: at A's handler, A's writes invalidated as A retired, ahead of L's"
             );
             assert_eq!(
-                (a_word, l_word),
-                (0x5a5a_5a5a, 0xa5a5_a5a5),
-                "{name}: each handler reads its own fill"
+                status_calls[2..],
+                [1, one, 0],
+                "{name}: at A's status, A's writes invalidated"
             );
-            if atom.is_none() {
-                for (at, calls) in [("A's handler", a_calls), ("A's status", status_calls)] {
-                    assert_eq!(calls, [0; 5], "{name}: no coherence state, no call at {at}");
-                }
-                assert_eq!(l_calls, [0; 5], "{name}: no coherence state, no call");
-            } else {
-                assert!(
-                    early,
-                    "{name}: A seen complete before L's GPU end in none of {attempt} attempts"
-                );
-                // A block starts at a multiple of 64 KiB and the atom is a power of two of at most
-                // 256, so each 256-byte buffer of the arena is whole atoms of its own.
-                let one = first.length();
-                assert_eq!(
-                    a_calls[2..],
-                    [1, one, 0],
-                    "{name}: at A's handler, A's writes invalidated as A retired, ahead of L's"
-                );
-                assert_eq!(
-                    status_calls[2..],
-                    [1, one, 0],
-                    "{name}: at A's status, A's writes invalidated"
-                );
-                assert_eq!(
-                    l_calls[2..],
-                    [2, 2 * one, 0],
-                    "{name}: at L's handler, A's writes and L's invalidated"
-                );
-            }
-            drop((a, l, queue));
-            break;
+            assert_eq!(
+                l_calls[2..],
+                [2, 2 * one, 0],
+                "{name}: at L's handler, A's writes and L's invalidated"
+            );
         }
-        drop((first, second, big, once, warm, arena, device));
+        drop((a, l, queue));
+        drop((first, second, once, warm, arena, device));
     }
 
     /// A completion that cannot leave room pokes no submit pass (`Work::completed`): while a
