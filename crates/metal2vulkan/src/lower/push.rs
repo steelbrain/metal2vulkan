@@ -201,8 +201,8 @@ pub const fn shape(f: PushField) -> FieldShape {
         PushField::SlotGuestBase(_) => FieldShape::UVec2,
         // Region base `xyz` and grid `xyz`, one 4-vector each (`w` unused).
         PushField::DispatchRegion => FieldShape::UVec4Array(2),
-        // A draw's depth range fold, two `f32`s' bits.
-        PushField::DepthRangeFold => FieldShape::UVec2,
+        // A draw's depth range fold, two `f32`s' bits and whether the draw is clipped.
+        PushField::DepthRangeFold => FieldShape::UVec4Array(1),
         // The map of a draw's viewport, four `f32`s' bits.
         PushField::ViewportFold => FieldShape::UVec4Array(1),
         // The alpha test reference's code.

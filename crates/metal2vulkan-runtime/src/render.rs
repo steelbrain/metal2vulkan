@@ -4674,8 +4674,9 @@ impl RenderPipelineState {
     /// the fragment function's `[[position]]`, the twin's vertex function stores Metal's depth for
     /// the range the draw pushes (`PushField::DepthRangeFold`) as its position's z, and its clip
     /// space's z bounds as two clip distances after its own, so that every `VkPipeline` of it
-    /// clips what Metal clips and clamps the depth to the viewport's `[0, 1]`
-    /// (`depthClampEnable`), as Metal stores it. Through a viewport Vulkan takes no form of, it
+    /// clips what Metal clips and clamps the depth to the viewport's
+    /// (`depthClampEnable`), `[0, 1]` or under the `Clamp` depth clip mode the range's part in it,
+    /// as Metal stores it. Through a viewport Vulkan takes no form of, it
     /// stores its position's x and y in the clip space of the viewport the draw records in its
     /// place, through the map the draw pushes (`PushField::ViewportFold`). At a stride a bind set
     /// that Vulkan's vertex input does not fetch at, it fetches every attribute in the shader, at

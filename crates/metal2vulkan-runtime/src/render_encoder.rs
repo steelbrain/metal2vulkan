@@ -2636,9 +2636,10 @@ impl RenderCommandEncoder {
     /// ([`set_viewport`](Self::set_viewport)) and the pass has a depth attachment or the fragment
     /// function may read `[[position]]`'s z or w, where that range shows, the twin that folds the
     /// range; and where one is a viewport Vulkan takes no form of, the twin that folds its map.
-    /// [`DrawKind::Viewport`] for a depth range under the `Clamp` mode, where the viewports the
-    /// draws reach ask for different folds, or for a mesh state, which has no vertex function to
-    /// fold. The contents a state draws through (`bind_content`) share its functions' interfaces,
+    /// [`DrawKind::Viewport`] where the viewports the draws reach ask for different folds, for a
+    /// mesh state, which has no vertex function to fold, or under the `Clamp` mode for a range all
+    /// of which lies past `[0, 1]` that a fragment function may read, as [`depth_fold`] says. The
+    /// contents a state draws through (`bind_content`) share its functions' interfaces,
     /// so the state set answers for them.
     fn route(&self) -> (Option<DrawKind>, Fold) {
         let none = Fold::default();
@@ -2668,7 +2669,11 @@ impl RenderCommandEncoder {
         let differ = selects && ((depth && !one_range()) || (maps && !one_map()));
         // A mesh state's twin would fold the viewport in its mesh function, which nothing builds.
         let mesh = compiled.mesh.is_some();
-        match (depth && self.raster.clip.clamps()) || differ || mesh {
+        let lost = depth && self.raster.clip.clamps() && compiled.reads_position_depth() && {
+            let [low, high] = depth_fold(&self.viewports[0], true).1;
+            low == high
+        };
+        match lost || differ || mesh {
             true => (Some(DrawKind::Viewport), none),
             false => (None, fold),
         }
@@ -3401,7 +3406,6 @@ impl RenderCommandEncoder {
             buffer.gpu_address().wrapping_add(*offset)
         });
         let [patches, control_points] = self.patch_indices;
-        let Viewport { znear, zfar, .. } = self.viewports[0];
         let sides = self.core.limits.viewport_sides();
         let (mut push, mut blocks) = (Vec::new(), Default::default());
         fill_push(
@@ -3419,7 +3423,7 @@ impl RenderCommandEncoder {
                 self.patch_control_points,
             ],
             (
-                || [znear as f32, (zfar - znear) as f32],
+                || depth_range(&self.viewports[0], self.raster.clip.clamps()),
                 || mapped(&self.viewports[0], self.pass.area, sides).1,
             ),
             (&self.moved, &self.shadow_slots, &self.in_place, &self.pass),
@@ -3735,17 +3739,20 @@ impl RenderCommandEncoder {
     /// `VK_EXT_depth_range_unrestricted`), so the viewport is recorded with its range cut to
     /// `[0, 1]`, which a draw shows nowhere where its pass has no depth attachment and its
     /// fragment function reads no `[[position]]` z or w: clipping is in clip space. Any other draw
-    /// under the `Clip` depth clip mode goes through its state's depth range twin
+    /// goes through its state's depth range twin
     /// (`RenderPipelineState::folded`): its vertex function, lowered again at the state's first
     /// such draw, stores Metal's depth for the range as its position's z and its clip space's z
     /// bounds as two clip distances after its own, and the draw takes the viewport at `[0, 1]`
     /// with the device's depth clamp, so it clips what Metal clips, and its fragment function
     /// reads, and its depth attachment stores, what Metal's do, through the device's own
-    /// arithmetic ([`RenderCommandEncoder::DEPTH_RANGE_NOTE`]). That lowering and its
+    /// arithmetic ([`RenderCommandEncoder::DEPTH_RANGE_NOTE`]). Under the `Clamp` depth clip mode
+    /// the two distances clip nothing and the viewport takes the range's part in `[0, 1]`, to
+    /// which Metal clamps the depth there. That lowering and its
     /// `VkPipeline`'s compile are a stall of that draw
-    /// ([`Metrics::depth_range_twins`](crate::Metrics::depth_range_twins)). Draws under the
-    /// `Clamp` mode, and draws of a vertex function that writes `[[viewport_array_index]]` while
-    /// the viewports set have different ranges, are refused ([`Gap::Draw`] of
+    /// ([`Metrics::depth_range_twins`](crate::Metrics::depth_range_twins)). Draws of a vertex
+    /// function that writes `[[viewport_array_index]]` while the viewports set have different
+    /// ranges, and draws under the `Clamp` mode whose fragment function may read `[[position]]`'s
+    /// z or w through a range all of which lies past `[0, 1]`, are refused ([`Gap::Draw`] of
     /// [`DrawKind::Viewport`]), as is a draw whose twin the translator refuses: its vertex
     /// function's clip distances and the twin's two past the device's `maxClipDistances` or
     /// `maxCombinedClipAndCullDistances` ([`Error::Translation`]), a draw of a vertex function
@@ -4375,6 +4382,11 @@ impl RenderCommandEncoder {
             ..self.raster
         });
         self.route_draws();
+        // A depth range twin's draws push and record another range in the other mode.
+        if self.fold.depth() {
+            self.push_filled = false;
+            self.dirty |= VIEWPORT;
+        }
         Ok(())
     }
 
@@ -7040,10 +7052,7 @@ impl RenderCommandEncoder {
         let [patches, control_points] = self.patch_indices;
         // What a twin folds of the first viewport: its depth range, and its map where the twin
         // folds one.
-        let range = || {
-            let Viewport { znear, zfar, .. } = self.viewports[0];
-            [znear as f32, (zfar - znear) as f32]
-        };
+        let range = || depth_range(&self.viewports[0], self.raster.clip.clamps());
         let map = || {
             let sides = self.core.limits.viewport_sides();
             mapped(&self.viewports[0], self.pass.area, sides).1
@@ -9031,7 +9040,8 @@ impl RenderCommandEncoder {
                 };
                 // A depth range twin's folds the range.
                 if self.folded.depth() {
-                    (at.min_depth, at.max_depth) = (0.0, 1.0);
+                    let clamps = self.raster.clip.clamps();
+                    [at.min_depth, at.max_depth] = depth_fold(viewport, clamps).1;
                 }
                 at
             })
@@ -10590,7 +10600,7 @@ fn fill_push(
         [u64; 3],
     ),
     [alpha_test, viewports, stride, scale, points]: [u32; 5],
-    (range, map): (impl Fn() -> [f32; 2], impl Fn() -> [f32; 4]),
+    (range, map): (impl Fn() -> [u32; 4], impl Fn() -> [f32; 4]),
     (moved, shadow_slots, in_place, pass): (&[Moved], &[(usize, u32)], &InPlace, &Pass),
     state: &RenderPipelineState,
 ) {
@@ -10753,7 +10763,7 @@ fn fill_push(
                 bytes[at..at + 4].copy_from_slice(&viewports.to_le_bytes());
             }
             FieldValue::DepthRangeFold => {
-                bytes[at..at + 8].copy_from_slice(range().map(f32::to_le_bytes).as_flattened());
+                bytes[at..at + 16].copy_from_slice(range().map(u32::to_le_bytes).as_flattened());
             }
             FieldValue::ViewportFold => {
                 bytes[at..at + 16].copy_from_slice(map().map(f32::to_le_bytes).as_flattened());
@@ -11050,6 +11060,37 @@ pub(crate) fn vk_viewport(v: &Viewport, open_gl: bool) -> vk::Viewport {
         min_depth: near.clamp(0.0, 1.0) as f32,
         max_depth: v.zfar.clamp(0.0, 1.0) as f32,
     }
+}
+
+/// What a depth range twin's vertex function folds into its position for the depth range of `v`
+/// (`PushField::DepthRangeFold`'s first two words, `n` and `s`: it stores `n * w + s * z`), and the
+/// depths of the viewport the draw records, each within `[0, 1]`: the two map clip space's z to
+/// Metal's depth, `znear + z / w * (zfar - znear)`.
+///
+/// Under the `Clip` depth clip mode (`clamps` false) the viewport's are `[0, 1]`, to which the
+/// device clamps the depth as Metal does. Under `Clamp` Metal clamps it to the range as well, so
+/// they are the range's part in `[0, 1]`; a range that has none, all of it past one end, clamps
+/// every depth to that end, and maps every z to it, so a fragment function that reads
+/// `[[position]].z` there is refused (`RenderCommandEncoder::route`).
+fn depth_fold(v: &Viewport, clamps: bool) -> ([f32; 2], [f32; 2]) {
+    let span = v.zfar - v.znear;
+    let [low, high] = match clamps {
+        true => [v.znear, v.zfar].map(|depth| depth.clamp(0.0, 1.0)),
+        false => [0.0, 1.0],
+    };
+    let size = high - low;
+    let fold = match size == 0.0 {
+        true => [0.0, 0.0],
+        false => [(v.znear - low) / size, span / size],
+    };
+    (fold.map(|word| word as f32), [low as f32, high as f32])
+}
+
+/// The words the draw pushes of it (`PushField::DepthRangeFold`): [`depth_fold`]'s two as bits, and
+/// whether the depth clip mode clips.
+fn depth_range(v: &Viewport, clamps: bool) -> [u32; 4] {
+    let [near, span] = depth_fold(v, clamps).0;
+    [near.to_bits(), span.to_bits(), u32::from(!clamps), 0]
 }
 
 /// Whether Vulkan takes `v` as it is along x and along y, on a device whose viewports reach

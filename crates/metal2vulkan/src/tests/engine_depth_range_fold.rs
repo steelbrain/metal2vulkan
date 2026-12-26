@@ -3,7 +3,7 @@
 //! `rfb_span` store a position and no clip distance) and `engine/fan_clip_distances`
 //! (`fan_clip_triangle` stores six clip distances of its own):
 //!
-//! - On every profile, under the input, each places `PushField::DepthRangeFold` (8 bytes), records
+//! - On every profile, under the input, each places `PushField::DepthRangeFold` (16 bytes), records
 //!   `PrecisionNote::DeviceArithmetic`, declares two clip distances after its own (`ClipDistance`
 //!   of 2, and of 8 for six of its own), and passes L3 (`spirv-val` and requirements within the
 //!   profile). Without it the same functions state none of it and declare only their own.
@@ -117,7 +117,7 @@ fn a_folded_vertex_function_stores_two_clip_distances_after_its_own_on_every_pro
             assert_eq!(clip_distances(&plain), own, "{what}");
             assert_eq!(
                 placed(&folded, PushField::DepthRangeFold),
-                Some(8),
+                Some(16),
                 "{what}"
             );
             assert!(

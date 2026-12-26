@@ -561,9 +561,12 @@ pub enum PushField {
     /// stride reads its own, compiled in, whatever the bind's.
     StageInStride(u32),
     /// The draw's depth range fold for a vertex function compiled under
-    /// `LoweringInputs::depth_range_fold`: one `uvec2` holding the bits of two `f32`s, `[znear,
-    /// zfar - znear]` of the draw's viewport 0, the position's z the function stores being `znear *
-    /// w + (zfar - znear) * z`.
+    /// `LoweringInputs::depth_range_fold`: one `uvec4`, the bits of two `f32`s, a word that is 0
+    /// where the draw is not clipped at the near and far planes (Metal's `Clamp` depth clip mode)
+    /// and any other where it is, and a word nothing reads. The two are `[znear, zfar - znear]` of
+    /// the draw's viewport 0, the position's z the function stores being `znear * w + (zfar -
+    /// znear) * z`, where the draw takes that viewport's depths as `[0, 1]`; or those of the range
+    /// the depths it takes map onto the viewport's.
     DepthRangeFold,
     /// The map of the draw's viewport for a vertex function compiled under
     /// `LoweringInputs::viewport_fold`: one `uvec4` holding the bits of four `f32`s, `[sx, tx, sy,

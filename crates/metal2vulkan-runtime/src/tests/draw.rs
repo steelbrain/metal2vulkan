@@ -806,7 +806,7 @@ pub(crate) mod on_device {
     /// macOS 27.0.1: the conformance crate's `probes/viewport_depth_past_unit.m`). Where its pass
     /// has no depth attachment and its fragment function reads no `[[position]]` z or w, a draw
     /// goes through the state's own content: the range shows nowhere, clipping being in clip
-    /// space. Any other draw under the `Clip` mode goes through the state's depth range twin, one
+    /// space. Any other draw goes through the state's depth range twin, one
     /// a content however many draws, passes and encoders take it
     /// (`Metrics::depth_range_twins`):
     ///
@@ -819,7 +819,7 @@ pub(crate) mod on_device {
     ///   depth is at or below 0, and `Less` nowhere; `Equal` against a clear of 1 passes where it
     ///   is at or past 1, and `Greater` nowhere.
     ///
-    /// Under the `Clamp` mode such a draw is refused, and draws again once the mode is `Clip`.
+    /// Under the `Clamp` mode the same twin draws what lies past clip space's bounds too.
     #[test]
     fn every_device_draws_through_a_depth_range_past_zero_to_one_as_metal_does() {
         let (library, linked) = (
@@ -1001,26 +1001,19 @@ pub(crate) mod on_device {
             for (x, &z) in zs.iter().enumerate().skip(1) {
                 draw(column(&mut encoder, x as u32, (tint(z), None)));
             }
-            // Under the `Clamp` mode the draw is refused, and draws again under `Clip`.
+            // Under the `Clamp` mode nothing is clipped: the two columns well past the bounds draw.
             draw(encoder.set_depth_clip_mode(crate::DepthClipMode::Clamp));
-            assert_eq!(
-                format!("{:?}", column(&mut encoder, 0, (tint(0.0), None))),
-                format!(
-                    "{:?}",
-                    Err::<(), _>(Error::Unsupported(Gap::Draw {
-                        kind: DrawKind::Viewport
-                    }))
-                ),
-                "{name}: a draw through [-1, 1] that reads the depth, under the Clamp mode"
-            );
+            for x in [5, 6] {
+                draw(column(&mut encoder, x, (tint(zs[x as usize]), None)));
+            }
             draw(encoder.set_depth_clip_mode(crate::DepthClipMode::Clip));
-            draw(column(&mut encoder, 0, (tint(0.0), None)));
+            draw(column(&mut encoder, 7, (tint(zs[7]), None)));
             encoder.end_encoding();
             ran(name, &command_buffer);
             let unset = -9.0;
             near(
                 &reds(),
-                &[-1.0, -0.5, 0.0, 0.5, 1.0, unset, unset, unset],
+                &[-1.0, -0.5, 0.0, 0.5, 1.0, -2.0, 2.0, unset],
                 "[[position]].z through [-1, 1]",
             );
             let depths = |texture: &Texture| -> Vec<f32> {
@@ -1031,7 +1024,7 @@ pub(crate) mod on_device {
             if readable {
                 near(
                     &depths(&depth),
-                    &[0.0, 0.0, 0.0, 0.5, 1.0, 0.5, 0.5, 0.5],
+                    &[0.0, 0.0, 0.0, 0.5, 1.0, 0.0, 1.0, 0.5],
                     "Depth32Float through [-1, 1]",
                 );
             }

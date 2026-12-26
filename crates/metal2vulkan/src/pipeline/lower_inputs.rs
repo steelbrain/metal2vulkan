@@ -528,8 +528,10 @@ pub struct LoweringInputs {
     /// viewport depth range past `[0, 1]`, which Metal takes and Vulkan does not. Under it the
     /// function stores its position's z as `znear * w + (zfar - znear) * z`, `[znear, zfar -
     /// znear]` read from `PushField::DepthRangeFold`, and stores `z` and `w - z`, of the z it
-    /// returned, as two clip distances after its own: the consumer draws it with the viewport's
-    /// depths `[0, 1]` and depth clamping enabled, so Metal's clip volume `0 <= z <= w` clips it, a
+    /// returned, as two clip distances after its own, or 0 for both under Metal's `Clamp` depth
+    /// clip mode, by the field's third word: the consumer draws it with the viewport's
+    /// depths `[0, 1]`, or for `Clamp` the range's part in it, and depth clamping enabled, so
+    /// Metal's clip volume `0 <= z <= w` clips it, a
     /// fragment function reads Metal's `[[position]].z`, and the depth stored and tested is that
     /// clamped to `[0, 1]`, as Metal's (an Apple M3 Max). The two clip distances count against
     /// `maxClipDistances` and `maxCombinedClipAndCullDistances` with the function's own

@@ -2565,8 +2565,9 @@ pub enum DrawKind {
     /// range past `[0, 1]` where the draw's pass has a depth attachment or its fragment function
     /// may read `[[position]]`'s z or w. No twin draws it for a vertex function that writes
     /// `[[viewport_array_index]]` while the viewports set need different maps or have different
-    /// ranges, for a vertex function the consumer compiled, for a mesh draw, or, for the depth
-    /// range, under the `Clamp` depth clip mode.
+    /// ranges, for a vertex function the consumer compiled, for a mesh draw, or, under the `Clamp`
+    /// depth clip mode, for a depth range all of which lies past `[0, 1]` where the fragment
+    /// function may read `[[position]]`'s z or w.
     Viewport,
     /// A pipeline state whose colour, depth or stencil formats are not its pass's attachments',
     /// or whose `rasterSampleCount` is not their sample count: Metal's validation stops such

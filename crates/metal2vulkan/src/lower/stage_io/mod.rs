@@ -2410,7 +2410,8 @@ fn drop_nan_depth(fb: &mut FunctionBuilder<'_>, depth: SValue, drop: NanDrop) ->
 /// `PushField::DepthRangeFold`, so a viewport of depths `[0, 1]` maps it to Metal's window z,
 /// `znear + z / w * (zfar - znear)`. It stores `z` and `w - z`, of the z the function returned,
 /// to the fold's two clip distances, which clip the draw to Metal's `0 <= z <= w` where the
-/// consumer's depth clamping leaves z unclipped. The arithmetic is the device's
+/// consumer's depth clamping leaves z unclipped, and 0 to both, which clip nothing, where the
+/// field's third word is 0. The arithmetic is the device's
 /// (`PrecisionNote::DeviceArithmetic`).
 fn fold_depth_range(
     cx: &mut EmitCx<'_>,
@@ -2421,7 +2422,7 @@ fn fold_depth_range(
     let f32_ = fb.f32_ty()?;
     let range = cx.push_field(fb, PushField::DepthRangeFold)?;
     let word = |fb: &mut FunctionBuilder<'_>, i: u32| -> BResult<SValue> {
-        let bits = fb.composite_extract(range, &[i])?;
+        let bits = fb.composite_extract(range, &[0, i])?;
         fb.convert(ConvOp::Bitcast, bits, f32_)
     };
     let (near, span) = (word(fb, 0)?, word(fb, 1)?);
@@ -2433,7 +2434,12 @@ fn fold_depth_range(
     let g = global(cx, fold.clip)?;
     let base = fb.module().global_value(g)?;
     let below_w = fb.binary(BinOp::FSub, w, z)?;
+    let clips = fb.composite_extract(range, &[0, 2])?;
+    let none = fb.u32_value(0)?;
+    let clipped = fb.binary(BinOp::INotEqual, clips, none)?;
+    let kept = fb.f32_value(0.0)?;
     for (k, distance) in [(fold.first, z), (fold.first + 1, below_w)] {
+        let distance = fb.select(clipped, distance, kept)?;
         let at = fb.u32_value(k)?;
         let p = fb.access_chain(base, &[at])?;
         fb.store(p, distance, MemAccess::default())?;

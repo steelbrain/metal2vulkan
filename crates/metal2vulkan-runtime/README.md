@@ -9286,10 +9286,12 @@ cache is answered compile-required on both.
   so it records the range cut to `[0, 1]`, which shows nowhere in a draw whose pass has no depth
   attachment and whose fragment function reads no `[[position]]` z or w, since clipping is in
   clip space; such a draw draws through the state's own content, as Metal's. Every other draw
-  under the `Clip` depth clip mode draws through the state's depth range twin: its content
+  draws through the state's depth range twin: its content
   lowered again, its vertex function storing `znear * w + (zfar - znear) * z` as its position's
   z and its clip space's z bounds, `z` and `w - z`, as two clip distances after its own, drawn
-  with the viewport at `[0, 1]` and the device's depth clamp (`depthClamp`, Floor). So it clips,
+  with the viewport at `[0, 1]` and the device's depth clamp (`depthClamp`, Floor). Under the
+  `Clamp` depth clip mode the two distances clip nothing, by a word the draw pushes, and the
+  viewport takes the range's part in `[0, 1]`, to which Metal clamps the depth there. So it clips,
   reads, stores and tests what Metal does, through the device's arithmetic
   (`RenderCommandEncoder::DEPTH_RANGE_NOTE`). The twin folds the first viewport's range: a vertex
   function that writes `[[viewport_array_index]]` draws through it where every viewport set has
@@ -9803,17 +9805,18 @@ cache is answered compile-required on both.
   1.5 ms on lavapipe (Mesa 26.2.6) and 5.1 to 5.5 ms on an RTX 3090 (NVIDIA 620.70.06), three runs
   each of release builds with the drivers' disk shader caches off, the twin's lowering up to
   1.4 ms of it. The twin holds `VkPipeline`s of its own beside its content's: at most 8 (the
-  triangle class's 4, the line and the point class's 2 each, as the `Clamp` mode never reaches
-  it), and as many again for its words twin where the content has one, so a content and its twin
-  hold at most 48 where the content alone holds 32, while a state or the device's map of contents
+  triangle class's 4, the line and the point class's 2 each) for each depth clip mode it draws
+  under, and as many again for its words twin where the content has one, so a content and its twin
+  hold at most 64 where the content alone holds 32, while a state or the device's map of contents
   holds them, and on a device without the attachment feedback loop twice as many, one of each
   render pass object form. Its two clip distances need the device's `maxClipDistances` and
   `maxCombinedClipAndCullDistances` to take the vertex function's own and 2 more: a draw of a
   function past them is refused with the translator's limit refusal (`Error::Translation`), kept
   with the state so its later draws answer it without lowering again. Under the `Clamp` depth clip
-  mode, which stores the depth clamped to the range's part in `[0, 1]` (the probe above), such a
-  draw is refused
-  (`DrawKind::Viewport`), as is a draw of a vertex function that writes `[[viewport_array_index]]`
+  mode a draw through a range all of which lies past `[0, 1]`, whose fragment function may read
+  `[[position]]`'s z or w, is refused
+  (`DrawKind::Viewport`): the viewport it takes maps every depth to one end. So is a draw of a
+  vertex function that writes `[[viewport_array_index]]`
   while the viewports set have different ranges, one of them past `[0, 1]` (the twin folds one
   range, as a viewport twin folds one map), a draw of a vertex function the consumer compiled,
   which has no AIR to fold, and a mesh draw, which has no vertex function: the fold in a mesh
@@ -9931,8 +9934,9 @@ cache is answered compile-required on both.
   1]` where the draw's pass has a depth attachment or its fragment function may read
   `[[position]]`'s z or w, that no twin draws (for a vertex function that writes
   `[[viewport_array_index]]` under viewports of different maps or ranges, for a vertex function the
-  consumer compiled, for a mesh draw, or, for the depth range, under the `Clamp` mode: above, and
-  the depth range twin's known gap) (`Viewport`); a pipeline state whose formats are not the pass's
+  consumer compiled, for a mesh draw, or, under the `Clamp` mode, for a depth range all past
+  `[0, 1]` whose `[[position]]`'s z or w is read: above, and the depth range twin's known gap)
+  (`Viewport`); a pipeline state whose formats are not the pass's
   attachments' (but for colours past the pass's last colour attachment, above), a draw that binds a
   texture whose image the pass renders, where neither the feedback loop nor a copy reads it
   (`AttachmentRead`, its `AttachmentReadCause` naming why): on every device, with the attachment
