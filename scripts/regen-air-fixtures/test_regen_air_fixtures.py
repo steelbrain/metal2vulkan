@@ -211,7 +211,9 @@ class RegenAirFixturesTests(unittest.TestCase):
                              "-fdebug-prefix-map=/fake/sdk=/macosx-sdk" + pinned)):
             for suffix in (".ll", ".air.ll"):
                 with self.subTest(fixture=name + suffix):
-                    self.assertEqual(files[name + suffix].splitlines()[-1], "; flags" + flags)
+                    given = re.sub(r"(?<= -I)\S+", lambda path: str(Path(path[0]).resolve()),
+                                   files[name + suffix].splitlines()[-1])
+                    self.assertEqual(given, "; flags" + flags)
 
     def test_a_source_line_compiles_the_named_source_under_its_own_directives(self):
         name = f"{self.fixtures.name}/legacy"
