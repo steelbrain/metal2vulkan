@@ -7360,6 +7360,16 @@ cache is answered compile-required on both.
   the same in both forms but for four scalar instructions fewer in the uniform form, so the cause is
   outside the kernel's code and not identified. The variant a dispatch lowers where no uniform range
   holds a binding (Constant views) is a compile at that dispatch.
+- Mesa's Intel driver (ANV) can lose a value a kernel computed just before it left a loop, where
+  the driver's compiler keeps that value in scratch memory, as it does in a kernel whose values
+  fill the registers. The thread then goes on with the word the scratch memory held before. On an
+  Iris Xe of RPL-P (Mesa 26.1.8, 26.2.1, 26.2.6 and 26.3.2, Linux 7.3.1) two kernels written to
+  keep many values through a loop with five ways out gave wrong words in 1 to 7 of 262,144 threads
+  in most of their runs. The runtime makes such a kernel and runs it: the driver chooses what it
+  keeps in scratch memory and where it writes it, so no text of the kernel is known to avoid the
+  loss, and no Vulkan query tells of it. The compiler's own waits are at fault: with the wait it
+  leaves out put in before the loop's way out, a build of the driver from its source gave the
+  right words in each of 15 runs.
 - A state of a kernel whose function was specialized with a required function constant left
   without a value is refused (`Error::Translation`) where the translator's reading of that
   constant leaves a structure it cannot lower, and Metal makes and runs the state: a kernel whose
