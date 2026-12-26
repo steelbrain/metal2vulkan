@@ -49,7 +49,7 @@ pub struct SurfaceTextures {
 
 /// A surface of one plane, made without a plane dictionary: `size` texels of `texel` bytes,
 /// `bytes_per_row` apart.
-fn one_plane(
+pub(super) fn one_plane(
     ostype: [u8; 4],
     format: PixelFormat,
     texel: u64,
@@ -76,7 +76,7 @@ fn one_plane(
 /// A 4:2:0 surface of two planes, made with a plane dictionary: the luma plane of `code`-byte
 /// texels at 0, then the chroma plane of pairs of them, both `bytes_per_row` apart, and the
 /// texture over `plane`, made by the runtime's side by `route`.
-fn two_plane(
+pub(super) fn two_plane(
     ostype: [u8; 4],
     [luma, chroma]: [PixelFormat; 2],
     (code, bytes_per_row): (u64, u64),
@@ -166,6 +166,20 @@ pub fn all() -> Vec<Box<dyn Case>> {
         .collect()
 }
 
+/// The bytes a case writes into the texture over `plane`, its rows packed: byte `b` of texel
+/// `(x, y)` is `(x + 3y + 11b) mod 64`.
+pub(super) fn texels(plane: &SurfacePlane) -> Vec<u8> {
+    let [width, height] = plane.size;
+    let texel = plane.texel as u32;
+    let mut bytes = Vec::with_capacity((width * texel * height) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            bytes.extend((0..texel).map(|b| ((x + 3 * y + 11 * b) % 64) as u8));
+        }
+    }
+    bytes
+}
+
 impl SurfaceTextures {
     /// The plane the texture lies over.
     fn plane(&self) -> SurfacePlane {
@@ -178,19 +192,9 @@ impl SurfaceTextures {
         plane.size[0] * plane.texel as u32
     }
 
-    /// The bytes the case writes, packed rows of the texture: byte `b` of texel `(x, y)` is
-    /// `(x + 3y + 11b) mod 64`.
+    /// The bytes the case writes ([`texels`]).
     fn texels(&self) -> Vec<u8> {
-        let plane = self.plane();
-        let [width, height] = plane.size;
-        let texel = plane.texel as u32;
-        let mut bytes = Vec::with_capacity((self.row_pitch() * height) as usize);
-        for y in 0..height {
-            for x in 0..width {
-                bytes.extend((0..texel).map(|b| ((x + 3 * y + 11 * b) % 64) as u8));
-            }
-        }
-        bytes
+        texels(&self.plane())
     }
 
     /// The layout both reads are recorded under: one row of the texture a row, a byte an element,
@@ -221,22 +225,9 @@ impl Case for SurfaceTextures {
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let surface = &self.surface;
-        let mut layout = Vec::new();
-        layout.push(u8::from(surface.planar));
-        layout.extend(surface.length.to_le_bytes());
-        layout.extend(surface.plane.to_le_bytes());
-        for plane in &surface.planes {
-            layout.extend(plane.format.as_raw().to_le_bytes());
-            for word in plane.size {
-                layout.extend(word.to_le_bytes());
-            }
-            for word in [plane.texel, plane.offset, plane.bytes_per_row] {
-                layout.extend(word.to_le_bytes());
-            }
-        }
         Ok(vec![
             Input::bytes("surface:ostype", &surface.ostype),
-            Input::bytes("surface:layout", &layout),
+            Input::bytes("surface:layout", &surface.layout()),
             Input::bytes("texture:texels", &self.texels()),
         ])
     }

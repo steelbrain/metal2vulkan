@@ -384,6 +384,7 @@ pub mod surface_fills;
 pub mod surface_targets;
 pub mod surface_textures;
 pub mod surface_turns;
+pub mod surface_views;
 pub mod switch_arms;
 pub mod swizzled_storage;
 pub mod table_draws;
@@ -615,6 +616,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed([mesh_commands::unordered_draws()]),
         boxed([surface_fills::over_planes_and_buffers()]),
         surface_textures::all(),
+        boxed(surface_views::all()),
         texture_view_casts::all(),
         boxed(rate_maps::all()),
         boxed(rate_map_sweeps::all()),

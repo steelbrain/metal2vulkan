@@ -3235,6 +3235,25 @@ pub struct SurfaceTexture {
     pub route: SurfaceRoute,
 }
 
+impl SurfaceTexture {
+    /// The bytes that state its layout as a case's input: the surface's and each plane's.
+    pub fn layout(&self) -> Vec<u8> {
+        let mut layout = vec![u8::from(self.planar)];
+        layout.extend(self.length.to_le_bytes());
+        layout.extend(self.plane.to_le_bytes());
+        for plane in &self.planes {
+            layout.extend(plane.format.as_raw().to_le_bytes());
+            for word in plane.size {
+                layout.extend(word.to_le_bytes());
+            }
+            for word in [plane.texel, plane.offset, plane.bytes_per_row] {
+                layout.extend(word.to_le_bytes());
+            }
+        }
+        layout
+    }
+}
+
 /// How the runtime's consumer makes a [`SurfaceTexture`]'s surface for one decoder
 /// (`Device::new_exported_surface`): the handles it tries in turn and the layout's multiples.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
