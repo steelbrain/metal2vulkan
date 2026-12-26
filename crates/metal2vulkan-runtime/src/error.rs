@@ -491,7 +491,8 @@ pub enum Refusal {
     /// A copy between two indirect command buffers
     /// ([`BlitCommandEncoder::copy_indirect_command_buffer`](crate::BlitCommandEncoder::copy_indirect_command_buffer))
     /// whose commands hold different numbers of buffer slots (`maxVertexBufferBindCount`,
-    /// `maxFragmentBufferBindCount` or `maxKernelBufferBindCount`).
+    /// `maxFragmentBufferBindCount` or `maxKernelBufferBindCount`), or, of draws, of which
+    /// one's alone hold a stride for each (`supportDynamicAttributeStride`).
     ///
     /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1: a copy between buffers of different
     /// descriptors writes garbled commands, and Metal's validation does not stop it).
@@ -2306,28 +2307,22 @@ pub enum IndirectCommandsKind {
     /// A command given another pipeline state
     /// (`-[MTLIndirectRenderCommand setRenderPipelineState:]`), another primitive type
     /// (`drawPrimitives:...`, `drawIndexedPrimitives:...`), another index type of a strip's draw or
-    /// its indices in another block, or another stride of a vertex buffer
-    /// (`setVertexBuffer:offset:attributeStride:atIndex:`), a barrier or none again (`setBarrier`,
-    /// `clearBarrier`), a dispatch's kernel state, threadgroup size, threadgroup memory length or
-    /// imageblock size (`MTLIndirectComputeCommand`), or any of them by a blit's copy over it,
-    /// while a command buffer not yet committed executes or copies it: the execution was recorded
-    /// with what the command had when it was encoded, where Metal draws with what it has when the
-    /// GPU reaches it. The same set again is no change, and once every such command buffer is
-    /// committed the command takes any.
+    /// its indices in another block, a barrier or none again (`setBarrier`,
+    /// `clearBarrier`), a dispatch's kernel state, threadgroup size, threadgroup memory length,
+    /// imageblock size or stride of a kernel buffer (`MTLIndirectComputeCommand`), or any of them
+    /// by a blit's copy over it, while a command buffer not yet committed executes or copies it; or
+    /// by a function what it may give a command that none before it could, a primitive type or a
+    /// threadgroup size among it, while such a command buffer, or one of another queue not yet
+    /// complete, does: the execution was recorded with what the command had when it was encoded,
+    /// where Metal draws with what it has when the GPU reaches it. The same set again is no change,
+    /// and once every such command buffer is committed the command takes any.
     StateAfterExecution,
     /// A dispatch or a draw of a function that copies render commands
     /// (`render_command::copy_command`) while an indirect command buffer lives on the device whose
-    /// commands set their own pipeline state (`inheritPipelineState` false), or of which the CPU
-    /// gave one a primitive type other than triangles, a stride of a vertex buffer or a barrier: the
+    /// commands set their own pipeline state (`inheritPipelineState` false), or of which one has a
+    /// barrier or was given a primitive type other than triangles: the
     /// runtime keeps those on the CPU, and which command the function copies only the GPU reads.
     CommandCopies,
-    /// A buffer that holds a command the CPU gave a primitive type other than triangles or a
-    /// stride of a vertex buffer, declared with a write (`useResource:usage:`), or such a command
-    /// encoded while a command buffer not yet committed declares its buffer so: a function encodes
-    /// triangles without strides alone, and whether it encodes that command only the GPU knows,
-    /// where the runtime keeps the type and the strides on the CPU. The CPU's reset of the command
-    /// takes both away.
-    WrittenByFunction,
     /// More than 31 vertex, fragment or kernel buffers a command binds (`maxVertexBufferBindCount`,
     /// `maxFragmentBufferBindCount` or `maxKernelBufferBindCount`).
     BindCount,
@@ -2364,11 +2359,12 @@ pub enum IndirectCommandsKind {
     /// observes its threadgroups; and such a threadgroup memory length, or the index of one
     /// (`set_threadgroup_memory_length`), for a kernel that takes any.
     EncodedSizes,
-    /// A dispatch of a kernel that encodes dispatches by an encoder that declares no indirect
-    /// command buffer of dispatches with a write (`useResource:usage:`): which buffer it writes
-    /// only the GPU reads, and an execution of it would leave out a size the runtime was not told
-    /// of.
-    UndeclaredDispatches,
+    /// A dispatch of a kernel that encodes dispatches, or a dispatch or draw of a function that
+    /// encodes draws of another primitive type than triangles, by an encoder that declares no
+    /// indirect command buffer of that kind with a write (`useResource:usage:`): which buffer it
+    /// writes only the GPU reads, and an execution of it would leave out a size or a type the
+    /// runtime was not told of.
+    UndeclaredCommands,
 }
 
 /// What a render pipeline state asks that the runtime does not build ([`Gap::RenderPipeline`]).
@@ -4047,7 +4043,8 @@ impl fmt::Display for Refusal {
             } => write!(
                 f,
                 "commands of {vertex} vertex and {fragment} fragment buffer slots are copied over \
-                 commands of {into_vertex} and {into_fragment}"
+                 commands of {into_vertex} and {into_fragment}, or over ones that hold strides where \
+                 they do not"
             ),
             Refusal::InheritedPipelineState => f.write_str(
                 "a pipeline state is set on a command of an indirect command buffer whose \

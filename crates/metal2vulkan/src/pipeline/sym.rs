@@ -649,6 +649,13 @@ pub enum PushField {
     /// (`lower::texture::push_sizes`). Late in the order, so of a function that spills anyway they
     /// are among the first in the block.
     TextureSize(SlotRef),
+    /// Device address (`u64`) of the indirect command buffer whose commands an execution draws
+    /// (its `gpuResourceID`, its records' header), whose vertex buffers' attribute strides a vertex
+    /// function compiled with `LoweringInputs::command_strides` reads in its command's record
+    /// (`IndirectDrawLayout::vertex_stride`) in place of `PushField::VertexBufferStride`, for each
+    /// slot the header counts. For a direct draw, and for commands that inherit the encoder's
+    /// buffers, the address of a header of zeros, which counts none.
+    CommandStrides,
     // The check's fields come last in the order: what every access reads is placed ahead of what
     // only a checked access reads, so where a function's fields spill into its parameter block
     // they are the first to go.

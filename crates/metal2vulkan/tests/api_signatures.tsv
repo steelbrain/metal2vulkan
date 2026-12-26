@@ -119,6 +119,7 @@ assoc-const	metal2vulkan::pipeline::IndirectDrawLayout::NIL_AT	pub const NIL_AT:
 assoc-const	metal2vulkan::pipeline::IndirectDrawLayout::RESET_INDEX_AT	pub const RESET_INDEX_AT: u32
 assoc-const	metal2vulkan::pipeline::IndirectDrawLayout::SLOT_BYTES	pub const SLOT_BYTES: u32
 assoc-const	metal2vulkan::pipeline::IndirectDrawLayout::STRIDE_AT	pub const STRIDE_AT: u32
+assoc-const	metal2vulkan::pipeline::IndirectDrawLayout::STRIP_BYTES	pub const STRIP_BYTES: u32
 assoc-const	metal2vulkan::pipeline::IndirectDrawLayout::VERTEX_SLOTS_AT	pub const VERTEX_SLOTS_AT: u32
 assoc-const	metal2vulkan::pipeline::KernelVariant::ALL	pub const ALL: [KernelVariant; 4]
 assoc-const	metal2vulkan::pipeline::LevelBlock::BYTES	pub const BYTES: u32
@@ -276,6 +277,7 @@ assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::NIL_AT	24
 assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::RESET_INDEX_AT	16
 assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::SLOT_BYTES	8
 assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::STRIDE_AT	12
+assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::STRIP_BYTES	8
 assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::VERTEX_SLOTS_AT	4
 assoc-const-value	metal2vulkan::pipeline::KernelVariant::ALL	[KernelVariant::Plain, KernelVariant::PartialThreadgroups, KernelVariant::EmulatedSimdgroups, KernelVariant::EmulatedPartialThreadgroups]
 assoc-const-value	metal2vulkan::pipeline::LevelBlock::BYTES	36
@@ -2298,6 +2300,7 @@ field	metal2vulkan::pipeline::LoweringInputs.alpha_test	pub alpha_test: Option<c
 field	metal2vulkan::pipeline::LoweringInputs.arrayed_fetches	pub arrayed_fetches: BTreeSet<u32>
 field	metal2vulkan::pipeline::LoweringInputs.chroma_handles	pub chroma_handles: bool
 field	metal2vulkan::pipeline::LoweringInputs.chroma_pairs	pub chroma_pairs: BTreeSet<SlotRef>
+field	metal2vulkan::pipeline::LoweringInputs.command_strides	pub command_strides: BTreeSet<u32>
 field	metal2vulkan::pipeline::LoweringInputs.depth_compare_clamp_mask	pub depth_compare_clamp_mask: u32
 field	metal2vulkan::pipeline::LoweringInputs.depth_range_fold	pub depth_range_fold: bool
 field	metal2vulkan::pipeline::LoweringInputs.emulated_simdgroups	pub emulated_simdgroups: bool
@@ -6964,11 +6967,13 @@ method	metal2vulkan::pipeline::IndirectDrawLayout::bytes	pub fn bytes(self, capa
 method	metal2vulkan::pipeline::IndirectDrawLayout::command	pub fn command(self, command: u32) -> u64
 method	metal2vulkan::pipeline::IndirectDrawLayout::control_point_indices	pub fn control_point_indices(self) -> u32
 method	metal2vulkan::pipeline::IndirectDrawLayout::draw	pub fn draw(self) -> u32
+method	metal2vulkan::pipeline::IndirectDrawLayout::draws	pub fn draws(self, capacity: u32, command: u32, primitive_type: PrimitiveType) -> u64
 method	metal2vulkan::pipeline::IndirectDrawLayout::factor_scale	pub fn factor_scale(self) -> u32
 method	metal2vulkan::pipeline::IndirectDrawLayout::factors	pub fn factors(self) -> u32
 method	metal2vulkan::pipeline::IndirectDrawLayout::fragment_slot	pub fn fragment_slot(self, slot: u32) -> u32
 method	metal2vulkan::pipeline::IndirectDrawLayout::fragment_slots	pub fn fragment_slots(self) -> u32
 method	metal2vulkan::pipeline::IndirectDrawLayout::header	pub fn header(self, capacity: u32, reset_index_address: u64, nil_address: u64) -> [u8; Self::HEADER_BYTES as usize]
+method	metal2vulkan::pipeline::IndirectDrawLayout::holds_strides	pub fn holds_strides(self) -> bool
 method	metal2vulkan::pipeline::IndirectDrawLayout::index	pub fn index(self) -> u32
 method	metal2vulkan::pipeline::IndirectDrawLayout::new	pub fn new(vertex_slots: u32, fragment_slots: u32) -> Option<IndirectDrawLayout>
 method	metal2vulkan::pipeline::IndirectDrawLayout::patch_indices	pub fn patch_indices(self) -> u32
@@ -6977,8 +6982,11 @@ method	metal2vulkan::pipeline::IndirectDrawLayout::push_word	pub fn push_word(se
 method	metal2vulkan::pipeline::IndirectDrawLayout::reset_command	pub fn reset_command(self, slot_word: u64, reset_index_address: u64) -> Vec<u8>
 method	metal2vulkan::pipeline::IndirectDrawLayout::sequence	pub fn sequence(self) -> u32
 method	metal2vulkan::pipeline::IndirectDrawLayout::stride	pub fn stride(self) -> u32
+method	metal2vulkan::pipeline::IndirectDrawLayout::strips	pub fn strips(self, capacity: u32, command: u32) -> u64
 method	metal2vulkan::pipeline::IndirectDrawLayout::vertex_slot	pub fn vertex_slot(self, slot: u32) -> u32
 method	metal2vulkan::pipeline::IndirectDrawLayout::vertex_slots	pub fn vertex_slots(self) -> u32
+method	metal2vulkan::pipeline::IndirectDrawLayout::vertex_stride	pub fn vertex_stride(self, slot: u32) -> u32
+method	metal2vulkan::pipeline::IndirectDrawLayout::with_strides	pub fn with_strides(self, strides: bool) -> IndirectDrawLayout
 method	metal2vulkan::pipeline::LinkedFunction::name	pub fn name(&self) -> &str
 method	metal2vulkan::pipeline::LinkedFunction::new	pub fn new(function: Function) -> LinkedFunction
 method	metal2vulkan::pipeline::LinkedFunction::with_constants	pub fn with_constants(mut self, constants: FunctionConstantValues) -> LinkedFunction
@@ -9104,9 +9112,8 @@ variant	metal2vulkan-runtime::IndirectCommandsKind::Extension	Extension
 variant	metal2vulkan-runtime::IndirectCommandsKind::StateAfterExecution	StateAfterExecution
 variant	metal2vulkan-runtime::IndirectCommandsKind::TessellationStages	TessellationStages
 variant	metal2vulkan-runtime::IndirectCommandsKind::Tokens	Tokens
-variant	metal2vulkan-runtime::IndirectCommandsKind::UndeclaredDispatches	UndeclaredDispatches
+variant	metal2vulkan-runtime::IndirectCommandsKind::UndeclaredCommands	UndeclaredCommands
 variant	metal2vulkan-runtime::IndirectCommandsKind::UnflaggedState	UnflaggedState
-variant	metal2vulkan-runtime::IndirectCommandsKind::WrittenByFunction	WrittenByFunction
 variant	metal2vulkan-runtime::KeptWhole::AttachmentRead	AttachmentRead
 variant	metal2vulkan-runtime::KeptWhole::Failing	Failing
 variant	metal2vulkan-runtime::KeptWhole::Memoryless	Memoryless
@@ -10679,6 +10686,7 @@ variant	metal2vulkan::pipeline::PrecisionNote::ViewBaseTexelOffset	ViewBaseTexel
 variant	metal2vulkan::pipeline::PushField::AlphaTestReference	AlphaTestReference
 variant	metal2vulkan::pipeline::PushField::ArgumentTableAddress	ArgumentTableAddress
 variant	metal2vulkan::pipeline::PushField::BicubicTexels	BicubicTexels(SlotRef)
+variant	metal2vulkan::pipeline::PushField::CommandStrides	CommandStrides
 variant	metal2vulkan::pipeline::PushField::ConstantDataAddress	ConstantDataAddress
 variant	metal2vulkan::pipeline::PushField::ConstexprSampler	ConstexprSampler(CombinedSampler)
 variant	metal2vulkan::pipeline::PushField::ControlPointIndexAddress	ControlPointIndexAddress
@@ -10729,6 +10737,7 @@ variant	metal2vulkan::pipeline::RuntimeFact::CallStackDepth	CallStackDepth { dep
 variant	metal2vulkan::pipeline::RuntimeFact::CommandCopies	CommandCopies
 variant	metal2vulkan::pipeline::RuntimeFact::EncodedBarrier	EncodedBarrier
 variant	metal2vulkan::pipeline::RuntimeFact::EncodedDispatch	EncodedDispatch { size: Option<[u32; 3]>, threads: bool }
+variant	metal2vulkan::pipeline::RuntimeFact::EncodedDraw	EncodedDraw { primitive_type: Option<PrimitiveType>, indexed: bool }
 variant	metal2vulkan::pipeline::RuntimeFact::EncodedThreadgroupMemory	EncodedThreadgroupMemory { index: Option<u32>, length: Option<u32> }
 variant	metal2vulkan::pipeline::RuntimeFact::GridTiles	GridTiles
 variant	metal2vulkan::pipeline::RuntimeFact::ImageViewShape	ImageViewShape { slot: SlotRef }

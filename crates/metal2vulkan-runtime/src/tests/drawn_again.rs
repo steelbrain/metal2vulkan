@@ -42,7 +42,7 @@ use crate::{
 };
 use metal2vulkan::metal::{ColorWriteMask, CompareFunction, PrimitiveTopologyClass};
 use metal2vulkan_devtools::{engine_dir, llvm_assemble_text};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 /// The calls and draws of an encoder, and the encoders.
 const STEPS: u32 = 400;
@@ -192,8 +192,11 @@ struct Scene {
     states: [[RenderPipelineState; STATES]; 2],
     tests: [DepthStencilState; 3],
     fence: Fence,
-    /// Commands that record nothing, where the device takes them.
-    commands: Option<IndirectCommandBuffer>,
+    /// Commands that draw nothing, where the device takes them: some with the encoder's buffers,
+    /// and some with their own, behind which the encoder's are bound again.
+    commands: Option<[IndirectCommandBuffer; 2]>,
+    /// The executions of each recorded.
+    executed: [AtomicU32; 2],
 }
 
 /// What a step made on the device and a later one drops.
@@ -349,8 +352,16 @@ impl Scene {
         });
         let mut d = IndirectCommandBufferDescriptor::new();
         d.command_types = IndirectCommandType::DRAW;
-        (d.inherit_pipeline_state, d.inherit_buffers) = (true, true);
-        let commands = device.new_indirect_command_buffer(&d, 2).ok();
+        d.max_vertex_buffer_bind_count = 4;
+        d.max_fragment_buffer_bind_count = 1;
+        let commands = [true, false].map(|inherits| {
+            (d.inherit_pipeline_state, d.inherit_buffers) = (true, inherits);
+            device.new_indirect_command_buffer(&d, 2).ok()
+        });
+        let commands = match commands {
+            [Some(inheriting), Some(own)] => Some([inheriting, own]),
+            _ => None,
+        };
         let whole = [
             [-1.0, -1.0, 0.0, 1.0],
             [3.0, -1.0, 0.0, 1.0],
@@ -394,6 +405,7 @@ impl Scene {
             states,
             tests,
             commands,
+            executed: Default::default(),
             device,
         }
     }
@@ -1216,7 +1228,9 @@ impl Scene {
             }
             _ => {
                 if let Some(commands) = self.commands.as_ref().filter(|_| runs) {
-                    encoder.execute_commands_in_buffer(commands, 0..2)?;
+                    let which = base as usize;
+                    encoder.execute_commands_in_buffer(&commands[which], 0..2)?;
+                    self.executed[which].fetch_add(1, Ordering::Relaxed);
                 }
                 "an execution"
             }
@@ -1256,6 +1270,15 @@ fn every_device_records_a_draw_after_another_as_one_that_asks_everything() {
                  draws recorded through what the last one left"
             );
             assert!(again > 10 * ENCODERS, "{name}: {again} short draws alone");
+            let executed = scene
+                .executed
+                .each_ref()
+                .map(|of| of.load(Ordering::Relaxed));
+            println!("{name}: {executed:?} executions, with the encoder's buffers and their own");
+            assert!(
+                scene.commands.is_none() || !executed.contains(&0),
+                "{name}: {executed:?}"
+            );
             // Nor would the encoders be alike with either of what has a draw ask again left out.
             for left in [Unsettles::Draw, Unsettles::Interrupt] {
                 let differs = (0..ENCODERS).any(|encoder| {

@@ -288,9 +288,6 @@ impl DeclaredResources {
                 if !commands.is_of(building.device.core()) {
                     return Err(Error::Refused(Refusal::OtherDevice));
                 }
-                if usage.access().is_some_and(|access| access.writes()) {
-                    commands.states().write(building.uncommitted())?;
-                }
                 building.keep_commands(commands);
                 return Ok(None);
             }

@@ -327,7 +327,7 @@ impl ComputeCommandEncoder {
                 only,
             };
             let Some(encoded) = &run.encoded else {
-                of.push(vec![pass(own.clone(), None)]);
+                of.push(vec![pass(Dispatched::clone(own), None)]);
                 continue;
             };
             let interface = &state.inner.compiled.whole.interface;

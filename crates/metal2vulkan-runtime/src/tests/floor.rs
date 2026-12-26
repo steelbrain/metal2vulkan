@@ -214,7 +214,7 @@ fn with_indirect_commands() -> Queried {
 
 /// Indirect command buffers come with both extensions and both features, and
 /// the device's limits, the tessellation stages among them where the device's stages hold them; a
-/// device short of either feature, of the Vulkan index buffer input mode or of a command's 560
+/// device short of either feature, of the Vulkan index buffer input mode or of a command's 688
 /// bytes does not get generated commands' extension and feature, and stays above the floor.
 /// `VK_KHR_maintenance5` is enabled wherever it is listed, its feature where it is reported too.
 #[test]

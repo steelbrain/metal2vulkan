@@ -7,14 +7,13 @@ use crate::bound::{null, Descriptor};
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::command::{Again, Building, CommandBuffer, Owed};
 use crate::command_dispatch::{self, CommandRun};
-use crate::command_functions::Encoded;
+use crate::command_functions::Written;
 use crate::constants::Constants;
 use crate::counters::{Gauge, Metric};
 use crate::declared::{self, declared_through, Declared, DeclaredResources};
 use crate::device::Core;
 use crate::error::{
-    ChromaPairsGap, Error, Gap, IndirectCommandsKind, Limit, PartialThreadgroupsSite, Refusal,
-    TwoPlaneGap,
+    ChromaPairsGap, Error, Gap, Limit, PartialThreadgroupsSite, Refusal, TwoPlaneGap,
 };
 use crate::fence::Fence;
 use crate::floor;
@@ -312,11 +311,9 @@ pub struct ComputeCommandEncoder {
     imageblock: [u32; 2],
     /// `use_resource` declarations.
     declared: DeclaredResources,
-    /// The indirect command buffers of dispatches among them that its kernels may write.
-    written: Vec<IndirectCommandBuffer>,
-    /// What the kernels it dispatched encode of dispatches that no record holds; none before the
-    /// first that encodes any. Boxed, as an encoder moves whole at its making.
-    encodes: Option<Box<Encoded>>,
+    /// The indirect command buffers among them that its kernels may write, and what the kernels it
+    /// dispatched encode of their commands that no record holds.
+    written: Written,
     /// A heap was declared ([`ComputeCommandEncoder::use_heap`]): a handle a dispatch reads may
     /// name a texture made in it after the dispatch is encoded (`Kernel::binds_words`).
     heaps: bool,
@@ -688,8 +685,7 @@ impl CommandBuffer {
             threadgroup_lengths: Vec::new(),
             imageblock: [1, 1],
             declared: DeclaredResources::default(),
-            written: Vec::new(),
-            encodes: None,
+            written: Written::default(),
             heaps: false,
             last: None,
             twin: vk::Pipeline::null(),
@@ -1282,28 +1278,28 @@ impl ComputeCommandEncoder {
     ///
     /// An indirect command buffer's records are kept and declare no access, as a heap's block
     /// ([`use_heap`](Self::use_heap)): a kernel reaches them through an address outside its
-    /// slots, which orders against every write since the last barrier. One of dispatches, of a
-    /// usage that writes, takes what the encoder's kernels encode of dispatches that no command's
-    /// record holds, the threadgroup sizes among it, for every execution encoded after it.
+    /// slots, which orders against every write since the last barrier. One declared with a usage
+    /// that writes takes what the encoder's kernels encode of its commands that no command's record
+    /// holds, a dispatch's threadgroup size and a draw's primitive type among it, for every
+    /// execution encoded after it.
     ///
     /// A texture of `Memoryless` storage, of any usage, declares nothing, answers `Ok`, and fails
     /// the command buffer with
     /// [`CommandBufferError::InvalidResource`](crate::CommandBufferError::InvalidResource), as
     /// plain Metal's `useResource:` of one does.
     ///
-    /// Err: [`Refusal::OtherDevice`] for another device's resource; [`Gap::IndirectCommandBuffers`]
-    /// of [`IndirectCommandsKind::WrittenByFunction`] for an indirect command buffer it names, and
-    /// as [`dispatch_threadgroups`](Self::dispatch_threadgroups) of what a kernel the encoder
-    /// dispatched before encodes.
+    /// Err: [`Refusal::OtherDevice`] for another device's resource; for an
+    /// indirect command buffer, as [`dispatch_threadgroups`](Self::dispatch_threadgroups) of what a
+    /// kernel the encoder dispatched before encodes.
     pub fn use_resource(
         &mut self,
         resource: Resource<'_>,
         usage: ResourceUsage,
     ) -> Result<(), Error> {
         if let Resource::IndirectCommandBuffer(commands) = resource {
-            let writes = usage.access().is_some_and(|access| access.writes());
-            if writes && commands.dispatches().is_ok() {
-                self.write_commands(commands)?;
+            if usage.access().is_some_and(|access| access.writes()) {
+                self.written
+                    .declare(recording(&mut self.building), commands)?;
             }
         }
         let building = recording(&mut self.building);
@@ -1317,24 +1313,6 @@ impl ComputeCommandEncoder {
         // are.
         if added.changed || older {
             self.changed();
-        }
-        Ok(())
-    }
-
-    /// Later kernels of the encoder may write the dispatches of `commands`, as may the earlier
-    /// ones, whatever the order the program declared them in.
-    ///
-    /// Err: [`Refusal::OtherDevice`]; as `CommandStates::join`.
-    fn write_commands(&mut self, commands: &IndirectCommandBuffer) -> Result<(), Error> {
-        let building = recording(&mut self.building);
-        if !commands.is_of(building.device.core()) {
-            return Err(Error::Refused(Refusal::OtherDevice));
-        }
-        if let Some(encodes) = &self.encodes {
-            (commands.states()).join(building.uncommitted(), encodes)?;
-        }
-        if !self.written.iter().any(|written| written.is(commands)) {
-            self.written.push(commands.clone());
         }
         Ok(())
     }
@@ -1840,24 +1818,11 @@ impl ComputeCommandEncoder {
             recording(&mut self.building).count(Metric::DispatchesWithoutEffects);
             return Ok(());
         }
-        // What it encodes of dispatches that no record holds goes to each buffer it may write.
-        if let Some(encodes) = &inner.whole.interface.encodes {
-            if self.written.is_empty() {
-                return Err(Error::Unsupported(Gap::IndirectCommandBuffers {
-                    kind: IndirectCommandsKind::UndeclaredDispatches,
-                }));
-            }
+        // What it encodes of commands that no record holds goes to each buffer it may write.
+        let interface = &inner.whole.interface;
+        if interface.encodes.is_some() || !interface.draws.is_empty() {
             let building = recording(&mut self.building);
-            for commands in &self.written {
-                (commands.states()).join(building.uncommitted(), encodes)?;
-            }
-            let joined = match &self.encodes {
-                Some(held) => held.joined(encodes),
-                None => encodes.clone(),
-            };
-            if self.encodes.as_deref() != Some(&joined) {
-                self.encodes = Some(Box::new(joined));
-            }
+            (self.written).encode(building, interface.encodes.as_ref(), interface.draws)?;
         }
         // A dispatch of a content lowered for a 4:2:2 texture, or for one held in two planes.
         if variant.is_some() && self.facts.chroma.four_two_two() {
@@ -3130,7 +3095,8 @@ impl Parameters {
                 | FieldValue::ViewportFold
                 | FieldValue::IndirectRange
                 | FieldValue::IndirectSequence
-                | FieldValue::IndirectBase => {}
+                | FieldValue::IndirectBase
+                | FieldValue::CommandStrides => {}
             }
         }
     }

@@ -98,7 +98,7 @@ fn constants(cx: &SelectCx<'_>, v: Value) -> Option<Vec<LoweredConst>> {
 }
 
 /// The integers that reach `v`, each once; `[None]` where it is no constant.
-fn integers(cx: &SelectCx<'_>, v: Value) -> Vec<Option<u32>> {
+pub(super) fn integers(cx: &SelectCx<'_>, v: Value) -> Vec<Option<u32>> {
     let of = |constant: LoweredConst| match constant {
         LoweredConst::Scalar { bits, .. } => u32::try_from(bits).ok(),
         _ => None,

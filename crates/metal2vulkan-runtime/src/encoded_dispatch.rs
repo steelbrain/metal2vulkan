@@ -186,7 +186,7 @@ impl IndirectComputeCommand {
     pub fn set_stage_in_region(&self, region: Region) {
         let ([x, y, z], [w, h, d]) = (region.origin, region.size);
         let region = words([x, y, z, w, h, d]);
-        self.write(&[(self.layout.stage_in_region(), &region)]);
+        self.write(&[(self.layout.stage_in_region(), region.as_flattened())]);
     }
 
     /// `setBarrier`: the command runs after every command before it in its encoder, and sees what
@@ -282,8 +282,8 @@ impl IndirectComputeCommand {
         })?;
         let held = |[x, y, z]: [u32; 3]| words([x, y, z, 0]);
         self.write(&[
-            (self.layout.counts(true), &held(tiles)),
-            (self.layout.counts(false), &held(counts)),
+            (self.layout.counts(true), held(tiles).as_flattened()),
+            (self.layout.counts(false), held(counts).as_flattened()),
             (self.layout.region(true), &regions[0]),
             (self.layout.region(false), &regions[1]),
         ]);

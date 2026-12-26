@@ -4,8 +4,8 @@
 //! [`BlitCommandEncoder::copy_indirect_commands_to_buffer`](crate::BlitCommandEncoder::copy_indirect_commands_to_buffer)
 //! copies the records of a range of commands into a buffer of the program's, and answers a
 //! [`CommandRecords`], which reads those bytes once the command buffer completed. The records hold a
-//! command's draws and the addresses of its buffers; what they do not hold, its pipeline state, its
-//! primitive type, its strides and its barrier, are the CPU's (`crate::command_states`), and the
+//! command's draws, their primitive type and the addresses and strides of its buffers; what they do
+//! not hold, its pipeline state and its barrier, are the CPU's (`crate::command_states`), and the
 //! [`CommandRecords`] keeps them as they were when the copy was encoded.
 
 use metal2vulkan::metal::{IndexType, PrimitiveType};
@@ -144,9 +144,14 @@ impl CommandRecords {
     }
 
     /// The bytes the copy wrote, from the offset it was given: a command's records, one after
-    /// another.
+    /// another, then the words of each one's strips.
     pub fn length(&self) -> u64 {
-        u64::from(self.range.end - self.range.start) * u64::from(self.layout.stride())
+        self.layout.bytes(self.count()) - self.layout.command(0)
+    }
+
+    /// The commands copied.
+    fn count(&self) -> u32 {
+        self.range.end - self.range.start
     }
 
     /// The commands copied, in order, read from `bytes`, the [`length`](Self::length) bytes the
@@ -157,21 +162,24 @@ impl CommandRecords {
         if bytes.len() as u64 != self.length() {
             return Err(Error::Refused(Refusal::CommandRange));
         }
-        let records = bytes.chunks_exact(self.layout.stride() as usize);
         let mut runs = self.runs.iter().peekable();
-        Ok((self.range.clone().zip(records))
-            .map(|(command, record)| {
+        Ok((self.range.clone().enumerate())
+            .map(|(n, command)| {
                 while runs.next_if(|run| run.commands.end <= command).is_some() {}
-                self.command(record, command, runs.peek().copied())
+                self.command(bytes, (n as u32, command), runs.peek().copied())
             })
             .collect())
     }
 
-    /// Command `command` of `record`, `run` the first of the runs that does not end before it.
-    fn command(&self, record: &[u8], command: u32, run: Option<&Run>) -> CommandRecord {
+    /// Command `command`, the `n`th of those copied to `bytes`, `run` the first of the runs that
+    /// does not end before it.
+    fn command(&self, bytes: &[u8], (n, command): (u32, u32), run: Option<&Run>) -> CommandRecord {
         // A command of no state of its own lies in no run, or inside one of the others'.
         let run = run.filter(|run| run.commands.contains(&command));
         let layout = self.layout;
+        // The copy holds what a buffer of as many commands does past its header.
+        let place = |at: u64| (at - layout.command(0)) as usize;
+        let record = &bytes[place(layout.command(n))..place(layout.command(n + 1))];
         let nil = address_word(self.nil);
         let buffers = |slots: u32, at: fn(IndirectDrawLayout, u32) -> u32| {
             (0..slots)
@@ -179,11 +187,17 @@ impl CommandRecords {
                 .map(|bound| (bound != nil).then(|| bound.wrapping_sub(address_word(0))))
                 .collect()
         };
-        let slots = layout.vertex_slots() as usize;
-        let mut vertex_strides = run.map_or(Vec::new(), |run| run.strides.clone());
-        vertex_strides.resize(slots, 0);
-        let primitive_type =
-            run.map_or(PrimitiveType::Triangle, |run| run.primitives.primitive_type);
+        let strides = layout.holds_strides();
+        let vertex_strides = (0..layout.vertex_slots())
+            .map(|slot| match strides {
+                true => word(record, layout.vertex_stride(slot)),
+                false => 0,
+            })
+            .collect();
+        // A record that draws names one: triangles are those of a patch draw's, which names none.
+        let primitive_type = (PrimitiveType::ALL.iter().copied())
+            .find(|&of| word(&bytes[place(layout.draws(self.count(), n, of))..], 0) != 0)
+            .unwrap_or(PrimitiveType::Triangle);
         CommandRecord {
             draw: self.draw(record, primitive_type),
             vertex_buffers: buffers(layout.vertex_slots(), IndirectDrawLayout::vertex_slot),

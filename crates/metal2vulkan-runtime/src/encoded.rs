@@ -29,13 +29,14 @@ use crate::render::RenderPipelineState;
 use crate::render_encoder::{IndexBuffer, PatchIndexBuffers};
 use crate::submit::Held;
 
-/// The words the largest command holds (`IndirectDrawLayout::stride`).
-const WORDS: usize = 140;
+/// The words the largest command holds, its strips' among them (`IndirectDrawLayout::strips`).
+const WORDS: usize = 174;
 
 /// The most bytes one `vkCmdUpdateBuffer` takes.
 const UPDATE_BYTES: usize = 65_536;
 
-/// The bytes the CPU set of one command, and which of its 4-byte words they are.
+/// The bytes the CPU set of one command, those that lie past the last command
+/// (`Records::strips`) behind the rest, and which of its 4-byte words they are.
 struct Record {
     bytes: Vec<u8>,
     set: [bool; WORDS],
@@ -97,7 +98,7 @@ pub(crate) fn at(hook: &Mutex<Option<Hook>>) {
 
 impl Encoded {
     /// Writes `fields`, each its offset in a command and its bytes (whole words), into commands
-    /// `range` of `buffer`.
+    /// `range` of `buffer`: past the stride, those that lie past the last command.
     pub(crate) fn write(
         &self,
         buffer: &IndirectCommandBuffer,
@@ -114,7 +115,7 @@ impl Encoded {
             });
         for command in range {
             let record = pending.records.entry(command).or_insert_with(|| Record {
-                bytes: vec![0; layout.stride() as usize],
+                bytes: vec![0; (layout.stride() + layout.strip_bytes()) as usize],
                 set: [false; WORDS],
             });
             for &(at, bytes) in fields {
@@ -208,17 +209,34 @@ impl Pending {
     /// block and its bytes.
     fn runs(&self, buffer: &IndirectCommandBuffer) -> Vec<(u64, Vec<u8>)> {
         let mut runs: Vec<(u64, Vec<u8>)> = Vec::new();
-        for (&command, record) in &self.records {
-            let first = buffer.offset() + buffer.layout().command(command);
-            let words = record.bytes.as_chunks::<4>().0;
-            let words = words.iter().zip(&record.set).enumerate();
-            for (word, (bytes, _)) in words.filter(|(_, (_, &set))| set) {
-                let at = first + 4 * word as u64;
-                match runs.last_mut() {
-                    Some((start, run)) if *start + run.len() as u64 == at => {
-                        run.extend_from_slice(bytes);
+        let layout = buffer.layout();
+        let stride = layout.stride() as usize / 4;
+        // The records', then what lies past the last of them.
+        for strips in [false, true] {
+            let part = match strips {
+                false => 0..stride,
+                true => stride..stride + layout.strip_bytes() as usize / 4,
+            };
+            for (&command, record) in &self.records {
+                let place = match strips {
+                    false => layout.command(command),
+                    true => layout.strips(buffer.size(), command),
+                };
+                let first = buffer.offset() + place;
+                let mut word = part.start;
+                for set in record.set[part.clone()].chunk_by(|a, b| a == b) {
+                    let end = word + set.len();
+                    if set[0] {
+                        let at = first + 4 * (word - part.start) as u64;
+                        let bytes = &record.bytes[4 * word..4 * end];
+                        match runs.last_mut() {
+                            Some((start, run)) if *start + run.len() as u64 == at => {
+                                run.extend_from_slice(bytes);
+                            }
+                            _ => runs.push((at, bytes.to_vec())),
+                        }
                     }
-                    _ => runs.push((at, bytes.to_vec())),
+                    word = end;
                 }
             }
         }
@@ -453,16 +471,11 @@ impl IndirectRenderCommand {
     /// with `stride`, at which the vertex descriptor's layout of `MTLBufferLayoutStrideDynamic`
     /// whose buffer index is `index` fetches its elements, its low 32 bits, as
     /// [`RenderCommandEncoder::set_vertex_buffer_with_attribute_stride`](crate::RenderCommandEncoder::set_vertex_buffer_with_attribute_stride)
-    /// has it. A layout at the slot reads a stride of 0 after `set_vertex_buffer`. Commands of
-    /// different strides are different executions on the device
-    /// ([`Metrics::indirect_state_runs`](crate::Metrics::indirect_state_runs)).
+    /// has it. A layout at the slot reads a stride of 0 after `set_vertex_buffer`. The command's
+    /// record holds the stride, which the vertex function reads.
     ///
     /// Err: as [`set_vertex_buffer`](Self::set_vertex_buffer); [`Refusal::CommandAttributeStride`]
-    /// for a buffer made without `supportDynamicAttributeStride`;
-    /// [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::StateAfterExecution`] for another
-    /// stride than the slot has while a command buffer not yet committed executes or copies the
-    /// command, and of [`IndirectCommandsKind::WrittenByFunction`] for one other than 0 while one
-    /// declares the buffer with a write.
+    /// for a buffer made without `supportDynamicAttributeStride`.
     pub fn set_vertex_buffer_with_attribute_stride(
         &self,
         buffer: Option<&Buffer>,
@@ -484,24 +497,18 @@ impl IndirectRenderCommand {
         stride: u32,
         index: u32,
     ) -> Result<(), Error> {
-        let slots = self.layout().vertex_slots();
-        // The stride last: a call refused for its buffer or its slot changes neither.
-        if index < slots {
-            if let Some(buffer) = buffer {
-                self.address(buffer, offset)?;
-            }
-            let command = (self.index, self.buffer.size());
-            let first = (self.buffer.states()).set_stride(command, index, stride)?;
-            self.buffer.keeps(first);
-        }
+        let layout = self.layout();
         let at = IndirectDrawLayout::vertex_slot;
-        self.set_buffer(buffer, offset, (index, slots), at)
+        self.set_buffer(buffer, offset, (index, layout.vertex_slots()), at)?;
+        if layout.holds_strides() {
+            self.write(&[(layout.vertex_stride(index), &stride.to_le_bytes())]);
+        }
+        Ok(())
     }
 
     /// Sets what the command's draw assembles.
     ///
-    /// Err: [`IndirectCommandsKind::StateAfterExecution`],
-    /// [`IndirectCommandsKind::WrittenByFunction`].
+    /// Err: [`IndirectCommandsKind::StateAfterExecution`].
     fn set_primitives(&self, primitives: Primitives) -> Result<(), Error> {
         let command = (self.index, self.buffer.size());
         let first = (self.buffer.states()).set_primitives(command, primitives)?;
@@ -565,9 +572,7 @@ impl IndirectRenderCommand {
     ///
     /// Err: [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::StateAfterExecution`] for
     /// another primitive type than the command draws (triangles, until a call names another) while
-    /// a command buffer not yet committed executes or copies it, and of
-    /// [`IndirectCommandsKind::WrittenByFunction`] for one other than triangles while one declares
-    /// the buffer with a write.
+    /// a command buffer not yet committed executes or copies it.
     pub fn draw_primitives(
         &self,
         primitive_type: PrimitiveType,
@@ -578,12 +583,17 @@ impl IndirectRenderCommand {
     ) -> Result<(), Error> {
         self.set_primitives(Primitives::new(primitive_type))?;
         let layout = self.layout();
-        let index = index_token(self.buffer.nil(), 0, IndirectDrawLayout::INDEX_UINT32);
+        let [low, high] = halves(self.buffer.nil());
+        let ([points, lines, triangles], strips) = type_words(primitive_type);
+        // A reset's index token, the lists' words and the indexed draw's count, which follow one
+        // another.
+        let uint32 = IndirectDrawLayout::INDEX_UINT32;
+        let rest = words([low, high, 0, uint32, points, lines, triangles, 0]);
         let draw = words([vertex_count, instance_count, vertex_start, base_instance]);
         self.write(&[
-            (layout.index(), &index),
-            (layout.draw(), &[0; 4]),
-            (layout.plain_draw(), &draw),
+            (layout.index(), rest.as_flattened()),
+            (layout.plain_draw(), draw.as_flattened()),
+            (layout.stride(), words(strips).as_flattened()),
         ]);
         Ok(())
     }
@@ -631,18 +641,28 @@ impl IndirectRenderCommand {
         }
         self.set_primitives(primitives)?;
         let layout = self.layout();
-        let index = index_token(address, index_count.wrapping_mul(size as u32), ty);
+        let [low, high] = halves(address);
+        let ([points, lines, triangles], strips) = type_words(primitive_type);
+        // The index token, the lists' words, the draw and the plain draw's count, which follow one
+        // another.
         let draw = words([
+            low,
+            high,
+            index_count.wrapping_mul(size as u32),
+            ty,
+            points,
+            lines,
+            triangles,
             index_count,
             instance_count,
             first,
             base_vertex as u32,
             base_instance,
+            0,
         ]);
         self.write(&[
-            (layout.index(), &index),
-            (layout.draw(), &draw),
-            (layout.plain_draw(), &[0; 4]),
+            (layout.index(), draw.as_flattened()),
+            (layout.stride(), words(strips).as_flattened()),
         ]);
         Ok(())
     }
@@ -726,7 +746,7 @@ impl IndirectRenderCommand {
             (layout.factors(), &factors_at),
             (layout.patch_indices(), &patch_indices),
             (layout.factor_scale(), &unscaled),
-            (layout.draw(), &draw),
+            (layout.draw(), draw.as_flattened()),
             (layout.plain_draw(), &[0; 4]),
         ];
         if let Some(control_points) = &control_points {
@@ -746,16 +766,24 @@ impl IndirectRenderCommand {
 }
 
 /// `words`, as a record holds them.
-pub(crate) fn words<const N: usize>(words: [u32; N]) -> Vec<u8> {
-    words.into_iter().flat_map(u32::to_le_bytes).collect()
+pub(crate) fn words<const N: usize>(words: [u32; N]) -> [[u8; 4]; N] {
+    words.map(u32::to_le_bytes)
 }
 
-/// The index buffer token's data: `bytes` bytes of indices of type `ty` at `address`
-/// (`VkBindIndexBufferIndirectCommandEXT`).
-fn index_token(address: u64, bytes: u32, ty: u32) -> [u8; 16] {
-    let mut token = [0; 16];
-    token[..8].copy_from_slice(&address.to_le_bytes());
-    token[8..12].copy_from_slice(&bytes.to_le_bytes());
-    token[12..].copy_from_slice(&ty.to_le_bytes());
-    token
+/// The words of the primitive types of a draw that names `primitive_type`
+/// (`IndirectDrawLayout::draws`), of points, lines and triangles and of line and triangle strips.
+fn type_words(primitive_type: PrimitiveType) -> ([u32; 3], [u32; 2]) {
+    let word = |of: PrimitiveType| u32::from(of == primitive_type);
+    let lists = [
+        PrimitiveType::Point,
+        PrimitiveType::Line,
+        PrimitiveType::Triangle,
+    ];
+    let strips = [PrimitiveType::LineStrip, PrimitiveType::TriangleStrip];
+    (lists.map(word), strips.map(word))
+}
+
+/// The words of `address`, the low one first.
+fn halves(address: u64) -> [u32; 2] {
+    [address as u32, (address >> 32) as u32]
 }

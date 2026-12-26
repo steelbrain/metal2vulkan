@@ -133,7 +133,7 @@ impl RenderCommandEncoder {
     /// keep: the encoder is new, of the same pass.
     ///
     /// Err: [`Error::Vulkan`] where a heap's textures need a segment the command buffer cannot
-    /// begin.
+    /// begin; as `Written::again`.
     fn carry(&mut self, from: &mut RenderCommandEncoder) -> Result<(), Error> {
         let RenderCommandEncoder {
             building: before,
@@ -165,6 +165,7 @@ impl RenderCommandEncoder {
             restart,
             depth_bias,
             declared,
+            written,
             object_lengths,
             // Every other field is named, with no `..`: the runtime does not compile with a new one
             // until it is said here whether the next piece takes it. The encoder's making gives
@@ -242,6 +243,7 @@ impl RenderCommandEncoder {
             self.read_heap(heap)?;
         }
         let building = super::recording(&mut self.building);
+        self.written = written.again(building)?;
         self.declared = carried(declared, building);
         let mut bytes = false;
         for (table, held) in self.tables.iter_mut().zip(tables.iter()) {

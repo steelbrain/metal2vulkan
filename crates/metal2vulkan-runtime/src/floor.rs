@@ -2331,12 +2331,12 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
 /// Whether the generated commands of a device that offers [`INDIRECT_COMMANDS`] run an indirect
 /// command buffer: with `VK_KHR_maintenance5` and its feature, the Vulkan index buffer token's
 /// input mode, the vertex and fragment stages, and a command of the runtime's largest layout
-/// (`IndirectDrawLayout`'s stride of 560 bytes, and a token at most that far in).
+/// (`IndirectDrawLayout`'s stride of 688 bytes, and a token at most that far in).
 fn indirect_commands_fit(device: &Queried) -> bool {
     let p = &device.generated_commands;
     let most = metal2vulkan::pipeline::IndirectDrawLayout::MAX_SLOTS;
     let largest = metal2vulkan::pipeline::IndirectDrawLayout::new(most, most)
-        .map_or(u32::MAX, |layout| layout.stride());
+        .map_or(u32::MAX, |layout| layout.with_strides(true).stride());
     device.lists(ash::khr::maintenance5::NAME)
         && device.features.maintenance5.maintenance5 == vk::TRUE
         && p.supported_input_modes & crate::dgc::INPUT_MODE_VULKAN != 0

@@ -19,23 +19,33 @@
 //! is a plain `PhysicalStorageBuffer` store at `address + HEADER_BYTES + index * stride + field`:
 //!
 //! - `set_vertex_buffer` and `set_fragment_buffer` write the buffer's Metal address less 2^31 (the
-//!   word an execution pushes as the slot's `SlotGuestBase`) at the slot's word. The attribute
-//!   stride form is lowered only for the constant all ones, the pipeline's own stride, as MSL's
-//!   plain setter spells it.
-//! - `draw_indexed_primitives` of the constant triangle type writes the index token's data (the
+//!   word an execution pushes as the slot's `SlotGuestBase`) at the slot's word. A vertex buffer's
+//!   attribute stride form writes the stride's low 32 bits too, at the slot's stride
+//!   ([`Records::vertex_stride`]), where the buffer's commands hold strides
+//!   (`supportDynamicAttributeStride`), and none elsewhere, where Metal defines no such call; the
+//!   constant all ones is the pipeline's own stride (`MTLAttributeStrideStatic`), as MSL's plain
+//!   setter spells it, and writes none. The stride an earlier encoding left in the record then
+//!   stays there and is read by nothing: only a layout whose stride is set per bind
+//!   (`MTLBufferLayoutStrideDynamic`) reads a record's, and of a slot of such a layout Metal asks
+//!   the stride form at every bind.
+//! - A plain or an indexed draw writes the word of its primitive type, and 0 at every other
+//!   type's ([`Records::draws`]), so that a consumer that draws a buffer of several types runs each
+//!   command under its own. Each type the function names, or that it finds one as it runs, is a
+//!   fact ([`RuntimeFact::EncodedDraw`]). An indexed draw of a strip, or of a type the function
+//!   finds as it runs, is refused: the index that restarts a strip is one the consumer states with
+//!   the index buffer it binds, and only the function knows the buffer.
+//! - `draw_indexed_primitives` writes the index token's data (the
 //!   indices' address, `count` indices' bytes and the index type of the overload),
 //!   `VkDrawIndexedIndirectCommand` (`count`, the instances, first index 0, the base vertex and the
 //!   base instance), and a vertex count of 0 at the plain draw's place, so that an execution of
-//!   plain draws over the command draws nothing there. Another primitive type is refused: an
-//!   execution draws one topology.
-//! - `draw_primitives` of the constant triangle type writes `VkDrawIndirectCommand` (the vertex
+//!   plain draws over the command draws nothing there.
+//! - `draw_primitives` writes `VkDrawIndirectCommand` (the vertex
 //!   count, the instances, the vertex start and the base instance) at the plain draw's place
 //!   (`Records::plain_draw`), and the index token and indexed draw of a reset (the header's reset
 //!   index address with no bytes, and an index count of 0), so that an execution of indexed draws
 //!   over the command binds a buffer that lives and draws nothing there: a buffer of plain and
 //!   indexed draws executes each command through each kind's layout, and only its own kind's
-//!   draws. A plain draw's layout reads no index token. Another primitive type is refused, as for
-//!   an indexed draw.
+//!   draws. A plain draw's layout reads no index token.
 //! - `draw_patches` writes `VkDrawIndirectCommand` (the patch count, the instances, the patch
 //!   start and the base instance) at the indexed draw's place, a vertex count of 0 at the plain
 //!   draw's, and, in the index token's place, the
@@ -58,7 +68,7 @@
 //! - `copy_command` writes every byte of another command, of the same buffer or of another, over
 //!   the command, eight bytes at a time: its slot words, its index token and its draws. It writes
 //!   nothing where either index is at or past its buffer's capacity, either word is 0, or the two
-//!   buffers' commands hold different numbers of vertex or fragment slots, between which Metal
+//!   buffers' commands hold different numbers of vertex slots or of bytes, between which Metal
 //!   leaves a copy undefined.
 //!
 //! A kernel's encoding of a buffer of dispatches ([`dispatch`]) writes the same way: a kernel
@@ -86,8 +96,9 @@ use crate::lower::arith::texel_round::{self, HalfRounding};
 use crate::lower::arith::LoweredConst;
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
+use crate::metal::PrimitiveType;
 use crate::pipeline::facts::RuntimeFact;
-use crate::pipeline::{IndirectDrawLayout as Records, Stage};
+use crate::pipeline::{type_word, IndirectDrawLayout as Records, Stage, TypeWord};
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn, LoopFn, LoopSpec};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
@@ -118,9 +129,13 @@ pub enum Write {
         fragment: bool,
         address: Addr,
         slot: ValueId,
+        /// The attribute stride (`i64`) a vertex buffer is bound with, of its own.
+        stride: Option<ValueId>,
     },
-    /// An indexed draw of triangles: `count` indices of 16 or 32 bits (`wide`) at `indices`.
+    /// An indexed draw of `primitive`, no strip: `count` indices of 16 or 32 bits (`wide`) at
+    /// `indices`.
     Indexed {
+        primitive: Primitive,
         count: ValueId,
         indices: Addr,
         wide: bool,
@@ -128,8 +143,9 @@ pub enum Write {
         base_vertex: ValueId,
         base_instance: ValueId,
     },
-    /// A plain draw of triangles: `count` vertices from `start`.
+    /// A plain draw of `primitive`: `count` vertices from `start`.
     Plain {
+        primitive: Primitive,
         start: ValueId,
         count: ValueId,
         instances: ValueId,
@@ -161,6 +177,15 @@ pub enum Write {
     Stated,
     /// A copy of command `index` (`i32`, read as unsigned) of the buffer of word `records`.
     Copy { records: ValueId, index: ValueId },
+}
+
+/// The primitive type a draw names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Primitive {
+    /// A constant.
+    Constant(PrimitiveType),
+    /// A value of the function's (`i32`, an `MTLPrimitiveType`).
+    Value(ValueId),
 }
 
 /// A patch draw's tessellation factor scale.
@@ -281,6 +306,44 @@ fn factor_scale(cx: &SelectCx<'_>, v: Value) -> Result<FactorScale, Error> {
     })
 }
 
+/// The primitive type `v` of a draw, `indexed` or not, stated of the function
+/// ([`RuntimeFact::EncodedDraw`]): each constant that reaches it, or that it is found as the
+/// function runs.
+///
+/// Err: the refusal of an indexed draw that may be a strip.
+fn primitive(cx: &mut SelectCx<'_>, v: Value, indexed: bool) -> Result<Primitive, Error> {
+    let mut types: Vec<Option<PrimitiveType>> = Vec::new();
+    for raw in dispatch::integers(cx, v) {
+        let of = raw.and_then(|raw| PrimitiveType::try_from(raw).ok());
+        if !types.contains(&of) {
+            types.push(of);
+        }
+    }
+    let list = |of: &Option<PrimitiveType>| {
+        matches!(
+            of,
+            Some(PrimitiveType::Point | PrimitiveType::Line | PrimitiveType::Triangle)
+        )
+    };
+    if indexed && !types.iter().all(list) {
+        return Err(
+            Unsupported::not_implemented(Feature::GpuEncodedIndirectCommands)
+                .naming(DiagName::new("an indexed draw of a strip"))
+                .into(),
+        );
+    }
+    for &primitive_type in &types {
+        cx.facts.insert(RuntimeFact::EncodedDraw {
+            primitive_type,
+            indexed,
+        });
+    }
+    Ok(match types.as_slice() {
+        &[Some(of)] => Primitive::Constant(of),
+        _ => Primitive::Value(value(cx, v)?),
+    })
+}
+
 /// The refusal of every operation on a device that cannot write the records: a vertex or fragment
 /// function's without its stage's store feature.
 fn needs(cx: &SelectCx<'_>) -> Result<(), Error> {
@@ -345,40 +408,32 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst, m: &mut Meter) -> Result<Optio
     let records = word(cx, arg(0)?)?;
     let unbuilt =
         || -> Error { Unsupported::not_implemented(Feature::GpuEncodedIndirectCommands).into() };
-    // `MTLPrimitiveTypeTriangle` at operand `at`: an execution draws a triangle list.
-    let triangles = |cx: &SelectCx<'_>, at: usize| -> Result<(), Error> {
-        match constant_bits(cx, arg(at)?) {
-            Some(3) => Ok(()),
-            _ => Err(
-                Unsupported::not_implemented(Feature::GpuEncodedIndirectCommands)
-                    .naming(DiagName::new(
-                        "a draw of another primitive type than triangles",
-                    ))
-                    .into(),
-            ),
-        }
-    };
     let kernel = cx.stage == Stage::Kernel;
     let write = match op {
         IndirectCommand::SetBuffer { stage, strided, .. }
             if matches!(stage, CommandStage::Vertex | CommandStage::Fragment)
                 || stage == CommandStage::Kernel && kernel =>
         {
-            // The attribute stride form, lowered for the pipeline's own stride alone.
-            if strided && constant_bits(cx, arg(3)?) != Some(u64::MAX) {
-                return Err(unbuilt());
-            }
+            // The attribute stride form of all ones is the pipeline's own stride. Of a kernel
+            // buffer no other is lowered.
+            let stride = match strided && constant_bits(cx, arg(3)?) != Some(u64::MAX) {
+                true if stage == CommandStage::Vertex => Some(value(cx, arg(3)?)?),
+                true => return Err(unbuilt()),
+                false => None,
+            };
             needs(cx)?;
             Write::Buffer {
                 fragment: stage == CommandStage::Fragment,
+                stride,
                 address: metal_address(cx, arg(2)?, m)?,
                 slot: value(cx, arg(if strided { 4 } else { 3 })?)?,
             }
         }
         IndirectCommand::DrawIndexedPrimitives { wide, .. } => {
-            triangles(cx, 2)?;
+            let primitive = primitive(cx, arg(2)?, true)?;
             needs(cx)?;
             Write::Indexed {
+                primitive,
                 count: value(cx, arg(3)?)?,
                 indices: metal_address(cx, arg(4)?, m)?,
                 wide,
@@ -388,9 +443,10 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst, m: &mut Meter) -> Result<Optio
             }
         }
         IndirectCommand::DrawPrimitives => {
-            triangles(cx, 2)?;
+            let primitive = primitive(cx, arg(2)?, false)?;
             needs(cx)?;
             Write::Plain {
+                primitive,
                 start: value(cx, arg(3)?)?,
                 count: value(cx, arg(4)?)?,
                 instances: value(cx, arg(5)?)?,
@@ -615,9 +671,24 @@ fn command_at(
     fb.binary(BinOp::IAdd, past, scaled)
 }
 
+/// The address of the strips' words of command `index` of the records at `records` (a `u64`), a
+/// buffer of `capacity` commands of `stride` bytes each ([`Records::strips`]).
+fn strips_at(
+    fb: &mut FunctionBuilder<'_>,
+    records: SValue,
+    index: SValue,
+    (capacity, stride): (SValue, SValue),
+) -> BResult<SValue> {
+    let past = command_at(fb, records, capacity, stride)?;
+    let i = wide(fb, index)?;
+    let each = fb.u64_value(u64::from(Records::STRIP_BYTES))?;
+    let own = fb.binary(BinOp::IMul, i, each)?;
+    fb.binary(BinOp::IAdd, past, own)
+}
+
 /// Emit the copy of command `source` over command `target` (each a buffer's word and a command's
-/// index): `stride` bytes, eight at a time, where both indices lie below their buffer's capacity
-/// and the two buffers' commands hold the same slots, so the same stride.
+/// index): `stride` bytes and the strips' words, eight at a time, where both indices lie below their buffer's capacity
+/// and the two buffers' commands hold as many vertex slots and bytes, so the same fields.
 fn emit_copy(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -626,7 +697,7 @@ fn emit_copy(
 ) -> BResult<()> {
     let to = headers(fb, target.0, None)?;
     let from = headers(fb, source.0, None)?;
-    let (&[written, to_vertex, to_fragment, stride], &[read, from_vertex, from_fragment, _]) =
+    let (&[written, to_vertex, _, stride], &[read, from_vertex, _, from_stride]) =
         (to.as_slice(), from.as_slice())
     else {
         return Err(cx.fail("an indirect command buffer's header without its words"));
@@ -634,7 +705,7 @@ fn emit_copy(
     let mut valid = fb.binary(BinOp::ULessThan, target.1, written)?;
     let readable = fb.binary(BinOp::ULessThan, source.1, read)?;
     valid = fb.binary(BinOp::LogicalAnd, valid, readable)?;
-    for (to, from) in [(to_vertex, from_vertex), (to_fragment, from_fragment)] {
+    for (to, from) in [(to_vertex, from_vertex), (stride, from_stride)] {
         let same = fb.binary(BinOp::IEqual, to, from)?;
         valid = fb.binary(BinOp::LogicalAnd, valid, same)?;
     }
@@ -671,9 +742,49 @@ fn emit_copy(
             fb.store(at, next, MemAccess::default())
         });
         fb.loop_(&mut (), LoopSpec::default(), body)?;
+        let from = strips_at(fb, source.0, source.1, (read, from_stride))?;
+        let to = strips_at(fb, target.0, target.1, (written, stride))?;
+        let from = fb.device_place(from, u64_)?;
+        let strips = fb.load(from, word)?;
+        let to = fb.device_place(to, u64_)?;
+        fb.store(to, strips, word)?;
         Ok(ArmEnd::FallThrough(Vec::new()))
     });
     fb.if_(&mut (), valid, copy, None)?;
+    Ok(())
+}
+
+/// Puts in `stores` the type words of a draw of `primitive` whose record's fields past its slot
+/// words begin at `token`, and its strips' words at `strips` ([`Records::draws`]): 1 at its type's,
+/// 0 at each other's.
+fn put_types(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    stores: &mut Vec<(SValue, SValue, u8)>,
+    (token, strips): (SValue, SValue),
+    primitive: Primitive,
+) -> BResult<()> {
+    let (zero, one) = (fb.u32_value(0)?, fb.u32_value(1)?);
+    let read = match primitive {
+        Primitive::Constant(_) => None,
+        Primitive::Value(v) => Some(cx.operand(fb, v)?),
+    };
+    for &of in PrimitiveType::ALL {
+        let word = match (primitive, read) {
+            (Primitive::Constant(own), _) if own == of => one,
+            (Primitive::Value(_), Some(read)) => {
+                let raw = fb.u32_value(of.as_raw())?;
+                let same = fb.binary(BinOp::IEqual, read, raw)?;
+                fb.select(same, one, zero)?
+            }
+            _ => zero,
+        };
+        let at = match type_word(of) {
+            TypeWord::PastSlots(at) => (token, at),
+            TypeWord::OfStrips(at) => (strips, at),
+        };
+        put_words(fb, stores, at, &[word])?;
+    }
     Ok(())
 }
 
@@ -733,12 +844,23 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
     let mut valid = fb.binary(BinOp::ULessThan, index, capacity)?;
     let command = command_at(fb, records, index, stride)?;
     let eight = fb.u32_value(Records::SLOT_BYTES)?;
-    let slots = fb.binary(BinOp::IAdd, vertex_slots, fragment_slots)?;
-    let index_at = fb.binary(BinOp::IMul, slots, eight)?;
-    let index_at = wide(fb, index_at)?;
-    let token = fb.binary(BinOp::IAdd, command, index_at)?;
+    // Past the slots' words: of a draw's record, whose words may hold strides too, its last bytes.
+    let index_at = match &c.write {
+        Write::Dispatch { .. } | Write::StageIn { .. } | Write::ResetDispatch => {
+            let slots = fb.binary(BinOp::IAdd, vertex_slots, fragment_slots)?;
+            fb.binary(BinOp::IMul, slots, eight)?
+        }
+        _ => {
+            let tail = fb.u32_value(Records::TAIL_BYTES)?;
+            fb.binary(BinOp::ISub, stride, tail)?
+        }
+    };
+    let token = wide(fb, index_at)?;
+    let token = fb.binary(BinOp::IAdd, command, token)?;
     // Each store: its address (a `u64`), its value, and its bytes (4 or 8).
     let mut stores: Vec<(SValue, SValue, u8)> = Vec::new();
+    // A `u32` store made where its condition holds too.
+    let mut held: Option<(SValue, SValue, SValue)> = None;
     // Store `x`, of `bytes` bytes, `at` bytes past the token.
     let put = |fb: &mut FunctionBuilder<'_>,
                stores: &mut Vec<(SValue, SValue, u8)>,
@@ -762,20 +884,42 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
             fragment,
             address,
             slot,
+            stride: attribute_stride,
         } => {
             let slot = cx.operand(fb, *slot)?;
-            let (count, first) = match fragment {
-                false => (vertex_slots, None),
-                true => (fragment_slots, Some(vertex_slots)),
+            let count = match fragment {
+                false => vertex_slots,
+                true => fragment_slots,
             };
             let bound = fb.binary(BinOp::ULessThan, slot, count)?;
             valid = fb.binary(BinOp::LogicalAnd, valid, bound)?;
-            let at = match first {
-                None => slot,
-                Some(v) => fb.binary(BinOp::IAdd, v, slot)?,
+            // A vertex buffer's word lies its slot's words from the first on, a fragment buffer's
+            // as many before the end of the slots' words as slots follow it.
+            let at = match fragment {
+                false => fb.binary(BinOp::IMul, slot, eight)?,
+                true => {
+                    let left = fb.binary(BinOp::ISub, count, slot)?;
+                    let left = fb.binary(BinOp::IMul, left, eight)?;
+                    fb.binary(BinOp::ISub, index_at, left)?
+                }
             };
-            let at = fb.binary(BinOp::IMul, at, eight)?;
             let at = wide(fb, at)?;
+            if let Some(attribute_stride) = attribute_stride {
+                // The commands hold strides where their slots' words alone do not reach the rest.
+                let slots = fb.binary(BinOp::IAdd, vertex_slots, fragment_slots)?;
+                let slots = fb.binary(BinOp::IMul, slots, eight)?;
+                let holds = fb.binary(BinOp::INotEqual, slots, index_at)?;
+                let four = fb.u32_value(4)?;
+                let past = fb.binary(BinOp::IMul, vertex_slots, eight)?;
+                let own = fb.binary(BinOp::IMul, slot, four)?;
+                let place = fb.binary(BinOp::IAdd, past, own)?;
+                let place = wide(fb, place)?;
+                let place = fb.binary(BinOp::IAdd, command, place)?;
+                let read = cx.operand(fb, *attribute_stride)?;
+                let u32_ = fb.uint_ty(32)?;
+                let read = fb.convert(ConvOp::UConvert, read, u32_)?;
+                held = Some((holds, place, read));
+            }
             let to = fb.binary(BinOp::IAdd, command, at)?;
             let address = emit_address(cx, fb, address)?;
             let address = or_nil(fb, address, nil(cx)?)?;
@@ -787,6 +931,7 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
             stores.push((to, word, 8));
         }
         Write::Indexed {
+            primitive,
             count,
             indices,
             wide: wide_indices,
@@ -823,8 +968,11 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
             for (at, x) in words {
                 put(fb, &mut stores, at, (x, 4))?;
             }
+            let strips = strips_at(fb, records, index, (capacity, stride))?;
+            put_types(cx, fb, &mut stores, (token, strips), *primitive)?;
         }
         Write::Plain {
+            primitive,
             start,
             count,
             instances,
@@ -845,6 +993,8 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
             for (at, x) in [(8, zero), (12, ty), (DRAW_AT, zero)] {
                 put(fb, &mut stores, at, (x, 4))?;
             }
+            let strips = strips_at(fb, records, index, (capacity, stride))?;
+            put_types(cx, fb, &mut stores, (token, strips), *primitive)?;
         }
         Write::Patches {
             start,
@@ -923,6 +1073,19 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
                     ..MemAccess::default()
                 },
             )?;
+        }
+        if let Some((holds, to, x)) = held {
+            let write: ArmFn<'_, ()> = Box::new(move |fb, _| {
+                let u32_ = fb.uint_ty(32)?;
+                let place = fb.device_place(to, u32_)?;
+                let word = MemAccess {
+                    aligned: Some(4),
+                    ..MemAccess::default()
+                };
+                fb.store(place, x, word)?;
+                Ok(ArmEnd::FallThrough(Vec::new()))
+            });
+            fb.if_(&mut (), holds, write, None)?;
         }
         Ok(ArmEnd::FallThrough(Vec::new()))
     });

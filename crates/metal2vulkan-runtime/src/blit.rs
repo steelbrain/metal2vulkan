@@ -1618,16 +1618,17 @@ impl BlitCommandEncoder {
     /// Err: [`Refusal::OtherDevice`] for another device's buffer; [`Refusal::CommandRange`] for a
     /// range past either buffer's commands; [`Refusal::CommandKind`] for a buffer of draws and one
     /// of dispatches; [`Refusal::CommandSlots`] for two buffers whose commands hold different
-    /// numbers of buffer slots; [`Refusal::CommandStates`] for a buffer whose commands inherit the
-    /// encoder's pipeline state and one whose commands set their own;
+    /// numbers of buffer slots, or of which one's alone hold strides
+    /// (`supportDynamicAttributeStride`); [`Refusal::CommandStates`] for a buffer whose commands
+    /// inherit the encoder's pipeline state and one whose commands set their own;
     /// [`Gap::IndirectCommandBuffers`] of
     /// [`IndirectCommandsKind::StateAfterExecution`](crate::IndirectCommandsKind::StateAfterExecution)
-    /// for a copy of another pipeline state, primitive type or stride over a command that another
-    /// command buffer not yet committed executes or copies, and of
-    /// [`IndirectCommandsKind::WrittenByFunction`](crate::IndirectCommandsKind::WrittenByFunction)
-    /// for one of a primitive type other than triangles, or of a stride, into a buffer a command
-    /// buffer not yet committed declares with a write; [`Limit::OverlappingCopy`] for commands of
-    /// one buffer copied so few places on that it takes more than 65,536 copies; [`Error::Vulkan`]
+    /// for a copy of another pipeline state, primitive type or barrier over a command that another
+    /// command buffer not yet committed executes or copies, and for one of commands that functions
+    /// may have given what they gave none of `destination`'s, a primitive type or a threadgroup
+    /// size among it, while such a command buffer, or one of another queue not yet complete,
+    /// executes or copies some of `destination`'s; [`Limit::OverlappingCopy`] for commands of one
+    /// buffer copied so few places on that it takes more than 65,536 copies; [`Error::Vulkan`]
     /// where the command buffer cannot record.
     pub fn copy_indirect_command_buffer(
         &mut self,
@@ -1642,24 +1643,29 @@ impl BlitCommandEncoder {
         }
         let copied = source_range.clone();
         let copy = command_copy(source, source_range, destination, destination_index)?;
-        let Some(chunks) = copy else {
+        if copy.iter().all(Option::is_none) {
             return Ok(());
-        };
+        }
         let by = building.uncommitted();
         let into = (destination.states(), destination.size());
         let first = CommandStates::copy(by, source.states(), copied, into, destination_index)?;
         destination.keeps(first);
         building.keep_commands(source);
         building.keep_commands(destination);
-        let copies = chunks.regions().map(|region| vec![region]);
+        // The commands of a chunk of the records are those of the chunk of what lies past them.
+        let mut parts = copy.map(|chunks| chunks.into_iter().flat_map(BufferChunks::regions));
+        let copies = std::iter::from_fn(move || {
+            let regions = Vec::from_iter(parts.iter_mut().filter_map(Iterator::next));
+            (!regions.is_empty()).then_some(regions)
+        });
         let (from, to) = (source.records().0, destination.records().0);
-        // SAFETY: the command buffer keeps both blocks until it retires; each chunk's region lies
-        // in both buffers' records and does not overlap its source (`command_copy`).
+        // SAFETY: the command buffer keeps both blocks until it retires; each chunk's regions lie
+        // in both buffers' records and overlap neither source (`command_copy`).
         unsafe { self.write_commands(from, to, copies) }
     }
 
     /// No Metal counterpart: the records of commands `range` of `commands`, as every command before
-    /// this one left them, copied to `offset` of `destination`, one `vkCmdCopyBuffer` between a
+    /// this one left them, copied to `offset` of `destination`, by two `vkCmdCopyBuffer`s between a
     /// fill's two barriers. The [`CommandRecords`] it answers reads them there, once the command
     /// buffer completed, whichever of the CPU, a function and a blit encoded them
     /// ([`CommandRecords::commands`]); they take
@@ -1696,13 +1702,34 @@ impl BlitCommandEncoder {
             base: at,
             len: destination.length(),
         };
-        let first = layout.command(range.start);
-        let length = commands.records_length(range.end - range.start);
-        let chunks = buffer_to_buffer(from, first, to, offset, length, false)?;
+        let count = range.end - range.start;
+        let size = commands.records_length(count);
+        if offset.checked_add(size).is_none_or(|end| end > to.len) {
+            return Err(Error::Refused(Refusal::BufferCopyRange {
+                offset,
+                size,
+                len: to.len,
+            }));
+        }
+        let length = u64::from(count) * u64::from(layout.stride());
+        let copies = [
+            (layout.command(range.start), offset, length),
+            (
+                layout.strips(commands.size(), range.start),
+                offset + length,
+                size - length,
+            ),
+        ];
+        let copies =
+            copies.map(|(first, into, size)| buffer_to_buffer(from, first, to, into, size, false));
+        let [of_records, of_strips] = copies;
+        let copies = [of_records?, of_strips?];
         let runs = (commands.states()).snapshot(building.uncommitted(), range.clone());
         let read = CommandRecords::new((layout, commands.draws(), commands.nil()), range, runs);
-        if let Some(chunks) = chunks {
+        if copies.iter().any(Option::is_some) {
             building.keep_commands(commands);
+        }
+        for chunks in copies.into_iter().flatten() {
             let sides = reaches((records, reached), chunks);
             // SAFETY: each chunk's region lies in the records and in the buffer's device range and
             // its source and destination share no byte (`buffer_to_buffer`).

@@ -2654,6 +2654,28 @@ fn instanced_attributes(
     })
 }
 
+/// The buffers whose stride a fetch of `projection` reads and the encoder sets per bind
+/// (`LoweringInputs::command_strides`), as `desc` lays them out.
+fn dynamic_strides(
+    projection: &crate::pipeline::lower_inputs::VertexFetchProjection,
+    desc: &VertexDescriptor,
+) -> BTreeSet<u32> {
+    use crate::pipeline::lower_inputs::VertexFetch;
+    let read = |fetch: &VertexFetch| match *fetch {
+        VertexFetch::Pulled {
+            buffer_index,
+            step_function,
+            ..
+        } if step_function != crate::metal::VertexStepFunction::Constant => Some(buffer_index),
+        _ => None,
+    };
+    let dynamic = |buffer: &u32| desc.layouts.get(buffer).is_some_and(|l| l.stride.is_none());
+    (projection.attributes.values())
+        .filter_map(read)
+        .filter(dynamic)
+        .collect()
+}
+
 /// The caller's inputs `i` for the specialized entry `spec`, its object payload kept only where it
 /// widens an object or mesh function's payload arena (`LoweringInputs::object_payload`): any other
 /// function, and one whose own arena holds it, compiles as without it. OpenCL mode is kept for a
@@ -2713,6 +2735,9 @@ fn lower_inputs_with(
                 )?
             };
             let mut out = variant.lowering_inputs(crate::pipeline::sym::Stage::Vertex);
+            if let (true, Some(desc)) = (indirect, desc) {
+                out.command_strides = dynamic_strides(&projection, desc);
+            }
             out.vertex_fetch = Some(projection);
             out.max_call_stack_depth = call_stack_input(depth);
             // Behind a post-tessellation vertex function Vulkan's `PrimitiveId` is not Metal's on

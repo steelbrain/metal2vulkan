@@ -2013,7 +2013,12 @@ fn indirect_range(cx: &mut SelectCx<'_>) {
         cx.push.insert(PushField::IndirectSequence);
         cx.push.insert(PushField::IndirectBase);
     }
+    if !cx.inputs.command_strides.is_empty() {
+        cx.push.insert(PushField::CommandStrides);
+    }
+    let strides = cx.inputs.command_strides.clone();
     let sp = &mut cx.families.stage_io;
+    sp.command_strides = strides;
     sp.indirect_range = Some(sp.invariant);
 }
 

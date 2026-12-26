@@ -48,7 +48,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use ash::vk;
-use metal2vulkan::metal::TessellationControlPointIndexType;
+use metal2vulkan::metal::{PrimitiveType, TessellationControlPointIndexType};
 use metal2vulkan::pipeline::{ExecutionCounts, IndirectDispatchLayout, IndirectDrawLayout};
 
 use crate::blit::{buffer_to_buffer, BufferChunks, Span};
@@ -82,6 +82,28 @@ pub(crate) struct PartCounts {
     each: u32,
     /// The part these counts begin at.
     first: u32,
+}
+
+/// How many of the commands of each part of an execution of draws run.
+#[derive(Clone, Copy)]
+pub(crate) enum Counted {
+    /// Each.
+    Whole,
+    /// As many as the part's count says, which the count kernel wrote.
+    Range(PartCounts),
+    /// Of parts of one command, that one, where its draw names the primitive type, which its record
+    /// says (`IndirectDrawLayout::draws`).
+    Typed(PrimitiveType),
+}
+
+impl Counted {
+    /// Those of the parts from part `part` on.
+    pub(crate) fn past(self, part: u32) -> Counted {
+        match self {
+            Counted::Range(counts) => Counted::Range(counts.past(part)),
+            of => of,
+        }
+    }
 }
 
 impl PartCounts {
@@ -307,6 +329,24 @@ impl Records {
     pub(crate) fn bytes(self, capacity: u32) -> u64 {
         match self {
             Records::Draws(layout) => layout.bytes(capacity),
+            Records::Dispatches(layout) => layout.bytes(capacity),
+        }
+    }
+
+    /// The bytes that each command has past the last one ([`strips`](Self::strips)): its strips'
+    /// words, of a draw.
+    pub(crate) fn strip_bytes(self) -> u32 {
+        match self {
+            Records::Draws(_) => IndirectDrawLayout::STRIP_BYTES,
+            Records::Dispatches(_) => 0,
+        }
+    }
+
+    /// The offset in the memory of a buffer of `capacity` commands of command `command`'s
+    /// [`strip_bytes`](Self::strip_bytes).
+    pub(crate) fn strips(self, capacity: u32, command: u32) -> u64 {
+        match self {
+            Records::Draws(layout) => layout.strips(capacity, command),
             Records::Dispatches(layout) => layout.bytes(capacity),
         }
     }
@@ -590,7 +630,8 @@ impl IndirectCommandBuffer {
     /// No Metal counterpart: the bytes the records of `commands` of its commands take in a buffer
     /// ([`BlitCommandEncoder::copy_indirect_commands_to_buffer`](crate::BlitCommandEncoder::copy_indirect_commands_to_buffer)).
     pub fn records_length(&self, commands: u32) -> u64 {
-        u64::from(commands) * u64::from(self.layout().stride())
+        let layout = self.layout();
+        u64::from(commands) * u64::from(layout.stride() + layout.strip_bytes())
     }
 
     /// Whether `core` is the device it was made on.
@@ -643,7 +684,7 @@ impl IndirectCommandBuffer {
         self.inner.strides
     }
 
-    /// The buffer keeps its first state, type or stride of a command where `first` says so: no
+    /// The buffer keeps its first state, type or barrier of a command where `first` says so: no
     /// function copies commands while it lives ([`Indirect::no_command_copies`]).
     pub(crate) fn keeps(&self, first: bool) {
         if let (true, Some(indirect)) = (first, &self.inner.core.indirect) {
@@ -957,7 +998,7 @@ impl Indirect {
     }
 
     /// Whether a function that copies render commands may run: a command's own state, a primitive
-    /// type other than triangles and a stride are the CPU's (`crate::command_states`), and the
+    /// type other than triangles and a barrier are the CPU's (`crate::command_states`), and the
     /// command the function copies is the GPU's to choose.
     ///
     /// Err: [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::CommandCopies`] while a
@@ -1694,9 +1735,9 @@ impl Execution {
 
     /// Records the execution of `buffer`'s commands `commands`, its parts from part `at` on, with
     /// `pipeline`, whose push bytes `push` the draw recorded for the first of them, each part
-    /// running as many as its count in `counts` says, that of the `p`th of them part `p`'s, or,
-    /// with none, all of them. Where commands draw indexed strips, `indices` is the index buffer
-    /// they read ([`StripIndices::bound`](crate::command_states::StripIndices::bound)).
+    /// running as many as `counts` says, that of the `p`th of them part `p`'s. Where commands draw
+    /// indexed strips, `indices` is the index buffer they read
+    /// ([`StripIndices::bound`](crate::command_states::StripIndices::bound)).
     ///
     /// # Safety
     ///
@@ -1708,10 +1749,11 @@ impl Execution {
         (building, core, command): (&mut Building, &Core, vk::CommandBuffer),
         (pipeline, indices): (vk::Pipeline, Option<(vk::Buffer, u64, vk::IndexType)>),
         push: &mut [u8],
-        (buffer, commands, counts): (&IndirectCommandBuffer, Range<u32>, Option<PartCounts>),
+        (buffer, commands, counts): (&IndirectCommandBuffer, Range<u32>, Counted),
         at: u32,
     ) {
         let layout = buffer.commands().layout;
+        let (header, capacity) = (buffer.gpu_resource_id(), buffer.size());
         let sequences = commands.end - commands.start;
         let device = &core.device;
         // The first part's push is the draw's own.
@@ -1740,9 +1782,13 @@ impl Execution {
                 let info = crate::dgc::PipelineInfo::new(pipeline);
                 for (part, from) in (0..sequences).step_by(shapes.part as usize).enumerate() {
                     let count = (sequences - from).min(shapes.part);
-                    let counted = counts.map_or(0, |counts| counts.of(part as u32).address);
                     let first = commands.start + from;
-                    let stream = buffer.gpu_resource_id() + layout.command(first);
+                    let stream = header + layout.command(first);
+                    let counted = match counts {
+                        Counted::Whole => 0,
+                        Counted::Range(counts) => counts.of(part as u32).address,
+                        Counted::Typed(of) => header + layout.draws(capacity, first, of),
+                    };
                     let size = u64::from(count) * u64::from(layout.stride());
                     let region = *preprocess + shapes.part_stride() * (u64::from(at) + part as u64);
                     for (kind, shape, offset) in shapes.each() {
@@ -1783,6 +1829,16 @@ impl Execution {
                     let count = (sequences - from).min(draws.part);
                     let first = commands.start + from;
                     let record = base + layout.command(first);
+                    let counted = match counts {
+                        Counted::Whole => None,
+                        Counted::Range(counts) => {
+                            let at = counts.of(part as u32);
+                            Some((at.buffer, at.offset))
+                        }
+                        Counted::Typed(of) => {
+                            Some((records, base + layout.draws(capacity, first, of)))
+                        }
+                    };
                     for &kind in draws.kinds {
                         let word = layout.push_word(inherits, kind == CommandDraw::Indexed);
                         let words = [
@@ -1793,7 +1849,6 @@ impl Execution {
                         let place = record + u64::from(kind.place(layout));
                         let stride = layout.stride();
                         let strips = kind == CommandDraw::Strips;
-                        let counted = counts.map(|counts| counts.of(part as u32));
                         // SAFETY: the caller's contract; strips' index buffer is bound.
                         unsafe {
                             match (counted, strips) {
@@ -1803,24 +1858,13 @@ impl Execution {
                                 (None, true) => device.cmd_draw_indexed_indirect(
                                     command, records, place, count, stride,
                                 ),
-                                (Some(counted), false) => device.cmd_draw_indirect_count(
-                                    command,
-                                    records,
-                                    place,
-                                    counted.buffer,
-                                    counted.offset,
-                                    count,
-                                    stride,
+                                (Some((counted, at)), false) => device.cmd_draw_indirect_count(
+                                    command, records, place, counted, at, count, stride,
                                 ),
-                                (Some(counted), true) => device.cmd_draw_indexed_indirect_count(
-                                    command,
-                                    records,
-                                    place,
-                                    counted.buffer,
-                                    counted.offset,
-                                    count,
-                                    stride,
-                                ),
+                                (Some((counted, at)), true) => device
+                                    .cmd_draw_indexed_indirect_count(
+                                        command, records, place, counted, at, count, stride,
+                                    ),
                             }
                         }
                         building.count(Metric::IndirectRecordDraws);
@@ -1856,10 +1900,14 @@ pub(crate) fn reset_regions(
     (source, destination, regions)
 }
 
+/// A copy of commands ([`command_copy`]).
+pub(crate) type CommandCopy = [Option<BufferChunks>; 2];
+
 /// The copy of `source`'s commands `range` over `destination`'s from command `to`
 /// ([`BlitCommandEncoder::copy_indirect_command_buffer`](crate::BlitCommandEncoder::copy_indirect_command_buffer)),
-/// or `None` for an empty range and one onto itself: their records, which both buffers hold in one
-/// layout, as memmove copies them ([`buffer_to_buffer`]).
+/// as memmove copies them ([`buffer_to_buffer`]): that of their records, which both buffers hold in
+/// one layout, and that of what lies past the last of them ([`Records::strips`]), each `None` for
+/// an empty range and one onto itself.
 ///
 /// Err: [`Refusal::CommandRange`], [`Refusal::CommandKind`], [`Refusal::CommandSlots`] and
 /// [`Refusal::CommandStates`]; [`Limit::OverlappingCopy`](crate::Limit::OverlappingCopy).
@@ -1868,7 +1916,7 @@ pub(crate) fn command_copy(
     range: Range<u32>,
     destination: &IndirectCommandBuffer,
     to: u32,
-) -> Result<Option<BufferChunks>, Error> {
+) -> Result<CommandCopy, Error> {
     let count =
         (range.end.checked_sub(range.start)).ok_or(Error::Refused(Refusal::CommandRange))?;
     let end = to
@@ -1899,14 +1947,23 @@ pub(crate) fn command_copy(
             len: layout.bytes(commands.size()),
         }
     };
-    buffer_to_buffer(
-        span(source),
-        layout.command(range.start),
-        span(destination),
-        layout.command(to),
-        u64::from(count) * u64::from(layout.stride()),
-        false,
-    )
+    let (of, into) = (source.size(), destination.size());
+    let copy = |from, to, bytes| {
+        let size = u64::from(count) * u64::from(bytes);
+        buffer_to_buffer(span(source), from, span(destination), to, size, false)
+    };
+    Ok([
+        copy(
+            layout.command(range.start),
+            layout.command(to),
+            layout.stride(),
+        )?,
+        copy(
+            layout.strips(of, range.start),
+            layout.strips(into, to),
+            layout.strip_bytes(),
+        )?,
+    ])
 }
 
 impl Template {
@@ -2112,6 +2169,7 @@ fn commands_of(
     if count > limits.sequences {
         return refuse(IndirectCommandsKind::Capacity);
     }
+    let layout = layout.with_strides(descriptor.support_dynamic_attribute_stride);
     Ok((draws, Records::Draws(layout)))
 }
 
@@ -2167,7 +2225,7 @@ fn command_buffer(
     let header = layout.header(capacity, zeros);
     let inherits = descriptor.inherit_pipeline_state;
     let states = match layout {
-        Records::Draws(layout) => CommandStates::new(capacity, layout.vertex_slots(), inherits),
+        Records::Draws(_) => CommandStates::new(capacity, inherits),
         Records::Dispatches(layout) => {
             CommandStates::of_dispatches(capacity, layout.slots(), inherits)
         }
@@ -2195,6 +2253,7 @@ fn command_buffer(
     let (source, destination, regions) = reset_regions(&template, &buffer, 0..capacity);
     let (_, base) = buffer.records();
     let end = offset + layout.bytes(capacity);
+    let strips = layout.strips(capacity, 0);
     let held = [
         Held::Block(Arc::clone(buffer.block())),
         Held::Block(Arc::clone(template.block())),
@@ -2211,6 +2270,11 @@ fn command_buffer(
             // A buffer of no command is its header alone.
             if !regions.is_empty() {
                 device.cmd_copy_buffer(upload, source, destination, &regions);
+            }
+            // No draw is of a strip, which an execution of commands of several types reads of each.
+            let bytes = layout.bytes(capacity) - strips;
+            if bytes != 0 {
+                device.cmd_fill_buffer(upload, destination, base + strips, bytes, 0);
             }
         }
     })?;

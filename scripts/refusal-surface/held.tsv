@@ -181,7 +181,6 @@ rt:Gap	IndirectCommandBuffers:CommandTypes	case indirect-command-buffer-descript
 rt:Gap	IndirectCommandBuffers:TessellationStages	case indirect-commands-copied-by-a-blit-indexed-patch-draws
 rt:Gap	IndirectCommandBuffers:StateAfterExecution	case commands-set-again-behind-their-execution
 rt:Gap	IndirectCommandBuffers:CommandCopies	case commands-set-again-behind-their-execution
-rt:Gap	IndirectCommandBuffers:WrittenByFunction	owed
 rt:Gap	IndirectCommandBuffers:Capacity	host	No test device's `maxIndirectSequenceCount` is below the most commands Metal's page allows a buffer
 rt:Gap	IndirectCommandBuffers:BindCount	metal	Metal's validation layer refuses 32 buffers a command: at most 31 (macOS 27.0.1)
 rt:Gap	IndirectCommandBuffers:UnflaggedState	metal	Metal's validation layer refuses an execution under a state made without `supportIndirectCommandBuffers` (macOS 27.0.1)
@@ -190,7 +189,7 @@ rt:Gap	IndirectCommandBuffers:DrawInput	owed
 rt:Gap	IndirectCommandBuffers:DispatchInput	metal	Metal answers nil for a compute pipeline state of supportIndirectCommandBuffers whose kernel has a texture or sampler argument: command-pipelines-direct-arguments, texture_kernel
 rt:Gap	IndirectCommandBuffers:DispatchCounts	case indirect-dispatches-of-many-threadgroups
 rt:Gap	IndirectCommandBuffers:EncodedSizes	case kernel-dispatches-of-given-states
-rt:Gap	IndirectCommandBuffers:UndeclaredDispatches	no-oracle	writing a buffer that no useResource declares is outside documented Metal, and the runtime has no residency set that a program could name it by
+rt:Gap	IndirectCommandBuffers:UndeclaredCommands	no-oracle	writing a buffer that no useResource declares is outside documented Metal, and the runtime has no residency set that a program could name it by
 rt:Gap	KernelInput:DescriptorSet	none	The translator lays the runtime's kernels out in its own sets alone
 rt:Gap	KernelInput:StageFlags	none	The translator asks a kernel's stage for subgroup flags alone
 rt:Gap	KernelInput:RuntimeFact	none	The translator states a kernel only the facts the encoder supplies

@@ -61,7 +61,7 @@
 
 use crate::arrays::BINDINGS;
 use crate::cache::{self, Key};
-use crate::command_functions::Encoded;
+use crate::command_functions::{Encoded, Types};
 use crate::constants::Constants;
 use crate::counters::{FirstUse, Gauge, Metric, Origin, TranslatorCall, VariantMake, VariantStart};
 use crate::device::{lock, Core};
@@ -996,6 +996,8 @@ pub(crate) struct Interface {
     /// What the kernel encodes of dispatches that no command's record holds
     /// (`crate::command_functions`); none for one that encodes none of it.
     pub(crate) encodes: Option<Encoded>,
+    /// The primitive types of the draws the kernel encodes; none of one that encodes none.
+    pub(crate) draws: Types,
     /// Whether the kernel may read, sample or gather a `float` colour texture through a handle
     /// (`PipelineInterface::handle_float_images`): while a 4:2:2 texture lives on the device, a
     /// dispatch of it runs its content lowered under `LoweringInputs::chroma_handles`, and while
@@ -1377,6 +1379,10 @@ pub(crate) enum FieldValue {
     /// A `u32`: how those records lie, and which of their fields a draw takes
     /// (`PushField::IndirectLayout`, `IndirectDrawLayout::push_word`), 0 for a direct draw.
     IndirectLayout,
+    /// A `u64`: the header the vertex function finds its command's attribute strides by
+    /// (`PushField::CommandStrides`): that of the buffer an execution runs, where its commands bind
+    /// buffers of their own with strides, else a record of zeros, whose commands hold none.
+    CommandStrides,
     /// A `u64`: the address of a mesh draw's three threadgroup counts, Metal's
     /// `MTLDispatchThreadgroupsIndirectArguments`, which a mesh render pipeline's object function,
     /// or its launcher where it has none, reads (`PushField::GroupCountsAddress`); or, in a kernel
@@ -2149,7 +2155,7 @@ pub(crate) fn interface(
     let mut imageblock = None;
     let mut own = OwnMemory::Static(pipeline.metal_info.static_threadgroup_memory_length);
     let (mut open_cl_mode, mut copies_commands) = (false, false);
-    let (mut encodes, mut encoded) = (false, Encoded::default());
+    let (mut encodes, mut encoded, mut draws) = (false, Encoded::default(), Types::default());
     for dependency in &pipeline.dependencies {
         match dependency.fact {
             RuntimeFact::LocalSizeConstraint { multiple } => multiples.push(multiple),
@@ -2196,6 +2202,8 @@ pub(crate) fn interface(
             // What it encodes of dispatches that no record holds, which its dispatch joins to the
             // buffers it may write.
             fact if encoded.state(fact) => encodes = true,
+            // Likewise of draws.
+            fact if draws.state(fact) => {}
             // `RuntimeFact` is non-exhaustive: a fact this match does not name is one the encoder
             // does not supply, and the refusal names it.
             fact => {
@@ -2448,6 +2456,7 @@ pub(crate) fn interface(
         reads_unbound: translated.reads_unbound_resources || reads_records,
         copies_commands,
         encodes: encodes.then_some(encoded),
+        draws,
         handle_float_images: translated.handle_float_images,
         handle_float_writes: translated.handle_float_writes,
         planes: reads_second_planes(&pipeline.layout.sets),

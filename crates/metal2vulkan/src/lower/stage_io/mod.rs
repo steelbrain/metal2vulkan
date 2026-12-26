@@ -349,6 +349,9 @@ pub struct StageIoPlan {
     /// object, where it returns one, which an invocation outside the range stores outside every
     /// clip volume before it returns.
     pub indirect_range: Option<Option<usize>>,
+    /// The buffers whose stride is the command's (`LoweringInputs::command_strides`,
+    /// [`record::strides`]).
+    pub command_strides: BTreeSet<u32>,
     /// A function compiled under `LoweringInputs::indirect_records`: what it reads of its command's
     /// record ([`record`]).
     pub record: Option<record::CommandRecord>,
@@ -1081,6 +1084,7 @@ pub fn emit_draw_entry(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BRe
     if let Some(position) = cx.plan.families.stage_io.indirect_range {
         indirect_range(cx, fb, position)?;
     }
+    record::strides(cx, fb)?;
     record::command_builtins(cx, fb)
 }
 
@@ -1098,14 +1102,7 @@ fn indirect_range(
     position: Option<usize>,
 ) -> BResult<()> {
     let range = cx.push_field(fb, PushField::IndirectRange)?;
-    let command = match cx.plan.families.stage_io.record {
-        Some(_) => record::command(cx, fb)?,
-        None => {
-            let sequence = cx.push_field(fb, PushField::IndirectSequence)?;
-            let base = cx.push_field(fb, PushField::IndirectBase)?;
-            fb.binary(BinOp::IAdd, sequence, base)?
-        }
-    };
+    let command = record::executed(cx, fb)?;
     let u32_ = fb.uint_ty(32)?;
     let read = MemAccess {
         aligned: Some(4),

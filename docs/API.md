@@ -408,14 +408,18 @@ the runtime's, the command line's, the compile worker's and every validation too
   other access that may reach the member's 8 bytes, such as an index past the structure that
   runs back into it, is a plain access of the argument buffer's memory there, reading or writing
   that word, as Metal's Tier 2 argument buffer is laid out as the equivalent C structure. A
-  command's `set_vertex_buffer` and `set_fragment_buffer`, its `draw_primitives` and
-  `draw_indexed_primitives` of triangles (a plain draw's arguments where an indexed draw's go),
+  command's `set_vertex_buffer`, with an attribute stride or without, and `set_fragment_buffer`, its
+  `draw_primitives` of any primitive type and `draw_indexed_primitives` of a constant one that is no
+  strip (each at a place of its own, with a word of 1 for the type it names and of 0 for each other,
+  `IndirectDrawLayout::draws`),
   its `draw_patches` (a plain draw's arguments of patches, the factors' and the patch
   indices' addresses in the index token's place, and the factor scale rounded to `half`), its `draw_indexed_patches` (the same, and the
   control-point indices' address past that place), its `reset` and its `copy_command` (another
   command's record, where both buffers' commands hold the same slots) write them, each only where
   the command's index is below the buffer's capacity (a copy's source too); a function that copies
-  states `RuntimeFact::CommandCopies`, as a record holds no pipeline state. A kernel's
+  states `RuntimeFact::CommandCopies`, as a record holds no pipeline state, and one that draws states
+  each type it names, or that it finds one as it runs (`RuntimeFact::EncodedDraw`), as a pipeline draws
+  one topology. A kernel's
   `compute_command`, its `set_kernel_buffer`, `set_threadgroup_memory_length`,
   `concurrent_dispatch_threadgroups`, `concurrent_dispatch_threads`, `set_stage_in_region`,
   `set_barrier`, `clear_barrier` and `reset` write the records
@@ -430,7 +434,11 @@ the runtime's, the command line's, the compile worker's and every validation too
   `LoweringInputs::indirect_range`: it reads the execution's range at `PushField::IndirectRange`
   and its command, `PushField::IndirectSequence` (a part's sequence index) plus
   `PushField::IndirectBase` (the part's first command), a command outside the range draws nothing,
-  and the function pulls every vertex attribute it reads.
+  and the function pulls every vertex attribute it reads. Where a layout's stride is set per bind
+  (`MTLBufferLayoutStrideDynamic`), the function finds the stride its command bound the buffer with by
+  `PushField::CommandStrides`, the address of the buffer's header, past which the commands lie: a
+  header of zeros, which a direct draw pushes, and commands that inherit the encoder's buffers, leaves
+  each stride the pushed one.
   A caller that runs a buffer's commands as the draws of a multi-draw over their records compiles
   the state's functions under `VariantKey::indirect_records` (`Device::compile_render_variant`):
   each function reads what its command states in the command's record, found from

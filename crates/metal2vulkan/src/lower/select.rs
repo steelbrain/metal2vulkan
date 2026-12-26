@@ -1777,7 +1777,8 @@ fn identity_pushes(field: PushField, loc: PushLoc, views: bool) -> bool {
         | PushField::IndirectSequence
         | PushField::IndirectBase
         | PushField::IndirectRecords
-        | PushField::IndirectLayout => true,
+        | PushField::IndirectLayout
+        | PushField::CommandStrides => true,
         PushField::TessellationFactorInstanceStride
         | PushField::TessellationFactorScale
         | PushField::PatchControlPoints

@@ -752,6 +752,7 @@ codec_metal_enum!(
     BindingType,
     BindingAccess,
     SamplerAddressMode,
+    PrimitiveType,
 );
 
 /// A SPIR-V capability by its grammar number; one the grammar does not name is malformed, since
@@ -888,6 +889,7 @@ codec_enum! {
         IndirectLayout,
         ConstantDataAddress,
         TextureSize(f0),
+        CommandStrides,
     }
     Symbol { Binding(f0), DescriptorSet(f0), Location(f0), Component(f0), SpecId(f0) }
 }
@@ -1156,6 +1158,7 @@ codec_enum! {
         EncodedDispatch { size, threads },
         EncodedThreadgroupMemory { index, length },
         EncodedBarrier,
+        EncodedDraw { primitive_type, indexed },
     }
 }
 

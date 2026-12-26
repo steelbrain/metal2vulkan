@@ -239,6 +239,14 @@ pub struct LoweringInputs {
     /// compiles as without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub indirect_range: bool,
+    /// The buffers whose attributes the vertex function fetches at the stride its command's record
+    /// holds (`IndirectDrawLayout::vertex_stride`, found by `PushField::CommandStrides`) where the
+    /// command binds them itself, and at `PushField::VertexBufferStride` elsewhere: those of a
+    /// layout of `MTLBufferLayoutStrideDynamic`, stepped by vertex or by instance, in a pipeline
+    /// made for indirect command buffers. `Device::compile_render_pipeline` sets it beside
+    /// [`indirect_range`](Self::indirect_range). Empty for any other function.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub command_strides: BTreeSet<u32>,
     /// The function finds what an indirect command states in the command's own record
     /// (`VariantKey::indirect_records`, `IndirectDrawLayout`), for a consumer that runs an
     /// execution as multi-draws over the records: the record of command `DrawIndex` plus

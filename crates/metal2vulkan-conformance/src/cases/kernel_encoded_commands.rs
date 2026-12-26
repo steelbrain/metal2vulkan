@@ -16,6 +16,7 @@
 //! | [`ATTRIBUTES`] | draws whose vertex function fetches its attributes: lists, a strip, indexed lists and a stride of the command's own |
 //! | [`PATCH_SCALE`] | patch draws, each at a tessellation factor scale of its own |
 //! | [`TYPED`] | draws whose primitive type the kernel reads from memory |
+//! | [`SEVERAL`] | draws of points, lines and triangles in one buffer, in order over one another, by a range a buffer holds, over and beside the host's strips, and encoded again between two executions |
 //! | [`ROUTED`] | commands of a buffer beside the pipeline state they set, both of one argument buffer |
 //! | [`HOSTS`] | commands beside what only the host sets: copies of commands that each have a pipeline state, and draws into a buffer that holds a strip |
 //! | [`TEXTURED`] | draws a vertex function encodes, each with an argument buffer of its own |
@@ -58,6 +59,7 @@ pub const INHERITED_ARGUMENTS: &str = "kernel-commands-inherited-argument-buffer
 pub const ATTRIBUTES: &str = "kernel-commands-vertex-attributes";
 pub const PATCH_SCALE: &str = "kernel-commands-patch-factor-scales";
 pub const TYPED: &str = "kernel-commands-of-read-types";
+pub const SEVERAL: &str = "kernel-commands-of-several-types";
 pub const ROUTED: &str = "kernel-commands-beside-their-states";
 pub const HOSTS: &str = "kernel-commands-beside-the-hosts";
 pub const TEXTURED: &str = "vertex-commands-textured";
@@ -80,8 +82,13 @@ pub fn all() -> Vec<Box<dyn Case>> {
         Box::new(Scene::new(ATTRIBUTES, attributes)),
         Box::new(Scene::new(PATCH_SCALE, patch_scales).announcing(&TESSELLATED)),
         Box::new(Scene::new(TYPED, typed)),
-        Box::new(Scene::new(ROUTED, routed)),
-        // Its draws' vertex function writes `[[point_size]]`.
+        // The vertex function of these draws writes `[[point_size]]`.
+        Box::new(Scene::new(SEVERAL, several).announcing(&[Degradation::DevicePointSize])),
+        // Beside it, its fragment's color is a `half4` the state blends.
+        Box::new(Scene::new(ROUTED, routed).announcing(&[
+            Degradation::HalfOutputFastMathBlend,
+            Degradation::DevicePointSize,
+        ])),
         Box::new(Scene::new(HOSTS, hosts).announcing(&[Degradation::DevicePointSize])),
         Box::new(Scene::new(TEXTURED, textured)),
         Box::new(Scene::new(DISPATCHES, dispatches)),
@@ -1138,6 +1145,234 @@ fn typed(b: &mut Bench<'_>) {
             b.shows_texels("drawn-indexed", targets[1], SIDE, Element::U8, 4)
         });
     }
+}
+
+// ---- Commands of several primitive types ---------------------------------------------------------
+
+/// What the commands of [`several`]'s rows draw, whichever kernel or host encodes them.
+struct Shapes {
+    pipeline: Handle,
+    marks: Handle,
+    frame: Handle,
+    xy: Handle,
+}
+
+impl Shapes {
+    /// The first vertex of the segment of cell `i`, a row of its pixels' centres.
+    const SEGMENTS: u32 = 4 * N;
+    /// The first vertex of the dots, one a cell, each a pixel centre under the cell's triangle.
+    const DOTS: u32 = Self::SEGMENTS + 2 * N;
+
+    /// The four corners of each cell, as a strip takes them, then the segments and the dots.
+    fn new(b: &mut Bench<'_>) -> Result<Shapes, Abort> {
+        let colors = [Some(ColorState::new(PixelFormat::RGBA32Uint))];
+        let spec = RenderPipelineSpec::new("icb_merged_vertex", "icb_merged_fragment", &colors);
+        let pipeline = b.pipeline(MERGED, &spec.for_indirect_commands())?;
+        let left = |i: u32| (4 * i) as f32;
+        let mut xy: Vec<f32> = Vec::new();
+        for x in (0..N).map(left) {
+            for [across, down] in [[0.25, 0.25], [3.25, 0.25], [0.25, 3.25], [3.25, 3.25]] {
+                xy.extend([x + across, down]);
+            }
+        }
+        for x in (0..N).map(left) {
+            xy.extend([x + 0.5, 1.5, x + 3.5, 1.5]);
+        }
+        for x in (0..N).map(left) {
+            xy.extend([x + 0.5, 2.5]);
+        }
+        Ok(Shapes {
+            pipeline,
+            marks: b.words(&[31, 32, 33, 34])?,
+            frame: b.floats(&FRAME)?,
+            xy: b.floats(&xy)?,
+        })
+    }
+
+    /// Kernel `entry` over the first `threads` commands of `table`'s buffer, command `i` drawing
+    /// `draws`' `i`th: its first vertex, vertices, instances and base instance.
+    fn encode(
+        &self,
+        b: &mut Bench<'_>,
+        table: Handle,
+        entry: &'static str,
+        draws: &[[u32; 4]],
+    ) -> Result<RenderWork, Abort> {
+        let kernel = b.kernel(MERGED, entry)?;
+        let threads = draws.len() as u32;
+        let draws = b.words(draws.as_flattened())?;
+        let buffers = [table, draws, self.marks, self.frame, self.xy];
+        let buffers = buffers.map(|buffer| (buffer, 0)).to_vec();
+        Ok(encoding(kernel, buffers, threads))
+    }
+
+    /// What the host binds to command `i`, as the kernels do.
+    fn bound(&self, i: u32) -> Vec<RenderCommandStep> {
+        [
+            (self.marks, u64::from(4 * i)),
+            (self.frame, 0),
+            (self.xy, 0),
+        ]
+        .into_iter()
+        .zip(0..)
+        .map(
+            |((buffer, offset), index)| RenderCommandStep::VertexBuffer {
+                buffer,
+                offset,
+                index,
+            },
+        )
+        .collect()
+    }
+
+    /// The steps before an execution, `also` the buffers its commands read beside these.
+    fn before(&self, also: &[Handle]) -> Vec<RenderStep> {
+        let mut steps = vec![RenderStep::Pipeline(self.pipeline)];
+        steps.extend(using(&[self.marks, self.frame, self.xy]));
+        steps.extend(using(also));
+        steps
+    }
+}
+
+const MERGED: &str = "icb_merged_draws";
+
+fn several(b: &mut Bench<'_>) {
+    let cells = |first: u32, vertices: u32, instances: u32, each: u32| {
+        move |i: u32| [first + each * i, vertices, instances, i]
+    };
+    let triangles = cells(0, 3, 1, 4);
+    let lines = cells(Shapes::SEGMENTS, 2, 2, 2);
+    let dots = cells(Shapes::DOTS, 1, 2, 1);
+    let of = |count: u32, draw: &dyn Fn(u32) -> [u32; 4]| (0..count).map(draw).collect::<Vec<_>>();
+    // Command 0 a dot, 1 and 2 lines, 3 a triangle: each kernel over the commands of the next.
+    let types = |b: &mut Bench<'_>, shapes: &Shapes, table: Handle| {
+        Ok(vec![
+            shapes.encode(b, table, "icb_merged_triangles", &of(N, &triangles))?,
+            shapes.encode(b, table, "icb_merged_lines", &of(3, &lines))?,
+            shapes.encode(b, table, "icb_merged_points", &of(1, &dots))?,
+        ])
+    };
+    for (name, held) in [("side-by-side", None), ("over-a-held-range", Some([1, 3]))] {
+        b.row(name, |b| {
+            let shapes = Shapes::new(b)?;
+            let commands = b.commands(&own_buffers(IndirectCommandType::DRAW, 3, 0), &blank(N))?;
+            let table = b.arguments(&[ArgumentSlot::Commands(commands)])?;
+            let mut work = types(b, &shapes, table)?;
+            let (target, pass) = words_target(b)?;
+            let mut steps = shapes.before(&[]);
+            steps.push(match held {
+                None => executing(commands, 0, N),
+                Some(range) => RenderStep::ExecuteCommandsOfRange {
+                    commands,
+                    range: b.words(&range)?,
+                    offset: 0,
+                },
+            });
+            work.push(RenderWork::Pass(pass.drawing(steps)));
+            b.render(&work)?;
+            b.shows_texels("texels", target, SIZE, Element::U32, 4)
+        });
+    }
+    // A triangle, two lines across it and a dot in it: each later one over what it covers.
+    b.row("over-one-another", |b| {
+        let shapes = Shapes::new(b)?;
+        let commands = b.commands(&own_buffers(IndirectCommandType::DRAW, 3, 0), &blank(N))?;
+        let table = b.arguments(&[ArgumentSlot::Commands(commands)])?;
+        let here = |first: u32, vertices: u32| move |i: u32| [first, vertices, 1, i];
+        let mut work = vec![
+            shapes.encode(
+                b,
+                table,
+                "icb_merged_points",
+                &of(N, &here(Shapes::DOTS, 1)),
+            )?,
+            shapes.encode(
+                b,
+                table,
+                "icb_merged_lines",
+                &of(3, &here(Shapes::SEGMENTS, 2)),
+            )?,
+            shapes.encode(b, table, "icb_merged_triangles", &of(1, &here(0, 3)))?,
+        ];
+        let (target, pass) = words_target(b)?;
+        let mut steps = shapes.before(&[]);
+        steps.push(executing(commands, 0, N));
+        work.push(RenderWork::Pass(pass.drawing(steps)));
+        b.render(&work)?;
+        b.shows_texels("texels", target, SIZE, Element::U32, 4)
+    });
+    // The host's strips: a plain and an indexed one a kernel encodes over, then a line strip and an
+    // indexed strip that restarts, which stay.
+    b.row("over-and-beside-the-hosts", |b| {
+        let shapes = Shapes::new(b)?;
+        let halves = [12u32, 13, 14, 15, 0xffff, 8, 9, 10];
+        let halves: Vec<u32> = halves
+            .chunks(2)
+            .map(|pair| pair[0] | pair[1] << 16)
+            .collect();
+        let indices = b.words(&halves)?;
+        let plain = |primitive, first, count| RenderCommandStep::Draw {
+            primitive,
+            first,
+            count,
+            instances: 1,
+            base_instance: 7,
+        };
+        let strip = |count| RenderCommandStep::DrawIndexed {
+            primitive: PrimitiveType::TriangleStrip,
+            count,
+            index_type: IndexType::UInt16,
+            indices,
+            offset: 0,
+            instances: 1,
+            base_vertex: 0,
+            base_instance: 9,
+        };
+        let draws = [
+            plain(PrimitiveType::TriangleStrip, 0, 4),
+            strip(4),
+            plain(PrimitiveType::LineStrip, Shapes::SEGMENTS, 4),
+            strip(8),
+        ];
+        let encoded: Vec<EncodedCommand> = (0..)
+            .zip(draws)
+            .map(|(i, draw)| {
+                let mut steps = shapes.bound(i);
+                steps.push(draw);
+                EncodedCommand::Render(steps)
+            })
+            .collect();
+        let both = IndirectCommandType::DRAW.union(IndirectCommandType::DRAW_INDEXED);
+        let commands = b.commands(&own_buffers(both, 3, 0), &encoded)?;
+        let table = b.arguments(&[ArgumentSlot::Commands(commands)])?;
+        let mut work = vec![
+            shapes.encode(b, table, "icb_merged_triangles", &of(2, &triangles))?,
+            shapes.encode(b, table, "icb_merged_lines", &of(1, &lines))?,
+        ];
+        let (target, pass) = words_target(b)?;
+        let mut steps = shapes.before(&[indices]);
+        steps.push(executing(commands, 0, N));
+        work.push(RenderWork::Pass(pass.drawing(steps)));
+        b.render(&work)?;
+        b.shows_texels("texels", target, SIZE, Element::U32, 4)
+    });
+    b.row("encoded-again", |b| {
+        let shapes = Shapes::new(b)?;
+        let commands = b.commands(&own_buffers(IndirectCommandType::DRAW, 3, 0), &blank(N))?;
+        let table = b.arguments(&[ArgumentSlot::Commands(commands)])?;
+        let (first, first_pass) = words_target(b)?;
+        let (second, second_pass) = words_target(b)?;
+        let execute = |pass: RenderPass| {
+            let mut steps = shapes.before(&[]);
+            steps.push(executing(commands, 0, N));
+            RenderWork::Pass(pass.drawing(steps))
+        };
+        let every = shapes.encode(b, table, "icb_merged_triangles", &of(N, &triangles))?;
+        let again = shapes.encode(b, table, "icb_merged_points", &of(2, &dots))?;
+        b.render(&[every, execute(first_pass), again, execute(second_pass)])?;
+        b.shows_texels("first", first, SIZE, Element::U32, 4)?;
+        b.shows_texels("second", second, SIZE, Element::U32, 4)
+    });
 }
 
 // ---- Commands beside a pipeline state ------------------------------------------------------------

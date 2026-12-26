@@ -157,6 +157,7 @@ mod serde_round_trips {
             primitive_id_varying: true,
             indirect_range: true,
             alias_handles: true,
+            command_strides: BTreeSet::from([0, 30]),
             held_colors: BTreeMap::from([
                 (
                     0,

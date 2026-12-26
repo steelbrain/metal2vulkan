@@ -146,6 +146,75 @@ pub(super) fn command(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BRes
     })
 }
 
+/// The command the draw of a vertex function compiled under `LoweringInputs::indirect_range` is, a
+/// `u32`: the one whose record it reads ([`command`]), or the one it is pushed.
+pub(super) fn executed(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
+    if cx.plan.families.stage_io.record.is_some() {
+        return command(cx, fb);
+    }
+    let sequence = cx.push_field(fb, PushField::IndirectSequence)?;
+    let base = cx.push_field(fb, PushField::IndirectBase)?;
+    fb.binary(BinOp::IAdd, sequence, base)
+}
+
+/// Makes the stride of each buffer of `LoweringInputs::command_strides` the one the command's
+/// record holds, where the command binds the buffer itself, before anything fetches an attribute
+/// and past the test of the execution range: a command in it is the buffer's.
+///
+/// The header at `PushField::CommandStrides` counts the vertex slots and the bytes of a command: a
+/// slot past the count, every slot under a direct draw's header of zeros, has the pushed stride.
+pub(super) fn strides(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<()> {
+    let plan = cx.plan;
+    let dynamic = &plan.families.stage_io.command_strides;
+    if dynamic.is_empty() {
+        return Ok(());
+    }
+    let header = cx.push_field(fb, PushField::CommandStrides)?;
+    let command = executed(cx, fb)?;
+    let u32_ = fb.uint_ty(32)?;
+    let u64_ = fb.uint_ty(64)?;
+    let word = |fb: &mut FunctionBuilder<'_>, at: u32| {
+        let at = fb.u64_value(u64::from(at))?;
+        let place = fb.binary(BinOp::IAdd, header, at)?;
+        let place = fb.device_place_read_only(place, u32_)?;
+        fb.load(place, words())
+    };
+    let count = word(fb, IndirectDrawLayout::VERTEX_SLOTS_AT)?;
+    let bytes = word(fb, IndirectDrawLayout::STRIDE_AT)?;
+    let command = fb.convert(ConvOp::UConvert, command, u64_)?;
+    let bytes = fb.convert(ConvOp::UConvert, bytes, u64_)?;
+    let past = fb.binary(BinOp::IMul, command, bytes)?;
+    let record = fb.binary(BinOp::IAdd, header, past)?;
+    // The first stride's offset from the header's address, past the header and the vertex slots.
+    let slot_bytes = fb.u32_value(IndirectDrawLayout::SLOT_BYTES)?;
+    let first = fb.binary(BinOp::IMul, count, slot_bytes)?;
+    let first_command = fb.u32_value(IndirectDrawLayout::HEADER_BYTES)?;
+    let first = fb.binary(BinOp::IAdd, first, first_command)?;
+    for placed in &plan.push.fields {
+        let field = placed.field;
+        let PushField::VertexBufferStride(slot) = field else {
+            continue;
+        };
+        if !dynamic.contains(&slot) {
+            continue;
+        }
+        let index = fb.u32_value(slot)?;
+        let own = fb.binary(BinOp::ULessThan, index, count)?;
+        let at = fb.u32_value(4 * slot)?;
+        let at = fb.binary(BinOp::IAdd, first, at)?;
+        let zero = fb.u32_value(0)?;
+        let at = fb.select(own, at, zero)?;
+        let at = fb.convert(ConvOp::UConvert, at, u64_)?;
+        let place = fb.binary(BinOp::IAdd, record, at)?;
+        let place = fb.device_place_read_only(place, u32_)?;
+        let held = fb.load(place, words())?;
+        let pushed = cx.push_field(fb, field)?;
+        let stride = fb.select(own, held, pushed)?;
+        cx.replace_push_field(fb, field, stride);
+    }
+    Ok(())
+}
+
 /// The device address of the command's record, a `u64`, made once in the function's first block.
 fn address(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
     cx.command_value(fb, CommandMemo::Address, |cx, fb| {

@@ -510,7 +510,7 @@ mod on_device {
             ok(name, e.set_buffer(Some(&scene.out), 0, 1));
             ok(name, e.set_buffer(Some(&scene.out), 0, 2));
             let undeclared = kind(e.dispatch_threads([1, 1, 1], [1, 1, 1]));
-            let wanted = IndirectCommandsKind::UndeclaredDispatches;
+            let wanted = IndirectCommandsKind::UndeclaredCommands;
             assert_eq!(undeclared, wanted, "{name}");
             let commands = Resource::IndirectCommandBuffer(&scene.commands);
             ok(name, e.use_resource(commands, ResourceUsage::WRITE));

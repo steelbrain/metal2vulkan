@@ -54,6 +54,7 @@
 //! they ([`Refusal::MeshDraw`] for a draw of primitives or patches).
 
 use crate::cache::{self, Key, Lowerings};
+use crate::command_functions::Types;
 use crate::constants::Constants;
 use crate::counters::{Counters, FirstUse, Gauge, LibraryPart, Metric, Origin, TranslatorCall};
 use crate::depth_stencil::EVERY_FRAGMENT;
@@ -626,6 +627,9 @@ pub(crate) struct Draws {
     /// Whether a function copies render commands (`RuntimeFact::CommandCopies`), which each draw
     /// looks at (`Indirect::no_command_copies`).
     pub(crate) copies_commands: bool,
+    /// The primitive types of the draws its functions encode, which each draw joins to the buffers
+    /// they may write (`crate::command_functions`); none where they encode none.
+    pub(crate) encodes: Types,
     /// Whether a function may read, sample or gather a `float` colour texture through a handle
     /// (`PipelineInterface::handle_float_images`): while a 4:2:2 texture lives on the device, a
     /// draw runs the content lowered under `LoweringInputs::chroma_handles`, and while a texture
@@ -2209,6 +2213,7 @@ fn draws(
     };
     // The slot's address, rounded down to a multiple of its argument's alignment.
     let mut aligned = Vec::new();
+    let mut encodes = Types::default();
     for dependency in &pipeline.dependencies {
         match dependency.fact {
             RuntimeFact::AddressAlignment {
@@ -2229,6 +2234,8 @@ fn draws(
             // sets its own: refused at the draw while such a command lives
             // (`Draws::copies_commands`).
             RuntimeFact::CommandCopies => {}
+            // What a function encodes of draws that no record holds (`Draws::encodes`).
+            fact if encodes.state(fact) => {}
             // An object or mesh function's workgroup of the state's maximum of threads in one row, a
             // multiple of its subgroup size, which the state's creation specializes
             // ([`MeshThreads`]).
@@ -2449,6 +2456,8 @@ fn draws(
                 PushField::IndirectLayout if at == VERTEX || at == FRAGMENT => {
                     FieldValue::IndirectLayout
                 }
+                // Where such a vertex function finds the strides its command binds buffers with.
+                PushField::CommandStrides if at == VERTEX => FieldValue::CommandStrides,
                 // The bit a fragment function whose stencil output is drawn by bits keeps its
                 // fragments for: every fragment, but in a draw's bit draws, which write their own
                 // bit over it. One in the parameter block is not supplied.
@@ -2566,6 +2575,7 @@ fn draws(
         early,
         copies_commands: (pipeline.dependencies.iter())
             .any(|dependency| dependency.fact == RuntimeFact::CommandCopies),
+        encodes,
         handle_float_images: translated.handle_float_images,
         handle_float_writes: translated.handle_float_writes,
         planes: reads_second_planes(&pipeline.layout.sets),

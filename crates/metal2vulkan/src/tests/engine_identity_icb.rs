@@ -7,9 +7,12 @@
 //!   commands, compile and
 //!   validate on every profile with device addresses.
 //! - A kernel's plain triangle draws (`engine/icb_merged_draws.ll`'s `icb_merged_triangles`)
-//!   compile and validate on the same profiles; its plain draws of points and of lines
-//!   (`icb_merged_points`, `icb_merged_lines`) are refused,
+//!   compile and validate on the same profiles, as do its plain draws of points and of lines
+//!   (`icb_merged_points`, `icb_merged_lines`); an indexed draw of a strip is refused,
 //!   `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`.
+//! - A plain draw writes 1 at the word of the primitive type it names, a constant or a value the
+//!   kernel reads, and 0 at every other's, and a vertex buffer's attribute stride where the
+//!   buffer's commands hold strides alone: run on the CPU interpreter.
 //! - The vertex function of a state made with `supportIndirectCommandBuffers` pushes the execution
 //!   range's address and its command (`PushField::IndirectRange`, `PushField::IndirectSequence`,
 //!   `PushField::IndirectBase`)
@@ -37,7 +40,7 @@ use crate::error::{Error, Feature, Needs};
 use crate::library::Library;
 use crate::lower::select::Plan;
 use crate::metal::{
-    PixelFormat, TessellationControlPointIndexType, VertexFormat, VertexStepFunction,
+    PixelFormat, PrimitiveType, TessellationControlPointIndexType, VertexFormat, VertexStepFunction,
 };
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::descriptor::{
@@ -45,11 +48,12 @@ use crate::pipeline::descriptor::{
     TessellationDescriptor, VertexAttributeDescriptor, VertexBufferLayoutDescriptor,
     VertexDescriptor,
 };
+use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, description, engine_fixture, link_and_validate, llvm_assemble_text, profile,
-    typed_module, typed_module_with,
+    compile, description, engine_dir, engine_fixture, link_and_validate, llvm_assemble_text,
+    profile, typed_module, typed_module_with,
 };
 use crate::pipeline::{
     nonuniform_region_bytes, threadgroup_constants, IndirectDispatchLayout,
@@ -118,21 +122,122 @@ fn a_kernels_patch_draws_into_commands_compile_under_the_identity_domains() {
     }
 }
 
-/// A kernel's plain draw of points or of lines into an indirect command buffer is refused: an
-/// execution draws one topology, triangles.
+/// A kernel's plain draws of points and of lines compile, validate and state their type; an indexed
+/// draw of a strip, or of a type the kernel reads, is refused: the index that restarts a strip is
+/// the consumer's, with the index buffer it binds.
 #[test]
-fn a_kernels_plain_draw_of_points_or_lines_into_commands_is_refused() {
-    let bc = engine_fixture("icb_merged_draws");
+fn a_kernels_draws_of_other_types_compile_and_an_indexed_strip_is_refused() {
+    let draws = engine_fixture("icb_merged_draws");
+    let indexed = engine_text("icb_merged_indexed");
     for stem in PROFILES {
         let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
-        for entry in ["icb_merged_points", "icb_merged_lines"] {
-            match compile(&bc, entry, &p) {
-                Err(Error::Unsupported(u)) => assert_eq!(
+        for (entry, of) in [
+            ("icb_merged_points", PrimitiveType::Point),
+            ("icb_merged_lines", PrimitiveType::Line),
+        ] {
+            let (plan, _) = typed_module(&draws, entry, &p)
+                .unwrap_or_else(|e| panic!("{stem}: {entry}: {e:?}"));
+            let stated = RuntimeFact::EncodedDraw {
+                primitive_type: Some(of),
+                indexed: false,
+            };
+            assert!(plan.facts.contains(&stated), "{stem}: {entry}");
+            let a = compile(&draws, entry, &p).unwrap_or_else(|e| panic!("{stem}: {entry}: {e:?}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: {entry}: {e}"));
+        }
+        for (of, taken) in [("1", true), ("4", false), ("%7", false)] {
+            let text = indexed.replace(
+                "i32 %7, i32 3, i32 %21",
+                &format!("i32 %7, i32 {of}, i32 %21"),
+            );
+            assert_ne!(text, indexed);
+            match compile(&llvm_assemble_text(&text), "icb_indexed_16", &p) {
+                Ok(_) if taken => {}
+                Err(Error::Unsupported(u)) if !taken => assert_eq!(
                     (u.feature, u.needs),
                     (Feature::GpuEncodedIndirectCommands, Needs::NotImplemented),
-                    "{stem}: {entry}"
+                    "{stem}: type {of}"
                 ),
-                other => panic!("{stem}: {entry}: {other:?}"),
+                other => panic!("{stem}: type {of}: {:?}", other.map(|_| ())),
+            }
+        }
+    }
+}
+
+/// The text of fixture `stem`.
+fn engine_text(stem: &str) -> String {
+    let path = engine_dir().join(format!("{stem}.ll"));
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// The word a plain draw's record holds of each primitive type, and the attribute stride of a
+/// vertex buffer bound with one: `icb_merged_triangles`, its draw's type a constant each time and
+/// one it reads, its last buffer bound with a stride of 24, encodes command 0 of a buffer that
+/// holds strides and of one that does not, whose words past its own are as they were.
+#[test]
+fn a_kernels_plain_draw_writes_its_type_s_word_and_its_buffer_s_stride() {
+    let text = engine_text("icb_merged_draws");
+    let entry = "icb_merged_triangles";
+    let at = text
+        .find(&format!("define void @{entry}"))
+        .expect("the kernel");
+    let (head, kernel) = text.split_at(at);
+    let bound = "i64 -1, i32 2)";
+    assert!(kernel.contains(bound), "the kernel's third vertex buffer");
+    let kernel = kernel.replacen(bound, "i64 24, i32 2)", 1);
+    // The vertices the draw counts, which the kernel reads, are its type too where it reads one.
+    let named = |of: &str| {
+        let kernel = kernel.replacen("i32 %5, i32 3,", &format!("i32 %5, i32 {of},"), 1);
+        llvm_assemble_text(&format!("{head}{kernel}"))
+    };
+    for strides in [true, false] {
+        let layout = (Records::new(3, 0).expect("a layout")).with_strides(strides);
+        let mut records = layout.header(1, ZERO, NIL).to_vec();
+        records.resize(layout.bytes(1) as usize, 0xee);
+        for (what, of, count) in [
+            ("points", "0", 3u32),
+            ("lines", "1", 3),
+            ("a line strip", "2", 3),
+            ("triangles", "3", 3),
+            ("a triangle strip", "4", 3),
+            ("a type read", "%17", 4),
+        ] {
+            let bc = named(of);
+            let of = of.parse::<u32>().unwrap_or(count);
+            let words = |words: &[u32]| words.iter().flat_map(|w| w.to_le_bytes()).collect();
+            let slots: [Option<Vec<u8>>; 5] = [
+                Some(RECORDS.to_le_bytes().to_vec()),
+                Some(words(&[0, count, 1, 0])),
+                Some(vec![0; 4]),
+                Some(vec![0; 16]),
+                Some(vec![0; 32]),
+            ];
+            for stem in ["lavapipe", "moltenvk-m3", "amd-780m-hawkpoint-radv"] {
+                let what = format!("{stem}: {what}, strides {strides}");
+                let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
+                let (plan, m) =
+                    typed_module(&bc, entry, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+                let resources = thread_resources(&plan, &slots, &records);
+                let out = run(&m, &Config::default(), resources)
+                    .unwrap_or_else(|e| panic!("{what}: {e}"));
+                let read = |at: u64| {
+                    let at = at as usize;
+                    let word = &out.buffers[5][at..at + 4];
+                    u32::from_le_bytes(word.try_into().expect("4 bytes"))
+                };
+                let word = |at: u32| read(layout.command(0) + u64::from(at));
+                for &each in PrimitiveType::ALL {
+                    let want = u32::from(each.as_raw() == of);
+                    assert_eq!(read(layout.draws(1, 0, each)), want, "{what}: {each:?}");
+                }
+                assert_eq!(word(layout.plain_draw()), count, "{what}");
+                if strides {
+                    let held = [0, 1, 2].map(|slot| word(layout.vertex_stride(slot)));
+                    assert_eq!(held, [0xeeee_eeee, 0xeeee_eeee, 24], "{what}");
+                }
+                let third = word(layout.vertex_slot(2)) as u64
+                    | u64::from(word(layout.vertex_slot(2) + 4)) << 32;
+                assert_eq!(third, slot_word(guest(4)), "{what}: the buffer bound");
             }
         }
     }
@@ -454,11 +559,15 @@ pub(super) fn thread_resources(
 fn an_operation_on_a_command_buffer_word_of_0_reads_and_writes_nothing() {
     let bc = engine_fixture("icb_indexed_extras");
     let entry = "icb_extras_reset";
-    // Two commands of no slots, 64 bytes each, past the header; their bytes 0xAA.
-    let mut records = vec![0xAAu8; (Records::HEADER_BYTES + 2 * 64) as usize];
+    // Two commands of no slots past the header; their bytes 0xAA.
+    let layout = Records::new(0, 0).expect("a layout");
+    let mut records = vec![0xAAu8; layout.bytes(2) as usize];
     let header = [(Records::CAPACITY_AT, 2u32), (Records::VERTEX_SLOTS_AT, 0)]
         .into_iter()
-        .chain([(Records::FRAGMENT_SLOTS_AT, 0), (Records::STRIDE_AT, 64)]);
+        .chain([
+            (Records::FRAGMENT_SLOTS_AT, 0),
+            (Records::STRIDE_AT, layout.stride()),
+        ]);
     for (at, v) in header {
         records[at as usize..at as usize + 4].copy_from_slice(&v.to_le_bytes());
     }
@@ -729,7 +838,8 @@ fn a_kernels_copy_of_a_compute_command_is_refused() {
 }
 
 /// A kernel's copy of a render command, run on the CPU interpreter: command 2 of three over
-/// command 0 writes command 0's every byte as command 2's, and no other byte; a copy from or to a
+/// command 0 writes command 0's every byte as command 2's, its strips' words among them, and no
+/// other byte; a copy from or to a
 /// command past the capacity, or of a command buffer whose word is 0 on either side, writes
 /// nothing (the interpreter traps on an address no buffer holds, address 0 among them).
 #[test]
@@ -746,6 +856,8 @@ fn a_kernels_copy_of_a_command_writes_the_whole_command_alone() {
     };
     let mut copied = records.clone();
     copied.copy_within(command(2), command(0).start);
+    let strips = |i: u32| layout.strips(3, i) as usize;
+    copied.copy_within(strips(2)..strips(3), strips(0));
     assert_ne!(copied, records);
     for stem in ["lavapipe", "moltenvk-m3", "amd-780m-hawkpoint-radv"] {
         let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));

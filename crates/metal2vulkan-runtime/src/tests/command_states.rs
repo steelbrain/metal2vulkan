@@ -1,17 +1,123 @@
 //! What the CPU sets of an indirect command buffer's commands beside their records
 //! (`crate::command_states`), on each device: their own pipeline state and their primitive type.
 
-use std::sync::Weak;
+use std::sync::{Arc, Weak};
 
 use metal2vulkan::metal::{IndexType, PrimitiveType};
+use metal2vulkan::pipeline::{IndirectDrawLayout, RuntimeFact};
 
+use crate::command_functions::Types;
+use crate::command_records::{CommandRecords, RecordedDraw};
 use crate::command_states::{CommandStates, Primitives, StripIndices, Uncommitted};
+use crate::indirect::{CommandDraws, IndirectCommandType};
+
+/// The types of a function's draws that name `each`.
+pub(crate) fn types(each: &[PrimitiveType]) -> Types {
+    let mut types = Types::default();
+    for &of in each {
+        let fact = RuntimeFact::EncodedDraw {
+            primitive_type: Some(of),
+            indexed: false,
+        };
+        assert!(types.state(fact));
+    }
+    types
+}
+
+/// A buffer whose functions name one type for every draw, and whose CPU names none, runs its
+/// commands once; of several types, or of one beside the CPU's, a run says each its commands may be
+/// of. The CPU's reset of every command takes them back once nothing that may write them runs.
+#[test]
+fn a_run_s_types_are_the_cpu_s_and_the_functions() {
+    use PrimitiveType::{Line, Point, Triangle, TriangleStrip};
+    let states = CommandStates::new(4, true);
+    let runs = || {
+        (states.runs(&Uncommitted::of(0), 0..4).iter())
+            .map(|run| {
+                let several: Vec<_> = run.types.iter().map(|of| of.primitive_type).collect();
+                match several.is_empty() {
+                    true => (run.commands.clone(), vec![run.primitives.primitive_type]),
+                    false => (run.commands.clone(), several),
+                }
+            })
+            .collect::<Vec<_>>()
+    };
+    let by = Uncommitted::of(0);
+    let join = |by: &Arc<Uncommitted>, each: &[PrimitiveType]| states.join_draws(by, types(each));
+    assert!(matches!(join(&by, &[Triangle]), Ok(false)), "triangles");
+    assert_eq!(runs(), [(0..4, vec![Triangle])]);
+    assert!(!states.kept(), "triangles alone are kept nowhere");
+    // A command the CPU gives another type may be the function's triangles.
+    let cpu = |command, of| states.set_primitives((command, 4), Primitives::new(of));
+    assert!(matches!(cpu(1, Line), Ok(true)));
+    let beside = [
+        (0..1, vec![Triangle]),
+        (1..2, vec![Line, Triangle]),
+        (2..4, vec![Triangle]),
+    ];
+    assert_eq!(runs(), beside);
+    states.reset(0..4);
+    let after = [(0..4, vec![Triangle])];
+    assert_eq!(
+        runs(),
+        after,
+        "the functions' triangles are what a reset is"
+    );
+    drop(by);
+    states.reset(0..4);
+
+    // Points alone: nothing drew a triangle.
+    let by = Uncommitted::of(0);
+    assert!(join(&by, &[Point]).is_ok());
+    assert_eq!(runs(), [(0..4, vec![Point])]);
+    assert!(join(&by, &[TriangleStrip]).is_ok());
+    assert_eq!(runs(), [(0..4, vec![Point, TriangleStrip])]);
+    assert!(cpu(2, Triangle).is_ok());
+    assert_eq!(runs(), [(0..4, vec![Triangle, Point, TriangleStrip])]);
+    // Another command buffer that may run after the functions was encoded without a new type.
+    let other = Uncommitted::of(0);
+    assert_eq!(states.runs(&other, 0..1).len(), 1);
+    assert!(join(&by, &[Point]).is_ok(), "one it was encoded with");
+    assert!(join(&by, &[Line]).is_err(), "one it was encoded without");
+    drop(other);
+    assert!(join(&by, &[Line]).is_ok());
+    drop(by);
+    states.reset(0..4);
+    assert_eq!(runs(), [(0..4, vec![Triangle])]);
+}
+
+/// A command read back names the type its record does and the strides it was bound with, whatever
+/// the CPU keeps of it: a function may have encoded it.
+#[test]
+fn a_command_read_back_names_its_record_s_type_and_strides() {
+    let layout = IndirectDrawLayout::new(2, 1).expect("a layout");
+    let layout = layout.with_strides(true);
+    let mut record = layout.reset_command(0, 0);
+    let mut put = |at: u32, word: u32| {
+        record[at as usize..][..4].copy_from_slice(&word.to_le_bytes());
+    };
+    put(layout.vertex_stride(1), 24);
+    put(layout.plain_draw(), 5);
+    put(layout.plain_draw() + 4, 1);
+    // The strips' words lie behind the one command copied.
+    record.extend([1, 0].into_iter().flat_map(u32::to_le_bytes));
+    let draws = CommandDraws::of(IndirectCommandType::DRAW).expect("draws");
+    let states = CommandStates::new(1, true);
+    let runs = states.snapshot(&Uncommitted::of(0), 0..1);
+    let records = CommandRecords::new((layout, draws, 0), 0..1, runs);
+    let commands = records.commands(&record).expect("a record");
+    assert_eq!(commands[0].vertex_strides, [0, 24]);
+    let Some(RecordedDraw::Primitives { primitive_type, .. }) = commands[0].draw else {
+        panic!("{:?}", commands[0].draw);
+    };
+    assert_eq!(primitive_type, PrimitiveType::LineStrip);
+}
 
 /// A command a command buffer not yet committed executes keeps its type, however many other command
 /// buffers executed the buffer's commands since, whose reads the buffer's list does not keep.
 #[test]
 fn a_command_is_held_by_the_command_buffers_not_yet_committed_alone() {
-    let states = CommandStates::new(4, 1, true);
+    let states = CommandStates::new(4, true);
     let live = Uncommitted::of(0);
     assert_eq!(states.runs(&live, 0..2).len(), 1);
     for _ in 0..1_000 {
@@ -36,7 +142,7 @@ fn a_command_is_held_by_the_command_buffers_not_yet_committed_alone() {
 /// then. Another range, and a copy's reading of the same one, are their own.
 #[test]
 fn an_unchanged_range_is_gathered_once() {
-    let [states, other] = [(); 2].map(|()| CommandStates::new(8, 1, true));
+    let [states, other] = [(); 2].map(|()| CommandStates::new(8, true));
     let runs = |range| states.runs(&Uncommitted::of(0), range).len();
     assert!(states.set_barrier((2, 8), true).is_ok());
     for _ in 0..3 {
@@ -55,10 +161,11 @@ fn an_unchanged_range_is_gathered_once() {
         ("a type", 5, &|| {
             assert!(states.set_primitives((5, 8), points()).is_ok());
         }),
-        ("a stride", 6, &|| {
-            assert!(states.set_stride((7, 8), 0, 16).is_ok());
+        ("a function's lines", 5, &|| {
+            let lines = types(&[PrimitiveType::Line]);
+            assert!(states.join_draws(&Uncommitted::of(0), lines).is_ok());
         }),
-        ("a copy", 5, &|| assert!(copy().is_ok())),
+        ("a copy", 4, &|| assert!(copy().is_ok())),
         ("a reset", 1, &|| states.reset(0..8)),
     ];
     for (what, want, change) in changes {
@@ -80,7 +187,7 @@ fn an_unchanged_range_is_gathered_once() {
 /// keeps what its strip binds while a command buffer not yet committed executes it.
 #[test]
 fn an_execution_run_s_strips_read_one_index_buffer() {
-    let states = CommandStates::new(7, 1, true);
+    let states = CommandStates::new(7, true);
     let of = |primitive_type, indices: Option<(IndexType, u64)>| Primitives {
         primitive_type,
         indices: indices.map(|(ty, place)| StripIndices::of(ty, Weak::new(), place).0),
@@ -1179,10 +1286,9 @@ mod on_device {
     }
 
     /// What of a command's primitive type and strides is refused, each by its cause: another type
-    /// while a command buffer not yet committed executes the command, where the same one is taken;
-    /// a function's writes of a buffer that holds a command of lines, and lines encoded while a
-    /// command buffer not yet committed declares such writes; a function's copy of commands while
-    /// the buffer lives; and a stride on a command of a buffer made without support for one.
+    /// while a command buffer not yet committed executes the command, where the same one is taken,
+    /// and lines are beside writes the CPU declared of the buffer; a function's copy of commands
+    /// while the buffer lives; and a stride on a command of a buffer made without support for one.
     #[test]
     fn every_device_refuses_a_command_s_primitive_type_by_its_cause() {
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
@@ -1214,7 +1320,6 @@ mod on_device {
             };
             let indirect = device.core().indirect.as_ref().expect("a form");
             let queue = device.new_command_queue(4).expect("a queue");
-            let written = IndirectCommandsKind::WrittenByFunction;
             {
                 let command_buffer = queue.command_buffer().expect("a command buffer");
                 let mut e = ok(
@@ -1223,11 +1328,11 @@ mod on_device {
                 );
                 ok(name, write(&mut e));
                 ok(name, draw(1, PrimitiveType::Triangle));
-                refused(draw(1, PrimitiveType::Line), written, "lines beside writes");
+                ok(name, indirect.no_command_copies());
+                ok(name, draw(1, PrimitiveType::Line));
                 e.end_encoding();
                 ran(name, &command_buffer);
             }
-            ok(name, indirect.no_command_copies());
             encode_band(name, &commands, &s, 1);
             refused(
                 indirect.no_command_copies(),
@@ -1240,9 +1345,8 @@ mod on_device {
                     name,
                     command_buffer.compute_command_encoder(DispatchType::Serial),
                 );
-                refused(write(&mut e), written, "writes of a buffer of lines");
-                ok(name, commands.reset(1..2));
                 ok(name, write(&mut e));
+                ok(name, commands.reset(1..2));
                 e.end_encoding();
                 ran(name, &command_buffer);
             }
@@ -1281,7 +1385,7 @@ mod on_device {
     }
 
     /// Commands read back through a buffer hold what their encodings stated, on either form: the
-    /// CPU's of four primitive types and a barrier, as a function's of indexed triangles, copied by
+    /// CPU's of four primitive types and a barrier, copied and moved within a buffer too, as a function's of indexed triangles, copied by
     /// a blit; a command reset, by the CPU or by a blit, has no draw; and a slot nothing binds has
     /// no address. Bytes of another length are refused.
     #[test]
@@ -1294,11 +1398,11 @@ mod on_device {
             let mut buffers = Buffers::new(&device);
             let s = Scene::new(&device, &mut buffers, &commands);
             let queue = device.new_command_queue(4).expect("a queue");
-            let length = commands.records_length(N);
             // The commands of `range`, copied to byte 16 of a buffer after `before` was recorded.
             let read = |commands: &IndirectCommandBuffer,
                         range: Range<u32>,
                         before: &dyn Fn(&mut crate::BlitCommandEncoder)| {
+                let length = commands.records_length(range.len() as u32);
                 let mut own = Buffers::sized(&device, 16 + length);
                 let into = own.of(&device, &vec![0xee; 16 + length as usize]);
                 let command_buffer = queue.command_buffer().expect("a command buffer");
@@ -1372,6 +1476,18 @@ mod on_device {
                     assert!(command.render_pipeline_state.is_none(), "{name}");
                 }
             }
+            // Copied into a longer buffer, then there one place on, over themselves.
+            let moved = ok(name, device.new_indirect_command_buffer(&typed(), N + 2));
+            let copied = read(&moved, 0..N + 2, &|blit| {
+                let copy = blit.copy_indirect_command_buffer(&commands, 0..N, &moved, 1);
+                ok(name, copy);
+                let on = blit.copy_indirect_command_buffer(&moved, 1..N + 1, &moved, 2);
+                ok(name, on);
+            });
+            let draws: Vec<_> = copied.into_iter().map(|command| command.draw).collect();
+            let wanted = [None, Some(want(0))];
+            let wanted = Vec::from_iter(wanted.into_iter().chain((0..N).map(|i| Some(want(i)))));
+            assert_eq!(draws, wanted, "{name}: commands copied, then moved");
             // Reset by the CPU, and by a blit before the copy.
             ok(name, commands.reset(0..1));
             let reset = read(&commands, 0..N, &|blit| {
