@@ -1,4 +1,5 @@
-//! The committed prose cites no design record, work package or plan item.
+//! The committed prose cites no design record, work package or plan item, and the documents cite
+//! no commit.
 //!
 //! `AGENTS.md`: code, comments and docs cite no design-record entries, work-package codes or
 //! TODO section numbers, and the tree keeps no plan, status or journal. The authored cases'
@@ -230,4 +231,75 @@ fn the_prose_check_reads_citations_apart_from_content() {
         "the check fired on content: {:?}",
         citations(content)
     );
+}
+
+/// Every document of the tree: the `*.md` under the workspace's root, but for what a build or a
+/// person keeps there (`target`, the private `corpus/local`, and any name that begins with a dot).
+fn documents() -> Vec<PathBuf> {
+    fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
+        for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+            let (path, name) = (entry.path(), entry.file_name());
+            let name = name.to_string_lossy();
+            if name.starts_with('.') || name == "target" || path.ends_with("corpus/local") {
+                continue;
+            }
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                collect(&path, out);
+            } else if name.ends_with(".md") {
+                out.push(path);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    collect(&metal2vulkan_devtools::workspace_dir(), &mut out);
+    out.sort();
+    out
+}
+
+/// The runs of 40 hexadecimal digits or more in `text`, whatever stands beside them: a commit's
+/// name, or a longer digest. A document says what is true now; a commit's name belongs in a
+/// commit's message.
+fn commit_names(text: &str) -> Vec<&str> {
+    text.split(|c: char| !c.is_ascii_hexdigit())
+        .filter(|run| run.len() >= 40)
+        .collect()
+}
+
+#[test]
+fn no_document_names_a_commit() {
+    let documents = documents();
+    let holds = |name: &str| documents.iter().any(|path| path.ends_with(name));
+    for name in ["AGENTS.md", "docs/API.md", "metal2vulkan-runtime/README.md"] {
+        assert!(holds(name), "{name} is not among the documents read");
+    }
+    let mut found = Vec::new();
+    for path in &documents {
+        let text = fs::read_to_string(path).expect("a document");
+        for (line, text) in text.lines().enumerate() {
+            for name in commit_names(text) {
+                found.push(format!("{}:{}: {name}", path.display(), line + 1));
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "a document says what is true now and names no commit:\n{}",
+        found.join("\n")
+    );
+}
+
+#[test]
+fn a_commit_s_name_is_found_beside_other_letters() {
+    let sha = "0123456789abcdef0123456789abcdef01234567";
+    for text in [
+        sha.to_owned(),
+        format!("on each. {sha}RGB10_420_2P`'s bound"),
+        format!("x_{sha}."),
+        format!("sha256 {sha}{sha}"),
+    ] {
+        assert_eq!(commit_names(&text).len(), 1, "{text}");
+    }
+    for text in [&sha[1..], "0x3f800000 0x3f800000", "feedbeef cafe", ""] {
+        assert!(commit_names(text).is_empty(), "{text}");
+    }
 }
