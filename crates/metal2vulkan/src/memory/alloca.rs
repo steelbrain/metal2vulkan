@@ -43,7 +43,7 @@
 //! the offset recovers, and a loop-invariant one stays loop-invariant, so its clamp or check
 //! hoists out of the loop.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::fragment;
 use crate::air::ir::{Const, ConstId as AirConstId, Type, TypeId as AirTypeId, TypeLayouts, Value};
@@ -65,13 +65,88 @@ fn not_lowered(cause: AccessCause) -> Error {
 /// The deepest type nesting a typed object may have.
 pub(super) const MAX_DEPTH: u32 = 64;
 
-/// The most unshared type size the typed objects of one function may declare: the sum, over the
-/// nodes of each object's [`TypedTy`], of the node's size as a tree whose arrays are counted once
-/// ([`TypedTy::unshared`]). SPIR-V declares each type once, but a consumer may walk a declared
-/// type's members without remembering what it has walked: `spirv-val`'s type pass does (SPIRV-Tools
-/// 2026.3), taking 1.2 s on a 20-level struct DAG and four times longer per two levels. An object
-/// past this size is held untyped (the private arena, or the constant blob).
+/// The most unshared type size the types of one function's typed objects may have: the sum, over
+/// the nodes of each distinct type's [`TypedTy`], of the node's size as a tree whose arrays are
+/// counted once ([`TypedTy::unshared`]). SPIR-V declares each type once, however many objects are
+/// of it, but a consumer may walk a declared type's members without remembering what it has walked:
+/// `spirv-val`'s type pass does (SPIRV-Tools 2026.3), taking 1.2 s on a 20-level struct DAG and four
+/// times longer per two levels. An object whose type is past this size is held untyped (the private
+/// arena, or the constant blob).
 pub const MAX_UNSHARED: u64 = 1 << 16;
+
+/// The most type size the typed objects of one function may be walked for: the sum, over the
+/// objects, of each one's own type as a tree whose arrays are counted once ([`TypedTy::walked`]).
+/// A consumer walks a variable's type at the variable: `spirv-val` does (SPIRV-Tools 2026.4), in 57
+/// ns a node on an M3 Max, 60 ms at this size. An object past it is held untyped.
+pub const MAX_WALKED: u64 = 1 << 20;
+
+/// What the typed objects of one function may still take of [`MAX_UNSHARED`] and [`MAX_WALKED`].
+#[derive(Clone, Debug)]
+pub struct Room {
+    unshared: u64,
+    walked: u64,
+    /// The types declared so far: the AIR type, and whether its matrices are held as fragments.
+    declared: BTreeSet<(AirTypeId, bool)>,
+}
+
+impl Room {
+    /// The room of a function with no typed object.
+    pub fn new() -> Self {
+        Room {
+            unshared: MAX_UNSHARED,
+            walked: MAX_WALKED,
+            declared: BTreeSet::new(),
+        }
+    }
+
+    /// Take an object of type `ty`, whose shape is of `size`, from the room; says whether it fits.
+    /// A type taken before is declared already, and only the object's own walk is taken. The
+    /// ledger bytes a new type's record holds are `m`'s until [`Room::release`].
+    pub fn take(&mut self, ty: AirTypeId, size: TypedSize, m: &mut Meter) -> Result<bool, Error> {
+        let key = (ty, size.fragments);
+        let new = !self.declared.contains(&key);
+        let unshared = if new { size.unshared } else { 0 };
+        let (Some(unshared), Some(walked)) = (
+            self.unshared.checked_sub(unshared),
+            self.walked.checked_sub(size.walked),
+        ) else {
+            return Ok(false);
+        };
+        if new {
+            m.charge(declared_entry_bytes())?;
+            self.declared.insert(key);
+        }
+        (self.unshared, self.walked) = (unshared, walked);
+        Ok(true)
+    }
+
+    /// A copy of the room, its record charged to `m` as the room's own is.
+    pub fn copy(&self, m: &mut Meter) -> Result<Self, Error> {
+        m.charge(self.declared.len().saturating_mul(declared_entry_bytes()))?;
+        Ok(self.clone())
+    }
+
+    /// Return the ledger bytes the record holds, dropping the room.
+    pub fn release(self, m: &mut Meter) {
+        m.release(self.declared.len().saturating_mul(declared_entry_bytes()));
+    }
+}
+
+/// The ledger bytes one type of a [`Room`]'s record holds.
+fn declared_entry_bytes() -> usize {
+    tree_bytes(1, std::mem::size_of::<(AirTypeId, bool)>())
+}
+
+/// What an object of a [`TypedTy`] takes of a [`Room`].
+#[derive(Clone, Copy, Debug)]
+pub struct TypedSize {
+    /// [`TypedTy::unshared`].
+    unshared: u64,
+    /// [`TypedTy::walked`].
+    walked: u64,
+    /// [`TypedTy::has_fragments`].
+    pub fragments: bool,
+}
 
 /// One distinct AIR type of a [`TypedTy`] in SPIR-V shape. Its members are nodes of the same
 /// `TypedTy`, by index, each before it.
@@ -101,6 +176,8 @@ pub struct TypedTy {
     nodes: Vec<TypedNode>,
     /// The sum of the nodes' unshared sizes ([`TypedTy::unshared`]).
     unshared: u64,
+    /// The type's own size ([`TypedTy::walked`]).
+    walked: u64,
     /// The ledger bytes the nodes hold.
     bytes: usize,
 }
@@ -118,6 +195,21 @@ impl TypedTy {
     /// of the types walked costs ([`MAX_UNSHARED`]).
     pub fn unshared(&self) -> u64 {
         self.unshared
+    }
+
+    /// The type's own size as a tree whose arrays are counted once (saturating): what walking it
+    /// at each of its variables costs ([`MAX_WALKED`]).
+    pub fn walked(&self) -> u64 {
+        self.walked
+    }
+
+    /// What an object of the shape takes of a function's [`Room`].
+    pub fn size(&self) -> TypedSize {
+        TypedSize {
+            unshared: self.unshared(),
+            walked: self.walked(),
+            fragments: self.has_fragments(),
+        }
     }
 
     /// Return the ledger bytes the shape holds, dropping it.
@@ -291,9 +383,10 @@ pub fn typed_ty(
     let built = s.at(ty, 0, m);
     m.release(s.built.len().saturating_mul(built_entry_bytes()));
     match built {
-        Ok(Ok(_)) => Ok(Ok(TypedTy {
+        Ok(Ok(b)) => Ok(Ok(TypedTy {
             nodes: s.nodes,
             unshared: s.unshared,
+            walked: b.size,
             bytes: s.bytes,
         })),
         Ok(Err(refusal)) => {

@@ -26,12 +26,12 @@
 //! - **Private arena and typed allocas**: an alloca whose every access is a plain load or store of
 //!   exactly the subobject at its offset shape, whose pointers never merge with another root or
 //!   escape, and whose type holds no pointer, is typed, while the function's typed objects stay
-//!   within `alloca::MAX_UNSHARED`; every other alloca has a place in the private arena. A
+//!   within their room (`alloca::Room`); every other alloca has a place in the private arena. A
 //!   pointer-holding alloca is a pointer cell: a closed one holds each stored pointer in its
 //!   lowered representation, an open one a buffer pointer as its 8-byte guest address.
 //! - **Constant globals**: a closed, type-consistent constant is a `Private` variable with its
-//!   initializer, unless its type would take the function's typed objects past
-//!   `alloca::MAX_UNSHARED`; any other one is placed in the **constant blob**, a `Private` array of
+//!   initializer, unless it would take the function's typed objects past their room
+//!   (`alloca::Room`); any other one is placed in the **constant blob**, a `Private` array of
 //!   the module (`memory::blob`).
 //!
 //! Every refusal of a represented construct belongs to the family that lowers it.
@@ -40,7 +40,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use super::abi_index::AbiIndex;
-use super::alloca::{self, Strides};
+use super::alloca::{self, Room, Strides, TypedSize};
 use super::provenance::{
     self, grow, imageblock_cell, twos, CellFacts, Class, ConstForm, Extent, HandleClass,
     OffsetRange, PrivForm, Provenance, Repr, Root, RootSetId, RootSets, RootUse, Shape,
@@ -889,8 +889,8 @@ impl Planner<'_> {
         self.check_tables()?;
         let dynamic = self.any_dynamic_buffer_root();
         let slots = self.slots(dynamic, m)?;
-        // The unshared type size the function's typed objects may still declare.
-        let mut room = super::alloca::MAX_UNSHARED;
+        // What the function's typed objects may still declare.
+        let mut room = Room::new();
         let wide_roots = self.wide_roots(dynamic, m)?;
         let (const_globals, blob, const_bytes) = self.const_globals(&wide_roots, &mut room, m)?;
         let tg_arena = self.threadgroup_arena(&[], m)?;
@@ -898,6 +898,7 @@ impl Planner<'_> {
             self.private_memory(&mut room, const_bytes, m)?;
         let tg_metal_static = tg_arena.static_size;
         let (tg_arena, typed_shared) = self.typed_threadgroup(tg_arena, &mut room, m)?;
+        room.release(m);
         let Reprs {
             repr,
             offsets,
@@ -957,19 +958,20 @@ impl Planner<'_> {
     /// a device fact; the bytes left are held to the floor as before.
     fn private_memory(
         &self,
-        room: &mut u64,
+        room: &mut Room,
         const_bytes: u64,
         m: &mut Meter,
     ) -> Result<(ArenaLayout, Vec<AllocaPlan>, Vec<InstId>, u64), Error> {
-        let start = *room;
+        let start = room.copy(m)?;
         let (arena, typed, values) = self.allocas(room, false, m)?;
         let bytes = self.private_bytes(&arena, &typed, const_bytes, m)?;
         let kernel = stage_of(self.e) == Stage::Kernel;
         let floor = crate::device::function_storage::FLOOR;
         if !kernel || self.e.call_stack.is_some() || bytes <= floor {
+            start.release(m);
             return Ok((arena, typed, values, bytes));
         }
-        *room = start;
+        std::mem::replace(room, start).release(m);
         let (mut arena, typed, values) = self.allocas(room, true, m)?;
         arena.device = true;
         let bytes = self.private_bytes(&arena, &typed, const_bytes, m)?;
@@ -1254,10 +1256,10 @@ impl Planner<'_> {
     fn const_globals(
         &self,
         wide_roots: &BTreeSet<Root>,
-        room: &mut u64,
+        room: &mut Room,
         m: &mut Meter,
     ) -> Result<(Vec<ConstGlobalPlan>, Option<ConstantBlob>, u64), Error> {
-        let start = *room;
+        let start = room.copy(m)?;
         let mut placed = self.place_consts(room, false, m)?;
         let shared = |_: GlobalId, global: &Global| !global.thread_local;
         let module = (self.private_consts(&placed, shared)?)
@@ -1267,8 +1269,10 @@ impl Planner<'_> {
         // where the pipeline holds it. It merges, so it is in the blob already.
         let device = moved || wide_roots.iter().any(|r| matches!(r, Root::Global(_)));
         if moved {
-            *room = start;
+            std::mem::replace(room, start).release(m);
             placed = self.place_consts(room, true, m)?;
+        } else {
+            start.release(m);
         }
         let private = self.const_bytes(&placed, device)?;
         let PlacedConsts { globals, blob, len } = placed;
@@ -1302,7 +1306,7 @@ impl Planner<'_> {
     /// function reports its refusal or the meter's.
     fn place_consts(
         &self,
-        room: &mut u64,
+        room: &mut Room,
         moved: bool,
         m: &mut Meter,
     ) -> Result<PlacedConsts, Error> {
@@ -1745,7 +1749,7 @@ impl Planner<'_> {
     /// held object takes at most twice its own bytes (no 8-bit leaf held in four times them).
     /// Without a threadgroup pointer of no known object (`Root::Dynamic`: loaded, or an integer
     /// address), as such a pointer could address any byte of Metal's layout. The objects take
-    /// their unshared type size from `room`, as typed allocas do. An object some access indexes
+    /// their size from `room`, as typed allocas do. An object some access indexes
     /// at an offset that is not one constant is typed only where it is a nest of arrays over one
     /// scalar or vector leaf of a power-of-two size, declared flat with one sink leaf after its
     /// own ([`FlatShared`]); any other such object (a struct, or arrays of one) stays in the
@@ -1753,7 +1757,7 @@ impl Planner<'_> {
     fn typed_threadgroup(
         &self,
         full: ArenaLayout,
-        room: &mut u64,
+        room: &mut Room,
         m: &mut Meter,
     ) -> Result<(ArenaLayout, Vec<SharedPlan>), Error> {
         if full.entries.is_empty() || !self.threadgroup_typable(m)? {
@@ -1796,7 +1800,7 @@ impl Planner<'_> {
                 else {
                     continue;
                 };
-                let unshared = shape.unshared();
+                let size = shape.size();
                 let held = shape.held_bytes(m);
                 shape.release(m);
                 let held = held?;
@@ -1813,10 +1817,9 @@ impl Planner<'_> {
                 let Some(grown) = total.checked_add(bytes).filter(|t| *t <= available) else {
                     continue;
                 };
-                let Some(left) = room.checked_sub(unshared) else {
+                if !room.take(ty, size, m)? {
                     continue;
-                };
-                *room = left;
+                }
                 total = grown;
                 grow(&mut typed, 1, m)?;
                 typed.push(SharedPlan {
@@ -2119,35 +2122,29 @@ impl Planner<'_> {
     }
 
     /// How a typed object would hold type `ty`: its shape is built ([`super::alloca::typed_ty`], in
-    /// work linear in its distinct types), and a shape whose unshared size fits in `room` takes it
+    /// work linear in its distinct types), and a shape whose size fits in `room` takes it
     /// from the room. The shape is dropped and its ledger bytes returned; a budget stop is an
     /// error, never an untyped placement.
-    fn fit(&self, ty: TypeId, room: &mut u64, m: &mut Meter) -> Result<Fit, Error> {
+    fn fit(&self, ty: TypeId, room: &mut Room, m: &mut Meter) -> Result<Fit, Error> {
         Ok(match self.shape_size(ty, false, m)? {
-            Some((size, _)) => match room.checked_sub(size) {
-                Some(left) => {
-                    *room = left;
-                    Fit::Typed
-                }
-                None => Fit::OverRoom,
-            },
+            Some(size) if room.take(ty, size, m)? => Fit::Typed,
+            Some(_) => Fit::OverRoom,
             None => Fit::Untyped,
         })
     }
 
-    /// The unshared size of the typed shape of `ty`, with its simdgroup matrices as fragments
-    /// when `fragments`, and whether it holds any fragment; `None` when no typed object holds
-    /// it. The shape is dropped and its ledger bytes returned.
+    /// The size of the typed shape of `ty`, with its simdgroup matrices as fragments when
+    /// `fragments`; `None` when no typed object holds it. The shape is dropped and its ledger bytes returned.
     fn shape_size(
         &self,
         ty: TypeId,
         fragments: bool,
         m: &mut Meter,
-    ) -> Result<Option<(u64, bool)>, Error> {
+    ) -> Result<Option<TypedSize>, Error> {
         Ok(
             match super::alloca::typed_ty(self.e, self.p, ty, fragments, m)? {
                 Ok(shape) => {
-                    let out = (shape.unshared(), shape.has_fragments());
+                    let out = shape.size();
                     shape.release(m);
                     Some(out)
                 }
@@ -2156,21 +2153,20 @@ impl Planner<'_> {
         )
     }
 
-    /// The allocas a typed object may hold, in instruction order: each one's unshared size with
-    /// its simdgroup matrices as fragments, and whether it holds any. Those that hold matrices
+    /// The allocas a typed object may hold, in instruction order: each one's type, and its size with
+    /// its simdgroup matrices as fragments. Those that hold matrices
     /// and fit `room` in instruction order, as every typed object before them does, are the
     /// candidates for holding fragments (`memory::fragment`). The vector's charge is added to
     /// `charged`.
     fn eligible(
         &self,
         body: &crate::air::ir::Body,
-        room: u64,
+        mut room: Room,
         charged: &mut usize,
         m: &mut Meter,
-    ) -> Result<(Vec<(InstId, u64, bool)>, BTreeSet<InstId>), Error> {
+    ) -> Result<(Vec<(InstId, TypeId, TypedSize)>, BTreeSet<InstId>), Error> {
         let mut out = Vec::new();
         let mut candidates = BTreeSet::new();
-        let mut room = room;
         for (id, inst) in body.insts.iter() {
             let InstKind::Alloca { ty, .. } = &inst.kind else {
                 continue;
@@ -2181,20 +2177,18 @@ impl Planner<'_> {
             if !u.typed || u.merged || u.escapes || u.stored || u.cross_compare || cell {
                 continue;
             }
-            let Some((size, fragments)) = self.shape_size(*ty, true, m)? else {
+            let Some(size) = self.shape_size(*ty, true, m)? else {
                 continue;
             };
             provenance::grow_working(&mut out, 1, charged, m)?;
-            out.push((id, size, fragments));
-            if let Some(left) = room.checked_sub(size) {
-                room = left;
-                if fragments {
-                    m.charge(provenance::map_entry_bytes::<InstId, ()>())?;
-                    *charged = charged.saturating_add(provenance::map_entry_bytes::<InstId, ()>());
-                    candidates.insert(id);
-                }
+            out.push((id, *ty, size));
+            if room.take(*ty, size, m)? && size.fragments {
+                m.charge(provenance::map_entry_bytes::<InstId, ()>())?;
+                *charged = charged.saturating_add(provenance::map_entry_bytes::<InstId, ()>());
+                candidates.insert(id);
             }
         }
+        room.release(m);
         Ok((out, candidates))
     }
 
@@ -2209,7 +2203,7 @@ impl Planner<'_> {
     /// x T>` instructions that are fragments.
     fn allocas(
         &self,
-        room: &mut u64,
+        room: &mut Room,
         device: bool,
         m: &mut Meter,
     ) -> Result<(ArenaLayout, Vec<AllocaPlan>, Vec<InstId>), Error> {
@@ -2228,18 +2222,16 @@ impl Planner<'_> {
     fn place_allocas(
         &self,
         body: &crate::air::ir::Body,
-        (room, device): (&mut u64, bool),
+        (room, device): (&mut Room, bool),
         charged: &mut usize,
         m: &mut Meter,
     ) -> Result<(ArenaLayout, Vec<AllocaPlan>, Vec<InstId>), Error> {
-        let (eligible, candidates) = self.eligible(body, *room, charged, m)?;
+        let (eligible, candidates) = self.eligible(body, room.copy(m)?, charged, m)?;
         let super::fragment::Fragments { held, values } =
             super::fragment::held(self.e, &self.layouts, &self.prov, &candidates, m)?;
-        for (id, size, _) in &eligible {
-            if held.contains(id) {
-                *room = room
-                    .checked_sub(*size)
-                    .ok_or_else(|| invariant("allocas holding fragments past the room"))?;
+        for (id, ty, size) in &eligible {
+            if held.contains(id) && !room.take(*ty, *size, m)? {
+                return Err(invariant("allocas holding fragments past the room"));
             }
         }
         let mut arena = ArenaLayout::default();
@@ -2263,13 +2255,7 @@ impl Planner<'_> {
             let typed_here = match shape {
                 Some(_) if fragments => true,
                 Some(_) if device && self.uses(Root::Alloca(id)).indexed => false,
-                Some((_, size, false)) => match room.checked_sub(size) {
-                    Some(left) => {
-                        *room = left;
-                        true
-                    }
-                    None => false,
-                },
+                Some((_, _, size)) if !size.fragments => room.take(*ty, size, m)?,
                 _ => false,
             };
             if typed_here {

@@ -1137,26 +1137,28 @@ fn a_typed_constant_s_vector_lanes_are_charged() {
     assert_eq!(r, 0, "a refused initializer left {r} bytes on the ledger");
 }
 
-/// The typed objects of one function declare at most `MAX_UNSHARED` of unshared type size,
-/// constants first, then allocas in instruction order; an object past what is left is held
-/// untyped. A 13-level struct DAG is 32,752 (`2^15 - 2 - 14`), so two such allocas are typed and
-/// the third has its place in the private arena.
-#[test]
-fn typed_objects_past_the_function_s_room_are_held_untyped() {
+/// The plan of a kernel with these allocas, in order: the member type of each, whose 13-level
+/// struct DAG the alloca is of.
+fn dag_allocas(leaves: &[Type]) -> MemoryPlan {
     let mut k = Kernel::new();
-    let mut t = k.mb.int(32);
-    for _ in 0..13 {
-        t = k.mb.struct_ty(&[t, t]);
-    }
+    let types: Vec<TypeId> = (leaves.iter())
+        .map(|leaf| {
+            let mut t = k.mb.ty(leaf.clone());
+            for _ in 0..13 {
+                t = k.mb.struct_ty(&[t, t]);
+            }
+            t
+        })
+        .collect();
     let e = k.build(|fb| {
         let i32t = fb.module().int(32);
         let one = fb.module().const_int(i32t, 1);
         let p0 = fb.module().ptr(AddrSpace::Thread);
-        for _ in 0..3 {
+        for ty in types {
             fb.push(
                 p0,
                 InstKind::Alloca {
-                    ty: t,
+                    ty,
                     count: one,
                     align: align(4),
                 },
@@ -1164,8 +1166,30 @@ fn typed_objects_past_the_function_s_room_are_held_untyped() {
         }
         fb.ret(None);
     });
-    let plan = ok(&e);
-    assert_eq!(plan.typed_allocas.len(), 2);
+    ok(&e)
+}
+
+/// The types of one function's typed objects have at most `MAX_UNSHARED` of unshared type size,
+/// constants first, then allocas in instruction order; an object whose type is past what is left is
+/// held untyped. A 13-level struct DAG is 32,752 (`2^15 - 2 - 14`), so allocas of two such types are
+/// typed and one of a third has its place in the private arena. The next alloca is of the first
+/// type, which is declared already, and is typed.
+#[test]
+fn typed_objects_past_the_function_s_room_are_held_untyped() {
+    let plan = dag_allocas(&[Type::Int(32), Type::Float, Type::Int(16), Type::Int(32)]);
+    assert_eq!(plan.typed_allocas.len(), 3);
+    assert_eq!(plan.priv_arena.entries.len(), 1);
+    assert_eq!(plan.priv_arena.static_size, 2 << 13);
+}
+
+/// The typed objects of one function may be walked for at most `MAX_WALKED` of their own types'
+/// sizes, whether the types are shared or not. A 13-level struct DAG is 16,383 nodes as a tree
+/// (`2^14 - 1`), and 64 of them 1,048,512, within the 1,048,576: 64 allocas of one such type are
+/// typed, and the 65th has its place in the private arena.
+#[test]
+fn objects_of_one_type_past_the_walk_are_held_untyped() {
+    let plan = dag_allocas(&vec![Type::Int(32); 65]);
+    assert_eq!(plan.typed_allocas.len(), 64);
     assert_eq!(plan.priv_arena.entries.len(), 1);
     assert_eq!(plan.priv_arena.static_size, 4 << 13);
 }
