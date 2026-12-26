@@ -7648,6 +7648,23 @@ cache is answered compile-required on both.
   measured. For a nearest sample through a constexpr pixel sampler with no mip filtering or
   anisotropy, the shader moves the texel by the offset on every device. It uses the clamped
   texel in a fetch or samples at the moved texel's centre. Test: `tests::filter_nest`.
+- A sample or gather of a texture the function picks at run time among its bound slots
+  (`array<texture2d<T>, N>`, or any choice between texture arguments) reads the chosen texture's
+  element of set 1 where it may be one of 8 slots or more (`memory::handles::CHOSEN_SLOTS`) and is
+  the same in the four pixels of a quad, or in a kernel's threadgroup, and so does a level query
+  over 8 slots or more. Any other choice is a
+  switch with one sample a slot, whose cost grows with the slots, and whose derivatives are taken
+  before it, so its level is computed from them (`PrecisionNote::GradFromBias` where it has a bias):
+  a choice among fewer than 8 slots, a texture that differs inside a quad, a read, a write or an
+  atomic, a bicubic constexpr sampler, and a choice of the sampler too. The
+  bound of 8 is fixed, the same on every device. Measured on an RTX 2080 (NVIDIA 620.85.02), a Radeon
+  780M (RADV, Mesa 26.3.2) and an Iris Xe (ANV, Mesa 26.2.6), full-target draws whose fragments
+  sample one of N textures, the median GPU time of the switch against the element's: with 8 slots
+  and one index a draw 1,663 against 643 us, 4,131 against 1,683 us and 5,568 against 4,271 us;
+  with 8 and one index a tile of the target 1,758 against 835, 4,624 against 3,016 and 6,488 against
+  5,807. An index a primitive loses on the Iris Xe with 2, 3, 5 and 6 slots, and gains on all three
+  from 7. An index a pixel costs the Iris Xe 11% more by the element with 8 slots and ten times as
+  much with 31, so a texture that differs inside a quad stays a switch, though the other two gain.
 - A narrow integer's high bits (an 8- or 16-bit value held in a 32-bit word) are cleared by
   `OpBitwiseAnd` by the width's mask on every device. NVIDIA's driver 615.71.09 on Ampere GA10x
   dropped that mask after a signed clamp to exactly the narrow range, so such a kernel answered the

@@ -72,8 +72,10 @@ pub fn all() -> Vec<Box<dyn Case>> {
         }));
     }
     cases.push(Box::new(
-        Scene::new("seldom-forms-of-textures", textures)
-            .announcing(&[Degradation::BicubicFilterArithmetic]),
+        Scene::new("seldom-forms-of-textures", textures).announcing(&[
+            Degradation::BicubicFilterArithmetic,
+            Degradation::PixelSamplerScaling,
+        ]),
     ));
     cases.push(Box::new(Scene::new(
         "bytes-viewed-in-other-formats",

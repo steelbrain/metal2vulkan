@@ -8056,7 +8056,6 @@ variant	metal2vulkan-air::error::Feature::DepthClipClamp	DepthClipClamp
 variant	metal2vulkan-air::error::Feature::DereferenceLoadedPointer	DereferenceLoadedPointer
 variant	metal2vulkan-air::error::Feature::DescriptorCount	DescriptorCount
 variant	metal2vulkan-air::error::Feature::DirectCall	DirectCall
-variant	metal2vulkan-air::error::Feature::DivergentImplicitLod	DivergentImplicitLod
 variant	metal2vulkan-air::error::Feature::DualSourceBlending	DualSourceBlending
 variant	metal2vulkan-air::error::Feature::DynamicCall	DynamicCall
 variant	metal2vulkan-air::error::Feature::ExternalInitialization	ExternalInitialization
@@ -10229,7 +10228,6 @@ variant	metal2vulkan::error::Feature::DepthClipClamp	DepthClipClamp
 variant	metal2vulkan::error::Feature::DereferenceLoadedPointer	DereferenceLoadedPointer
 variant	metal2vulkan::error::Feature::DescriptorCount	DescriptorCount
 variant	metal2vulkan::error::Feature::DirectCall	DirectCall
-variant	metal2vulkan::error::Feature::DivergentImplicitLod	DivergentImplicitLod
 variant	metal2vulkan::error::Feature::DualSourceBlending	DualSourceBlending
 variant	metal2vulkan::error::Feature::DynamicCall	DynamicCall
 variant	metal2vulkan::error::Feature::ExternalInitialization	ExternalInitialization

@@ -727,7 +727,10 @@ pub fn sampling_value(
     s: &Sampling,
     grads: Option<(SValue, SValue)>,
 ) -> BResult<SValue> {
-    let value = sampled_value(cx, fb, s, grads)?;
+    let value = match (s.mixed, s.source.heap_element()) {
+        (true, Some((_, handle))) => quad_query(cx, fb, s, handle)?,
+        _ => sampled_value(cx, fb, s, grads)?,
+    };
     // A sampler handle outside a constexpr sampler array: zero, as the switch's null arm.
     if let Source::HeapArray { sampler, key, .. } = s.source {
         let (_, named) = array_element(cx, fb, sampler, key)?;
@@ -737,6 +740,39 @@ pub fn sampling_value(
         return fb.select(named, value, zero);
     }
     Ok(value)
+}
+
+/// The LOD query `s` where the pixels of a quad may name different textures by `handle`: the query
+/// of the texture each of the quad's lanes names, one image over the quad and so with the
+/// coordinate's own derivatives, and of them the one of this pixel's texture. A lane that takes no
+/// part names a texture of its own or none, whose query nothing takes.
+fn quad_query(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    s: &Sampling,
+    handle: ValueId,
+) -> BResult<SValue> {
+    let own = crate::lower::access::handle::heap_value(cx, fb, handle)?;
+    let own = crate::lower::texture::heap_element_index(cx, fb, own)?;
+    let mask = fb.u32_value(crate::pipeline::link::IDENTITY_TEXTURES - 1)?;
+    let mut taken = None;
+    for lane in 0..4 {
+        let lane = fb.u32_value(lane)?;
+        let named = fb.group_quad_broadcast(own, lane)?;
+        let named = fb.binary(BinOp::BitwiseAnd, named, mask)?;
+        cx.lane_handle = Some((handle, named));
+        let level = sampled_value(cx, fb, s, None);
+        cx.lane_handle = None;
+        let level = level?;
+        taken = Some(match taken {
+            None => level,
+            Some(other) => {
+                let is = fb.binary(BinOp::IEqual, named, own)?;
+                fb.select(is, level, other)?
+            }
+        });
+    }
+    taken.ok_or_else(|| cx.fail("a quad without lanes"))
 }
 
 /// [`sampling_value`] of a sampling `s`, before a constexpr sampler array's null select.
@@ -749,7 +785,7 @@ pub(super) fn sampled_value<'c>(
     let (Some(_), Some((group, handle))) = (s.padded, s.source.heap_element()) else {
         return sampled_native(cx, fb, s, grads);
     };
-    let h = cx.operand(fb, handle)?;
+    let h = crate::lower::access::handle::heap_value(cx, fb, handle)?;
     let slopes = super::extended::padded_slopes(cx, fb, s, grads)?;
     // The device's sample keeps its place, so an implicit level's derivatives stay in the
     // fragment's uniform control flow: of the null element where the handle names a plane, whose
@@ -2072,7 +2108,9 @@ pub(super) fn extended_value(
         Source::SlotSampler { key, .. } => Word::Slot(key.texture),
         Source::Heap { handle, .. }
         | Source::HeapSampler { handle, .. }
-        | Source::HeapArray { handle, .. } => Word::Heap(cx.operand(fb, handle)?),
+        | Source::HeapArray { handle, .. } => {
+            Word::Heap(crate::lower::access::handle::heap_value(cx, fb, handle)?)
+        }
     };
     xr::decoded(cx, fb, word, texel, (lanes, source), s.half(), None)
 }

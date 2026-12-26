@@ -1,4 +1,4 @@
-//! L0 tests of the workgroup-uniformity analysis on test-builder IR.
+//! L0 tests of the uniformity analysis on test-builder IR, among a workgroup and among a quad.
 
 use super::*;
 use crate::air::abi::{
@@ -191,6 +191,69 @@ fn only_constant_memory_loads_are_uniform() {
         icmp(fb, t, IntPredicate::Eq, n, zero)
     });
     assert!(!u.is_uniform(b[1]));
+}
+
+/// Among a fragment's quad, a flat input and `[[primitive_id]]` are uniform, an interpolated input
+/// and `[[position]]` are not, and what device memory holds at a uniform address is uniform where
+/// the function writes no buffer.
+#[test]
+fn a_quad_shares_its_primitives_inputs() {
+    let input = |interpolation| {
+        ParamRole::FragmentInput(crate::air::abi::Varying {
+            key: crate::air::abi::UserKey(Box::from(&b"v"[..])),
+            interpolation,
+        })
+    };
+    let smooth = Interpolation::Smooth {
+        sampling: crate::air::abi::Sampling::Center,
+        perspective: true,
+    };
+    let flat = || input(Interpolation::Flat);
+    for (role, stores, uniform, loaded) in [
+        (flat(), false, true, true),
+        (flat(), true, true, false),
+        (ParamRole::Builtin(Builtin::PrimitiveId), false, true, true),
+        (
+            ParamRole::Builtin(Builtin::Position(None)),
+            false,
+            false,
+            false,
+        ),
+        (input(smooth), false, false, false),
+    ] {
+        let what = format!("{role:?}, stores {stores}");
+        let (mut e, held) = kernel(|fb, t| {
+            let at = fb.bin(crate::air::ir::BinOp::Add, fb.arg(TID), fb.arg(TID));
+            let device = fb.module().ptr(AddrSpace::Device);
+            let step = InstKind::Gep {
+                src_ty: t.i32,
+                base: fb.arg(DEVICE),
+                indices: Box::new([at]),
+                inbounds: true,
+            };
+            let p = fb.push(device, step);
+            let held = load(fb, t.i32, p);
+            if stores {
+                let void = fb.module().void();
+                fb.push(
+                    void,
+                    InstKind::store(held, fb.arg(DEVICE), Align::from_bytes(4)),
+                );
+            }
+            fb.ret(None);
+            held
+        });
+        if let Some(p) = e.ep.params.get_mut(TID as usize) {
+            p.role = role;
+        }
+        let body = (e.module.func(e.func))
+            .and_then(|f| f.body.as_ref())
+            .expect("body");
+        let u = Uniformity::among_quad(&e, body, &mut meter()).expect("uniformity");
+        let arg = Value::Arg(crate::air::ir::ArgIdx::new(TID));
+        assert_eq!(u.is_uniform_value(&e, arg), uniform, "{what}");
+        assert_eq!(u.is_uniform_value(&e, held), loaded, "{what}: loaded");
+    }
 }
 
 /// An `undef` operand may read a different value in each invocation.

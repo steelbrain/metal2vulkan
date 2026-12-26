@@ -367,7 +367,7 @@ fn border_bits(
             }
         }
         ImageRef::Heap { group, handle } => {
-            let h = cx.operand(fb, handle)?;
+            let h = crate::lower::access::handle::heap_value(cx, fb, handle)?;
             let heap = cx.plan.families.texture.heap.get(&group);
             let buffer = heap.and_then(|h| h.decl).map(|d| d.dim) == Some(Dim::Buffer);
             let bits = super::heap_border_texels(fb, h, buffer)?;

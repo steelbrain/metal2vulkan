@@ -463,6 +463,9 @@ pub struct SelectCx<'a> {
     pub(crate) used: BTreeSet<u32>,
     /// The body's workgroup uniformity, once something asked for it ([`SelectCx::uniformity`]).
     uniformity: &'a OnceCell<Uniformity>,
+    /// A fragment function's quad uniformity, once something asked for it
+    /// ([`SelectCx::quad_uniformity`]).
+    quads: &'a OnceCell<Uniformity>,
 }
 
 impl<'a> SelectCx<'a> {
@@ -501,6 +504,27 @@ impl<'a> SelectCx<'a> {
         }
         let u = Uniformity::of(self.entry, self.body, m)?;
         Ok(known.get_or_init(|| u))
+    }
+
+    /// The uniformity of a fragment function's body among the invocations of a quad, kept as
+    /// [`uniformity`](Self::uniformity) is.
+    pub(crate) fn quad_uniformity(&self, m: &mut Meter) -> Result<&'a Uniformity, Error> {
+        let known = self.quads;
+        if let Some(u) = known.get() {
+            return Ok(u);
+        }
+        let u = Uniformity::among_quad(self.entry, self.body, m)?;
+        Ok(known.get_or_init(|| u))
+    }
+
+    /// Whether `v` is one and the same in the invocations of a fragment function's quad, or in
+    /// another function's workgroup (`memory::handles::Alike`).
+    pub(crate) fn alike(&self, v: Value, m: &mut Meter) -> Result<bool, Error> {
+        let among = match self.stage {
+            Stage::Fragment => self.quad_uniformity(m)?,
+            _ => self.uniformity(m)?,
+        };
+        Ok(among.is_uniform_value(self.entry, v))
     }
 
     /// Record `note` for an access that keeps its near-equivalent where `when` holds: a note is
@@ -1142,6 +1166,8 @@ pub fn select(
         .ok_or_else(|| invariant("the entry function has no body"))?;
     let storage_note = function_storage(e, mp, p)?;
     let stage = stage_of(e);
+    let inputs = texture::handle_inputs((e, body, mp), stage, inputs, m)?;
+    let inputs = &*inputs;
     let observed = observed_results(body, m)?;
     let observed_bytes = observed.len();
     let root_sets = match access::root_sets::plan(e, mp, m) {
@@ -1152,7 +1178,7 @@ pub fn select(
         }
     };
     let root_bytes = root_sets.charged();
-    let uniformity = OnceCell::new();
+    let (uniformity, quads) = (OnceCell::new(), OnceCell::new());
     // The user varyings a vertex function writes the same at every vertex of a primitive, which
     // a fragment function of its pipeline reads flat where it interpolates them.
     let mut families = FamilyPlans::default();
@@ -1194,9 +1220,12 @@ pub fn select(
         observed,
         used: crate::lower::users::params_used(body),
         uniformity: &uniformity,
+        quads: &quads,
     };
     let result = select_entry(cx, body, widest_pin, m);
-    m.release(uniformity.get().map_or(0, Uniformity::ledger_bytes));
+    for known in [&uniformity, &quads] {
+        m.release(known.get().map_or(0, Uniformity::ledger_bytes));
+    }
     m.release(observed_bytes);
     m.release(root_bytes);
     result

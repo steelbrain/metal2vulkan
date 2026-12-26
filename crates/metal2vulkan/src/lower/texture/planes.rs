@@ -536,7 +536,7 @@ pub(crate) fn held(
             if !cx.plan.families.access.heap_two_plane {
                 return Ok(None);
             }
-            let h = cx.operand(fb, handle)?;
+            let h = crate::lower::access::handle::heap_value(cx, fb, handle)?;
             (h, HANDLE_FULL_RANGE, HANDLE_MATRIX_SHIFT)
         }
     };
@@ -672,7 +672,7 @@ pub(crate) fn chroma_image(
             fb.access_chain(base, &[element])?
         }
         Bound::Handle(handle) => {
-            let h = cx.operand(fb, handle)?;
+            let h = crate::lower::access::handle::heap_value(cx, fb, handle)?;
             let element = super::emit::heap_element_index(cx, fb, h)?;
             fb.access_chain_non_uniform(base, element)?
         }

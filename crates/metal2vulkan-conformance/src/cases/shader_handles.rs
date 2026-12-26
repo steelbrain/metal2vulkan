@@ -207,6 +207,7 @@ fn locals() -> Vec<Row> {
         (&["parked_heap_handles"], 5),
         (&["parked_heap_handles_read"], 6),
         (&["parked_heap_handles_copied"], 7),
+        (&["parked_heap_handles_stepped"], 5),
     ] {
         rows.push(
             Row::new(entries[0], "parked_heap_handles", entries, 4).buffers([

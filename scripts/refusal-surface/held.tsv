@@ -23,7 +23,6 @@ feature	ImageAtomics	case program-unk-ulong-atomics
 feature	DescriptorCount	host	The floor's limits hold set 1, set 0 holds a kernel's buffers only where its limits do, and every test device holds the second planes' set
 feature	Float64Arithmetic	none	Metal's language has no `double`
 feature	Format	case argb8-targets-destination-alpha
-feature	DivergentImplicitLod	case seldom-forms-of-textures
 feature	MinLodClamp	host	Every test device has `shaderResourceMinLod`
 feature	TexelOffset	host	Every test device has `maintenance8`; Metal's constant offsets are Vulkan's least range, -8 to 7
 feature	GatherExtended	host	The runtime's floor requires `shaderImageGatherExtended`

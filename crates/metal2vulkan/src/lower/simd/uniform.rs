@@ -20,8 +20,9 @@
 //!   with a `poison` lane;
 //! - a load, unless it reads `constant` memory through a uniform pointer (Metal's `constant`
 //!   address space is not written while a dispatch runs, so every invocation reads the same
-//!   value); device, threadgroup, and thread memory may be written by other invocations or hold
-//!   per-invocation data;
+//!   value), or an element of an argument's array of texture or sampler handles; device,
+//!   threadgroup, and thread memory may be written by other invocations or hold per-invocation
+//!   data;
 //! - allocas, atomics, and calls, except the per-invocation arithmetic families (`air` math,
 //!   conversions, packing, `bool` vector votes, the simdgroup width, and the `llvm` numeric
 //!   intrinsics), whose result is divergent only when an operand is;
@@ -64,10 +65,18 @@
 //! divergent. A simdgroup's collective operations are divergent there, as for a workgroup: the
 //! vertices of one primitive may run in different simdgroups.
 //!
+//! **Quads** ([`Among::Quad`]). The same analysis among the four invocations of a fragment
+//! function's quad, helpers included: a quad lies in one primitive of one draw, so a flat input,
+//! `[[primitive_id]]`, `[[front_facing]]`, the target's array index, the viewport's index and the
+//! amplification are uniform, and every other stage input and pixel builtin is divergent. Where the
+//! function writes nothing but its own thread memory and textures, a plain load of device memory
+//! through a uniform pointer is uniform too: only another draw or command could change what it
+//! reads, and Metal gives a program no order with one while the draw runs.
+//!
 //! The analysis is one worklist over instructions and blocks, each of which turns divergent at
 //! most once; its memory is charged to the meter.
 
-use crate::air::abi::{Builtin, ParamRole};
+use crate::air::abi::{Builtin, Interpolation, ParamBinding, ParamRole};
 use crate::air::intrinsics::{AirIntrinsic, LlvmIntrinsic, Sync, ThreadScope};
 use crate::air::ir::{
     AddrSpace, BlockId, Body, Callee, Const, ConstId, Idx, Inst, InstId, InstKind, Type, TypeId,
@@ -132,12 +141,13 @@ fn const_divergent(e: &Entry, c: ConstId) -> bool {
     false
 }
 
-/// The invocations a [`Uniformity`] relates: those of one workgroup, or a vertex function's that
-/// write the vertices of one primitive.
+/// The invocations a [`Uniformity`] relates: those of one workgroup, a vertex function's that
+/// write the vertices of one primitive, or a fragment function's of one quad.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Among {
     Workgroup,
     Primitive,
+    Quad,
 }
 
 /// The most lanes of a vector the analysis tracks lane by lane (the module docs, "Lanes"); a
@@ -171,6 +181,17 @@ fn per_invocation(b: &Builtin, among: Among) -> bool {
                 | Builtin::PatchId
         );
     }
+    if among == Among::Quad {
+        return !matches!(
+            b,
+            Builtin::PrimitiveId
+                | Builtin::FrontFacing
+                | Builtin::RenderTargetArrayIndex
+                | Builtin::ViewportArrayIndex
+                | Builtin::AmplificationId
+                | Builtin::AmplificationCount
+        );
+    }
     !matches!(
         b,
         Builtin::ThreadgroupPositionInGrid
@@ -190,6 +211,9 @@ fn per_invocation(b: &Builtin, among: Among) -> bool {
 fn divergent_role(r: &ParamRole, among: Among) -> bool {
     match r {
         ParamRole::Builtin(b) => per_invocation(b, among),
+        ParamRole::FragmentInput(v) => {
+            !(among == Among::Quad && v.interpolation == Interpolation::Flat)
+        }
         ParamRole::Buffer(_)
         | ParamRole::ArgumentBuffer(_)
         | ParamRole::Threadgroup(_)
@@ -228,6 +252,38 @@ fn per_invocation_arithmetic(callee: &Callee) -> bool {
     }
 }
 
+/// Whether `body` writes no memory but thread memory and textures: it holds no other store, no
+/// atomic and no call that could make one.
+fn writes_no_buffer(e: &Entry, body: &Body) -> bool {
+    body.insts.values().all(|inst| match &inst.kind {
+        InstKind::Store { ptr, .. } => {
+            let ty = e.module.value_ty(e.func, *ptr);
+            matches!(
+                ty.and_then(|t| e.module.types().get(t)),
+                Some(Type::Ptr {
+                    space: AddrSpace::Thread
+                })
+            )
+        }
+        InstKind::AtomicRmw { .. } | InstKind::CmpXchg { .. } => false,
+        InstKind::Call(call) => {
+            per_invocation_arithmetic(&call.callee)
+                || matches!(
+                    &call.callee,
+                    Callee::Air {
+                        op: AirIntrinsic::Texture(_)
+                            | AirIntrinsic::Sampler(_)
+                            | AirIntrinsic::Derivative(_)
+                            | AirIntrinsic::Fragment(_)
+                            | AirIntrinsic::Interpolate(_),
+                        ..
+                    }
+                )
+        }
+        _ => true,
+    })
+}
+
 /// One item of the worklist.
 #[derive(Clone, Copy)]
 enum Item {
@@ -249,6 +305,9 @@ struct State<'a> {
     /// The block of each instruction.
     home: Vec<u32>,
     users: Users,
+    /// Device memory holds, while the related invocations run, what it held before
+    /// ([`Among::Quad`] of a function that [`writes_no_buffer`]).
+    still: bool,
     /// Blocks whose branch region was already marked.
     marked: Vec<bool>,
     work: Vec<Item>,
@@ -382,6 +441,28 @@ impl State<'_> {
         }
     }
 
+    /// Whether `ptr` steps from a parameter that holds an array of texture or sampler handles,
+    /// which the API fills before the function runs and no invocation writes.
+    fn in_handle_table(&self, mut ptr: Value) -> bool {
+        loop {
+            match ptr {
+                Value::Arg(a) => {
+                    let of = |b: &&ParamBinding| b.param as usize == a.index();
+                    let role = self.e.ep.params.iter().find(of).map(|b| &b.role);
+                    return matches!(
+                        role,
+                        Some(ParamRole::Texture(_) | ParamRole::Sampler { .. })
+                    );
+                }
+                Value::Inst(i) => match self.body.insts.get(i).map(|inst| &inst.kind) {
+                    Some(InstKind::Gep { base, .. }) => ptr = *base,
+                    _ => return false,
+                },
+                Value::Const(_) => return false,
+            }
+        }
+    }
+
     /// The divergent lanes of instruction `i` under the current facts.
     fn eval(&self, i: InstId) -> u8 {
         let Some(inst) = self.body.insts.get(i) else {
@@ -421,7 +502,11 @@ impl State<'_> {
             } => {
                 *volatile
                     || atomic.is_some()
-                    || self.ptr_space(*ptr) != Some(AddrSpace::Constant)
+                    || !match self.ptr_space(*ptr) {
+                        Some(AddrSpace::Constant) => true,
+                        Some(AddrSpace::Device) => self.still,
+                        _ => self.in_handle_table(*ptr),
+                    }
                     || self.value_divergent(*ptr)
             }
             InstKind::Alloca { .. } | InstKind::AtomicRmw { .. } | InstKind::CmpXchg { .. } => true,
@@ -493,6 +578,12 @@ impl Uniformity {
         #[cfg(test)]
         PRIMITIVES.set(PRIMITIVES.get() + 1);
         Uniformity::analyze(e, body, Among::Primitive, None, uniform, m)
+    }
+
+    /// The uniformity of the blocks and values of fragment function `e`'s entry body among the
+    /// invocations of one quad ([`Among::Quad`]).
+    pub fn among_quad(e: &Entry, body: &Body, m: &mut Meter) -> Result<Uniformity, Error> {
+        Uniformity::analyze(e, body, Among::Quad, None, &[], m)
     }
 
     /// [`Uniformity::of`], taking the barrier contract (see the module documentation; `loops` is
@@ -619,6 +710,7 @@ impl<'a> State<'a> {
             pinned: Vec::new(),
             home,
             users,
+            still: among == Among::Quad && writes_no_buffer(e, body),
             marked: vec![false; nb],
             work: Vec::new(),
         }

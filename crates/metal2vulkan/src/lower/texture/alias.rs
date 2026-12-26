@@ -99,7 +99,7 @@ pub(super) fn test(
     if !w.aliased {
         return Ok(None);
     }
-    let h = cx.operand(fb, handle)?;
+    let h = crate::lower::access::handle::heap_value(cx, fb, handle)?;
     let (mark, zero) = (fb.u32_value(HANDLE_ALIAS)?, fb.u32_value(0)?);
     let bits = fb.binary(BinOp::BitwiseAnd, h, mark)?;
     Ok(Some((h, fb.binary(BinOp::INotEqual, bits, zero)?)))

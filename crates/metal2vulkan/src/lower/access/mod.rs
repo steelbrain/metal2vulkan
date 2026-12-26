@@ -779,6 +779,9 @@ pub struct AccessPlan {
     /// The static handles those merges take, and those stored where argument buffers' handles are
     /// read, each with its heap handle's parts.
     pub heap_sides: BTreeMap<ValueId, handle::HeapSide>,
+    /// An upper estimate of the words the samplings of textures chosen among slots make their
+    /// heap handles with (`handle::plan_chosen`).
+    pub chosen_words: u32,
     /// The stores of static handles into thread memory held as data, each writing its handle's
     /// resource ID ([`cell`]).
     pub data_handles: BTreeSet<InstId>,

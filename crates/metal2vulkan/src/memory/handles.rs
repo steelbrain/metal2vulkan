@@ -18,11 +18,15 @@
 //! ordinary static candidate and needs no descriptor array.
 //!
 //! **Uses**. An operation whose texture or sampler has one candidate reads that slot's binding
-//! directly. One with several candidates dispatches on the handle index at the use, one arm per
-//! non-null candidate, the null handle and every other value taking the null arm (a read or sample
-//! is 0, a write is dropped, `is_null` is true). That dispatch is a builder-closed `switch_at_use`,
-//! which must not contain a tangled instruction; the rules for tangled uses are the sampler
-//! family's.
+//! directly. A sample or gather of a texture of [`CHOSEN_SLOTS`] slots or more that the invocations
+//! beside it choose alike ([`Alike`]), and a level query of one, reads
+//! one set-1 element, its handle made of the pushed resource ID of the slot the handle index names
+//! ([`HeapGroups`], `access::handle::plan_chosen`): the null handle and a texture a function
+//! constant removed are element 0. Any other operation with several candidates dispatches on the
+//! handle index at the use, one arm per non-null candidate, the null handle and every other value
+//! taking the null arm (a read or sample is 0, a write is dropped, `is_null` is true). That dispatch
+//! is a builder-closed `switch_at_use`, which must not contain a tangled instruction; the rules for
+//! tangled uses are the sampler family's.
 //!
 //! **Heap handles**. A texture handle loaded from an argument buffer is the guest's 8-byte
 //! `gpuResourceID`, whose index names the texture's **element** in the set-1 identity arrays
@@ -1240,6 +1244,32 @@ fn strided_member<'s>(
     None
 }
 
+/// The fewest texture slots a handle chooses among that a sample, gather or level query reads as one
+/// set-1 element; below it, the operation is a switch over the slots.
+pub const CHOSEN_SLOTS: usize = 8;
+
+/// Whether the texture handle `v` is one and the same in the invocations that run beside each
+/// other: a fragment function's of one quad, another function's of one workgroup.
+pub type Alike<'a> = dyn FnMut(Value, &mut Meter) -> Result<bool, Error> + 'a;
+
+/// Whether operation `op` on the texture handle `tex`, of the candidates `cands`, reads one set-1
+/// element. The switch's cost grows with the slots and the element's does not, but an element that
+/// differs between the invocations of a quad costs a device that reads its descriptor for one
+/// invocation after another more than the switch does, and takes the coordinate's derivatives with
+/// it; a level query has no such form beside a switch's cost of a query a slot, which grows past
+/// what a function may hold.
+pub fn chosen_by_element(
+    op: &crate::air::intrinsics::TexOp,
+    (tex, cands): (Value, &[Candidate]),
+    alike: &mut Alike<'_>,
+    m: &mut Meter,
+) -> Result<bool, Error> {
+    use crate::air::intrinsics::TexOp;
+    let slots = (cands.iter()).filter(|c| matches!(c, Candidate::Texture(_)));
+    Ok(slots.count() >= CHOSEN_SLOTS
+        && (matches!(op, TexOp::CalculateLod { .. }) || alike(tex, m)?))
+}
+
 /// The heap texture handles of a function, grouped by what `phi`, `select`, `freeze`, and casts
 /// merge, and by the argument-buffer member their loads read: every handle of a group reaches one
 /// heap array, whose class the texture family derives from all of the group's uses (as one
@@ -1259,9 +1289,13 @@ fn strided_member<'s>(
 /// bytes as data (the frontend copies an argument buffer's member there as an integer, or the
 /// whole argument buffer by `memcpy`) is its own group, whose operations state the access; a
 /// slot's texture stored where such a load may read it is one the group's handles may hold.
+///
+/// A handle of static candidates that a sample, gather or level query reads as one element
+/// ([`chosen_by_element`]) is a group of its own: those operations reach the texture its handle
+/// index names by that slot's resource ID (`access::handle::plan_chosen`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HeapGroups {
-    /// The group of each instruction defining a heap texture handle.
+    /// The group of each instruction defining a heap texture handle, or a chosen static one.
     group: BTreeMap<InstId, u32>,
     /// Each group's heap array access, and whether some member of it is declared `write` alone.
     access: Vec<(ImageAccess, bool)>,
@@ -1283,6 +1317,11 @@ impl HeapGroups {
         (self.slots.range((group, 0)..=(group, u32::MAX))).map(|(_, slot)| *slot)
     }
 
+    /// Every texture slot some group's handles may hold.
+    pub fn every_slot(&self) -> BTreeSet<u32> {
+        self.slots.iter().map(|(_, slot)| *slot).collect()
+    }
+
     /// Group the heap texture handles of `body`. A load (or the integer round trip of one,
     /// `member_load`) from threadgroup memory or whose member access is not known, a merge
     /// of a heap handle with anything but heap and null handles and, in a `phi` or `select`, slots'
@@ -1301,15 +1340,16 @@ impl HeapGroups {
     /// handle is loaded from thread memory held as data, per such load for each store of a slot's
     /// texture; the working
     /// tables are charged to the ledger and returned, and the groups, which the plan keeps, stay
-    /// charged.
+    /// charged. `alike` is asked of the handles [`chosen_by_element`] turns on.
     pub fn analyze(
         e: &Entry,
         body: &Body,
         mp: &MemoryPlan,
+        alike: &mut Alike<'_>,
         m: &mut Meter,
     ) -> Result<HeapGroups, Error> {
         let mut work = Working::default();
-        let groups = work.group(e, body, mp, m);
+        let groups = work.group(e, body, mp, alike, m);
         m.release(work.charged.saturating_add(work.uf.charged()));
         groups
     }
@@ -1362,6 +1402,8 @@ impl HeapGroups {
 struct Working {
     /// The union-find index of each heap handle, in instruction order.
     index: BTreeMap<InstId, u32>,
+    /// Those of `index` that are static handles a sampling chooses among slots by.
+    chosen: BTreeSet<InstId>,
     uf: UnionFind,
     /// What the load of each handle and the operations on it say of its texture.
     seed: Vec<Seed>,
@@ -1398,16 +1440,18 @@ impl Working {
         e: &Entry,
         body: &Body,
         mp: &MemoryPlan,
+        alike: &mut Alike<'_>,
         m: &mut Meter,
     ) -> Result<HeapGroups, Error> {
         for (id, _) in body.insts.iter() {
             m.tick(1)?;
             if heap_handle(mp, Value::Inst(id)) == Some(HandleClass::Texture) {
-                self.charge(map_entry_bytes::<InstId, u32>(), m)?;
-                let i = self.uf.push(m)?;
-                push_working(&mut self.seed, Seed::default(), &mut self.charged, m)?;
-                self.index.insert(id, i);
+                self.enter(id, m)?;
             }
+        }
+        for (_, inst) in body.insts.iter() {
+            m.tick(1)?;
+            self.choose(e, mp, inst, alike, m)?;
         }
         if self.index.is_empty() {
             return Ok(HeapGroups::default());
@@ -1446,6 +1490,15 @@ impl Working {
                 .insts
                 .get(id)
                 .ok_or_else(|| invariant("a heap handle outside the body"))?;
+            if self.chosen.contains(&id) {
+                self.merge(e, mp, me, Value::Inst(id), m)?;
+                at = self
+                    .index
+                    .range((std::ops::Bound::Excluded(id), std::ops::Bound::Unbounded))
+                    .next()
+                    .map(|(k, _)| *k);
+                continue;
+            }
             // A load of a member, or the integer round trip of one.
             match (member_load(e, mp, body, inst), &inst.kind) {
                 (Some((ptr, align)), kind) => {
@@ -1586,6 +1639,68 @@ impl Working {
         })
     }
 
+    /// Give the handle instruction `id` defines its index.
+    fn enter(&mut self, id: InstId, m: &mut Meter) -> Result<(), Error> {
+        self.charge(map_entry_bytes::<InstId, u32>(), m)?;
+        let i = self.uf.push(m)?;
+        push_working(&mut self.seed, Seed::default(), &mut self.charged, m)?;
+        self.index.insert(id, i);
+        Ok(())
+    }
+
+    /// Enter the texture `inst` samples, gathers or queries the level of, where it is a static
+    /// handle [`chosen_by_element`].
+    fn choose(
+        &mut self,
+        e: &Entry,
+        mp: &MemoryPlan,
+        inst: &crate::air::ir::Inst,
+        alike: &mut Alike<'_>,
+        m: &mut Meter,
+    ) -> Result<(), Error> {
+        use crate::air::intrinsics::{AirIntrinsic, TexOp, TexRole};
+        let InstKind::Call(call) = &inst.kind else {
+            return Ok(());
+        };
+        let crate::air::ir::Callee::Air {
+            op: AirIntrinsic::Texture(t),
+            ..
+        } = &call.callee
+        else {
+            return Ok(());
+        };
+        if !matches!(
+            t.op,
+            TexOp::Sample { .. }
+                | TexOp::SampleGrad { .. }
+                | TexOp::Gather { .. }
+                | TexOp::CalculateLod { .. }
+        ) {
+            return Ok(());
+        }
+        let operand = (t.layout().index(TexRole::Texture)).and_then(|i| call.args.get(i));
+        let Some(&Value::Inst(id)) = operand else {
+            return Ok(());
+        };
+        if self.index.contains_key(&id) || !is_static(mp, Value::Inst(id)) {
+            return Ok(());
+        }
+        // A handle without static candidates is refused where the operation is selected.
+        let cands = match candidates(e, mp, Value::Inst(id), HandleClass::Texture, m) {
+            Err(Error::Unsupported(_)) => return Ok(()),
+            cands => cands?,
+        };
+        if cands.len() > 1 && chosen_by_element(&t.op, (Value::Inst(id), &cands), alike, m)? {
+            self.enter(id, m)?;
+            self.charge(
+                crate::budget::tree_bytes(1, std::mem::size_of::<InstId>()),
+                m,
+            )?;
+            self.chosen.insert(id);
+        }
+        Ok(())
+    }
+
     /// Join each handle load of thread memory with what is stored where it reads: every handle
     /// stored in its slot group, where the memory forwards them, and where it holds data the slots'
     /// textures stored at an address the load's may be ([`may_meet`]).
@@ -1652,6 +1767,10 @@ impl Working {
         for c in candidates(e, mp, v, HandleClass::Texture, m)? {
             let slot = match c {
                 Candidate::Null => continue,
+                // A sampling of it reads zero, as the null element's does.
+                Candidate::Absent if matches!(v, Value::Inst(i) if self.chosen.contains(&i)) => {
+                    continue
+                }
                 Candidate::Texture(slot) => slot,
                 _ => return Err(refused(Abc::StaticAndHeap)),
             };

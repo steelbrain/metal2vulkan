@@ -52,7 +52,9 @@
 //! texture buffer held as words, the word's low bits above the index while the stage's
 //! `SpecKey::TexelBufferWords` holds (`lower::texture`'s `HANDLE_WORD`). Merges of heap handles
 //! are the integer operations above; a texture operation on one indexes its group's array
-//! ([`heap_target`], the texture family).
+//! ([`heap_target`], the texture family). A sample, gather or level query through a static handle
+//! of several slots indexes it too, by the pushed resource ID of the slot the handle's index names
+//! ([`plan_chosen`], [`heap_value`]).
 //!
 //! **Heap samplers** (the sampler half). A sampler handle loaded from an argument buffer is its
 //! resource ID itself, a `uvec2` read the same way ([`HandleStrategy::Lookup`],
@@ -149,6 +151,15 @@ pub struct HeapSide {
     class: HandleClass,
     /// Each candidate's handle index and what its heap handle is made of.
     ids: Vec<(u32, SideId)>,
+}
+
+impl HeapSide {
+    /// An upper estimate of the words that make the heap handle of a sampling's texture: the load
+    /// of each pushed ID with its access chain, its test and its select, and the handle made of the
+    /// ID chosen.
+    fn words(&self) -> u32 {
+        (18u32.saturating_mul(self.ids.len() as u32)).saturating_add(LOOKUP_CALL_WORDS)
+    }
 }
 
 /// What the heap handle of a static candidate is made of.
@@ -702,10 +713,51 @@ fn plan_side(
     let side = tree_bytes(1, std::mem::size_of::<(ValueId, HeapSide)>());
     m.charge(side + cands.len() * std::mem::size_of::<(u32, SideId)>())?;
     let ids = (cands.into_iter())
-        .map(|c| Ok((c.handle(), side_id(cx, c)?)))
+        .map(|c| {
+            let id = match c {
+                // A merge that takes it is refused by its group (`HeapGroups`), whose handles are
+                // tested for null; a sampling through it alone reads zero, as the null element's.
+                Candidate::Absent if class == HandleClass::Texture => SideId::Null,
+                c => side_id(cx, c)?,
+            };
+            Ok((c.handle(), id))
+        })
         .collect::<Result<Vec<_>, Error>>()?;
     (cx.families.access.heap_sides).insert(key, HeapSide { class, ids });
     Ok(true)
+}
+
+/// Plan the heap handle a sampling reads static texture handle `v` of several slots through, and
+/// answer its value, which [`heap_value`] makes one where it is used.
+pub fn plan_chosen(cx: &mut SelectCx<'_>, v: Value, m: &mut Meter) -> Result<ValueId, Error> {
+    if !plan_side(cx, v, HandleClass::Texture, m)? {
+        return Err(cx.invariant("a chosen texture without slots"));
+    }
+    let id = operand(cx, v)?;
+    let access = &mut cx.families.access;
+    let made = (access.heap_sides.get(&id)).map_or(0, |side| side.words());
+    access.chosen_words = access.chosen_words.saturating_add(made);
+    Ok(id)
+}
+
+/// The heap handle of texture handle value `v` in the open block: `v` itself where it is one, or
+/// what [`plan_chosen`] planned of a static handle of several slots; another lane's while its
+/// query is emitted (`EmitCx::lane_handle`).
+pub(crate) fn heap_value(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    v: ValueId,
+) -> BResult<SValue> {
+    if let Some((_, h)) = cx.lane_handle.filter(|(of, _)| *of == v) {
+        return Ok(h);
+    }
+    match cx.plan.families.access.heap_sides.contains_key(&v) {
+        true => {
+            let id = emit_side(cx, fb, v, true)?;
+            identity_handle(cx, fb, id)
+        }
+        false => cx.operand(fb, v),
+    }
 }
 
 /// Plan the static handle store `at` puts at thread pointer `ptr`, where `val` is one: a heap

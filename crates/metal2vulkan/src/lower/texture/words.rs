@@ -466,7 +466,7 @@ fn element_word(
     match image {
         ImageRef::Slot(index) => super::emit::identity_id(cx, fb, index),
         ImageRef::Heap { handle, .. } => {
-            let h = cx.operand(fb, handle)?;
+            let h = crate::lower::access::handle::heap_value(cx, fb, handle)?;
             let mask = fb.u32_value(crate::pipeline::link::IDENTITY_TEXTURES - 1)?;
             let element = fb.binary(BinOp::BitwiseAnd, h, mask)?;
             let shift = fb.u32_value(HANDLE_WORD_SHIFT)?;

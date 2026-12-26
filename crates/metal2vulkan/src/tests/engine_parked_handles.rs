@@ -9,24 +9,36 @@
 //! call is inlined the struct is a forwarding cell whose every access is visible
 //! (`memory::provenance::cells`).
 //!
+//! The kernels' stores and loads of the handle fields are plain, so each field read back is the
+//! handle stored and no store of one is left (`canon::forward`). With volatile stores the struct
+//! keeps them:
+//!
 //! - `parked_heap_handles`: no load reads the handle fields, directly or through a copy, so their
 //!   stores need no cell encoding and write nothing (`lower::access::cell`); the struct lies in the
 //!   private arena, where an access at a run-time array index past its array goes to the sink, a
-//!   zero load or no store (`lower::access::local`). The kernel compiles and passes L3 on every committed profile with
-//!   the sampled heap; on the others it is refused as every argument-buffer handle is there,
-//!   `ArgumentBufferTextures`.
+//!   zero load or no store (`lower::access::local`). The kernel compiles and passes L3 on every
+//!   committed profile with the sampled heap; on the others it is refused as every argument-buffer
+//!   handle is there, `ArgumentBufferTextures`.
 //! - `parked_heap_handles_stepped` reads a weight through the address of another at a run-time
 //!   index, offset by a second GEP: that address is no GEP into an array field, its offsets stay
-//!   unknown, the struct stays open, and the texture's store into it stays `Lowering(Access)`.
+//!   unknown, the struct stays open, and a volatile store of the texture into it is refused,
+//!   `Lowering(Access)`.
 
 use crate::error::{Error, Feature, LowerFamily};
-use crate::pipeline::testing::{compile, engine_dir, link_and_validate, llvm_assemble, uses};
+use crate::pipeline::testing::{compile, engine_dir, link_and_validate, llvm_assemble_text, uses};
 use crate::spirv::testing::committed_profiles;
 
 use super::engine_handles::has_sampled_heap;
 
-fn fixture() -> Vec<u8> {
-    llvm_assemble(&engine_dir().join("parked_heap_handles.ll"))
+/// The fixture, and the fixture with every store of a pointer volatile.
+fn fixtures() -> [(bool, Vec<u8>); 2] {
+    let text = std::fs::read_to_string(engine_dir().join("parked_heap_handles.ll")).expect("text");
+    let held = text.replace("  store ptr ", "  store volatile ptr ");
+    assert_ne!(text, held);
+    [
+        (false, llvm_assemble_text(&text)),
+        (true, llvm_assemble_text(&held)),
+    ]
 }
 
 /// Heap handles stored into fields no load reads compile, write nothing there, and pass L3 where
@@ -34,63 +46,74 @@ fn fixture() -> Vec<u8> {
 /// access bounded to its array.
 #[test]
 fn heap_handles_parked_where_nothing_reads_them_compile() {
-    let bc = fixture();
     let mut compiled = 0;
-    for (stem, p) in committed_profiles().expect("profiles") {
-        match compile(&bc, "parked_heap_handles", &p) {
-            Ok(a) => {
-                assert!(has_sampled_heap(&p), "{stem}");
-                link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
-                // The sampler's store and the texture's.
-                assert_eq!(uses(&a, "access.cell.unread"), 2, "{stem}");
-                assert_eq!(uses(&a, "access.cell.store"), 0, "{stem}");
-                // The row and weight the loop writes, and the weight the callee reads.
-                assert_eq!(uses(&a, "access.private.gep.array"), 3, "{stem}");
-                compiled += 1;
+    for (held, bc) in fixtures() {
+        for (stem, p) in committed_profiles().expect("profiles") {
+            let what = format!("{stem}, held {held}");
+            match compile(&bc, "parked_heap_handles", &p) {
+                Ok(a) => {
+                    assert!(has_sampled_heap(&p), "{what}");
+                    link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+                    // The sampler's store and the texture's.
+                    let kept = if held { 2 } else { 0 };
+                    assert_eq!(uses(&a, "access.cell.unread"), kept, "{what}");
+                    assert_eq!(uses(&a, "access.cell.store"), 0, "{what}");
+                    // The row and weight the loop writes, and the weight the callee reads.
+                    assert_eq!(uses(&a, "access.private.gep.array"), 3, "{what}");
+                    compiled += 1;
+                }
+                Err(Error::Unsupported(u)) if !has_sampled_heap(&p) => {
+                    assert_eq!(u.feature, Feature::ArgumentBufferTextures, "{what}");
+                }
+                Err(e) => panic!("{what}: {e}"),
             }
-            Err(Error::Unsupported(u)) if !has_sampled_heap(&p) => {
-                assert_eq!(u.feature, Feature::ArgumentBufferTextures, "{stem}");
-            }
-            Err(e) => panic!("{stem}: {e}"),
         }
     }
     assert!(compiled > 0, "no committed profile has the sampled heap");
 }
 
-/// The same handles read back from the cell, or through a copy of the whole struct into a second
-/// cell, are the heap handles stored: each store writes its handle, each load reads one, and the
-/// reads and samples through them reach the heap arrays alone.
+/// The same handles read back from the struct, or through a copy of all of it into a second one, are
+/// the heap handles stored, and the reads and samples through them reach the heap arrays alone:
+/// plain stores leave no cell, and volatile ones a store and a load of each handle.
 #[test]
 fn heap_handles_parked_and_read_back_compile() {
-    let bc = fixture();
-    for entry in ["parked_heap_handles_read", "parked_heap_handles_copied"] {
-        for (stem, p) in committed_profiles().expect("profiles") {
-            if !has_sampled_heap(&p) {
-                continue;
+    for (held, bc) in fixtures() {
+        let moved = if held { 2 } else { 0 };
+        for entry in ["parked_heap_handles_read", "parked_heap_handles_copied"] {
+            for (stem, p) in committed_profiles().expect("profiles") {
+                if !has_sampled_heap(&p) {
+                    continue;
+                }
+                let what = format!("{stem} {entry}, held {held}");
+                let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+                link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+                assert_eq!(uses(&a, "access.cell.store"), moved, "{what}");
+                assert_eq!(uses(&a, "access.cell.load"), moved, "{what}");
+                assert_eq!(uses(&a, "access.cell.unread"), 0, "{what}");
             }
-            let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
-            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem} {entry}: L3: {e}"));
-            assert_eq!(uses(&a, "access.cell.store"), 2, "{stem} {entry}");
-            assert_eq!(uses(&a, "access.cell.load"), 2, "{stem} {entry}");
-            assert_eq!(uses(&a, "access.cell.unread"), 0, "{stem} {entry}");
         }
     }
 }
 
-/// A texture parked in a struct one of whose accesses is offset past its GEP into an array field
-/// stays refused where the profile has the sampled heap: the struct holds data, and the texture's
-/// handle no longer has the resource ID its bytes are.
+/// A struct one of whose accesses is offset past its GEP into an array field holds data: the
+/// texture nothing reads back from it leaves with its plain store, and a volatile store of it stays
+/// refused, as the handle no longer has the resource ID its bytes are.
 #[test]
-fn a_heap_texture_parked_among_data_stays_refused() {
-    let bc = fixture();
+fn a_heap_texture_parked_among_data_is_not_kept() {
     let entry = "parked_heap_handles_stepped";
-    for (stem, p) in committed_profiles().expect("profiles") {
-        if !has_sampled_heap(&p) {
-            continue;
-        }
-        match compile(&bc, entry, &p).map(|_| ()) {
-            Err(Error::Unsupported(u)) if u.feature == Feature::Lowering(LowerFamily::Access) => {}
-            other => panic!("{stem} {entry}: {other:?}"),
+    for (held, bc) in fixtures() {
+        for (stem, p) in committed_profiles().expect("profiles") {
+            if !has_sampled_heap(&p) {
+                continue;
+            }
+            match compile(&bc, entry, &p) {
+                Ok(a) if !held => {
+                    link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
+                }
+                Err(Error::Unsupported(u))
+                    if held && u.feature == Feature::Lowering(LowerFamily::Access) => {}
+                other => panic!("{stem}, held {held}: {:?}", other.map(|_| ())),
+            }
         }
     }
 }

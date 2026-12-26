@@ -63,7 +63,7 @@ pub(super) fn value(
             fb.binary(BinOp::IEqual, element, null)?
         }
         TextureStrategy::HeapIsNull { handle } => {
-            let h = cx.operand(fb, *handle)?;
+            let h = crate::lower::access::handle::heap_value(cx, fb, *handle)?;
             let e = heap_element_index(cx, fb, h)?;
             let null = u32s(fb, 1, NEUTRAL_ELEMENT)?;
             fb.binary(BinOp::IEqual, e, null)?
@@ -372,7 +372,7 @@ fn image_as(
         ImageRef::Slot(index) => index,
         ImageRef::Heap { group, handle } => {
             if padded {
-                let h = cx.operand(fb, handle)?;
+                let h = crate::lower::access::handle::heap_value(cx, fb, handle)?;
                 let (decl, img) = padded_image(cx, fb, group, h)?;
                 return Ok(Loaded {
                     decl,
@@ -662,7 +662,7 @@ pub(crate) fn sampled_heap_element(
         return heap_element(cx, fb, group, handle);
     }
     let declared = heap_declared(cx, group)?;
-    let h = cx.operand(fb, handle)?;
+    let h = crate::lower::access::handle::heap_value(cx, fb, handle)?;
     let element = heap_element_index(cx, fb, h)?;
     let plane = padded_mark(fb, h)?;
     let null = u32s(fb, 1, 0)?;
@@ -693,7 +693,7 @@ pub(crate) fn padded_test(
     if heap.and_then(|h| h.padded).is_none() {
         return Ok(None);
     }
-    let h = cx.operand(fb, handle)?;
+    let h = crate::lower::access::handle::heap_value(cx, fb, handle)?;
     Ok(Some(padded_mark(fb, h)?))
 }
 
@@ -737,7 +737,7 @@ pub(crate) fn heap_element_pointer(
     let Some((class, decl)) = h.and_then(|h| h.atomic) else {
         return Err(cx.fail(format!("heap group {group} has no atomic class")));
     };
-    let h = cx.operand(fb, handle)?;
+    let h = crate::lower::access::handle::heap_value(cx, fb, handle)?;
     let element = heap_element_index(cx, fb, h)?;
     Ok((decl, heap_pointer_of(cx, fb, class, element)?))
 }
@@ -763,7 +763,7 @@ fn heap_element_of(
     declared: (crate::pipeline::sym::ImageHandleClass, ImageDecl),
     handle: ValueId,
 ) -> BResult<HeapElement> {
-    let h = cx.operand(fb, handle)?;
+    let h = crate::lower::access::handle::heap_value(cx, fb, handle)?;
     let element = heap_element_index(cx, fb, h)?;
     heap_element_at(cx, fb, declared, (element, h))
 }
@@ -1622,7 +1622,9 @@ fn extended_texel(
     }
     let word = match r.image {
         ImageRef::Slot(index) => Word::Slot(index),
-        ImageRef::Heap { handle, .. } => Word::Heap(cx.operand(fb, handle)?),
+        ImageRef::Heap { handle, .. } => {
+            Word::Heap(crate::lower::access::handle::heap_value(cx, fb, handle)?)
+        }
     };
     xr::decoded(
         cx,

@@ -40,16 +40,25 @@
 //! LOD query through it, a merge, a store) is refused where it is selected, so no emitted
 //! instruction reads it.
 //!
-//! **Several candidates**. A sampling operation whose texture or sampler has several static
-//! candidates is a switch-at-use over every (texture, sampler) combination, each arm the static
-//! sampling of its pair. A switch-at-use holds no tangled instruction: a fragment's
-//! implicit-LOD sample takes the coordinate's derivatives before the switch, scaled by `2^bias`
-//! (the whole bias, as Metal applies it), and samples with those gradients in every arm ([`Hoist`],
-//! `PrecisionNote::GradFromBias`) unless every arm fetches. An LOD query has no gradient form:
-//! every candidate's query runs before the switch, at the call's own position with the call's
-//! coordinate, and the switch selects the handles' one, up to [`LOD_QUERY_CANDIDATES`] combinations
-//! (past them `DivergentImplicitLod`, not implemented). Runtime and constexpr samplers mix freely
-//! among the candidates. The binding-array rule (rule 1) is not implemented.
+//! **Several candidates**. A texture chosen among many slots, and alike in the invocations beside
+//! it (`memory::handles::chosen_by_element`), is one element of the set-1 arrays, by the resource
+//! ID the slot its handle names pushes, sampled as an argument buffer's texture is
+//! (`lower::texture::chosen_texture`): one sampling, in the call's own position, whatever the
+//! number of slots. An LOD query is one too where the texture may differ between the pixels of a
+//! fragment's quad (`simd::uniform::Among::Quad`): Vulkan leaves its answer undefined there and
+//! Metal does not, so it is a query for each of the quad's lanes, whose texture its handle,
+//! broadcast, names ([`Sampling::mixed`]).
+//!
+//! Every other texture of several slots is a switch-at-use over them, as is one sampled through Metal's bicubic
+//! filter, whose routine reads one slot's image, and a sampler of several static candidates: over
+//! every (texture, sampler) combination, each arm the sampling of its pair. A switch-at-use holds no
+//! tangled instruction: a fragment's implicit-LOD sample takes the coordinate's derivatives before
+//! the switch, scaled by `2^bias` (the whole bias, as Metal applies it), and samples with those
+//! gradients in every arm ([`Hoist`], `PrecisionNote::GradFromBias`) unless every arm fetches. An
+//! LOD query has no gradient form: every candidate's query runs before the switch, at the call's
+//! own position with the call's coordinate, and the switch selects the handles' one. Runtime and
+//! constexpr samplers mix freely among the candidates. The binding-array rule (rule 1) is not
+//! implemented.
 //!
 //! **Level of detail**. In a fragment function an implicit-LOD sample (with its bias) and
 //! `calculate_*_lod` use the fragment's implicit derivatives and are tangled. Metal reads a bias as
@@ -431,12 +440,6 @@ pub struct Hoist {
     pub bias: Option<ValueId>,
 }
 
-/// The most (texture, sampler) combinations whose LOD queries a fragment `calculate_*_lod` through
-/// a switch-at-use evaluates before the switch. Every fragment runs each candidate's query, so this
-/// bounds the call's cost: every texture slot of a stage, 128, through one sampler. Past it the
-/// call is `DivergentImplicitLod`, not implemented (the binding-array rule would make one query).
-pub const LOD_QUERY_CANDIDATES: usize = 128;
-
 /// The estimated words of `bias_gradients` with the two derivatives it scales: the derivatives, the
 /// largest magnitude, its exponent, the two normalizations, the clamped exponent sum, `Exp2`, and
 /// the two products, with their constants.
@@ -648,6 +651,9 @@ pub struct Sampling {
     /// reference is clamped to `[0, 1]`, a NaN taken as 0, before every comparison
     /// ([`emit::reference`]).
     pub clamp_reference: bool,
+    /// A fragment's LOD query whose texture may differ between the pixels of a quad: the query of
+    /// each pixel's texture, the pixel's own taken (`emit`'s `quad_query`).
+    pub mixed: bool,
 }
 
 impl Sampling {

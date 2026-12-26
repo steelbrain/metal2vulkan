@@ -112,7 +112,7 @@ fn a_stated_level_bias_beside_an_argument_buffers_sampler_is_refused() {
 /// With its slot's texture held through its storage alias, whose views the slot's resource ID does
 /// not reach, a chosen write is refused and names why: an 8-bit sRGB texture's through its UNORM
 /// twin, a `BGR10_XR` one's codes. A padded plane's codes lie at its resource ID, so the function
-/// lowered for them compiles, and is refused where it is not.
+/// compiles, lowered for padded planes by its slot where the inputs name none.
 #[test]
 fn a_chosen_write_of_a_slot_held_through_its_alias_is_refused() {
     let bc = fixture();
@@ -149,7 +149,7 @@ fn a_chosen_write_of_a_slot_held_through_its_alias_is_refused() {
         }
         for (format, padded, taken) in [
             (PixelFormat::BGR10XR, false, false),
-            (PixelFormat::R10UnormX6, false, false),
+            (PixelFormat::R10UnormX6, false, true),
             (PixelFormat::R10UnormX6, true, true),
         ] {
             let form = (ExtendedRange::of_codes(format).or_else(|| ExtendedRange::of(format)))

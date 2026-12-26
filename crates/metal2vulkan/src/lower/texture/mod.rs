@@ -233,8 +233,9 @@ pub(crate) const PADDED_GREEN: u32 = 1 << (HANDLE_WORD_SHIFT + 5);
 
 pub use atomic::TexAtomic;
 pub(crate) use emit::{
-    dispatch, identity_id, identity_word, padded_image, padded_mark, pushed_size, rgb9e5_word,
-    sampled_heap_element, slot_image, with_word, HeapElement, NullLeaf, SRGB_DECODE_WORDS,
+    dispatch, heap_element_index, identity_id, identity_word, padded_image, padded_mark,
+    pushed_size, rgb9e5_word, sampled_heap_element, slot_image, with_word, HeapElement, NullLeaf,
+    SRGB_DECODE_WORDS,
 };
 pub use emit::{emit, held_texel};
 pub(crate) use slot::depth_comparison;
@@ -273,6 +274,7 @@ use crate::lower::arith::{FloatFmt, Form, Held};
 use crate::lower::emit::EmitCx;
 use crate::lower::sampler::Sampling;
 use crate::lower::select::{FamilyPlans, Plan, SelectCx};
+use crate::lower::simd::uniform::Uniformity;
 use crate::lower::strategy::FamilyStrategy;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::sym::{PushField, SlotClass, SlotRef};
@@ -1518,8 +1520,9 @@ pub(crate) fn heap_groups<'s>(
     m: &mut Meter,
 ) -> Result<&'s HeapGroups, Error> {
     if cx.families.texture.heap_groups.is_none() {
-        cx.families.texture.heap_groups =
-            Some(HeapGroups::analyze(cx.entry, cx.body, cx.memory, m)?);
+        let mut alike = |v: Value, m: &mut Meter| cx.alike(v, m);
+        let groups = HeapGroups::analyze(cx.entry, cx.body, cx.memory, &mut alike, m)?;
+        cx.families.texture.heap_groups = Some(groups);
     }
     (cx.families.texture.heap_groups.as_ref())
         .ok_or_else(|| crate::error::invariant("heap handle groups"))
@@ -1548,10 +1551,103 @@ fn heap_group(cx: &mut SelectCx<'_>, tex: Value, m: &mut Meter) -> Result<u32, E
     Ok(group)
 }
 
+/// The heap group of texture `tex`, a static handle of the candidates `cands`, some of them slots'
+/// textures, that an operation of image shape `shape` samples, gathers or queries the level of, and
+/// the handle it reaches the group's array by: the element of the resource ID the slot the handle
+/// names pushes. A slot whose texture's own element holds none of what the operation reads
+/// (`slot::aliased`'s forms) is refused as its own sampling is (`IdentityCause::TextureState`).
+pub(crate) fn chosen_texture(
+    cx: &mut SelectCx<'_>,
+    (tex, shape): (Value, ImageShape),
+    cands: &[Candidate],
+    m: &mut Meter,
+) -> Result<(u32, ValueId), Error> {
+    for c in cands {
+        let Candidate::Texture(index) = *c else {
+            continue;
+        };
+        if let Some(form) = extended_range(cx, ImageRef::Slot(index))? {
+            if !(form.linear_padded_plane() && plain_2d(shape)) {
+                let slot = slot_of(cx, index)?.slot;
+                return Err(crate::lower::select::refuse_texture_state(slot));
+            }
+        }
+    }
+    let group = heap_group(cx, tex, m)?;
+    Ok((
+        group,
+        crate::lower::access::handle::plan_chosen(cx, tex, m)?,
+    ))
+}
+
+/// `inputs`, which name what is bound at a function's texture slots and what its handles may
+/// reach, with the handles' half said of each slot whose texture a handle may hold (a merge with an
+/// argument buffer's texture, or a texture a sampling chooses among slots:
+/// `HeapGroups::every_slot`), as such an operation reaches the slot's texture as a handle's.
+pub(crate) fn handle_inputs<'i>(
+    (e, body, mp): (
+        &crate::air::Entry,
+        &crate::air::ir::Body,
+        &crate::memory::plan::MemoryPlan,
+    ),
+    stage: crate::pipeline::sym::Stage,
+    inputs: &'i crate::pipeline::LoweringInputs,
+    m: &mut Meter,
+) -> Result<std::borrow::Cow<'i, crate::pipeline::LoweringInputs>, Error> {
+    use std::borrow::Cow;
+    let padded = || {
+        (inputs.extended_range.iter())
+            .filter_map(|(s, form)| form.linear_padded_plane().then_some(s))
+    };
+    let named = (!inputs.chroma_handles && !inputs.chroma_pairs.is_empty())
+        || (!inputs.two_plane_handles && !inputs.two_plane_slots.is_empty())
+        || (!inputs.xr_srgb_handles && !inputs.xr_srgb_slots.is_empty())
+        || (!inputs.padded_handles && padded().next().is_some())
+        || (inputs.no_extended_handles && !inputs.no_extended_slots);
+    if !named {
+        return Ok(Cow::Borrowed(inputs));
+    }
+    let mut known: Option<Uniformity> = None;
+    let mut alike = |v: Value, m: &mut Meter| {
+        let among = match known.take() {
+            Some(among) => among,
+            None if stage == crate::pipeline::sym::Stage::Fragment => {
+                Uniformity::among_quad(e, body, m)?
+            }
+            None => Uniformity::of(e, body, m)?,
+        };
+        Ok(known.insert(among).is_uniform_value(e, v))
+    };
+    let groups = HeapGroups::analyze(e, body, mp, &mut alike, m);
+    m.release(known.as_ref().map_or(0, Uniformity::ledger_bytes));
+    let slots = match groups {
+        Ok(groups) => groups.every_slot(),
+        // Refused where the operation is selected.
+        Err(Error::Unsupported(_)) => return Ok(Cow::Borrowed(inputs)),
+        Err(error) => return Err(error),
+    };
+    if slots.is_empty() {
+        return Ok(Cow::Borrowed(inputs));
+    }
+    let held = |s: &SlotRef| {
+        s.stage == stage
+            && s.class == crate::pipeline::sym::SlotClass::Texture
+            && slots.contains(&s.index)
+    };
+    let mut out = inputs.clone();
+    out.chroma_handles |= inputs.chroma_pairs.iter().any(held);
+    out.two_plane_handles |= inputs.two_plane_slots.iter().any(held);
+    out.xr_srgb_handles |= inputs.xr_srgb_slots.iter().any(held);
+    out.padded_handles |= padded().any(held);
+    out.no_extended_handles &= inputs.no_extended_slots;
+    Ok(Cow::Owned(out))
+}
+
 /// The words of the flag a heap handle carries: where it carries the out-of-bounds alpha, every
 /// heap operation masks its handle to its element (an `OpBitwiseAnd`), and a read that selects the
 /// out-of-bounds alpha also tests that flag (an `OpBitwiseAnd` and an `OpINotEqual`), with their
-/// constants once, under `texture.read_clamped.heap`.
+/// constants once, under `texture.read_clamped.heap`; and those that make the heap handle of a
+/// texture chosen among slots at each of its samplings, under `texture.chosen`.
 pub fn routine_words(
     texture: &TexturePlan,
     access: &crate::lower::access::AccessPlan,
@@ -1567,7 +1663,9 @@ pub fn routine_words(
             words::ROUTINE_WORDS * texture.words.routines.len() as u64,
         )
     });
-    flags.into_iter().chain(words)
+    let chosen =
+        (access.chosen_words > 0).then(|| ("texture.chosen", u64::from(access.chosen_words)));
+    flags.into_iter().chain(words).chain(chosen)
 }
 
 /// What a `float` write to texture `image` (of storage class `class`) records where it may reach a

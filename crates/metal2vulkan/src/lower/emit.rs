@@ -218,6 +218,9 @@ pub struct EmitCx<'a> {
     /// The upper bounds of the integers and threadgroup offsets the emission has read
     /// (`access::extent`).
     pub(crate) extents: access::extent::Extents,
+    /// While one lane's query of a quad's is emitted (`sampler::quad_query`): the texture handle it
+    /// reads in place of its own, and that lane's heap handle.
+    pub(crate) lane_handle: Option<(ValueId, SValue)>,
 }
 
 /// A value that is the same wherever an invocation computes it, so a block computes it once, and
@@ -318,6 +321,7 @@ impl<'a> EmitCx<'a> {
             xr_filters: Default::default(),
             quad: Default::default(),
             extents: Default::default(),
+            lane_handle: None,
         }
     }
 

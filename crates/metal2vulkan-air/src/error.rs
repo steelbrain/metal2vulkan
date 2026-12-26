@@ -776,8 +776,6 @@ pub enum Feature {
     /// A pixel or vertex format not supported for the required use; a use the format alone does not
     /// name, such as a blend or a read of a colour attachment, names its cause (`FormatCause`).
     Format,
-    /// Divergent implicit-LOD sampling or LOD query through a multi-candidate handle.
-    DivergentImplicitLod,
     /// `min_lod_clamp` without `shaderResourceMinLod`.
     MinLodClamp,
     /// A texel offset the device cannot apply: outside its range, dynamic without the features

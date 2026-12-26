@@ -141,7 +141,7 @@ pub(crate) fn held(
             if !cx.plan.families.access.heap_chroma {
                 return Ok(None);
             }
-            let h = cx.operand(fb, handle)?;
+            let h = crate::lower::access::handle::heap_value(cx, fb, handle)?;
             let zero = fb.u32_value(0)?;
             let access = &cx.plan.families.access;
             let (mask, marks) = reader(access.heap_two_plane, access.heap_xr_srgb);

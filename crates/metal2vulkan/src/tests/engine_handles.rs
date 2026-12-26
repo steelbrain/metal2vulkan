@@ -10,7 +10,11 @@
 //! - The switch rule: no tangled instruction sits inside a switch-at-use. An implicit-LOD sample
 //!   through a selected texture takes its gradients before the switch (`DPdx`/`DPdy`) and samples
 //!   with explicit gradients inside it; an LOD query, which has no gradient form, queries every
-//!   candidate before the switch, which selects one, up to a bound.
+//!   candidate before the switch, which selects one.
+//! - A texture chosen among `CHOSEN_SLOTS` slots or more is sampled, gathered from and asked for its
+//!   LOD as one element of its class's set-1 array, whose index is the chosen slot's pushed resource
+//!   ID. Where the pixels of a quad may choose different textures, a sample stays a switch and the
+//!   LOD query is one a lane.
 //! - A handle loaded from an argument buffer is a heap handle: a handle-table lookup and a
 //!   non-uniform element of the set-1 array of its class where the profile has descriptor indexing,
 //!   a typed `ArgumentBufferTextures` refusal naming the features elsewhere. A heap texture is
@@ -35,6 +39,7 @@ use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::link::LinkTable;
 use crate::pipeline::sym::{
     HandleClass, ImageAccess, ImageDim, ImageHandleClass, ResourceKind, SampledType, SlotClass,
+    Stage,
 };
 use crate::pipeline::testing::{
     compile, compile_given_storage_format, compiled, description, engine_dir, engine_fixture,
@@ -112,6 +117,7 @@ const OP_DPDY: u16 = crate::spv::Op::DPdy as u16;
 const OP_IMAGE_SAMPLE_IMPLICIT_LOD: u16 = crate::spv::Op::ImageSampleImplicitLod as u16;
 pub(super) const OP_IMAGE_SAMPLE_EXPLICIT_LOD: u16 = crate::spv::Op::ImageSampleExplicitLod as u16;
 const OP_IMAGE_QUERY_LOD: u16 = crate::spv::Op::ImageQueryLod as u16;
+const OP_QUAD_BROADCAST: u16 = crate::spv::Op::GroupNonUniformQuadBroadcast as u16;
 
 /// Every handle entry compiles, links, and validates on every committed profile.
 #[test]
@@ -356,8 +362,188 @@ fn an_unbiased_chosen_sample_is_the_device_s_own() {
     }
 }
 
+/// What names the texture [`sampled_of`] samples: the pixel's place, or the primitive's index, which
+/// no two pixels of a quad hold different.
+#[derive(Clone, Copy)]
+enum By {
+    Pixel,
+    Primitive,
+}
+
+/// A fragment `chosen_sample` of element `by` of an array of `n` textures at slot 0, through the
+/// runtime sampler, with the bias, offset and `min_lod_clamp` operands given as AIR text.
+fn sampled_of(n: u32, by: By, (bias, offset, clamp): (&str, &str, &str)) -> Vec<u8> {
+    let which = match by {
+        By::Pixel => "%px",
+        By::Primitive => "%prim",
+    };
+    assemble(&format!(
+        r#"define <4 x float> @chosen_sample(<4 x float> %pos, ptr readonly byval([{n} x ptr addrspace(1)]) %ts, ptr addrspace(2) %s, i32 %prim) {{
+  %x = extractelement <4 x float> %pos, i64 0
+  %px = fptoui float %x to i32
+  %w = urem i32 {which}, {n}
+  %k = zext i32 %w to i64
+  %pt = getelementptr inbounds [{n} x ptr addrspace(1)], ptr %ts, i64 0, i64 %k
+  %t = load ptr addrspace(1), ptr %pt, align 8
+  %p = shufflevector <4 x float> %pos, <4 x float> poison, <2 x i32> <i32 0, i32 1>
+  %uv = fmul <2 x float> %p, splat (float 6.250000e-02)
+  %r = call {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1) %t, ptr addrspace(2) %s, <2 x float> %uv, i1 true, <2 x i32> {offset}, i1 false, float {bias}, float {clamp}, i32 0)
+  %v = extractvalue {{ <4 x float>, i8 }} %r, 0
+  ret <4 x float> %v
+}}
+declare {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr addrspace(2), <2 x float>, i1, <2 x i32>, i1, float, float, i32)
+!air.fragment = !{{!0}}
+!air.version = !{{!7}}
+!air.language_version = !{{!8}}
+!0 = !{{ptr @chosen_sample, !1, !3}}
+!1 = !{{!2}}
+!2 = !{{!"air.render_target", i32 0, i32 0, !"air.arg_type_name", !"float4"}}
+!3 = !{{!4, !5, !6, !9}}
+!4 = !{{i32 0, !"air.position", !"air.center", !"air.no_perspective", !"air.arg_type_name", !"float4", !"air.arg_name", !"pos"}}
+!5 = !{{i32 1, !"air.texture", !"air.location_index", i32 0, i32 {n}, !"air.sample", !"air.arg_type_name", !"array<texture2d<float, sample>, {n}>", !"air.arg_name", !"ts"}}
+!6 = !{{i32 2, !"air.sampler", !"air.location_index", i32 0, i32 1, !"air.arg_type_name", !"sampler", !"air.arg_name", !"s"}}
+!9 = !{{i32 3, !"air.primitive_id", !"air.arg_type_name", !"uint", !"air.arg_name", !"prim"}}
+!7 = !{{i32 2, i32 8, i32 0}}
+!8 = !{{!"Metal", i32 4, i32 0, i32 0}}
+"#
+    ))
+}
+
+/// `chosen_sample` of `bc` on `p`, linked and validated; `None` where the profile lacks what a
+/// clamp (`shaderResourceMinLod`) or an offset (its range) needs, which `may_lack` admits.
+fn sampled_where_it_may(
+    bc: &[u8],
+    p: &DeviceProfile,
+    may_lack: bool,
+    what: &str,
+) -> Option<std::sync::Arc<FunctionArtifact>> {
+    let a = match compile(bc, "chosen_sample", p) {
+        Ok(a) => a,
+        Err(Error::Unsupported(u)) if may_lack => {
+            eprintln!("{what}: {u}");
+            return None;
+        }
+        Err(e) => panic!("{what}: {e}"),
+    };
+    link_and_validate(&a, p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+    Some(a)
+}
+
+/// No bias, offset or clamp of the level.
+const PLAIN: (&str, &str, &str) = ("0.000000e+00", "zeroinitializer", "0.000000e+00");
+
+/// A texture chosen among one slot fewer than `CHOSEN_SLOTS` is a switch over the slots, and one
+/// that a primitive chooses among that many is one element of its class's set-1 array, on every
+/// committed profile.
+#[test]
+fn a_texture_of_many_slots_is_one_element() {
+    use crate::memory::handles::CHOSEN_SLOTS;
+    let few = CHOSEN_SLOTS as u32 - 1;
+    for (stem, p) in committed_profiles().expect("profiles") {
+        let a = compiled(&sampled_of(few, By::Primitive, PLAIN), "chosen_sample", &p);
+        assert_eq!(
+            count(&a, OP_IMAGE_SAMPLE_EXPLICIT_LOD),
+            few as usize,
+            "{stem}"
+        );
+        assert_eq!(count(&a, OP_SWITCH), 1, "{stem}");
+        assert_no_tangled_in_a_switch(&a);
+        let bc = sampled_of(few + 1, By::Primitive, PLAIN);
+        let a = compiled(&bc, "chosen_sample", &p);
+        assert_eq!(count(&a, OP_IMAGE_SAMPLE_IMPLICIT_LOD), 1, "{stem}");
+        assert_eq!(count(&a, OP_SWITCH), 0, "{stem}");
+        assert_eq!(texture_slots(&a), Vec::from_iter(0..=few), "{stem}");
+    }
+}
+
+/// The forms of a sample of a texture chosen by element: its bias, its offset and its level clamp.
+const FORMS: [(&str, &str, &str); 4] = [
+    PLAIN,
+    ("5.000000e-01", "zeroinitializer", "0.000000e+00"),
+    ("0.000000e+00", "<i32 1, i32 0>", "0.000000e+00"),
+    ("0.000000e+00", "zeroinitializer", "1.000000e+00"),
+];
+
+/// A texture the pixel chooses may differ within a quad, so its sample stays a switch over the
+/// slots, however many: one sample a slot with the coordinate's own derivatives, taken before the
+/// switch, with `PrecisionNote::GradFromBias` where they are not the device's own sample: a bias,
+/// an offset or a clamp.
+#[test]
+fn a_texture_that_differs_in_a_quad_is_a_switch() {
+    for (n, form) in FORMS.map(|form| (8, form)).into_iter().chain([(31, PLAIN)]) {
+        let bc = sampled_of(n, By::Pixel, form);
+        for (stem, p) in committed_profiles().expect("profiles") {
+            let what = format!("{stem}: {n} slots, {form:?}");
+            let Some(a) = sampled_where_it_may(&bc, &p, form != PLAIN, &what) else {
+                continue;
+            };
+            assert_eq!(
+                count(&a, OP_IMAGE_SAMPLE_EXPLICIT_LOD),
+                n as usize,
+                "{what}"
+            );
+            assert_eq!(count(&a, OP_IMAGE_SAMPLE_IMPLICIT_LOD), 0, "{what}");
+            assert_eq!(count(&a, OP_SWITCH), 1, "{what}");
+            assert_eq!((count(&a, OP_DPDX), count(&a, OP_DPDY)), (1, 1), "{what}");
+            assert_no_tangled_in_a_switch(&a);
+            assert_eq!(
+                a.precision.contains(&PrecisionNote::GradFromBias),
+                form != PLAIN,
+                "{what}"
+            );
+        }
+    }
+}
+
+/// A texture chosen by what every pixel of a quad holds alike is one image over the quad, so its
+/// implicit-LOD sample is the device's, with its bias, its offset and its `min_lod_clamp` as image
+/// operands: no derivative of the shader's and no `PrecisionNote::GradFromBias`.
+#[test]
+fn a_texture_one_quad_shares_is_sampled_at_the_devices_level() {
+    for form in FORMS {
+        let bc = sampled_of(8, By::Primitive, form);
+        for (stem, p) in committed_profiles().expect("profiles") {
+            let what = format!("{stem}: {form:?}");
+            let Some(a) = sampled_where_it_may(&bc, &p, form != PLAIN, &what) else {
+                continue;
+            };
+            assert_eq!(count(&a, OP_IMAGE_SAMPLE_IMPLICIT_LOD), 1, "{what}");
+            assert_eq!((count(&a, OP_DPDX), count(&a, OP_DPDY)), (0, 0), "{what}");
+            assert_eq!(count(&a, OP_SWITCH), 0, "{what}");
+            assert!(
+                !a.precision.contains(&PrecisionNote::GradFromBias),
+                "{what}"
+            );
+        }
+    }
+}
+
+/// Profile `p` has quad operations in the fragment stage, which every measured device has and the
+/// runtime's floor does not ask for.
+fn fragment_quads(p: &DeviceProfile) -> bool {
+    p.fields().subgroup.quad_instructions(Stage::Fragment)
+}
+
+/// `entry` of `bc`, an LOD query of a texture that may differ in a quad, on `p`: a refusal that
+/// names quad operations where the profile has none in a fragment.
+fn quad_query(
+    bc: &[u8],
+    entry: &str,
+    (stem, p): (&str, &DeviceProfile),
+) -> Option<std::sync::Arc<FunctionArtifact>> {
+    if fragment_quads(p) {
+        let a = compile(bc, entry, p).unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
+        link_and_validate(&a, p).unwrap_or_else(|e| panic!("{stem} {entry}: L3: {e}"));
+        return Some(a);
+    }
+    let u = unsupported(compile(bc, entry, p).expect_err(stem));
+    assert_eq!(u.feature, Feature::SubgroupOperations, "{stem}");
+    assert!(!matches!(u.needs, Needs::NotImplemented), "{stem}");
+    None
+}
+
 /// A fragment `calculate_clamped_lod` through element `pos.x` of an `n`-texture array and of an
-/// array of `samplers` samplers: a switch-at-use over the pairs.
+/// array of `samplers` samplers.
 fn lod_query_array(n: u32, samplers: u32) -> Vec<u8> {
     assemble(&format!(
         r#"define <4 x float> @lod_query_array(<4 x float> %pos, ptr readonly byval([{n} x ptr addrspace(1)]) %ts, ptr readonly byval([{samplers} x ptr addrspace(2)]) %ss) {{
@@ -390,20 +576,30 @@ declare float @air.calculate_clamped_lod_texture_2d(ptr addrspace(1), ptr addrsp
     ))
 }
 
-/// The bound: a fragment runs every candidate's LOD query, so up to `LOD_QUERY_CANDIDATES` (128)
-/// candidate combinations are queried before the switch, and two more are `DivergentImplicitLod`,
-/// not implemented, on every committed profile.
+/// An LOD query takes any number of textures the run chooses among: past the few a switch holds, a
+/// query a lane of the quad for each sampler, of the texture that lane chose.
 #[test]
-fn lod_query_candidates_are_bounded() {
-    let (at, past) = (lod_query_array(128, 1), lod_query_array(65, 2));
+fn an_lod_query_takes_any_number_of_textures() {
+    for (textures, samplers) in [(8, 1), (128, 1), (65, 2), (31, 16)] {
+        let bc = lod_query_array(textures, samplers);
+        for (stem, p) in committed_profiles().expect("profiles") {
+            let Some(a) = quad_query(&bc, "lod_query_array", (stem.as_str(), &p)) else {
+                continue;
+            };
+            let what = format!("{stem}: {textures} textures, {samplers} samplers");
+            let queries = 4 * samplers as usize;
+            assert_eq!(count(&a, OP_IMAGE_QUERY_LOD), queries, "{what}");
+            assert!(count(&a, OP_QUAD_BROADCAST) >= 4, "{what}");
+            assert_no_tangled_in_a_switch(&a);
+        }
+    }
+    // A switch over the pairs: every one's query before it.
+    let bc = lod_query_array(3, 2);
     for (stem, p) in committed_profiles().expect("profiles") {
-        let a = compiled(&at, "lod_query_array", &p);
-        assert_eq!(uses(&a, "sampler.query_lod.switch"), 1, "{stem}");
-        assert_eq!(count(&a, OP_IMAGE_QUERY_LOD), 128, "{stem}");
+        let a = compiled(&bc, "lod_query_array", &p);
+        assert_eq!(count(&a, OP_IMAGE_QUERY_LOD), 6, "{stem}");
+        assert_eq!(count(&a, OP_QUAD_BROADCAST), 0, "{stem}");
         assert_no_tangled_in_a_switch(&a);
-        let u = unsupported(compile(&past, "lod_query_array", &p).expect_err(&stem));
-        assert_eq!(u.feature, Feature::DivergentImplicitLod, "{stem}");
-        assert_eq!(u.needs, Needs::NotImplemented, "{stem}");
     }
 }
 
@@ -3606,7 +3802,7 @@ fn an_argument_sampler_is_read_through_the_identity_sampler_arrays() {
 fn a_chosen_sample_of_a_padded_plane_hoists_its_derivatives() {
     use crate::lower::select::LowerInputs;
     use crate::metal::format::ExtendedRange;
-    use crate::pipeline::sym::{SlotRef, Stage};
+    use crate::pipeline::sym::SlotRef;
     let zero = "0.000000e+00";
     for (sampler, bias) in [
         ("%s", zero),

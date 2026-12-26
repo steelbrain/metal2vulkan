@@ -92,6 +92,16 @@
       "fixture": "parked_heap_handles.air.ll",
       "entry": "parked_heap_handles_copied",
       "source_sha256": "b9a506aa8e3ccd4a68c9c7fdbd02195112e804eebe6203b12776f1203a0c87ea"
+    },
+    {
+      "fixture": "parked_heap_handles.ll",
+      "entry": "parked_heap_handles_stepped",
+      "source_sha256": "052281ac5fa32f7fd5820657dd7121b693e25df4c67965b4b6883621ae7a1031"
+    },
+    {
+      "fixture": "parked_heap_handles.air.ll",
+      "entry": "parked_heap_handles_stepped",
+      "source_sha256": "b9a506aa8e3ccd4a68c9c7fdbd02195112e804eebe6203b12776f1203a0c87ea"
     }
   ],
   "answers": [
@@ -388,6 +398,16 @@
                         "digest": {
                           "kind": "sha256",
                           "hex": "b57b16dda5989df41d126559c0511c07dbed438d00c18895549c96ff98f02c84"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row:parked_heap_handles_stepped",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "03b17aeab956c02cc01f3ddf7134cf77371dfadf285e5be81eb09b55908dc1d7"
                         }
                       }
                     },
@@ -2732,6 +2752,128 @@
                       "observed": {
                         "value": {
                           "bytes": "AABgQgAAZEIAAGhCAABsQgAAcEIAAHRCAAB4QgAAfEIAAIBCAACCQgAAhEIAAIZCAACIQgAAikIAAIxCAACOQg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "parked_heap_handles_stepped/pipeline/parked_heap_handles_stepped",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "parked_heap_handles_stepped/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "parked_heap_handles_stepped/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "parked_heap_handles_stepped/buffer/2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "parked_heap_handles_stepped/buffer/3",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "parked_heap_handles_stepped/pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "parked_heap_handles_stepped/read-back/2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "parked_heap_handles_stepped",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAQgAAREIAAEhCAABMQgAASEIAAExCAABQQgAAVEIAAFBCAABUQgAAWEIAAFxCAABYQgAAXEIAAGBCAABkQg=="
                         },
                         "shape": {
                           "bytes": {
