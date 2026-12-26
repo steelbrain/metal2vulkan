@@ -283,12 +283,14 @@ jobs:
           key: lavapipe-image-${{ hashFiles('scripts/lavapipe-image/pin') }}
 
       # Everything the steps on the CPU Vulkan ICD below run, built once, here on the host, into
-      # target/cpu-icd: the `--cfg m2v_cpu_icd` archive of the validation and runtime tests, the
-      # list of its device tests (device-tests, and device-tests-runtime for the runtime's alone),
-      # the conformance suite's command and the driver shims. Those steps build nothing. The device
-      # tests are the tests the `--cfg m2v_cpu_icd` build holds and the plain builds above do not: a
-      # test that opens a device compiles only under that cfg. The plain builds' tests ran on this
-      # host above, the `.ll` fixtures' test with Ubuntu's LLVM among them.
+      # target/cpu-icd: the `--cfg m2v_cpu_icd` archive of the validation, runtime and conformance
+      # tests, the list of its device tests (device-tests, and device-tests-runtime for the runtime's
+      # alone), the conformance suite's command and the driver shims. Those steps build nothing. The
+      # device tests are the tests the `--cfg m2v_cpu_icd` build holds and the plain builds above do
+      # not: a test that opens a device compiles only under that cfg. The plain builds' tests ran on
+      # this host above, the `.ll` fixtures' test with Ubuntu's LLVM among them. Of the conformance
+      # suite's replays with every case's work cut (its README), the one that cuts each pass ahead of
+      # each of its draws runs here; the others take longer, and run in a full round.
       - name: Build what the CPU Vulkan ICD steps run (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -297,6 +299,7 @@ jobs:
           mkdir -p "$out"
           cargo nextest list -p metal2vulkan -p metal2vulkan-air -p metal2vulkan-runtime -p metal2vulkan-devtools -p metal2vulkan-harness --all-features --message-format json > "$out/plain-1.json"
           cargo nextest list -p metal2vulkan-validation --all-features --message-format json > "$out/plain-2.json"
+          cargo nextest list -p metal2vulkan-conformance --all-features --message-format json > "$out/plain-3.json"
           cargo build -p metal2vulkan-conformance --bin conformance
           cp -f target/debug/conformance "$out/conformance"
           for shim in no_feedback_loop_icd no_unified_layouts_icd no_linear_storage_icd; do
@@ -304,15 +307,16 @@ jobs:
             cp -f "target/debug/examples/lib$shim.so" "$out/lib$shim.so"
           done
           export CARGO_PROFILE_DEV_RUSTFLAGS='--cfg m2v_cpu_icd'
-          cargo nextest list -p metal2vulkan-validation -p metal2vulkan-runtime --all-features --message-format json > "$out/cpu-icd.json"
-          cargo nextest archive -p metal2vulkan-validation -p metal2vulkan-runtime --all-features --archive-file "$out/cpu-icd.tar.zst"
-          python3 -I scripts/lavapipe-image/only_in.py "$out/cpu-icd.json" "$out/plain-1.json" "$out/plain-2.json" > "$out/device-tests"
+          cargo nextest list -p metal2vulkan-validation -p metal2vulkan-runtime -p metal2vulkan-conformance --all-features --message-format json > "$out/cpu-icd.json"
+          cargo nextest archive -p metal2vulkan-validation -p metal2vulkan-runtime -p metal2vulkan-conformance --all-features --archive-file "$out/cpu-icd.tar.zst"
+          python3 -I scripts/lavapipe-image/only_in.py "$out/cpu-icd.json" "$out/plain-1.json" "$out/plain-2.json" "$out/plain-3.json" > "$out/all-device-tests"
+          grep -vE '^binary_id\(=metal2vulkan-conformance\) & test\(=(second_process|cut_work::[a-z_]*_(step|own|thread))::' "$out/all-device-tests" > "$out/device-tests"
           grep '^binary_id(=metal2vulkan-runtime[):]' "$out/device-tests" > "$out/device-tests-runtime"
           echo "$(wc -l < "$out/device-tests") device tests, $(wc -l < "$out/device-tests-runtime") of them the runtime's"
 
-      # The device tests of validation and the runtime, and the runtime's floor check, on lavapipe,
-      # from the archive of the step above. Where the image's containers get no /dev/udmabuf,
-      # the tests scripts/lavapipe-image/needs-udmabuf names are skipped, each named in the log. A
+      # The device tests of validation, the runtime and the conformance suite, and the runtime's floor
+      # check, on lavapipe, from the archive of the step above. Where the image's containers get no
+      # /dev/udmabuf, the tests scripts/lavapipe-image/needs-udmabuf names are skipped, each named in the log. A
       # test nextest terminates at its slow-timeout prints every thread's stack first, here and in
       # the step below (scripts/lavapipe-image/runner.py). `DeviceType::Cpu` matches only a CPU physical
       # device, and the runtime's device tests under `m2v_cpu_icd` check only CPU devices. macOS CI

@@ -49,3 +49,14 @@ success-output = 'immediate'
 [[profile.default.overrides]]
 filter = 'package(metal2vulkan-runtime) & test(/::page_places::on_device::soak_/)'
 threads-required = 'num-test-threads'
+
+# The conformance suite's replays of every case with its work cut, or in a second process
+# (`cut_work`, `second_process`) hold a device and a case's memory each, and take half a minute to a
+# minute: six of them side by side with the runtime's device tests passed 6 GiB on lavapipe (CI's
+# step of the CPU Vulkan ICD, job 133433). Four run at once.
+[test-groups]
+replays-of-every-case = { max-threads = 4 }
+
+[[profile.default.overrides]]
+filter = 'package(metal2vulkan-conformance) & test(/^(cut_work|second_process)::/)'
+test-group = 'replays-of-every-case'
