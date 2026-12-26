@@ -66,7 +66,10 @@
 //!   resources through another struct, pointers to `constant` types smaller than 4 bytes, atomics,
 //!   and threadgroup memory of no type;
 //! - **`ray_members`' `reflection_ray_members`**, an argument buffer that holds acceleration
-//!   structures and an intersection function table, taken by a kernel that traces no ray.
+//!   structures and an intersection function table, taken by a kernel that traces no ray;
+//! - **`ray_arguments`' `reflection_ray_arguments`**, the same as arguments of the kernel's own;
+//! - **`tensor_arguments`' `reflection_tensor_arguments`**, a tensor as an argument and as an
+//!   argument buffer's member.
 //!
 //! ## What each swept value moves, and why none of it is vacuous
 //!
@@ -300,6 +303,19 @@ pub fn all() -> Vec<FunctionBindingsCase> {
             name: "function-bindings-ray-members",
             fixture: "reflection/ray_members",
             entry: "reflection_ray_members",
+        },
+        // The same three as arguments of the kernel's own, each a binding of a kind of its own.
+        FunctionBindingsCase {
+            name: "function-bindings-ray-arguments",
+            fixture: "reflection/ray_arguments",
+            entry: "reflection_ray_arguments",
+        },
+        // A tensor as an argument and as an argument buffer's member, by a kernel that reads
+        // neither.
+        FunctionBindingsCase {
+            name: "function-bindings-tensors",
+            fixture: "reflection/tensor_arguments",
+            entry: "reflection_tensor_arguments",
         },
     ]
 }
