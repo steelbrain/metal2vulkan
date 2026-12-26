@@ -73,12 +73,14 @@ struct Split {
     speculative: bool,
 }
 
-/// The types of what is split, their layouts, and whether a pointer is a member.
+/// The types of what is split, their layouts, whether a pointer is a member, and where the members
+/// of the one access start in the pass's list.
 #[derive(Clone, Copy)]
 struct Within<'a> {
     types: &'a TypeTable,
     layouts: &'a TypeLayouts,
     pointers: bool,
+    from: usize,
 }
 
 /// Append `ty`'s members at distance `at` and indices `path` to `out`; `false` when `ty` is not
@@ -136,25 +138,26 @@ fn walk(
             Ok(true)
         }
         Some(Type::Vector { elem, .. }) if !matches!(types.get(*elem), Some(Type::Ptr { .. })) => {
-            push(out, ty, at, path, m)
+            push((out, of.from), ty, at, path, m)
         }
         Some(Type::Int(_) | Type::Half | Type::BFloat | Type::Float | Type::Double) => {
-            push(out, ty, at, path, m)
+            push((out, of.from), ty, at, path, m)
         }
-        Some(Type::Ptr { .. }) if of.pointers => push(out, ty, at, path, m),
+        Some(Type::Ptr { .. }) if of.pointers => push((out, of.from), ty, at, path, m),
         _ => Ok(false),
     }
 }
 
-/// Push the member `ty` at `at`, `false` when the aggregate has [`MAX_MEMBERS`] already.
+/// Push the member `ty` at `at`, `false` when the aggregate, whose members start at `from`, has
+/// [`MAX_MEMBERS`] already.
 fn push(
-    out: &mut Vec<Member>,
+    (out, from): (&mut Vec<Member>, usize),
     ty: TypeId,
     at: u64,
     (path, depth): ([u32; MAX_DEPTH], usize),
     m: &mut Meter,
 ) -> Result<bool, Error> {
-    if out.len() >= MAX_MEMBERS {
+    if out.len() - from >= MAX_MEMBERS {
         return Ok(false);
     }
     m.reserve(out, 1)?;
@@ -187,6 +190,7 @@ fn members_of(
         return Ok(None);
     }
     let start = out.len();
+    let of = Within { from: start, ..of };
     if walk(of, ty, 0, ([0; MAX_DEPTH], 0), out, m)? && out.len() > start {
         return Ok(Some((start, out.len())));
     }
@@ -362,6 +366,7 @@ pub(super) fn expand(
         types: &parts.types,
         layouts: &layouts,
         pointers: false,
+        from: 0,
     };
     let mut members = Vec::new();
     let mut splits: Vec<(InstId, Split)> = Vec::new();
@@ -406,6 +411,7 @@ pub(super) fn of_objects(
         types: &parts.types,
         layouts,
         pointers: true,
+        from: 0,
     };
     let mut members = Vec::new();
     let mut splits: Vec<(InstId, Split)> = Vec::new();

@@ -22,6 +22,8 @@ enum Move {
     DeviceStruct,
     /// The rows of [`Move::ConstantRows`] stored whole into `out`.
     DeviceRows,
+    /// 65 loads of the rows and their stores: 520 members in all.
+    ManyRows,
     /// A volatile load of the rows.
     Volatile,
     /// `load { ptr addrspace(1), i32 }` from the constant buffer, its `i32` stored to `out`.
@@ -145,6 +147,12 @@ fn moved(how: Move) -> Entry {
         Move::DeviceRows => {
             let whole = load_as(&mut f, rows, at16, false);
             store_as(&mut f, whole, 16);
+        }
+        Move::ManyRows => {
+            for _ in 0..65 {
+                let whole = load_as(&mut f, rows, at16, false);
+                store_as(&mut f, whole, 16);
+            }
         }
         Move::DeviceStruct => {
             let a = f.push(
@@ -288,6 +296,15 @@ fn a_buffer_aggregate_store_is_its_members_stores() {
     );
     assert_eq!(text.matches("= load <4 x float>").count(), 4, "{text}");
     assert_eq!(aligns(&text, "store "), [16; 4], "{text}");
+}
+
+/// The most members bounds one access: a body whose accesses hold more together has each split.
+#[test]
+fn every_access_of_many_is_split() {
+    let text = body_text(&moved(Move::ManyRows));
+    assert!(!text.contains("load %t"), "{text}");
+    assert_eq!(text.matches("= load <4 x float>").count(), 260, "{text}");
+    assert_eq!(aligns(&text, "store "), [16; 260], "{text}");
 }
 
 /// Threadgroup memory's aggregates are split as a buffer's are.
