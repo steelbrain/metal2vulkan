@@ -346,11 +346,10 @@ const SCHEDULED_ONCE_THE_SUBMIT_THREAD_IS_FREE: &str =
 /// names: Apple's `Scheduled` is "All dependencies have been resolved and the command buffer has
 /// been scheduled for execution", with no time promised between the two, and the runtime
 /// schedules a command buffer on its device's one submit thread once that thread is free: its
-/// earlier `vkQueueSubmit2` calls have returned, whichever queue they were for, and so have the
-/// scheduled handlers it runs. Where the signaller's call outlasts the reading, the waiting one,
-/// its wait already met by that signal, is still `Committed` with no handler run. Where the thread
-/// has not reached the signalling one by the reading, that one, which waits for nothing, is still
-/// `Committed` too, in either row.
+/// earlier `vkQueueSubmit2` calls have returned, whichever queue they were for. Where the signaller's
+/// call outlasts the reading, the waiting one, its wait already met by that signal, is still
+/// `Committed` with no handler run. Where the thread has not reached the signalling one by the
+/// reading, that one, which waits for nothing, is still `Committed` too, in either row.
 ///
 /// **It loosens those four sites alone.** The shared event's waiting command buffer has its own
 /// declaration ([`shared_wait_scheduled_as_submitted`]).
@@ -394,7 +393,7 @@ fn scheduled_once_the_submit_thread_is_free() -> Vec<Allowance> {
 /// when the signaller was committed, and the case's allowances hold it.
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
 mod held_submit_thread {
-    use super::WAIT_BEHIND_A_RUNNING_SIGNAL;
+    use super::{SCRATCH, WAIT_BEHIND_A_RUNNING_SIGNAL};
     use crate::case::Case;
     use crate::device::Venues;
     use crate::replay::replay;
@@ -403,7 +402,7 @@ mod held_submit_thread {
     use crate::verdict::Verdict;
     use crate::watch::{Watcher, Watching};
     use metal2vulkan_runtime as rt;
-    use std::sync::mpsc;
+    use std::sync::{mpsc, Arc, Mutex};
     use std::time::Duration;
 
     const VENUE: Venues = if cfg!(m2v_gpu) {
@@ -412,21 +411,25 @@ mod held_submit_thread {
         Venues::Cpu
     };
 
-    /// How long the hold keeps the submit thread: a hundred times a row's two commits and the
-    /// [`RUNNING_WINDOW`](crate::event_orders::RUNNING_WINDOW) its reading comes after, and far
-    /// inside the [`COMPLETION`](crate::event_orders::COMPLETION) bound its waits for the end are
-    /// given. The test asserts that each row's reading came inside it.
-    const HOLD: Duration = Duration::from_secs(2);
+    /// The longest the hold keeps the queue where no reading ends it: a row that fails before
+    /// it reads. The test asserts that each row's reading came inside the hold.
+    const HOLD: Duration = Duration::from_secs(60);
 
     /// The longest the hold's scheduled handler is waited for.
     const ARRIVAL: Duration = Duration::from_secs(30);
 
-    /// Holds the device's one submit thread as each row's probe begins: a command buffer of a
-    /// queue of its own, with nothing for the GPU, whose scheduled handler, which runs on that
-    /// thread, blocks for [`HOLD`]. The probe begins once the handler has entered, so the thread
-    /// stages none of the probe's command buffers until the hold ends.
+    /// Holds the device's one submit thread as each row's probe begins, until the probe has read its
+    /// row (`RtSide::read_while_running`): a thread keeps the device's queue
+    /// ([`rt::Device::with_present_queue`]), which every submission takes, and a command buffer of a
+    /// queue of its own, whose fill is submitted at once, takes the submit thread there. Its
+    /// scheduled handler runs once that submission is made up, as the thread goes on to the queue. So
+    /// the thread stages none of the probe's command buffers, committed after the handler ran, before
+    /// the queue is let go, however long the probe takes to come to its reading.
     struct Hold {
+        device: rt::Device,
         queue: rt::CommandQueue,
+        scratch: rt::Buffer,
+        read: Arc<Mutex<mpsc::Receiver<()>>>,
     }
 
     impl Watcher for Hold {
@@ -436,11 +439,22 @@ mod held_submit_thread {
             if call != "event_wait_behind_a_running_signal" {
                 return;
             }
+            let (taken, taking) = mpsc::channel();
+            let (device, read) = (self.device.clone(), Arc::clone(&self.read));
+            std::thread::spawn(move || {
+                device.with_present_queue(|_| {
+                    let _ = taken.send(());
+                    let _ = (read.lock().expect("the readings")).recv_timeout(HOLD);
+                });
+            });
+            (taking.recv_timeout(ARRIVAL)).expect("the queue is taken");
             let command_buffer = (self.queue.command_buffer()).expect("the hold's command buffer");
+            let mut blit = (command_buffer.blit_command_encoder()).expect("the hold's encoder");
+            (blit.fill_buffer(&self.scratch, 0..SCRATCH, 1)).expect("the hold's fill");
+            blit.end_encoding();
             let (entered, entering) = mpsc::channel();
             (command_buffer.add_scheduled_handler(move |_: &rt::CommandBuffer| {
                 let _ = entered.send(());
-                std::thread::sleep(HOLD);
             }))
             .expect("the hold's scheduled handler");
             command_buffer.commit().expect("the hold's commit");
@@ -455,7 +469,21 @@ mod held_submit_thread {
         let case = (super::all().into_iter())
             .find(|case| case.name() == WAIT_BEHIND_A_RUNNING_SIGNAL)
             .unwrap();
-        let mut side = Watching::with(RtSide::new(&device), Hold { queue });
+        let (read_while_running, read) = mpsc::channel();
+        let read = Arc::new(Mutex::new(read));
+        let mut side = RtSide::new(&device);
+        side.read_while_running = Some(read_while_running);
+        let block = (device
+            .device()
+            .take_block(rt::MemoryClass::Private, SCRATCH))
+        .unwrap();
+        let hold = Hold {
+            device: device.device().clone(),
+            queue,
+            scratch: (device.device().new_buffer(block.id, 0, SCRATCH, None)).unwrap(),
+            read,
+        };
+        let mut side = Watching::with(side, hold);
         let replayed = replay(&case, &mut side).unwrap();
         // The hold covered each row's reading: the signal had not landed, and the signalling
         // command buffer was not yet scheduled.

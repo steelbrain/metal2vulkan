@@ -489,6 +489,10 @@ impl RtSide<'_> {
         let signalling_while_it_runs = status(&signalling);
         // Last: 0 says nothing above was read after the event's signal landed.
         let landed_before_the_reading = landed.signaled_value() != 0;
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if let Some(read) = &self.read_while_running {
+            let _ = read.send(());
+        }
         log.wait_for(COMPLETED, COMPLETION);
         let waiting_handlers_at_the_end = log.names();
         let waiting_at_the_end = match waiting_handlers_at_the_end.iter().any(|n| n == COMPLETED) {

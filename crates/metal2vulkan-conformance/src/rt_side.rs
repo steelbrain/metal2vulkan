@@ -527,6 +527,11 @@ pub struct RtSide<'a> {
     /// How the passes this side encodes are cut, where a test has them cut.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) cuts: Option<crate::cut_work::Cuts>,
+    /// For a test that holds the device's submit thread until the reading
+    /// ([`Side::event_wait_behind_a_running_signal`]): told once each row has read what the command
+    /// buffers say while the signaller runs.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) read_while_running: Option<std::sync::mpsc::Sender<()>>,
 }
 
 impl<'a> RtSide<'a> {
@@ -559,6 +564,8 @@ impl<'a> RtSide<'a> {
             plane_buffers: Vec::new(),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             cuts: None,
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            read_while_running: None,
         }
     }
 
