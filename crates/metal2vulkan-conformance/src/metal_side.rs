@@ -100,6 +100,7 @@ use crate::render_descriptors::{
     LinkedCounts, RenderDescriptorFacts, SuppliedLists, VertexDescriptorFacts, AWAY, READ_BUFFERS,
     READ_COLORS, READ_VERTEX_SLOTS,
 };
+use crate::residency::Residency;
 use crate::sparse_mapping::{
     MappingMode, MappingStep, SparseMapped, SparseMappingProgram, TileRect,
 };
@@ -209,6 +210,8 @@ pub struct MetalSide {
     /// kernel reaches through an argument buffer resident only where the encoder was told so, so
     /// binding the buffer makes them resident. Not a pool — the buffer itself lives in `buffers`.
     argument_residents: Vec<(Handle, Vec<Handle>)>,
+    /// What the case's argument buffers name, which each pass must declare.
+    residency: Residency,
     /// The indirect command buffers each argument buffer of this side names, which a kernel writes
     /// through it only where its encoder was told so ([`MetalSide::encode_dispatch`]).
     argument_commands: Vec<(Handle, Handle)>,
@@ -868,6 +871,7 @@ impl MetalSide {
             command_buffers_indirect: Vec::new(),
             rate_maps: Vec::new(),
             argument_residents: Vec::new(),
+            residency: Residency::default(),
             argument_commands: Vec::new(),
             depth_stencil_states: Vec::new(),
             heaps: Vec::new(),
@@ -3942,6 +3946,8 @@ impl Side for MetalSide {
     }
 
     fn texture(&mut self, request: &crate::texture::TextureRequest<'_>) -> Answer<Handle> {
+        let next = Handle(self.textures.len() as u32);
+        self.residency.lies(next, request.over);
         let descriptor = texture_descriptor(request);
         let swizzle = descriptor.swizzle();
         // One of the four Metal calls that answers a texture of this descriptor, as the request
@@ -4119,6 +4125,7 @@ impl Side for MetalSide {
             words.extend(word.to_le_bytes());
         }
         let buffer = self.buffer(&words)?;
+        self.residency.holds(buffer, slots);
         self.argument_residents.push((buffer, named));
         (self.argument_commands).extend(commands.into_iter().map(|icb| (buffer, icb)));
         Ok(buffer)
@@ -4218,6 +4225,7 @@ impl Side for MetalSide {
             }
         }
         self.argument_encoders[encoder.0 as usize].target = Some((buffer, arguments));
+        self.residency.aims(encoder, buffer);
         Ok(())
     }
 
@@ -4493,6 +4501,7 @@ impl Side for MetalSide {
                 }
             }
         }
+        self.residency.encodes(encoder, write);
         // A texture a function reaches through an argument buffer is resident only where the
         // encoder was told so, so binding the buffer makes it resident.
         if let Some(buffer) = target {
@@ -5275,6 +5284,7 @@ impl Side for MetalSide {
         threadgroups: [u32; 3],
         threads: [u32; 3],
     ) -> Answer<Handle> {
+        Residency::hold(self.residency.dispatch(bindings));
         self.encode(pipeline, bindings, &[], |encoder| {
             encoder.dispatchThreadgroups_threadsPerThreadgroup(size(threadgroups), size(threads));
         })
@@ -5309,6 +5319,7 @@ impl Side for MetalSide {
         grid: [u32; 3],
         threads: [u32; 3],
     ) -> Answer<Handle> {
+        Residency::hold(self.residency.dispatch(bindings));
         self.encode(pipeline, bindings, stage_in, |encoder| {
             encoder.dispatchThreads_threadsPerThreadgroup(size(grid), size(threads));
         })
@@ -6169,6 +6180,7 @@ impl Side for MetalSide {
         depth: Option<Handle>,
         steps: &[MeshStep],
     ) -> Answer<PassOutcome> {
+        Residency::hold(self.residency.mesh(steps));
         let (command_buffer, encoder) = self.pass(targets, depth)?;
         // Metal's encoder methods answer nothing, so no step of this side can refuse. A refusal
         // of ours then compares against Metal's answer and reads as a refusal.
@@ -6716,6 +6728,7 @@ impl Side for MetalSide {
         tile: [u32; 2],
         steps: &[TileStep],
     ) -> Answer<PassOutcome> {
+        Residency::hold(self.residency.tile(steps));
         let (command_buffer, encoder) = self.loading_pass(targets, tile)?;
         // Metal's encoder methods answer nothing, so no step of this side can refuse.
         let refused = vec![None; steps.len()];
@@ -6727,6 +6740,7 @@ impl Side for MetalSide {
     }
 
     fn compute_pass(&mut self, pass: &ComputePass<'_>) -> Answer<ComputePassOutcome> {
+        Residency::hold(self.residency.compute(pass.steps));
         let command_buffer = command_buffer_of(&self.queue)?;
         let dispatch_type = self.encode_compute_pass(&command_buffer, pass)?;
         // Metal's encoder methods answer nothing, so no step of this side can refuse. A refusal of
@@ -6748,6 +6762,14 @@ impl Side for MetalSide {
     }
 
     fn target(&mut self, spec: &TargetSpec) -> Answer<Handle> {
+        let next = Handle(self.textures.len() as u32);
+        if let Some(place) = &spec.heap {
+            self.residency
+                .in_heap(StepResource::Texture(next), place.heap);
+        }
+        if let Some(over) = &spec.over_buffer {
+            self.residency.over_buffer(next, over.buffer);
+        }
         if let Some(plane) = &spec.surface {
             return self.surface_target(spec, plane);
         }
@@ -6931,6 +6953,7 @@ impl Side for MetalSide {
     }
 
     fn render(&mut self, work: &[RenderWork]) -> Answer<PassOutcome> {
+        Residency::hold(self.residency.work(work));
         let command_buffer = command_buffer_of(&self.queue)?;
         // Metal's encoder methods answer nothing, so no piece of this side's program can refuse. A
         // refusal of ours then compares against Metal's answer and reads as a refusal.
@@ -6944,6 +6967,9 @@ impl Side for MetalSide {
         queued: &[Queued],
         commits: CommitsAt,
     ) -> Answer<Vec<PassOutcome>> {
+        for queued in queued {
+            Residency::hold(self.residency.work(&queued.work));
+        }
         let event = (self.device.newSharedEvent())
             .ok_or_else(|| Failure::named("NewSharedEvent", "returned nil"))?;
         let mut made = Vec::new();
@@ -8758,6 +8784,8 @@ impl Side for MetalSide {
     }
 
     fn heap_texture(&mut self, heap: Handle, spec: &SparseTextureSpec) -> Answer<Handle> {
+        let next = Handle(self.textures.len() as u32);
+        self.residency.in_heap(StepResource::Texture(next), heap);
         let descriptor = sparse_texture_descriptor(spec);
         let texture = self
             .held_heap(heap)?
@@ -8856,6 +8884,8 @@ impl Side for MetalSide {
     }
 
     fn heap_buffer(&mut self, heap: Handle, spec: &HeapBufferSpec) -> Answer<Handle> {
+        let next = Handle(self.buffers.len() as u32);
+        self.residency.in_heap(StepResource::Buffer(next), heap);
         let held = self.held_heap(heap)?;
         // The options are the heap's own, which Metal requires of a placed resource: any other is
         // a call its validation stops.
@@ -8958,6 +8988,8 @@ impl Side for MetalSide {
     }
 
     fn texture_view(&mut self, of: Handle, request: &ViewRequest) -> Answer<Handle> {
+        let next = Handle(self.textures.len() as u32);
+        self.residency.views(next, of);
         let texture = self.held_texture(of)?;
         let format = MTLPixelFormat(request.format.as_raw() as usize);
         let texture_type = MTLTextureType(request.texture_type.as_raw() as usize);
@@ -13458,11 +13490,24 @@ impl MetalSide {
             // the encoder outlives the call.
             unsafe { encoder.setTexture_atIndex(Some(held), at) };
         }
+        for (arguments, textures) in &self.argument_residents {
+            if dispatch.buffers.iter().any(|(held, _)| held == arguments) {
+                for &texture in textures {
+                    let held = ProtocolObject::from_ref(self.held_texture(texture)?);
+                    encoder.useResource_usage(held, MTLResourceUsage::Read);
+                }
+            }
+        }
         for (arguments, commands) in &self.argument_commands {
             if dispatch.buffers.iter().any(|(held, _)| held == arguments) {
                 let icb = self.held_commands(*commands)?;
                 encoder.useResource_usage(ProtocolObject::from_ref(&*icb), MTLResourceUsage::Write);
             }
+        }
+        let bound = dispatch.buffers.iter().map(|(at, _)| *at);
+        for buffer in self.residency.buffers_named_by(bound) {
+            let held = ProtocolObject::from_ref(self.held(buffer)?);
+            encoder.useResource_usage(held, MTLResourceUsage::Read | MTLResourceUsage::Write);
         }
         encoder.dispatchThreads_threadsPerThreadgroup(size(dispatch.grid), size(dispatch.threads));
         if let Some(fence) = self.updates()? {

@@ -310,6 +310,15 @@ which names the case and exits 86 (`src/gpu_fault.rs`): no second run of the cas
 it and no case after it, so one mistake hangs the oracle's GPU once at most. An error a case asks
 for, such as a copy of a memoryless texture, is recorded as before.
 
+**A pass must declare what it reaches through an argument buffer alone.** Such a resource lies in
+memory Metal holds for a pass only where the encoder was told of it, by `useResource:usage:` and
+its kin or by `useHeap:`; without the call the access is a page fault, which ends every program's
+work on that GPU. The runtime reads the resource all the same, so a replay does not show the
+mistake. Both sides therefore keep what each argument buffer names, by the buffers it names in turn
+too, and end the run before a pass that may reach a resource nobody declared is encoded
+(`src/residency.rs`). An address the case writes as plain words, and what the commands of an
+indirect command buffer bind, are not seen.
+
 `record` takes the validated leg in a **child process** of the command, under `MTL_DEBUG_LAYER=1`
 with `MTL_DEBUG_LAYER_ERROR_MODE=nslog`. Two reasons, both measured rather than assumed:
 
@@ -368,6 +377,7 @@ one.
 | `rt_side` | `metal2vulkan-runtime` as a side |
 | `metal_side` | Native Metal as a side (macOS only), which record mode runs |
 | `validated` | The second oracle: the same case under Metal's API validation layer, in a child process |
+| `residency` | What each argument buffer of a case names, and the check that a pass declares it before anything is encoded |
 | `cut_work` | Every case replayed with its work cut into more command buffers than it made |
 | `moved_blocks` | Every case replayed with its Shared buffers' memory moved ahead of each commit |
 | `second_process` | Every case replayed in a second process, over the first one's cache directory |

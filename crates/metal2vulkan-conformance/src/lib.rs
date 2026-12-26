@@ -108,6 +108,7 @@ pub mod render_descriptors;
 pub mod repeat;
 pub mod replay;
 pub mod report;
+pub mod residency;
 pub mod resource_probes;
 pub mod rt_side;
 pub mod run;

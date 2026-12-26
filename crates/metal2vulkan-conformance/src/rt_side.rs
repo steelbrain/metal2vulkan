@@ -34,6 +34,8 @@ use crate::empty_command_buffers::{
     Alone, Behind, EmptyCommandBuffers, ARRIVAL, EMPTY, FILL, FILL_BYTES,
 };
 use crate::event_orders::Status;
+use crate::render::StepResource;
+use crate::residency::Residency;
 use crate::transcript::{Negative, Value};
 use ash::vk;
 use metal2vulkan::device::{ApiVersion, DeviceDescription, VkFeature};
@@ -540,6 +542,8 @@ pub struct RtSide<'a> {
     /// Each argument buffer the case made ([`Side::argument_buffer`]), with the textures its
     /// resource IDs name, which a dispatch that binds it makes resident.
     argument_residents: Vec<(Handle, Vec<Handle>)>,
+    /// What the case's argument buffers name, which each pass must declare.
+    residency: Residency,
     /// Each surface a texture of the case lies over ([`Side::surface_texture`]).
     surfaces: Vec<rt::Surface>,
     /// Each texture over a surface's planes the case made ([`Side::plane_texture`],
@@ -582,6 +586,7 @@ impl<'a> RtSide<'a> {
             drawn: BTreeSet::new(),
             encoder_notes: BTreeSet::new(),
             argument_residents: Vec::new(),
+            residency: Residency::default(),
             surfaces: Vec::new(),
             plane_buffers: Vec::new(),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -1359,6 +1364,8 @@ impl Side for RtSide<'_> {
         heap: Handle,
         spec: &crate::heap_query::HeapBufferSpec,
     ) -> Answer<Handle> {
+        let next = Handle(self.buffers.len() as u32);
+        self.residency.in_heap(StepResource::Buffer(next), heap);
         let held = self.held_heap(heap)?;
         let Some(offset) = spec.offset.filter(|_| held.placement) else {
             return Err(heap_is_the_consumers());
@@ -1541,6 +1548,8 @@ impl Side for RtSide<'_> {
         of: Handle,
         request: &crate::texture_views::ViewRequest,
     ) -> Answer<Handle> {
+        let next = Handle(self.textures.len() as u32);
+        self.residency.views(next, of);
         use crate::texture_views::ViewCall;
         let texture = self.held_texture(of)?;
         let range = |first: u64, count: u64, what: &str| -> Answer<std::ops::Range<u32>> {
@@ -1640,6 +1649,7 @@ impl Side for RtSide<'_> {
         threadgroups: [u32; 3],
         threads: [u32; 3],
     ) -> Answer<Handle> {
+        Residency::hold(self.residency.dispatch(bindings));
         self.encode(pipeline, bindings, |encoder| {
             encoder.dispatch_threadgroups(threadgroups, threads)
         })
@@ -1751,6 +1761,8 @@ impl Side for RtSide<'_> {
     /// `newTextureViewWithPixelFormat:textureType:levels:slices:swizzle:` with the request's
     /// swizzle, the default one's the call without it.
     fn texture(&mut self, request: &crate::texture::TextureRequest<'_>) -> Answer<Handle> {
+        let next = Handle(self.textures.len() as u32);
+        self.residency.lies(next, request.over);
         use crate::texture::Over;
         let format = PixelFormat::try_from(request.format).map_err(|problem| {
             Failure::named(
@@ -1872,6 +1884,7 @@ impl Side for RtSide<'_> {
         grid: [u32; 3],
         threads: [u32; 3],
     ) -> Answer<Handle> {
+        Residency::hold(self.residency.dispatch(bindings));
         /// One region call: a region, or the buffer and offset an indirect one reads.
         enum Set {
             Direct(rt::Region),
@@ -1900,6 +1913,14 @@ impl Side for RtSide<'_> {
     }
 
     fn target(&mut self, spec: &crate::render::TargetSpec) -> Answer<Handle> {
+        let next = Handle(self.textures.len() as u32);
+        if let Some(place) = &spec.heap {
+            self.residency
+                .in_heap(StepResource::Texture(next), place.heap);
+        }
+        if let Some(over) = &spec.over_buffer {
+            self.residency.over_buffer(next, over.buffer);
+        }
         self.make_target(spec)
     }
 
@@ -1940,6 +1961,7 @@ impl Side for RtSide<'_> {
     }
 
     fn render(&mut self, work: &[crate::render::RenderWork]) -> Answer<crate::case::PassOutcome> {
+        Residency::hold(self.residency.work(work));
         self.run_render(work)
     }
 
@@ -1948,6 +1970,9 @@ impl Side for RtSide<'_> {
         queued: &[crate::render::Queued],
         commits: crate::render::CommitsAt,
     ) -> Answer<Vec<crate::case::PassOutcome>> {
+        for queued in queued {
+            Residency::hold(self.residency.work(&queued.work));
+        }
         self.run_on_queues(queued, commits)
     }
 
@@ -1955,6 +1980,7 @@ impl Side for RtSide<'_> {
         &mut self,
         pass: &crate::compute_pass::ComputePass<'_>,
     ) -> Answer<crate::compute_pass::ComputePassOutcome> {
+        Residency::hold(self.residency.compute(pass.steps));
         self.run_compute_pass(pass)
     }
 
@@ -2252,6 +2278,7 @@ impl Side for RtSide<'_> {
         depth: Option<Handle>,
         steps: &[crate::case::MeshStep],
     ) -> Answer<crate::case::PassOutcome> {
+        Residency::hold(self.residency.mesh(steps));
         self.run_mesh_pass(targets, depth, steps)
     }
 
@@ -2463,6 +2490,7 @@ impl Side for RtSide<'_> {
             words.extend(word.to_le_bytes());
         }
         let buffer = self.buffer(&words)?;
+        self.residency.holds(buffer, slots);
         self.argument_residents.push((buffer, named));
         Ok(buffer)
     }
