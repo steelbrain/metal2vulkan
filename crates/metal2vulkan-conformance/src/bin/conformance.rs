@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! conformance record [case ...]
-//! conformance replay [--cpu] [--runs N] [case ...]
+//! conformance replay [--cpu] [--runs N | --alone] [case ...]
 //! conformance repeat [--cpu] [case ...]
 //! conformance cases
 //! ```
@@ -33,6 +33,9 @@
 //! the exit status: a reading that moves run to run is not a difference from Metal, and a one-shot
 //! gate reads it as a regression because that is the only reading it has.
 //!
+//! `replay --alone` runs the runtime's side of each case once and prints its answers beside no
+//! recording ([`run::alone`]): the way a case runs on lavapipe before a Mac records it.
+//!
 //! `repeat` takes the cases that draw or work on a texture again and again on devices seconds old,
 //! and fails where a case does not answer as it first did on its device
 //! ([`metal2vulkan_conformance::repeat`]). It compares with no recording.
@@ -46,7 +49,7 @@ use metal2vulkan_conformance::run;
 /// running the whole set against the GPU for anyone who typed the command to find out what it took.
 const USAGE: &str = "\
 conformance record [case ...]
-conformance replay [--cpu] [--runs N] [case ...]
+conformance replay [--cpu] [--runs N | --alone] [case ...]
 conformance repeat [--cpu] [case ...]
 conformance cases
 
@@ -81,11 +84,13 @@ fn command() -> Result<bool, String> {
     // and a venue is shared. More than one is asked for, and what it buys is the run-to-run
     // comparison.
     let mut passes = 1;
+    let mut alone = false;
     let mut words = words.peekable();
     while let Some(word) = words.next() {
         match word.as_str() {
             "--cpu" => venues = Venues::Cpu,
             "--gpu" => venues = Venues::Gpu,
+            "--alone" => alone = true,
             "--runs" => {
                 let value = words.next().ok_or("--runs wants a number")?;
                 passes = value
@@ -112,6 +117,7 @@ fn command() -> Result<bool, String> {
         }
         "record" => record(&cases),
         metal2vulkan_conformance::validated::LEG_VERB => validated_leg(&cases),
+        "replay" if alone => run::alone(venues, &cases),
         "replay" => {
             let (report, stability) = run::replay_rt_on_under(venues, &cases, passes)?;
             print!("{}", report.render());

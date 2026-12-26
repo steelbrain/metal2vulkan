@@ -171,6 +171,31 @@ pub fn replay_rt_on_under(
     Ok((report, stability))
 }
 
+/// Run each of `cases` once on the runtime alone, on the device `venues` names, print what it
+/// answered, and say whether each ran to its end. No recording is read, so a case can run on
+/// lavapipe before Metal has answered it: a shader without an end shows there and not on a Mac's
+/// GPU, which the desktop draws with.
+pub fn alone(venues: Venues, cases: &[Box<dyn Case>]) -> Result<bool, String> {
+    let device = crate::rt_side::RtDevice::open(venues)?;
+    println!("alone on {}", device.venue().label());
+    let mut whole = true;
+    for case in cases {
+        eprintln!("replaying {}", case.name());
+        let mut sites = crate::transcript::Sites::new();
+        let stopped = case.run(&mut crate::rt_side::RtSide::new(&device), &mut sites);
+        let root = sites.finish().root;
+        let answers = serde_json::to_string(&root).map_err(|error| error.to_string())?;
+        println!("answers {}: {answers}", case.name());
+        match (&stopped, root.first_error()) {
+            (Err(abort), _) => println!("alone {}: stopped: {}", case.name(), abort.stopped()),
+            (Ok(()), Some((at, _))) => println!("alone {}: ended, refused at {at}", case.name()),
+            (Ok(()), None) => println!("alone {}: ended", case.name()),
+        }
+        whole &= stopped.is_ok();
+    }
+    Ok(whole)
+}
+
 /// Take `cases`' Metal answers on this Mac and write their recordings, answering where each
 /// recording went or why it could not be written.
 ///
