@@ -1,0 +1,95 @@
+//! What the cases drawn by lot share: a chance order that is the same each time, the turns a row is
+//! made of, and the way a wrong answer shrinks to the turns it needs.
+
+/// Numbers in a chance order that is the same each time.
+pub(super) struct Lot(u32);
+
+impl Lot {
+    pub(super) fn of_row(row: u32) -> Lot {
+        Lot(0x2545_f491_u32.wrapping_mul(row + 1))
+    }
+
+    /// One of the numbers below `end`.
+    pub(super) fn below(&mut self, end: u32) -> u32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 17;
+        self.0 ^= self.0 << 5;
+        (self.0 >> 8) % end
+    }
+
+    /// Whether a chance of one in `times` falls.
+    pub(super) fn one_in(&mut self, times: u32) -> bool {
+        self.below(times) == 0
+    }
+}
+
+/// A draw of a row and what comes before it.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Turn<S, D> {
+    /// Its place in the row, which what it writes names.
+    pub(super) at: u32,
+    /// An encoder begins with it.
+    pub(super) begins: bool,
+    /// The setters before it.
+    pub(super) sets: Vec<S>,
+    /// The draw, or none where [`shrunk`] left the setters alone.
+    pub(super) drawn: Option<D>,
+}
+
+/// The fewest of `turns` that are `sound` and that `differs` still answers true for: a draw, an
+/// encoder's beginning and a setter are taken away one at a time, over and over, until each that is
+/// left is needed.
+pub(super) fn shrunk<S: Clone, D: Clone, E>(
+    turns: Vec<Turn<S, D>>,
+    sound: impl Fn(&[Turn<S, D>]) -> bool,
+    mut differs: impl FnMut(&[Turn<S, D>]) -> Result<bool, E>,
+) -> Result<Vec<Turn<S, D>>, E> {
+    let mut kept = turns;
+    loop {
+        let mut found = false;
+        let mut parts = Vec::new();
+        parts.extend((0..kept.len()).map(|at| (at, Part::Draw)));
+        parts.extend((1..kept.len()).map(|at| (at, Part::Beginning)));
+        for (at, turn) in kept.iter().enumerate() {
+            // The last first, so the places of those before it stand.
+            parts.extend((0..turn.sets.len()).rev().map(|set| (at, Part::Set(set))));
+        }
+        for (at, part) in parts {
+            let mut less = kept.clone();
+            if part.leaves(&mut less[at]) && sound(&less) && differs(&less)? {
+                (kept, found) = (less, true);
+            }
+        }
+        if !found {
+            kept.retain(|turn| turn.begins || turn.drawn.is_some() || !turn.sets.is_empty());
+            return Ok(kept);
+        }
+    }
+}
+
+/// What [`shrunk`] takes away of a turn.
+#[derive(Clone, Copy)]
+enum Part {
+    Draw,
+    /// The end of the encoder before it.
+    Beginning,
+    Set(usize),
+}
+
+impl Part {
+    /// Take it from `turn`; whether there was one.
+    fn leaves<S, D>(self, turn: &mut Turn<S, D>) -> bool {
+        match self {
+            Part::Draw => turn.drawn.take().is_some(),
+            Part::Beginning => {
+                let began = turn.begins;
+                turn.begins = false;
+                began
+            }
+            Part::Set(at) => {
+                turn.sets.remove(at);
+                true
+            }
+        }
+    }
+}

@@ -56,6 +56,7 @@ pub mod bicubic_formats;
 pub mod bicubic_samples;
 pub mod bicubic_texel_classes;
 pub mod binary_archives;
+pub mod bindings_by_lot;
 pub mod blend_interactions;
 pub mod blend_sweeps;
 pub mod blit_draw_commands;
@@ -73,6 +74,7 @@ pub mod buffer_target_clears;
 pub mod buffer_texture_blits;
 pub mod buffer_texture_turns;
 pub mod buffer_textures;
+mod by_lot;
 pub mod chain_probes;
 pub mod chroma_pairs;
 pub mod color_attachment_maps;
@@ -539,6 +541,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(pipeline_handlers::all()),
         boxed(pipeline_option_reflection::all()),
         boxed(binary_archives::all()),
+        boxed(bindings_by_lot::all()),
         boxed(dynamic_libraries::all()),
         boxed(compute_pipeline_descriptors::all()),
         boxed(tile_pipeline_descriptors::all()),

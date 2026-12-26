@@ -954,6 +954,11 @@ impl Bench<'_> {
         .map_err(|why| Abort { at, ..why })
     }
 
+    /// Whether the case runs on a side, whose answers [`Bench::read`] gives.
+    pub fn has_a_side(&self) -> bool {
+        matches!(self.on, On::Side { .. })
+    }
+
     /// The first `length` bytes of `buffer`, which are zeros where there is no side.
     pub fn read(&mut self, buffer: Handle, length: usize) -> Result<Vec<u8>, Abort> {
         match &mut self.on {

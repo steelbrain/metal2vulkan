@@ -16,6 +16,7 @@
 //! no function loops. Every offset lies inside its resource, an indirect count is one a kernel bounds,
 //! and nothing reads what the same pass or the same stretch of a concurrent encoder writes.
 
+use super::by_lot::Lot;
 use crate::case::{Abort, Handle};
 use crate::compute_pass::{ComputeStep, Dispatching, PassResource};
 use crate::render::{
@@ -62,22 +63,7 @@ enum Thing {
     Arguments,
 }
 
-/// Numbers in a chance order that is the same each time.
-struct Lot(u32);
-
 impl Lot {
-    /// One of the numbers below `end`.
-    fn below(&mut self, end: u32) -> u32 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 17;
-        self.0 ^= self.0 << 5;
-        (self.0 >> 8) % end
-    }
-
-    fn one_in(&mut self, times: u32) -> bool {
-        self.below(times) == 0
-    }
-
     /// One of `of` that is none of `but`.
     fn but(&mut self, of: usize, but: &[usize]) -> usize {
         loop {
@@ -513,7 +499,7 @@ fn orders(b: &mut Bench<'_>) {
     for row in 0..ROWS {
         b.row(&format!("order-{row}"), |b| {
             let table = Table::new(b)?;
-            let mut lot = Lot(0x2545_f491_u32.wrapping_mul(row + 1));
+            let mut lot = Lot::of_row(row);
             let mut queued = vec![Vec::new()];
             for at in 0..ENCODERS {
                 if at % (ENCODERS / 4) == 5 && lot.one_in(2) {
