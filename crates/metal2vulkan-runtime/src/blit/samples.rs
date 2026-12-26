@@ -34,10 +34,12 @@
 //!   of that format or was made listing it, as one with `PixelFormatView` usage is, and draws into
 //!   it or reads it where its usage takes that ([`TextureObject::units_attachment`],
 //!   [`TextureObject::units_element`]). Where the texture's image does not, the region's samples
-//!   pass through a texture of the runtime's own of that format, by the `vkCmdCopyImage` between the
-//!   two: the texture's format, usage and swizzle decide it, the same on every device. A device whose
-//!   copy between two images goes by value may write another code of the same value there (the
-//!   README's known gaps of blit encoders).
+//!   pass through a texture of the runtime's own, of the image's own format and listing that one,
+//!   by the `vkCmdCopyImage` between the two: the texture's format, usage and swizzle decide it, the
+//!   same on every device. The copy is between two images of one format, as Intel's driver for
+//!   Windows loses the device at one between two (`floor::DriverBug::MultisampleFormatCopy`). A
+//!   device whose copy between two images goes by value may write another code of the same value
+//!   there (the README's known gaps of blit encoders).
 //! - So do a depth's or a stencil's, through a texture of the same format, where the texture's
 //!   image takes no attachment usage for the draw or has no element for the kernel: one made without
 //!   `RenderTarget` or without `ShaderRead` usage.
@@ -52,7 +54,7 @@
 //! [`Metrics::pipelines_created`](crate::Metrics::pipelines_created).
 
 use super::{
-    cut, sides, stencil_copies, BlitCommandEncoder, BlitOption, BufferLayout, ImageCopy, Side,
+    cut, samples_copied, sides, BlitCommandEncoder, BlitOption, BufferLayout, ImageCopy, Side,
     Span, TexturePlace,
 };
 use crate::buffer::{Buffer, BufferObject};
@@ -466,23 +468,17 @@ impl BlitCommandEncoder {
             return self.record_samples(texture, buffer, (samples, work));
         }
         // Both images and the pipeline first: a refusal records nothing.
-        stencil_copies(&self.core, texture.descriptor())?;
-        let (format, aspect) = match samples.aspect {
-            SampleAspect::Color(texel) => (units_format(texel).0, vk::ImageAspectFlags::COLOR),
-            SampleAspect::Stencil => (
-                texture.descriptor().pixel_format,
-                vk::ImageAspectFlags::STENCIL,
-            ),
-            _ => (
-                texture.descriptor().pixel_format,
-                vk::ImageAspectFlags::DEPTH,
-            ),
+        let aspect = match samples.aspect {
+            SampleAspect::Color(_) => vk::ImageAspectFlags::COLOR,
+            SampleAspect::Stencil => vk::ImageAspectFlags::STENCIL,
+            _ => vk::ImageAspectFlags::DEPTH,
         };
         let (region, first) = (samples.placed, TexturePlace::default());
-        let between = texture.samples_between(format, region.size, into_image)?;
-        if aspect != vk::ImageAspectFlags::COLOR && between.format() != texture.format() {
+        let between = texture.samples_between(samples.aspect, region.size, into_image)?;
+        if between.image_format() != texture.image_format() {
             return Err(unread(texture));
         }
+        samples_copied(&self.core, texture, &between)?;
         let Some((samples, way)) = check(&between, (first, region.size), buffer, layout, copied)?
         else {
             return Ok(());

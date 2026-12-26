@@ -755,7 +755,11 @@ fn every_device_copies_the_samples_of_a_depth_never_rendered_or_never_read() {
                 index += u32::from(at.is_some());
                 let texture = (device.new_texture(&d, at))
                     .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
-                if refused_by_the_row(&device, name, &texture) {
+                let stencil = !matches!(
+                    format,
+                    PixelFormat::Depth16Unorm | PixelFormat::Depth32Float
+                );
+                if stencil && refused_by_the_row(&device, name, &texture) {
                     continue;
                 }
                 let mut buffers = Buffers::new(&device);

@@ -3724,8 +3724,21 @@ same colour with the larger mantissas.
   `floor::DriverBug::MultisampleStencilCopy`. The row starts at 101.2140, the version measured, and
   is open at the end, as no fixed driver is known; an older driver is not measured, and a save there
   is not refused. A blit's copy between two such textures is that command too, and is
-  `Gap::TextureCopy` there. A program's own copies of such a stencil to and from
-  a buffer use no such command and are whole there.
+  `Gap::TextureCopy` there, as is a copy of such a stencil from a buffer into a texture made without
+  `RenderTarget` usage, or to one out of a texture made without `ShaderRead`, whose samples pass
+  through a texture between (Known gaps of blit encoders). Every other copy of such a stencil to and
+  from a buffer uses no such command and is whole there.
+- Intel's driver for Windows loses the device at a `vkCmdCopyImage` between two multisample images of
+  two formats of 4 bytes a texel: `R32_UINT` into `R8G8B8A8_UNORM` and into `B8G8R8A8_UNORM`, on a UHD
+  Graphics 630 at 101.2140. That it is this command is found by elimination, as a run of it alone
+  would lose the device again: the same draw before it and the same copy between two images of one
+  format are right there, and so are copies between two formats of 1 and of 2 bytes a texel; longer
+  texels were not reached. The runtime makes no such copy of its own. A program's blit makes one
+  where it copies between two multisample textures, one of them a view of a texture of another
+  format, and is `Gap::TextureCopy` there, by the driver-bug row
+  `floor::DriverBug::MultisampleFormatCopy`, whatever the texel's bytes. The row starts at 101.2140,
+  the version met, and is open at the end, as no fixed driver is known; an older driver is not
+  measured, and a copy there is not refused.
 - NVIDIA's Linux driver 615.71.09 keeps the stencil that a render pass writes to a level past the
   first of a `Depth32Float_Stencil8` or `Depth24Unorm_Stencil8` texture from everything but later
   stencil tests: one driver of one card so far (an RTX 5080 Laptop GPU; an RTX 2080 and an RTX 3090
@@ -6469,8 +6482,9 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   command and four bytes of command-buffer data more than the fill alone, on every device: such a
   fill was observed on one device to leave the range untouched; the cause is not identified.
 - A blit's copy between a buffer and a multisample colour texture whose image has no view of its
-  texel's bytes as unsigned integers passes through a texture of the runtime's own of that format,
-  of the region's size and the texture's samples, which the command buffer keeps until it retires:
+  texel's bytes as unsigned integers passes through a texture of the runtime's own of the texture's
+  format, whose image lists that one, of the region's size and the texture's samples, which the
+  command buffer keeps until it retires:
   one `vkCmdCopyImage` between the two, and its two barriers, more than Metal copies, on every
   device. It is so of every format but `R8Uint`, `R16Uint`, `R32Uint`, `RG32Uint` and `RGBA32Uint`
   in a texture made without `PixelFormatView` usage, and of those too where the copy goes in without

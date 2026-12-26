@@ -182,6 +182,26 @@ const ROWS: &[Row] = rows! {
         versions: 0x0019_485c..,
         repro: "crates/metal2vulkan-devtools/examples/multisample_stencil_copy_repro.rs",
     },
+    // Intel's driver for Windows: `vkCmdCopyImage` between two multisample images of different
+    // formats of one size-compatible class loses the device where a texel is 4 bytes. On a UHD
+    // Graphics 630 at 101.2140 five device tests of the runtime lost it, each at its
+    // first command buffer with such a copy, of `R32_UINT` into `R8G8B8A8_UNORM` or
+    // `B8G8R8A8_UNORM`, at 2 samples and at 4. That the copy is the cause is found by elimination,
+    // not by a run of the copy alone: in the same run the same draw through an `R32_UINT` view and
+    // the copy after it between two `R8G8B8A8_UNORM` images of 2, 4, 8 and 16 samples passed
+    // (`tests::texture_contents`, `tests::multisample_copies`), and so did the copies of `R8_UINT`
+    // into `R8_UNORM` and `R8_SNORM` and of `R16_UINT` into `R8G8_UNORM`. Longer texels were not
+    // reached. The repro has not run on that driver, as it is expected to lose the device there; it
+    // copies every texel on lavapipe. The range starts at the version met, and is open at the end,
+    // as no fixed driver is known. There a blit's copy between two multisample textures is refused
+    // where their images are of two formats, whatever the texel's bytes. The runtime's own copies
+    // are of one format on every device (`Plan::passing`).
+    DriverBug {
+        bug: DriverBug::MultisampleFormatCopy,
+        driver: vk::DriverId::INTEL_PROPRIETARY_WINDOWS,
+        versions: 0x0019_485c..,
+        repro: "crates/metal2vulkan-devtools/examples/multisample_format_copy_repro.rs",
+    },
     // Intel's driver for Windows on the 6th to 10th generation chips: now and then a submission, from
     // some point to its end, reads another 4 KiB page's bytes for a page, and the next one is right.
     // Measured on one UHD Graphics 630 at 101.2140, by a program of the repro's reads, eight threads

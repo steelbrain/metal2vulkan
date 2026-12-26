@@ -220,6 +220,52 @@ fn every_device_refuses_a_multisample_stencil_s_copy_under_the_driver_bug_row() 
     });
 }
 
+/// Where the driver-bug row of copies between two multisample formats applies, by a stand-in for the
+/// driver's on any device, a copy between a view of a texture as another format and a texture of
+/// that format is refused each way, as their images are of two formats; one between two textures of
+/// the view's image's format is not. No copy between two formats runs here.
+#[test]
+fn every_device_refuses_a_copy_between_two_multisample_formats_under_the_driver_bug_row() {
+    each_device(|name, _, device| {
+        crate::device::lock(&device.core().stands.driver_bugs)
+            .push(DriverBug::MultisampleFormatCopy);
+        let _grant = (device.grant_indices(IndexClass::Texture, 4096, 4))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let of = |format, usage, index: u32| {
+            let mut d =
+                TextureDescriptor::new(TextureType::Type2DMultisample, format, WIDTH, HEIGHT);
+            (d.storage_mode, d.sample_count) = (StorageMode::Private, SAMPLES);
+            d.usage = usage;
+            (device.new_texture(&d, Some(4096 + index)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"))
+        };
+        let (texels, words) = (PixelFormat::RGBA8Unorm, PixelFormat::R32Uint);
+        let read = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+        let viewed = of(texels, read | TextureUsage::PIXEL_FORMAT_VIEW, 0);
+        let ty = viewed.descriptor().texture_type;
+        let view = (viewed.new_texture_view(words, ty, 0..1, 0..1, Some(4097)))
+            .unwrap_or_else(|error| panic!("{name}: the view: {error}"));
+        let (own, same) = (of(words, read, 2), of(texels, read, 3));
+        for (source, destination) in [(&view, &own), (&own, &view)] {
+            let answer = blit(name, &device, |encoder| {
+                encoder.copy_from_texture_to_texture(source, destination)
+            });
+            assert!(
+                matches!(
+                    answer,
+                    Err(Error::Unsupported(Gap::TextureCopy { source, destination }))
+                        if (source, destination) == (words, words)
+                ),
+                "{name}: {answer:?}"
+            );
+        }
+        blit(name, &device, |encoder| {
+            encoder.copy_from_texture_to_texture(&viewed, &same)
+        })
+        .unwrap_or_else(|error| panic!("{name}: one format: {error}"));
+    });
+}
+
 /// A view of slices 1 and 2 of a multisample array of four, as an array of two: its descriptor's
 /// slices, what a kernel reads of every sample through it, and what a copy of its slices moves.
 #[test]

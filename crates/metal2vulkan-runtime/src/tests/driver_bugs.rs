@@ -23,8 +23,8 @@ const fn nvidia(major: u32, minor: u32, patch: u32) -> u32 {
     (major << 22) | (minor << 14) | (patch << 6)
 }
 
-/// The `driverVersion` of Intel's driver for Windows 101.2140, where the multisample stencil copy
-/// row starts and the wrong pages row was measured: the build's first number above 14 bits of its
+/// The `driverVersion` of Intel's driver for Windows 101.2140, where the multisample stencil and
+/// format copy rows start and the wrong pages row was measured: the build's first number above 14 bits of its
 /// second.
 const INTEL_101_2140: u32 = (101 << 14) | 2140;
 
@@ -50,7 +50,7 @@ const NVIDIA_COMPRESSED: std::ops::Range<u32> = nvidia(580, 178, 4)..nvidia(615,
 /// open-source (AMDVLK) and proprietary drivers, the linear plane pitch row on RADV and the
 /// capture-replay rows on NVIDIA's and AMD's proprietary drivers and Intel's for Windows, each at
 /// every version; the opaque surface compression row on NVIDIA's in [`NVIDIA_COMPRESSED`]; the
-/// multisample stencil copy row on Intel's for Windows from
+/// multisample stencil and format copy rows on Intel's for Windows from
 /// [`INTEL_101_2140`] on, and the wrong pages row in [`INTEL_LEGACY`] alone; the raster-order
 /// writes row on Qualcomm's and the indirect patch instances row on KosmicKrisp, each at every
 /// version, and the input attachment reads row on Qualcomm's from [`QUALCOMM_512_800_64`] and the
@@ -70,9 +70,14 @@ fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
                 (true, true) => &[
                     DriverBug::CaptureReplay,
                     DriverBug::MultisampleStencilCopy,
+                    DriverBug::MultisampleFormatCopy,
                     DriverBug::WrongPages,
                 ],
-                (true, false) => &[DriverBug::CaptureReplay, DriverBug::MultisampleStencilCopy],
+                (true, false) => &[
+                    DriverBug::CaptureReplay,
+                    DriverBug::MultisampleStencilCopy,
+                    DriverBug::MultisampleFormatCopy,
+                ],
             }
         }
         vk::DriverId::AMD_OPEN_SOURCE => &[DriverBug::PipelineLibraries],
@@ -105,8 +110,9 @@ fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
 /// ends, and not to NVK's ID, which drives the same cards; and to Intel's driver for Windows, where
 /// its other repro made no buffer on a second device, at every version, and not to ANV's ID, which
 /// drives the same cards under Linux; and to AMD's proprietary driver at every version, and not to
-/// AMDVLK's or RADV's ID, which drive the same cards. The multisample stencil copy row applies to
-/// Intel's driver for Windows at 101.2140, where part of a stencil was copied, and at every version
+/// AMDVLK's or RADV's ID, which drive the same cards. The multisample stencil copy row and the
+/// multisample format copy row each apply to Intel's driver for Windows at 101.2140, where part of a
+/// stencil was copied and a copy between two formats lost the device, and at every version
 /// past it, its range being open at the end, at none below it, which are not measured, and to no
 /// other driver ID. The wrong pages row applies to that driver at 101.2140, where a shader read
 /// another page's bytes, from 101.2111 on and not at 101.3000 or past it, 101.3222, 101.6987 and

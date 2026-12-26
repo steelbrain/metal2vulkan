@@ -79,7 +79,9 @@ use metal2vulkan::metal::resource_word::TextureWord;
 use metal2vulkan::metal::{
     PixelFormat, TextureSwizzle, TextureSwizzleChannels, TextureType, TextureUsage,
 };
-use metal2vulkan::pipeline::{ConvertedLayout, ConvertedPlanes, PrecisionNote, StorageImageChoice};
+use metal2vulkan::pipeline::{
+    ConvertedLayout, ConvertedPlanes, PrecisionNote, SampleAspect, StorageImageChoice,
+};
 use metal2vulkan::vk::ComponentMapping;
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -2977,6 +2979,36 @@ impl Device {
         Ok((shape, plan, usage))
     }
 
+    /// [`prepare`](Self::prepare) of a texture of the runtime's own that the samples of `aspect` of
+    /// a multisample texture over `held` pass through, into it where `rendered`
+    /// ([`Source::Passing`]).
+    ///
+    /// Err: as [`prepare`](Self::prepare).
+    fn prepare_passing(
+        &self,
+        d: &TextureDescriptor,
+        held: &Image,
+        aspect: SampleAspect,
+        rendered: bool,
+    ) -> Result<(Shape, Plan, TextureUsage), Error> {
+        let (shape, usage) = own_checks(d)?;
+        let plan = Plan::passing(held, aspect, rendered, d.sample_count);
+        let properties = (plan.passing_properties(self.core())).ok_or(Error::Unsupported(
+            Gap::TextureFormat {
+                pixel_format: d.pixel_format,
+                cause: TextureFormatCause::ImageQuery,
+            },
+        ))?;
+        size_within(shape.extent, shape.layers, &properties)?;
+        if !properties.sample_counts.contains(plan.samples) {
+            return Err(Error::Limit(Limit::TextureSamples {
+                sample_count: d.sample_count,
+                counts: properties.sample_counts.as_raw(),
+            }));
+        }
+        Ok((shape, plan, usage))
+    }
+
     /// No Metal counterpart of its making: the texture a `CAMetalDrawable` answers (`texture`),
     /// at `index`, over `image`, an image of the consumer's swapchain, made with `swapchain` on
     /// this device. The runtime never destroys the image or frees its memory: the consumer does,
@@ -3254,7 +3286,12 @@ impl Device {
         answered: Option<Answered>,
     ) -> Result<Texture, Error> {
         let d = *descriptor;
-        let (shape, mut plan, usage) = self.prepare(&d)?;
+        let (shape, mut plan, usage) = match &source {
+            Source::Passing(held, aspect, rendered) => {
+                self.prepare_passing(&d, held, *aspect, *rendered)?
+            }
+            _ => self.prepare(&d)?,
+        };
         let (index, borrowed_index) = match reach {
             Reach::Index(index) if reached(d.pixel_format, usage) != index.is_some() => {
                 return Err(Error::Refused(Refusal::TextureIndex { index }));
@@ -3322,7 +3359,7 @@ impl Device {
             _ => Unplaced::Copy,
         };
         let (named, first, home) = match &source {
-            Source::Plain | Source::Heap(..) | Source::HeapOwn(..) => {
+            Source::Plain | Source::Passing(..) | Source::Heap(..) | Source::HeapOwn(..) => {
                 (None, vk::ImageLayout::UNDEFINED, plan.home())
             }
             Source::Over(buffer, offset, bytes_per_row, _) => {
@@ -3370,14 +3407,15 @@ impl Device {
         };
         let (mut named, mut first, mut home) = (named, first, home);
         // A texture the runtime places reads zero until written ([`Zero`]): not one in a heap's
-        // memory or over a buffer's bytes.
+        // memory or over a buffer's bytes, nor one of its own that samples pass through, whose
+        // every texel its first use writes.
         let placed = matches!(source, Source::Plain);
         // Over an import in place, the import's buffer and the image's offset in it, and, for an
         // explicit `DRM_FORMAT_MOD_LINEAR` image, the bytes from there its move home acquires.
         let mut acquired = None;
         let mut span = None;
         let (bind, mut block) = match (source, laid.zip(found.as_ref())) {
-            (Source::Plain, _) => (Bind::Pooled, None),
+            (Source::Plain | Source::Passing(..), _) => (Bind::Pooled, None),
             (Source::Heap(block, heap, offset), _) => {
                 let bind = Bind::Heap {
                     memory: block.memory.device_memory(),
@@ -7102,6 +7140,10 @@ enum Reach {
 enum Source<'a> {
     /// A place in a texture block, or memory of its own.
     Plain,
+    /// As [`Source::Plain`], of the plan an image takes that samples of the aspect of a texture
+    /// of the image pass through ([`Plan::passing`]), into that texture where the flag says so,
+    /// else out of it ([`Texture::samples_between`]).
+    Passing(&'a Image, SampleAspect, bool),
     /// A block, a heap's range of it, and the texture's offset in the heap.
     Heap(Arc<Block>, HeapRange, u64),
     /// A heap's block and range, for an image of its own in device memory: a Shared heap's on a
@@ -9010,21 +9052,22 @@ impl Texture {
         made.map(|made| self.beside(made))
     }
 
-    /// A texture of the runtime's own that the samples of a region of `width` by `height` texels of
-    /// this multisample texture pass through (`crate::blit`'s sample copies): of
-    /// `pixel_format`, the unsigned integers of a colour texel's bytes or this one's own depth or
-    /// stencil format, at this one's sample count,
-    /// `rendered` by the runtime's own draw or read by its kernel.
+    /// A texture of the runtime's own that the samples of `aspect` of a region of `width` by
+    /// `height` texels of this multisample texture pass through (`crate::blit`'s sample copies): of
+    /// this one's format, at its sample count, `rendered` by the runtime's own draw or read by its
+    /// kernel. A colour's image is of this one's image's format and lists the unsigned integers of
+    /// a texel's bytes, which the work views it as ([`Plan::passing`]).
     ///
     /// Err: as [`Device::new_texture_for_views`], [`Limit::TextureSamples`] among them where the
-    /// device takes that format at fewer samples.
+    /// device takes such an image at fewer samples.
     pub(crate) fn samples_between(
         &self,
-        pixel_format: PixelFormat,
+        aspect: SampleAspect,
         [width, height, _]: [u32; 3],
         rendered: bool,
     ) -> Result<Texture, Error> {
         let ty = TextureType::Type2DMultisample;
+        let pixel_format = self.inner.descriptor.pixel_format;
         let mut d = TextureDescriptor::new(ty, pixel_format, width, height);
         d.sample_count = self.inner.descriptor.sample_count;
         d.storage_mode = StorageMode::Private;
@@ -9032,7 +9075,11 @@ impl Texture {
             true => TextureUsage::RENDER_TARGET,
             false => TextureUsage::SHADER_READ,
         };
-        self.device.new_texture_for_views(&d)
+        let source = match aspect {
+            SampleAspect::Color(_) => Source::Passing(self.inner.imaged(), aspect, rendered),
+            _ => Source::Plain,
+        };
+        self.device.texture(&d, Reach::Views, source, None)
     }
 
     /// Whether it still owns the index it was made at: its elements of set 1 and set 2 are its

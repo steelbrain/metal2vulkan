@@ -534,7 +534,8 @@ impl BlitCommandEncoder {
     /// copy reaches the destination.
     ///
     /// Err: [`Gap::TextureCopy`] for the stencil of a multisample texture where the driver copies
-    /// part of it (`floor::DriverBug::MultisampleStencilCopy`); [`Error::Vulkan`] where the command buffer
+    /// part of it (`floor::DriverBug::MultisampleStencilCopy`) and for two multisample images of
+    /// two formats on one that loses the device (`floor::DriverBug::MultisampleFormatCopy`); [`Error::Vulkan`] where the command buffer
     /// cannot record.
     #[inline(always)]
     fn record_texture_copies(
@@ -547,7 +548,7 @@ impl BlitCommandEncoder {
         commands: impl Iterator<Item = impl AsRef<[vk::ImageCopy]>>,
     ) -> Result<(), Error> {
         let (core, building) = self.parts();
-        stencil_copies(core, source.descriptor())?;
+        samples_copied(core, source, destination)?;
         let command = building.touch(&[
             (
                 Touched::Texture(source, Reached::Texture(source.object())),
@@ -3138,18 +3139,27 @@ pub(crate) fn buffer_copy(
     }))
 }
 
-/// Whether the driver copies the whole of a texture of `d` between two images: not a multisample
-/// one's with a stencil where the device has `floor::DriverBug::MultisampleStencilCopy`.
+/// Whether the driver copies the samples of `source`'s image into `destination`'s: of one sample a
+/// texel always; of more, not a stencil where the device has
+/// `floor::DriverBug::MultisampleStencilCopy`, nor between images of two formats where it has
+/// `floor::DriverBug::MultisampleFormatCopy`.
 ///
 /// Err: [`Gap::TextureCopy`].
-fn stencil_copies(core: &Core, d: &TextureDescriptor) -> Result<(), Error> {
+fn samples_copied(core: &Core, source: &Texture, destination: &Texture) -> Result<(), Error> {
+    let (s, d) = (source.descriptor(), destination.descriptor());
+    if s.sample_count == 1 {
+        return Ok(());
+    }
     let stencil = || {
-        (formats::aspects(d.pixel_format).map(vk::ImageAspectFlags::from))
+        (formats::aspects(s.pixel_format).map(vk::ImageAspectFlags::from))
             .is_some_and(|aspects| aspects.contains(vk::ImageAspectFlags::STENCIL))
     };
-    match d.sample_count > 1 && core.has_bug(DriverBug::MultisampleStencilCopy) && stencil() {
+    let formats = || source.image_format() != destination.image_format();
+    match (core.has_bug(DriverBug::MultisampleStencilCopy) && stencil())
+        || (core.has_bug(DriverBug::MultisampleFormatCopy) && formats())
+    {
         true => Err(Error::Unsupported(Gap::TextureCopy {
-            source: d.pixel_format,
+            source: s.pixel_format,
             destination: d.pixel_format,
         })),
         false => Ok(()),

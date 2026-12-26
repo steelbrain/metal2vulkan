@@ -1608,6 +1608,15 @@ pub enum DriverBug {
     /// pass through such a copy, and so is a blit's copy between two such textures
     /// ([`Gap::TextureCopy`](crate::Gap::TextureCopy)).
     MultisampleStencilCopy,
+    /// Intel's driver for Windows (`VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS`), from 101.2140, where
+    /// it was met on a UHD Graphics 630, with no fixed version known: the device is lost at a
+    /// `vkCmdCopyImage` between two multisample images of different formats of 4 bytes a texel.
+    /// Older versions are not measured, and nothing is refused there. A blit's copy between two
+    /// multisample textures whose images are of two formats, which takes a view of one of them in
+    /// the other's format, is refused there
+    /// ([`Gap::TextureCopy`](crate::Gap::TextureCopy)); no copy of the runtime's own is of two
+    /// formats.
+    MultisampleFormatCopy,
     /// Intel's driver for Windows (`VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS`), from 101.2111 to below
     /// 101.3000, the branch of the 6th to 10th generation chips: now and then a submission reads
     /// another 4 KiB page's bytes for a page. Measured on one UHD Graphics 630 at 101.2140; the cause

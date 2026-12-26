@@ -18,6 +18,9 @@
 //! - [`every_device_draws_through_its_state_after_a_colour_sample_copy`]: the copies leave a render
 //!   encoder's state its own.
 //! - [`a_device_with_no_fetch_tail_reads_a_colour_through_its_own_element_alone`].
+//! - [`every_device_passes_a_colour_s_samples_through_an_image_of_its_own_format`]: of every colour
+//!   format, with no work submitted; [`every_device_copies_colour_bytes_by_no_copy_between_two_formats`]:
+//!   the same copies where the driver-bug row refuses a copy between two formats.
 
 use crate::own::units_format;
 use crate::tests::command::on_device::{each_device, each_device_with, ran};
@@ -35,7 +38,8 @@ use crate::{
     RenderPassDescriptor, StorageMode, StoreAction, Texture, TextureBytesCause, TextureDescriptor,
     TexturePlace, TextureSwizzle, TextureSwizzleChannels, TextureType, TextureUsage,
 };
-use metal2vulkan::pipeline::TexelBytes;
+use metal2vulkan::metal::format::{is_depth_stencil, second_plane};
+use metal2vulkan::pipeline::{SampleAspect, TexelBytes};
 use metal2vulkan_devtools::{engine_dir, llvm_assemble};
 
 /// The textures' width and height: a tight row of 2 samples of a byte each is no whole number of
@@ -392,6 +396,78 @@ fn every_device_copies_bytes_into_and_out_of_each_sample_of_a_colour_texture() {
         let ran = (ROWS.into_iter())
             .flat_map(|row| [2, 4, 8].map(|samples| (row, samples)))
             .filter(|&(row, samples)| runs(name, &device, &library, row, samples))
+            .count();
+        println!("{name}: {ran} rows ran");
+    });
+}
+
+/// The texture a colour's samples pass through where its own image has no view of the bytes is of
+/// that image's format, each way, and lists the unsigned integers of a texel's bytes: so the copy
+/// between the two is of one format. Every colour format the device makes a multisample texture of,
+/// at each usage and count; nothing is submitted.
+#[test]
+fn every_device_passes_a_colour_s_samples_through_an_image_of_its_own_format() {
+    each_device(|name, _, device| {
+        let mut ran = 0;
+        for format in Pf::ALL.iter().copied() {
+            if is_depth_stencil(format) || second_plane(format).is_some() {
+                continue;
+            }
+            for (samples, usage) in [2, 4, 8].into_iter().flat_map(|samples| {
+                [
+                    TextureUsage::RENDER_TARGET,
+                    TextureUsage::SHADER_READ,
+                    TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ,
+                ]
+                .map(|usage| (samples, usage))
+            }) {
+                let Ok(texture) = device.new_texture_for_views(&of(format, samples, usage)) else {
+                    continue;
+                };
+                let held: metal2vulkan::vk::Format = texture.image_format().into();
+                let Some(texel) = held.block().and_then(|block| TexelBytes::of(block.size)) else {
+                    continue;
+                };
+                for into in [false, true] {
+                    let what = format!("{name}: {format:?} x{samples}, {usage:?}, into {into}");
+                    let between = texture
+                        .samples_between(SampleAspect::Color(texel), [3, 2, 1], into)
+                        .unwrap_or_else(|error| panic!("{what}: {error}"));
+                    let formats = [&between, &texture].map(|t| t.image_format().as_raw());
+                    assert_eq!(formats[0], formats[1], "{what}");
+                    let units = units_format(texel).1;
+                    let listed = between.object().image_view_formats();
+                    assert!(
+                        between.image_format() == units || listed.contains(&units),
+                        "{what}: no view of the bytes"
+                    );
+                    if into {
+                        let draws = between.units_attachment(0, units).expect("a view");
+                        assert!(draws.is_some(), "{what}: an attachment of the bytes");
+                    }
+                    ran += 1;
+                }
+            }
+        }
+        println!("M2V-ROW {name}: {ran} textures between of their texture's format");
+        assert!(ran > 0, "{name}: no format ran");
+    });
+}
+
+/// Where the driver-bug row of copies between two formats applies, by a stand-in for the driver's
+/// on any device, a colour's bytes go in and out all the same: no copy of theirs is between images
+/// of two formats, which the row would refuse.
+#[test]
+fn every_device_copies_colour_bytes_by_no_copy_between_two_formats() {
+    let library = library();
+    each_device(|name, _, device| {
+        let _textures = (device.grant_indices(IndexClass::Texture, 4096, 3))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        crate::device::lock(&device.core().stands.driver_bugs)
+            .push(crate::floor::DriverBug::MultisampleFormatCopy);
+        let ran = (ROWS.into_iter())
+            .filter(|(.., used, swizzled, _)| *used == Use::Both && !swizzled)
+            .filter(|&row| runs(name, &device, &library, row, 4))
             .count();
         println!("{name}: {ran} rows ran");
     });

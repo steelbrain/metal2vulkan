@@ -698,7 +698,7 @@ impl Plan {
     /// format, with `samples`; and where the runtime's own work reads or renders it in another
     /// ([`passing_view`]), listing that one, which may alone take the image's usage. It has no
     /// view of its own.
-    fn passing(held: &Image, aspect: SampleAspect, import: bool, samples: u32) -> Plan {
+    pub(super) fn passing(held: &Image, aspect: SampleAspect, import: bool, samples: u32) -> Plan {
         let usage = passing_usage(aspect, import);
         let view = passing_view(held.format, aspect);
         let viewed = view != held.format;
@@ -739,7 +739,7 @@ impl Plan {
     }
 
     /// What the device makes of the images of a plan of [`passing`](Self::passing)'s.
-    fn passing_properties(&self, core: &Core) -> Option<vk::ImageFormatProperties> {
+    pub(super) fn passing_properties(&self, core: &Core) -> Option<vk::ImageFormatProperties> {
         let mutable = match self.extended {
             true => vk::ImageCreateFlags::MUTABLE_FORMAT | vk::ImageCreateFlags::EXTENDED_USAGE,
             false => vk::ImageCreateFlags::empty(),
