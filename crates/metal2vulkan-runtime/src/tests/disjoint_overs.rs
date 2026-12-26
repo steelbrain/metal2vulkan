@@ -17,7 +17,9 @@
 mod on_device {
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::ran;
-    use crate::tests::command::on_device::{each_device_and_without, each_device_with, Without};
+    use crate::tests::command::on_device::{
+        each_device, each_device_and_without, each_device_with, Without,
+    };
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, state, Buffers, BLUE,
     };
@@ -91,6 +93,7 @@ mod on_device {
     const APART: u64 = 16_384;
     const TOUCHING: u64 = ROWS as u64 * ROW;
     const LAST_ROW: u64 = TOUCHING - ROW;
+    const LAST_Y: u64 = ROWS as u64 - 1;
 
     const CASES: [Case; 10] = [
         Case {
@@ -341,6 +344,127 @@ mod on_device {
             wrong.len(),
             wrong.join("\n")
         );
+    }
+
+    /// A read at the fragment's own pixel of a texture whose first row is the target's last is no
+    /// read of the target's own pixel: after a memory barrier it waits for the whole target, on the
+    /// rendering ended and begun again, not on a by-region barrier inside it, which orders each
+    /// pixel after itself alone. A pass over the target, cleared to green, of three draws: one reads
+    /// the other texture and adds nothing, which moves both images to the feedback layout; one
+    /// writes blue over every row; and after a memory barrier the first reads the other texture
+    /// again and adds green, over every row but the target's last. So the first row is what the
+    /// second draw wrote in the last plus green, and every other row the other texture's red plus
+    /// green. Counted: two reads through the loop, no barrier inside the rendering and the
+    /// rendering ended twice, for the move and for the barrier.
+    #[test]
+    fn a_read_of_other_rows_after_a_barrier_waits_for_every_row_of_the_target() {
+        let library = examples();
+        let format = PixelFormat::RGBA8Unorm;
+        let own = descriptor(&library, "own_pixel_fragment", format);
+        let plain = descriptor(&library, "colored_fragment", format);
+        each_device(|name, _, device| {
+            if !device.core().capabilities.feedback_loop {
+                skipped(
+                    name,
+                    "refused without the feedback loop, as the two share a row",
+                );
+                return;
+            }
+            let indices = IndexClass::Texture.range().start;
+            (device.grant_indices(IndexClass::Texture, indices, 2))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let len = LAST_ROW + ROW * u64::from(ROWS);
+            let block = (device.take_block(MemoryClass::Shared, len))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let buffer = (device.new_buffer(block.id, 0, len, None))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let contents = buffer.contents().expect("a Shared buffer");
+            let made = |index, offset| {
+                let mut d = TextureDescriptor::new(TextureType::Type2D, format, WIDTH, ROWS);
+                d.usage = BOTH;
+                (buffer.new_texture(&d, Some(index), offset, ROW))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            let (target, other) = (made(indices, 0), made(indices + 1, LAST_ROW));
+            if target.copied_over().is_some() || other.copied_over().is_some() {
+                skipped(name, "not in place on this device");
+            } else {
+                let red = [255u8, 0, 0, 255].repeat((len / 4) as usize);
+                // SAFETY: the buffer is `len` bytes, alive, and no command reached it yet.
+                unsafe {
+                    std::ptr::copy_nonoverlapping(red.as_ptr(), contents.as_ptr(), red.len());
+                }
+                let (own, plain) = (state(name, &device, &own), state(name, &device, &plain));
+                let mut buffers = Buffers::new(&device);
+                let whole = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
+                let positions = buffers.of(&device, &floats(&[whole; 3].concat()));
+                let colors = [[0.0; 4], BLUE, [0.0, 1.0, 0.0, 0.0]].map(|c| [c; 3].concat());
+                let colors = buffers.of(&device, &floats(&colors.concat()));
+                let queue = device.new_command_queue(4).expect("a queue");
+                settled(&device);
+                let before = device.counters().metrics();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut pass = RenderPassDescriptor::default();
+                let c = &mut pass.color_attachments[0];
+                c.texture = Some(target.clone());
+                c.load_action = LoadAction::Clear;
+                c.clear_color = ClearColor::new(0.0, 1.0, 0.0, 1.0);
+                c.store_action = StoreAction::Store;
+                let mut encoder = (command_buffer.render_command_encoder(&pass))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let ok = |r: Result<(), Error>| r.unwrap_or_else(|e| panic!("{name}: {e}"));
+                ok(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                ok(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                ok(encoder.set_fragment_texture(Some(&other), 0));
+                let rows = |rows: u32| ScissorRect {
+                    x: 0,
+                    y: 0,
+                    width: u64::from(WIDTH),
+                    height: u64::from(rows),
+                };
+                encoder.set_scissor_rect(rows(ROWS - 1));
+                ok(encoder.set_render_pipeline_state(&own));
+                ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                encoder.set_scissor_rect(rows(ROWS));
+                ok(encoder.set_render_pipeline_state(&plain));
+                ok(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
+                ok(encoder.memory_barrier());
+                encoder.set_scissor_rect(rows(ROWS - 1));
+                ok(encoder.set_render_pipeline_state(&own));
+                ok(encoder.draw_primitives(PrimitiveType::Triangle, 6, 3, 1, 0));
+                encoder.end_encoding();
+                ran(name, &command_buffer);
+                let after = device.counters().metrics();
+                let counted = [
+                    after.attachment_loop_reads - before.attachment_loop_reads,
+                    after.in_pass_barriers - before.in_pass_barriers,
+                    after.rendering_interrupts - before.rendering_interrupts,
+                ];
+                assert_eq!(
+                    counted,
+                    [2, 0, 2],
+                    "{name}: loop reads, barriers inside the rendering and renderings ended"
+                );
+                for y in 0..u64::from(ROWS) {
+                    let texel = match y {
+                        0 => [0u8, 255, 255, 255],
+                        LAST_Y => [0, 0, 255, 255],
+                        _ => [255, 255, 0, 255],
+                    };
+                    // SAFETY: the row lies in the buffer, which is alive, and every command that
+                    // reached it completed.
+                    let row = unsafe {
+                        let row = contents.as_ptr().add((y * ROW) as usize);
+                        std::slice::from_raw_parts(row, ROW as usize)
+                    };
+                    let wrong = row.as_chunks::<4>().0.iter().find(|t| **t != texel);
+                    assert_eq!(wrong, None, "{name}: row {y}, each texel {texel:?}");
+                }
+                println!("disjoint_overs: {name}: other rows after a barrier: {counted:?}");
+            }
+            drop((target, other, buffer));
+            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
     }
 
     /// The view of a device in which a draw reads an attachment of its pass from the image's

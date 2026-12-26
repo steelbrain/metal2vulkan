@@ -9424,7 +9424,8 @@ cache is answered compile-required on both.
   reads an attachment through the loop. A draw whose every such read is at its fragments' own
   pixels (a slot the fragment function reads only at its own pixel, or a colour read; a vertex
   function's read is beyond them, as no barrier inside a rendering reaches the vertex stage,
-  VUID-vkCmdPipelineBarrier2-srcStageMask-09556), in a pass
+  VUID-vkCmdPipelineBarrier2-srcStageMask-09556, and so is a pixel of another texture over other
+  rows of the attachment's buffer), in a pass
   of one layer and one sample, records one global memory barrier inside the rendering, by region,
   from the colour attachments' writes to the fragment shader's sampled reads
   (`Metrics::in_pass_barriers`, of `Metrics::other_barriers`), which `dynamicRenderingLocalRead`

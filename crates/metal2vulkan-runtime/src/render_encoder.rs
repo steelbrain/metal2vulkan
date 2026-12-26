@@ -8042,7 +8042,10 @@ impl RenderCommandEncoder {
             // same index of another function is beyond them: no barrier inside a rendering
             // reaches a stage before the fragments'.
             let own_pixel = table == FRAGMENT && draws.own_pixel.binary_search(&slot).is_ok();
-            found.beyond |= reaches && !(regions && own_pixel);
+            // Nor is a pixel of another texture over other rows of the attachment's buffer the
+            // attachment's at that place.
+            let placed = texture.image() == a.image || bytes.same_rows(&target.texture);
+            found.beyond |= reaches && !(regions && own_pixel && placed);
             if reaches && own_pixel {
                 for (color, t) in self.pass.colors.iter().enumerate() {
                     let read = t.as_ref().is_some_and(|t| {
