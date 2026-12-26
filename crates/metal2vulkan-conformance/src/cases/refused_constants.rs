@@ -20,6 +20,9 @@
 //!   vector chosen lane by lane.
 //! - `constants-of-a-library-without-optimization`: vectors, a table and a structure of a library
 //!   built with `-O0`, whose one listed initializer calls a function for each constant.
+//! - `constants-of-steps-without-optimization`: whether a kernel of such a library is made that reads a
+//!   constant a loop, a branch or a switch works out of a function constant: a number, a table and a
+//!   vector; and the numbers' words.
 //! - `constants-that-point-at-constants`: a table of tables, structures that hold a table and its
 //!   length, those inside another structure, a list of four nodes, and addresses held as integers;
 //!   none names itself.
@@ -30,9 +33,9 @@
 //!
 //! # Why this family is safe
 //!
-//! The constants' kernels are never run. The others are dispatches of eight threads, without a loop and
-//! each read and write inside its buffer, but for the sums over the constants, which take five rounds
-//! at most and one list's four nodes.
+//! The kernels of `constants-metal-makes-no-function-with` are never run. The others are dispatches of
+//! eight threads, without a loop and each read and write inside its buffer, but for the sums over the
+//! constants, which take five rounds at most and one list's four nodes.
 
 use crate::case::{Abort, Handle};
 use crate::compute_pass::ComputeStep;
@@ -51,6 +54,7 @@ pub fn all() -> Vec<Scene> {
         Scene::new("halves-of-a-constant-s-lanes", halves),
         Scene::new("constants-worked-out-beside-one-another", beside),
         Scene::new("constants-of-a-library-without-optimization", unoptimized),
+        Scene::new("constants-of-steps-without-optimization", stepped),
         Scene::new("constants-that-point-at-constants", pointing),
         Scene::new("structs-of-pointers-returned-or-chosen", structs),
         Scene::new("generic-pointers-made-integers", integers)
@@ -208,6 +212,35 @@ fn unoptimized(b: &mut Bench<'_>) {
             let pipeline = b.kernel_with(fixture, "uc_reads", &constants)?;
             words(b, (pipeline, 1), &[], Element::U32)
         });
+    }
+}
+
+/// The kernels of `constants_by_steps`, by the constant each reads, and the one that reads none.
+const STEPPED: [&str; 7] = [
+    "counted", "stepped", "branched", "switched", "none", "table", "vector",
+];
+/// How many of them, from the first, read a number or none.
+const NUMBERS: usize = 5;
+
+fn stepped(b: &mut Bench<'_>) {
+    let fixture = "shader_programs/constants_by_steps";
+    for given in [3i32, 0] {
+        b.row(&format!("given-{given}"), |b| {
+            let constants = from_zero(vec![(DataType::Int, given.to_le_bytes().to_vec())]);
+            for name in STEPPED {
+                b.shows_whether_made(name, |b| {
+                    b.kernel_with(fixture, &format!("by_{name}"), &constants)
+                })?;
+            }
+            Ok(())
+        });
+        for name in &STEPPED[..NUMBERS] {
+            b.row(&format!("{name}-of-{given}"), |b| {
+                let constants = from_zero(vec![(DataType::Int, given.to_le_bytes().to_vec())]);
+                let pipeline = b.kernel_with(fixture, &format!("by_{name}"), &constants)?;
+                words(b, (pipeline, 1), &[], Element::I32)
+            });
+        }
     }
 }
 
