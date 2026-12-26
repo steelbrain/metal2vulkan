@@ -4704,7 +4704,9 @@ impl Building {
     /// and to the textures over them in images of their own (`crate::over::ManagedOvers`), and
     /// answers the copies it takes first ([`managed_sides`](Self::managed_sides)). Its reaches and
     /// its uses go before its writes: a texture it writes owes its copy back past the one it takes
-    /// here, and one it reads beside a buffer it writes takes the bytes from before.
+    /// here, and one it reads beside a buffer it writes takes the bytes from before. The buffers it
+    /// writes go before the textures: the image of one it writes holds the newest texels, in whatever
+    /// order they are bound or declared.
     pub(crate) fn managed_before<'a>(
         &mut self,
         through: impl Iterator<Item = (Through<'a>, Access)> + Clone,
@@ -4726,10 +4728,13 @@ impl Building {
                 self.managed_use(plane, whole, &mut sides);
             }
         }
-        for (through, _) in through.filter(|(_, access)| access.writes()) {
+        let written = through.filter(|(_, access)| access.writes());
+        for (through, _) in written.clone() {
             if let Some(buffer) = through.device_copy() {
                 self.device_written(buffer);
             }
+        }
+        for (through, _) in written {
             if let Through::Texture(texture) | Through::Whole(texture) = through {
                 self.wrote_texture_managed(texture);
             }

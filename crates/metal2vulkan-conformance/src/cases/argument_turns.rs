@@ -21,6 +21,8 @@
 //!   next command reads: a kernel at slots or through the argument buffer, in the writer's own
 //!   encoder (serial, or concurrent behind a barrier) or in one of its own, a draw, or copies. No
 //!   command names the buffer under the texture, so nothing but the texture tells what was written.
+//! - `argument-buffers-that-write-a-texture-over-a-managed-buffer`: the same over a managed buffer,
+//!   which the writer declares written too, behind the texture.
 //!
 //! A writer leaves a number in each of 65,536 words and texels, a reader counts those that hold it
 //! and those that hold the number of the writer before, and the two take three turns. So a reader
@@ -76,9 +78,12 @@ pub fn all() -> Vec<Scene> {
             "argument-buffers-of-a-texture-over-a-heap-s-buffer",
             over_a_buffer,
         ),
+        Scene::new("argument-buffers-that-write-a-texture-over-a-buffer", |b| {
+            written_over_a_buffer(b, false)
+        }),
         Scene::new(
-            "argument-buffers-that-write-a-texture-over-a-buffer",
-            written_over_a_buffer,
+            "argument-buffers-that-write-a-texture-over-a-managed-buffer",
+            |b| written_over_a_buffer(b, true),
         ),
         Scene::new("argument-buffers-in-turn-between-command-buffers", |b| {
             between(b, false, |b, turns| {
@@ -191,6 +196,8 @@ struct Things {
     counts: Handle,
     /// The heap both lie in, which a reader declares in their place, and how.
     heap: Option<(Handle, Heaps)>,
+    /// The buffer under the texture, which a writer declares behind it.
+    under: Option<Handle>,
 }
 
 /// The call that declares a heap.
@@ -245,14 +252,17 @@ impl Things {
             outer,
             counts,
             heap,
+            under: None,
         })
     }
 
     fn resources(&self) -> Vec<PassResource> {
-        vec![
+        let mut resources = vec![
             PassResource::Buffer(self.words),
             PassResource::Texture(self.texture),
-        ]
+        ];
+        resources.extend(self.under.map(PassResource::Buffer));
+        resources
     }
 
     /// The declarations of an encoder whose kernels reach them as `reach` with `usage`.
@@ -457,6 +467,11 @@ fn written(
                     usage: ResourceUsage::WRITE,
                     stages: RenderStages::FRAGMENT,
                 });
+                steps.extend(things.under.map(|under| RenderStep::UseResourceInStages {
+                    resource: StepResource::Buffer(under),
+                    usage: ResourceUsage::WRITE,
+                    stages: RenderStages::FRAGMENT,
+                }));
                 texture(b)?
             };
             steps.push(draw(PrimitiveType::Triangle, 3));
@@ -648,7 +663,9 @@ fn over_a_buffer(b: &mut Bench<'_>) {
     }
 }
 
-fn written_over_a_buffer(b: &mut Bench<'_>) {
+/// The texture over a shared buffer that nothing declares, or over a `managed` one that a writer
+/// declares written behind the texture.
+fn written_over_a_buffer(b: &mut Bench<'_>, managed: bool) {
     let orders = [
         ("one-encoder", Some(Dispatching::Serial)),
         ("behind-a-scope", Some(Dispatching::Concurrent)),
@@ -678,12 +695,17 @@ fn written_over_a_buffer(b: &mut Bench<'_>) {
                     b.row(
                         &format!("{rows}/{order}/{writer_name}/{reader_name}"),
                         |b| {
-                            let under = b.zeroed(4 * row * SIDE as usize)?;
+                            let length = 4 * row * SIDE as usize;
+                            let under = match managed {
+                                true => b.managed(&vec![0; length])?,
+                                false => b.zeroed(length)?,
+                            };
                             let words = b.zeroed(4 * WORDS)?;
                             let row_bytes = 4 * u64::from(SIDE);
                             let over = OverBuffer::new(under, 0, 4 * row as u64, row_bytes);
                             let texture = b.target(&TARGET.over_buffer(over))?;
-                            let things = Things::of(b, words, texture, None)?;
+                            let mut things = Things::of(b, words, texture, None)?;
+                            things.under = managed.then_some(under);
                             let mut work = Vec::new();
                             if let (Some(dispatching), Some(kernels)) = (dispatching, kernels) {
                                 let between = (dispatching == Dispatching::Concurrent).then_some(

@@ -64,8 +64,10 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
     enum Write {
         /// A kernel's of every texel through a handle, the texture declared.
         Texels,
-        /// The same with the buffer declared written too.
+        /// The same with the buffer declared written too, behind the texture.
         TexelsOfBoth,
+        /// The same with the buffer declared first.
+        TexelsOfBothTurned,
         /// A kernel's of the first row's words through the buffer's address, the buffer declared.
         Words,
         /// The same with the texture declared written too.
@@ -78,7 +80,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
         /// The red byte of texel `(0, 0)` it leaves, and of texel `(0, 1)` where it writes that one.
         fn leaves(self) -> (u8, Option<u8>) {
             match self {
-                Write::Texels | Write::TexelsOfBoth => (255, Some(255)),
+                Write::Texels | Write::TexelsOfBoth | Write::TexelsOfBothTurned => (255, Some(255)),
                 Write::Words | Write::WordsOfBoth => (0, None),
                 Write::Fragment => (255, None),
             }
@@ -211,6 +213,13 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                         &[(t, both), (m, both)],
                         whole,
                     ),
+                    Write::TexelsOfBothTurned => dispatch(
+                        encoder,
+                        (&texels_written, Some(&to_texture)),
+                        None,
+                        &[(m, both), (t, both)],
+                        whole,
+                    ),
                     Write::Words => {
                         dispatch(encoder, (&store, Some(&to_buffer)), None, &[(m, both)], row)
                     }
@@ -260,9 +269,10 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                     };
                     cb.compute_command_encoder(kind).expect("an encoder")
                 };
-                let lists: [&[Write]; 11] = [
+                let lists: [&[Write]; 12] = [
                     &[Write::Texels],
                     &[Write::TexelsOfBoth],
+                    &[Write::TexelsOfBothTurned],
                     &[Write::Words],
                     &[Write::WordsOfBoth],
                     &[Write::Texels, Write::Words],
