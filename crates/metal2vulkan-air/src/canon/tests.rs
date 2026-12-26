@@ -2500,6 +2500,50 @@ fn a_static_initializer_copies_a_float_or_vector_constant_through_an_integer() {
     );
 }
 
+#[test]
+fn a_static_initializer_s_quotient_by_zero_leaves_the_vectors_other_lanes() {
+    // Function constant 0 divides four numbers. MSL states no value for the lane zero divides nor for
+    // the least number by -1, and the others hold theirs.
+    let lanes = |lanes: [i32; 4]| lanes.map(|n| u64::from(n as u32));
+    for (op, x, by, want) in [
+        (
+            BinOp::SDiv,
+            [100, i32::MIN, 77, -9],
+            [3, -1, 0, 2],
+            [33, 0, 0, -4],
+        ),
+        (
+            BinOp::SRem,
+            [100, i32::MIN, 77, -9],
+            [3, -1, 0, 2],
+            [1, 0, 0, -1],
+        ),
+        (BinOp::UDiv, [100, 8, 77, -1], [0, 4, 7, 1], [0, 2, 11, -1]),
+        (BinOp::URem, [100, 9, 77, -1], [0, 4, 7, 2], [0, 1, 0, 1]),
+    ] {
+        let mut m = ModuleBuilder::new();
+        let i32t = m.int(32);
+        let v4 = m.vector(i32t, 4);
+        let c = fc_global(&mut m, "c", v4);
+        let undef = m.constant(v4, Const::Undef);
+        let g = m.simple_global("g", v4, AddrSpace::Constant, Some(undef));
+        let (caddr, gaddr) = (m.global_addr(c), m.global_addr(g));
+        let elems = lanes(x).map(|n| m.constant(i32t, Const::Int(n)));
+        let x = m.constant(v4, Const::Aggregate(Box::new(elems)));
+        static_init(&mut m, "init", |f| {
+            let by = load(f, v4, caddr);
+            let v = f.bin(op, Value::Const(x), by);
+            store(f, v, gaddr);
+        });
+        let value = ConstValue {
+            ty: DataType::Int4,
+            bytes: by.into_iter().flat_map(i32::to_le_bytes).collect(),
+        };
+        let e = stores(m, g, v4, Some((c, v4, Some(value)))).unwrap();
+        assert_eq!(stored_lanes(&e), lanes(want), "{op:?} by {by:?}");
+    }
+}
+
 /// A static initializer stores the constant `value` (of the type `vty` makes) at byte `at` of
 /// the global `t` (whose type and initializer `table` makes), then loads `<4 x i16>` at byte 0
 /// of `t` into the global the kernel stores. The specialized entry, or the error.

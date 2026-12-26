@@ -52,9 +52,9 @@
 //!
 //! A branch on an unsupplied constant takes its false way, a `select` on one is its false arm, and an
 //! `and` with zero, an `or` with all ones and a `mul` by zero are that constant whatever the other
-//! operand holds, as SCCP's are, and a branch on `undef` is `UndefCondition`. A scalar integer
-//! division or remainder by zero, whose result the IR leaves undefined, is undefined the same way
-//! ([`Undefined::Ir`]), naming no constant. Metal makes the pipeline and drops its kernel's stores of
+//! operand holds, as SCCP's are, and a branch on `undef` is `UndefCondition`. An integer division or
+//! remainder by zero, or of the least number by -1, whose value MSL leaves unspecified, is undefined
+//! the same way ([`Undefined::Ir`]), naming no constant, each lane of a vector by itself. Metal makes the pipeline and drops its kernel's stores of
 //! the quotient and of a value computed from it, and every store of a kernel whose loop a quotient
 //! computed from it bounds (an Apple M3 Max under macOS 27.0.1, `static_init_division.m`).
 //!
@@ -72,9 +72,9 @@
 //! reads it as any constant global and names the constant. So is a value: an `insertelement`,
 //! `insertvalue` or `shufflevector` of an undefined operand and of constants, or a load of several
 //! leaves, is undefined only in the lanes or members the undefined one fills, and reads zero there
-//! ([`SVal::Part`]). An operation that has no evaluation over that zero (a division by it) is
-//! undefined whole.
+//! ([`SVal::Part`]), as is a quotient in the lanes that zero divides.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::budget::Meter;
@@ -799,6 +799,11 @@ impl<'a> Eval<'a> {
                     {
                         SVal::Fc(Undefined::Ir)
                     }
+                    (SVal::C(x), SVal::C(d))
+                        if matches!(op, BinOp::UDiv | BinOp::SDiv | BinOp::URem | BinOp::SRem) =>
+                    {
+                        self.quotient(op, ty, (x, d), m)?
+                    }
                     _ => self.pure2(a, b, &at, m, |f, x, y, m| {
                         f.lanewise(ty, x, y, m, |f, t, x, y, m| f.binop(op, t, x, y, m))
                     })?,
@@ -1110,6 +1115,43 @@ impl<'a> Eval<'a> {
             }
             _ => Err(not_evaluable(at.clone())),
         }
+    }
+
+    /// An integer quotient or remainder of type `ty`, each lane's own: one with no value (of a
+    /// division by zero, or of the least number by -1), whose value MSL leaves unspecified, is
+    /// undefined ([`Undefined::Ir`]) and leaves the others theirs.
+    fn quotient(
+        &mut self,
+        op: BinOp,
+        ty: TypeId,
+        (x, d): (ConstId, ConstId),
+        m: &mut Meter,
+    ) -> Result<SVal, Error> {
+        let (Some(x), Some(d)) = (self.folder.defined(x, m)?, self.folder.defined(d, m)?) else {
+            return Ok(self.unevaluated());
+        };
+        let (held, lost) = (Cell::new(false), Cell::new(false));
+        let folded = self.folder.lanewise(ty, x, d, m, |f, t, x, d, m| {
+            let of = f.int(x).zip(f.int(d));
+            let lane = f.binop(op, t, x, d, m)?;
+            match lane {
+                None if of.is_some() => {
+                    lost.set(true);
+                    let value = Const::Null;
+                    f.consts.intern(Constant { ty: t, value }, m).map(Some)
+                }
+                lane => {
+                    held.set(true);
+                    Ok(lane)
+                }
+            }
+        })?;
+        Ok(match (folded, lost.get()) {
+            (Some(c), false) => SVal::C(c),
+            (Some(c), true) if held.get() => SVal::Part(c, Undefined::Ir),
+            (Some(_), true) => SVal::Fc(Undefined::Ir),
+            (None, _) => self.unevaluated(),
+        })
     }
 
     /// An operation that only places parts (`insertelement`, `insertvalue`, `shufflevector`) over

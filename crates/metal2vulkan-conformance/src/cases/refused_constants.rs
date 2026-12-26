@@ -9,6 +9,10 @@
 //!   and one whose constant calls a routine on the way not taken.
 //! - `constants-converted-from-other-types`: floats made integers and halves, integers made floats,
 //!   within what the type holds and past it, and a comparison of two values below the normal ones.
+//! - `constants-divided-by-zero`: quotients and remainders of vectors by a function constant that is
+//!   0, or that divides the least number by -1: a kernel that reads them only where the constant is
+//!   not 0, and one that reads the lanes other numbers divide. MSL states no fault for such a lane and
+//!   an unspecified value, so no row reads one.
 //! - `halves-of-a-constant-s-lanes`: such a constant's 32-bit lanes read as 16 and 8 bits.
 //! - `constants-worked-out-beside-one-another`: of one library, a table that a function clears whole
 //!   or starts from a list, and writes at an index worked out from a function constant, and beside
@@ -43,6 +47,7 @@ pub fn all() -> Vec<Scene> {
     vec![
         Scene::new("constants-metal-makes-no-function-with", constants),
         Scene::new("constants-converted-from-other-types", converted),
+        Scene::new("constants-divided-by-zero", divided),
         Scene::new("halves-of-a-constant-s-lanes", halves),
         Scene::new("constants-worked-out-beside-one-another", beside),
         Scene::new("constants-of-a-library-without-optimization", unoptimized),
@@ -145,6 +150,29 @@ fn converted(b: &mut Bench<'_>) {
             let pipeline =
                 b.kernel_with("shader_programs/converted_constants", "cv_read", &constants)?;
             words(b, (pipeline, 3), &[], Element::U32)
+        });
+    }
+}
+
+fn divided(b: &mut Bench<'_>) {
+    for (name, entry, a, n) in [
+        ("guarded/by-three", "dc_guarded", 1000, 3),
+        ("guarded/by-zero", "dc_guarded", 1000, 0),
+        ("other-lanes/by-three", "dc_lanes", 1000, 3),
+        ("other-lanes/by-zero", "dc_lanes", 1000, 0),
+        (
+            "other-lanes/the-least-by-minus-one",
+            "dc_lanes",
+            i32::MIN,
+            -1,
+        ),
+    ] {
+        let of = |n: i32| (DataType::Int, n.to_le_bytes().to_vec());
+        let constants = from_zero(vec![of(a), of(n)]);
+        b.row(name, |b| {
+            let fixture = "shader_programs/divided_constants";
+            let pipeline = b.kernel_with(fixture, entry, &constants)?;
+            words(b, (pipeline, 2), &[], Element::U32)
         });
     }
 }

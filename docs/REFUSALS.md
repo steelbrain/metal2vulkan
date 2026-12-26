@@ -28,7 +28,7 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 
 | Kind | Variants | With a site | Reach system | Reach app | Reach rare | Reach none | Unassessed |
 |---|---|---|---|---|---|---|---|
-| Translator and front-end refusals | 101 | 101 | 7 | 18 | 55 | 21 | 0 |
+| Translator and front-end refusals | 100 | 100 | 7 | 18 | 54 | 21 | 0 |
 | Translation caps | 13 | 13 | 0 | 0 | 6 | 7 | 0 |
 | Rate maps the compile layer does not compile | 5 | 5 | 0 | 0 | 4 | 1 | 0 |
 | The translation deadline | 1 | 1 | 0 | 0 | 0 | 1 | 0 |
@@ -41,7 +41,7 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 
 | Kind | `metal-measured` | `metal-documented` | `metal-takes` | `device` | `ours` | `unknown` | `delegated` | `-` |
 |---|---|---|---|---|---|---|---|---|
-| Translator and front-end refusals | 0 | 0 | 2 | 38 | 61 | 0 | 0 | 0 |
+| Translator and front-end refusals | 0 | 0 | 1 | 38 | 61 | 0 | 0 | 0 |
 | Translation caps | 0 | 0 | 0 | 0 | 13 | 0 | 0 | 0 |
 | Rate maps the compile layer does not compile | 0 | 0 | 0 | 0 | 5 | 0 | 0 | 0 |
 | The translation deadline | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
@@ -63,7 +63,7 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 | `CallingConvention` | A calling convention other than AIR's | every device (not implemented) | `ours` | via a helper: 2: `crates/metal2vulkan-air/src/bitcode/function.rs (call)`, `crates/metal2vulkan-air/src/bitcode/module.rs (function)` | `none`: LLVM calling conventions AIR does not use |
 | `UnknownIntrinsic` | An intrinsic outside the closed set | every device (not implemented) | `ours` | 2: `crates/metal2vulkan-air/src/canon/mod.rs (post_check)`, `crates/metal2vulkan/src/lower/select.rs (route)` | `rare`: AIR from a newer compiler (macOS 27 AIR 2.9) |
 | `AgxUnmodeled` | An AGX intrinsic whose semantics are not modeled | every device (not implemented) | `ours` | 1: `crates/metal2vulkan/src/lower/simd/agx.rs (unmodeled)` | `none`: AGX intrinsics in Apple's own libraries, which no MSL source can name |
-| `StaticInitializer` | A static initializer that cannot be evaluated | every device (not implemented) | `ours` | 1: `crates/metal2vulkan-air/src/canon/static_init.rs (not_evaluable)` | `rare`: a program-scope constant Metal leaves a constructor for, and refuses the function too: one computed from function constants by a maths function, copied from another whole, filled by a loop into a table, or read across members; and, where Metal makes the function, by a division of vectors by zero |
+| `StaticInitializer` | A static initializer that cannot be evaluated | every device (not implemented) | `ours` | 1: `crates/metal2vulkan-air/src/canon/static_init.rs (not_evaluable)` | `rare`: a program-scope constant Metal leaves a constructor for, and refuses the function too: one computed from function constants by a maths function, copied from another whole, filled by a loop into a table, or read across members |
 | `Recursion` | Recursion (one variant) | every device (not implemented) | `ours` | 4: `crates/metal2vulkan-air/src/canon/mod.rs (recursion, 2 sites)`, `crates/metal2vulkan-air/src/canon/recursion.rs (dynamic_alloca)` (+1) | `rare`: recursion through visible functions |
 | `DynamicCall` | Indirect calls, function pointers, visible/intersection function tables (one variant) | every device (not implemented) | `ours` | 7: `crates/metal2vulkan-air/src/canon/devirt.rs (record)`, `crates/metal2vulkan-air/src/canon/devirt.rs (site)` (+5) | `none`: a function pointer or a table merged with a data pointer, or a call through a pointer that holds no function, which the language gives no meaning |
 | `InlineAsm` | A call to inline assembly (`asm`) that an entry reaches, other than the empty `asm sideeffect "", ""` decode drops | every device (not implemented) | `ours` | 1: `crates/metal2vulkan-air/src/canon/mod.rs (post_check)` | `none`: inline assembly other than the empty asm("") decode drops, which MSL refuses to compile |
@@ -78,7 +78,7 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 | `ArgumentBufferObjects` | Argument-buffer members that are pipeline states, ICBs, function tables, or acceleration structures | every device (not implemented) | `ours` | 1: `crates/metal2vulkan/src/lower/access/icb.rs (word)` | `none`: a command buffer that neither memory held nor null is, which the language has no way to write |
 | `DereferenceLoadedPointer` | Dereferencing a pointer loaded from memory or made from an integer | every device (no Vulkan mechanism) | `device` | 2: `crates/metal2vulkan/src/lower/access/local.rs (access_ptr)`, `crates/metal2vulkan/src/lower/access/local.rs (threadgroup_constant_refusal)` | `app`: pointers loaded from argument buffers |
 | `HandleAsPointer` | A resource handle used as a byte pointer, or conflicting handle provenance | every device (no Vulkan mechanism); every device (not implemented) | `ours` | 6: `crates/metal2vulkan/src/lower/access/handle.rs (domain_kind)`, `crates/metal2vulkan/src/lower/access/handle.rs (element, 2 sites)` (+3) | `rare`: resource handles used as byte pointers |
-| `ConstantGlobalEscaping` | A constant global whose address escapes | every device (not implemented) | `ours` | 2: `crates/metal2vulkan/src/memory/plan.rs (blob_nodes)`, `crates/metal2vulkan/src/memory/plan.rs (serialize)` | `rare`: a constant global whose address escapes |
+| `ConstantGlobalEscaping` | A program-scope constant that holds what has no bytes | every device (not implemented) | `ours` | 2: `crates/metal2vulkan/src/memory/plan.rs (blob_nodes)`, `crates/metal2vulkan/src/memory/plan.rs (serialize)` | `rare`: a program-scope constant that holds a function's address beside data a function reads |
 | `ThreadgroupMemorySize` | Threadgroup memory above the device limit | devices short of a device limit the site names; every device (no Vulkan mechanism) | `device` | 2: `crates/metal2vulkan/src/memory/arena.rs (check)`, `crates/metal2vulkan/src/memory/plan.rs (too_large)` | `rare`: threadgroup memory past a smaller device's limit |
 | `ZeroedThreadgroupMemory` | Threadgroup memory that reads zero until the program writes it, on `Device::from_queries`' profile | devices short of a Vulkan feature the site names | `device` | 1: `crates/metal2vulkan/src/lower/access/local.rs (zero_threadgroup)` | `rare`: threadgroup memory on a device without shaderZeroInitializeWorkgroupMemory, which Vulkan 1.3 requires |
 | `CoherentMemory` | `coherent(device)` accesses (Vulkan memory model) | devices short of a Vulkan feature the site names | `device` | 1: `crates/metal2vulkan/src/lower/sync/memory_model.rs (check)` | `rare`: coherent(device) accesses |
@@ -104,7 +104,7 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 | `VertexAmplification` | Vertex amplification | devices without VkFeature::Multiview; devices without VkFeature::MultiviewTessellationShader; every device (not implemented) | `ours` | 3: `crates/metal2vulkan/src/lower/stage_io/plan.rs (param)`, `crates/metal2vulkan/src/pipeline/link/graphics.rs (vertex_amplification)` (+1) | `rare`: vertex amplification |
 | `LayeredRendering` | Layered rendering (`render_target_array_index`, `viewport_array_index`) | devices short of a Vulkan feature the site names; devices without VkFeature::ShaderOutputLayer; devices without VkFeature::ShaderOutputViewportIndex | `device` | 3: `crates/metal2vulkan/src/lower/mesh/mod.rs (target_index, 2 sites)`, `crates/metal2vulkan/src/lower/stage_io/plan.rs (index_store)` | `rare`: layered rendering on a device without its features |
 | `ClipDistance` | Clip or cull distances | devices without VkFeature::ShaderClipDistance | `device` | 1: `crates/metal2vulkan/src/lower/mesh/mod.rs (select)` | `rare`: clip distances on a device without them |
-| `DualSourceBlending` | Dual-source blending | devices without VkFeature::DualSrcBlend | `device` | 2: `crates/metal2vulkan/src/metal/state.rs (blend_factor)`, `crates/metal2vulkan/src/pipeline/rotated_blend.rs (rotated_blend)` | `rare`: dual-source blending on a device without it |
+| `DualSourceBlending` | Dual-source blending | devices without VkFeature::DualSrcBlend | `device` | 2: `crates/metal2vulkan/src/metal/state.rs (blend_factor)`, `crates/metal2vulkan/src/pipeline/rotated_blend.rs (solve)` | `rare`: dual-source blending on a device without it |
 | `Barycentrics` | Barycentric coordinates | devices without VkFeature::FragmentShaderBarycentric | `device` | 2: `crates/metal2vulkan/src/device/metal.rs (unsupported_features)`, `crates/metal2vulkan/src/lower/stage_io/plan.rs (param)` | `rare`: barycentric coordinates |
 | `StencilExport` | Stencil export | devices without VkExtension::ExtShaderStencilExport | `device` | 1: `crates/metal2vulkan/src/lower/stage_io/plan.rs (stencil_export_refused)` | `rare`: stencil from the shader |
 | `SampleRateShading` | Per-sample shading | devices without VkFeature::SampleRateShading; devices without a capability the site computes (`needs`); every device (not implemented) | `ours` | 3: `crates/metal2vulkan/src/pipeline/link/graphics.rs (sample_invocations, 3 sites)` | `rare`: per-sample shading |
@@ -150,7 +150,6 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 | `GlobalBuiltinInFragment` | A fragment function's read of a Metal 3.1 program-scope built-in variable that Metal does not lower there | every device (not implemented) | `ours` | 1: `crates/metal2vulkan/src/lower/select.rs (route_air)` | `rare`: Metal 3.1 global built-ins in fragment functions |
 | `PrivateRenderState` | A private fixed-function property of Metal's pipeline descriptor (Apple SPI, OpenGL on Metal's) set to a value whose effect the translation has... | devices without VkFeature::LogicOp; every device (not implemented) | `ours` | 4: `crates/metal2vulkan/src/lower/sampler/select.rs (clamps_reference)`, `crates/metal2vulkan/src/lower/stage_io/plan.rs (alpha_test_refused)` (+2) | `none`: Apple-private pipeline fields of OpenGL on Metal (no public header) |
 | `ProgramScopeSharedSlot` | An argument bound at program scope (MSL 3.2's `!air.global_bindings`) at a slot that a parameter of the entry, or another binding it reads, binds... | every device (not implemented) | `metal-takes`: an Apple M3 Max under macOS 27.0.1 | via a helper: 1: `crates/metal2vulkan-air/src/canon/global_binding.rs (shared_slot)` | `rare`: MSL 3.2 program-scope arguments aliasing another argument of another type at one index |
-| `ProgramScopeLinked` | A program-scope binding in the module of a function a pipeline links (a visible function, or a dynamic library's) | every device (not implemented) | `metal-takes`: an Apple M3 Max under macOS 27.0.1 | 1: `crates/metal2vulkan-air/src/canon/link.rs (bound)` | `rare`: MSL 3.2 program-scope bindings in a linked visible function or a dynamic library |
 | `ProgramScopeRead` | A read of an argument bound at program scope other than a load of the pointer or handle its global holds (`xcrun metal` 32023.928 writes every... | every device (not implemented) | `ours` | via a helper: 1: `crates/metal2vulkan-air/src/canon/global_binding.rs (left)` | `none`: a read of a program-scope argument's global that Apple's compiler is not seen to write |
 | `ExternalInitialization` | A read of a program-scope constant that takes its value from outside the module (`!air.external_initializations`) | every device (not implemented) | `ours` | 1: `crates/metal2vulkan-air/src/canon/mod.rs (external)` | `system`: a constant of a library of the system's own that takes its value from outside it |
 | `GenericPointer` | A generic pointer (MSL 4.1's `addrspace(8)`) that canonicalization cannot make a pointer of one address space, by how it comes to hold a space... | every device (not implemented) | `ours` | 2: `crates/metal2vulkan-air/src/canon/generic.rs (refuse)`, `crates/metal2vulkan-air/src/canon/generic.rs (refused)` | `system`: MSL 4.1 generic pointers held in memory or of two spaces (macOS 27 and later) |
@@ -450,7 +449,7 @@ Each refusal's sites, with the function that builds it.
 - `feature::VertexAmplification`: `crates/metal2vulkan/src/lower/stage_io/plan.rs (param)`; `crates/metal2vulkan/src/pipeline/link/graphics.rs (vertex_amplification)`; `crates/metal2vulkan/src/pipeline/link/tessellation/mod.rs (control_plan)`
 - `feature::LayeredRendering`: `crates/metal2vulkan/src/lower/mesh/mod.rs (target_index, 2 sites)`; `crates/metal2vulkan/src/lower/stage_io/plan.rs (index_store)`
 - `feature::ClipDistance`: `crates/metal2vulkan/src/lower/mesh/mod.rs (select)`
-- `feature::DualSourceBlending`: `crates/metal2vulkan/src/metal/state.rs (blend_factor)`; `crates/metal2vulkan/src/pipeline/rotated_blend.rs (rotated_blend)`
+- `feature::DualSourceBlending`: `crates/metal2vulkan/src/metal/state.rs (blend_factor)`; `crates/metal2vulkan/src/pipeline/rotated_blend.rs (solve)`
 - `feature::Barycentrics`: `crates/metal2vulkan/src/device/metal.rs (unsupported_features)`; `crates/metal2vulkan/src/lower/stage_io/plan.rs (param)`
 - `feature::StencilExport`: `crates/metal2vulkan/src/lower/stage_io/plan.rs (stencil_export_refused)`
 - `feature::SampleRateShading`: `crates/metal2vulkan/src/pipeline/link/graphics.rs (sample_invocations, 3 sites)`
@@ -496,7 +495,6 @@ Each refusal's sites, with the function that builds it.
 - `feature::GlobalBuiltinInFragment`: `crates/metal2vulkan/src/lower/select.rs (route_air)`
 - `feature::PrivateRenderState`: `crates/metal2vulkan/src/lower/sampler/select.rs (clamps_reference)`; `crates/metal2vulkan/src/lower/stage_io/plan.rs (alpha_test_refused)`; `crates/metal2vulkan/src/pipeline/private_state.rs (logic_operation)`; `crates/metal2vulkan/src/pipeline/private_state.rs (refused)`
 - `feature::ProgramScopeSharedSlot`: `crates/metal2vulkan-air/src/canon/global_binding.rs (shared_slot)`
-- `feature::ProgramScopeLinked`: `crates/metal2vulkan-air/src/canon/link.rs (bound)`
 - `feature::ProgramScopeRead`: `crates/metal2vulkan-air/src/canon/global_binding.rs (left)`
 - `feature::ExternalInitialization`: `crates/metal2vulkan-air/src/canon/mod.rs (external)`
 - `feature::GenericPointer`: `crates/metal2vulkan-air/src/canon/generic.rs (refuse)`; `crates/metal2vulkan-air/src/canon/generic.rs (refused)`
@@ -652,7 +650,7 @@ Each refusal's sites, with the function that builds it.
 - `rt:Refusal::NoVisibilityResultBuffer`: `crates/metal2vulkan-runtime/src/render_encoder.rs (set_visibility_result_mode)`
 - `rt:Refusal::VisibilityResultOffset`: `crates/metal2vulkan-runtime/src/render_encoder.rs (set_visibility_result_mode)`
 - `rt:Refusal::VisibilityResultOffsetTaken`: `crates/metal2vulkan-runtime/src/render_encoder.rs (set_visibility_result_mode)`
-- `rt:Limit::BlockLen`: `crates/metal2vulkan-runtime/src/import.rs (check_len)`; `crates/metal2vulkan-runtime/src/memory.rs (round)`; `crates/metal2vulkan-runtime/src/ring.rs (write_own)`; `crates/metal2vulkan-runtime/src/surface.rs (copy_form)`; `crates/metal2vulkan-runtime/src/surface.rs (dma_buf_in_place)`
+- `rt:Limit::BlockLen`: `crates/metal2vulkan-runtime/src/import.rs (check_len)`; `crates/metal2vulkan-runtime/src/memory.rs (round)`; `crates/metal2vulkan-runtime/src/ring.rs (place_own)`; `crates/metal2vulkan-runtime/src/surface.rs (copy_form)`; `crates/metal2vulkan-runtime/src/surface.rs (dma_buf_in_place)`
 - `rt:Limit::ThreadgroupMemory`: `crates/metal2vulkan-runtime/src/encoder.rs (threadgroup_memory)`; `crates/metal2vulkan-runtime/src/render.rs (lengths)`
 - `rt:Limit::ThreadgroupThreads`: `crates/metal2vulkan-runtime/src/encoder.rs (size_checked)`
 - `rt:Limit::MeshThreadgroupThreads`: `crates/metal2vulkan-runtime/src/mesh_draw.rs (checked)`
