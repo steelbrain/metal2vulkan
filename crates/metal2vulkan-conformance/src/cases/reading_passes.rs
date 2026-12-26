@@ -8,10 +8,13 @@
 //!   texture; words of another buffer through an argument buffer; or nothing, but they write words
 //!   of another buffer through one. The buffer is shared, managed, private, or over pages of the
 //!   host's.
+//! - `hidden-draws-over-a-buffer`: the same buffer and target. The pass clears the target; then one
+//!   draw, or two, rasterizes nothing and keeps the buffer's first three words behind the target's
+//!   first row in another buffer; then two draws into the target, as above.
 //!
-//! The next command buffer, of the pass's queue or of another, copies out the buffer, and a third
-//! texture over all of it. So a row says of each word of the target whether the clear or a draw left
-//! it, and that the second texture's words are as they were.
+//! The next command buffer, of the pass's queue or of another, copies out the buffer, and, in the
+//! first case, a third texture over all of it. So a row says of each word of the target whether the
+//! clear or a draw left it, and that the words behind the target's rows are as they were.
 //!
 //! No draw reads a byte the pass writes, so nothing is left to the order of the pass's draws, and
 //! the declarations are those Metal asks for (`useResource:usage:stages:`). Every number is whole, so
@@ -27,7 +30,7 @@ use crate::case::{Abort, ArgumentSlot, Handle};
 use crate::host_pages::HostBufferSpec;
 use crate::render::{
     ColorState, OverBuffer, PassColor, Plane, ReadAt, RenderPipelineSpec, RenderStep, RenderWork,
-    ScissorBox, StepResource, TargetSpec,
+    ScissorBox, StageFunction, StepResource, TargetSpec,
 };
 use crate::scene::{draw, Bench, Scene};
 use crate::transcript::Element;
@@ -35,10 +38,14 @@ use metal2vulkan::metal::{PixelFormat, PrimitiveType, RenderStages, ResourceUsag
 
 /// Every case of the family.
 pub fn all() -> Vec<Scene> {
-    vec![Scene::new("reading-passes-over-a-buffer", over_a_buffer)]
+    vec![
+        Scene::new("reading-passes-over-a-buffer", over_a_buffer),
+        Scene::new("hidden-draws-over-a-buffer", behind_hidden_draws),
+    ]
 }
 
 const FIXTURE: &str = "shader_programs/reading_passes";
+const HIDDEN: &str = "shader_programs/hidden_draws";
 /// The fixture's `SIDE` and `PITCH`: the texels of a row of the target, and the words of a row of
 /// the buffer.
 const SIDE: u32 = 64;
@@ -167,27 +174,84 @@ fn numbers(count: u32) -> Vec<u32> {
     (0..count).map(|at| at * 5 + 3).collect()
 }
 
+/// A texture of `width` texels a row over the rows of `buffer`, `offset` bytes in.
+fn over(b: &mut Bench<'_>, buffer: Handle, offset: u32, width: u32) -> Result<Handle, Abort> {
+    let row = u64::from(4 * width);
+    let over = OverBuffer::new(buffer, offset.into(), u64::from(4 * PITCH), row);
+    b.target(&TargetSpec::read(PixelFormat::R32Uint, [width, ROWS]).over_buffer(over))
+}
+
+/// [`DRAWS`], each a triangle over the target.
+fn draws() -> impl Iterator<Item = RenderStep> {
+    DRAWS.into_iter().flat_map(|(rows, plus)| {
+        let bytes = plus.to_le_bytes().to_vec();
+        [
+            RenderStep::Scissor(rows),
+            RenderStep::FragmentBytes { bytes, index: 0 },
+            draw(PrimitiveType::Triangle, 3),
+        ]
+    })
+}
+
+fn behind_hidden_draws(b: &mut Bench<'_>) {
+    for (memory_name, memory) in Memory::EVERY {
+        for (hidden_name, hidden) in [("one-hidden-draw", 1), ("two-hidden-draws", 2)] {
+            for (reader, other) in [("the-same-queue", false), ("another-queue", true)] {
+                b.row(&format!("{memory_name}/{hidden_name}/{reader}"), |b| {
+                    let buffer = memory.buffer(b)?;
+                    let target = over(b, buffer, 0, SIDE)?;
+                    let first = b.words(&numbers(WORDS))?;
+                    let words = b.zeroed(12)?;
+                    b.render(&[copied(first, buffer)])?;
+
+                    let colors = [Some(ColorState::new(PixelFormat::R32Uint))];
+                    let keeps = StageFunction::named("hd_keeps");
+                    let mut spec = RenderPipelineSpec::of(keeps, None, &colors);
+                    spec.rasterization = false;
+                    let mut steps = vec![
+                        RenderStep::Pipeline(b.pipeline(HIDDEN, &spec)?),
+                        RenderStep::VertexBuffer {
+                            buffer,
+                            offset: u64::from(4 * SIDE),
+                            index: 0,
+                        },
+                        RenderStep::vertex_buffer(words, 1),
+                    ];
+                    steps.extend((0..hidden).map(|_| draw(PrimitiveType::Triangle, 3)));
+                    let spec = RenderPipelineSpec::new("hd_cover", "hd_texel", &colors);
+                    steps.push(RenderStep::Pipeline(b.pipeline(HIDDEN, &spec)?));
+                    steps.extend(draws());
+                    let color = PassColor::cleared(target, [CLEARED, 0.0, 0.0, 0.0]);
+                    b.render(&[pass(vec![color], None, steps)])?;
+
+                    if other {
+                        b.on_the_other_queue()?;
+                    }
+                    let bytes = b.zeroed(LENGTH as usize)?;
+                    b.render(&[copied(buffer, bytes)])?;
+                    if other {
+                        b.on_the_other_queue()?;
+                    }
+                    let held = b.read(bytes, LENGTH as usize)?;
+                    b.shows("bytes", held, Element::U32, PITCH);
+                    let kept = b.read(words, 12)?;
+                    b.shows("kept", kept, Element::U32, 3);
+                    Ok(())
+                });
+            }
+        }
+    }
+}
+
 fn over_a_buffer(b: &mut Bench<'_>) {
     for (memory_name, memory) in Memory::EVERY {
         for (reached_name, reached, function) in Reached::EVERY {
             for (reader, other) in [("the-same-queue", false), ("another-queue", true)] {
                 b.row(&format!("{memory_name}/{reached_name}/{reader}"), |b| {
                     let buffer = memory.buffer(b)?;
-                    let over = |b: &mut Bench<'_>, offset: u32, width: u32| {
-                        let over = OverBuffer::new(
-                            buffer,
-                            offset.into(),
-                            u64::from(4 * PITCH),
-                            u64::from(4 * width),
-                        );
-                        b.target(
-                            &TargetSpec::read(PixelFormat::R32Uint, [width, ROWS])
-                                .over_buffer(over),
-                        )
-                    };
-                    let target = over(b, 0, SIDE)?;
-                    let beside = over(b, 4 * SIDE, SIDE)?;
-                    let whole = over(b, 0, PITCH)?;
+                    let target = over(b, buffer, 0, SIDE)?;
+                    let beside = over(b, buffer, 4 * SIDE, SIDE)?;
+                    let whole = over(b, buffer, 0, PITCH)?;
                     let first = b.words(&numbers(WORDS))?;
                     let words = b.words(&numbers(SIDE * ROWS))?;
                     b.render(&[copied(first, buffer)])?;
@@ -196,14 +260,7 @@ fn over_a_buffer(b: &mut Bench<'_>) {
                     let spec = RenderPipelineSpec::new("rp_cover", function, &colors);
                     let mut steps = vec![RenderStep::Pipeline(b.pipeline(FIXTURE, &spec)?)];
                     steps.extend(reached.bound(b, (beside, buffer, words))?);
-                    for (rows, plus) in DRAWS {
-                        steps.push(RenderStep::Scissor(rows));
-                        steps.push(RenderStep::FragmentBytes {
-                            bytes: plus.to_le_bytes().to_vec(),
-                            index: 0,
-                        });
-                        steps.push(draw(PrimitiveType::Triangle, 3));
-                    }
+                    steps.extend(draws());
                     let color = PassColor::cleared(target, [CLEARED, 0.0, 0.0, 0.0]);
                     b.render(&[pass(vec![color], None, steps)])?;
 
