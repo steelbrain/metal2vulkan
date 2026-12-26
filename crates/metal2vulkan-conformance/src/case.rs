@@ -3227,6 +3227,9 @@ pub struct SurfaceTexture {
     /// Whether render passes attach the texture too: `MTLTextureUsageRenderTarget` beside
     /// `MTLTextureUsageShaderRead`.
     pub rendered: bool,
+    /// `MTLTextureUsagePixelFormatView` beside the usages above: the texture may be viewed as other
+    /// formats of its bytes a texel.
+    pub viewed: bool,
     /// The route the runtime's side makes the surface by. Metal's side lays it as the case states
     /// and reads nothing of it, so it is not one of the case's inputs.
     pub route: SurfaceRoute,

@@ -40,7 +40,7 @@ const LAYERS: u32 = 2;
 
 /// The map's parameter data: quality falling along x faster than along y in layer 0, the reverse
 /// in layer 1.
-fn parameters() -> Result<Vec<u8>, String> {
+pub(super) fn parameters() -> Result<Vec<u8>, String> {
     let mut descriptor = RateMapDescriptor::new(SCREEN);
     descriptor.layers = vec![
         RateMapLayerDescriptor::new(vec![1.0, 0.5, 0.25], vec![1.0, 0.75]),

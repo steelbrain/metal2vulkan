@@ -679,6 +679,7 @@ impl Bench<'_> {
         words.extend(spec.length.to_le_bytes());
         words.extend(spec.plane.to_le_bytes());
         words.extend(spec.rendered.then_some(1));
+        words.extend(spec.viewed.then_some(2));
         self.make("surface-texture", &words, Handle(0), |side| {
             side.surface_texture(spec)
         })

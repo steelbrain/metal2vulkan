@@ -71,6 +71,12 @@ A source that includes a header by a name in quotes finds it in its own director
 text compiles for several deployment targets: `<name>.h` holds it, and a source of two lines for each
 target states the target and includes it.
 
+A line `// metal-source: <directory>/<other>` compiles that fixture's source under this file's own
+directives, so one source has a companion for each of several deployment targets and standards
+(`reflection/old_bindings_10_13` is `reflection/old_bindings` for macOS 10.13). The compiler takes
+targets down to 10.11, and writes other metadata and other intrinsic declarations for them. The
+other source may name no source itself and edit no module (`air-rename`, `air-by-value-buffer`).
+
 A line `// air-rename: <declared> <intrinsic>` (any number of them) names a function the source
 declares and never defines (its mangled name, such as `_Z9rfs_yieldt` for `void rfs_yield(ushort)`)
 and an `llvm.*` or `air.*` intrinsic MSL has no spelling for (such as `llvm.agx3.yield`). The typed

@@ -1,0 +1,703 @@
+//! Words a wrong answer would leave unremarked: numbers of kernels a program sees only in what it
+//! draws or computes from them.
+//!
+//! - `constants-gathered-before-a-run`: program-scope constants made of function constants by
+//!   functions, tables, conversions, bit-fields and copies, for three sets of values, with a
+//!   constant that has no value asked about.
+//! - `fields-at-odd-places`: the high halves of products of short integers, vectors of 64-bit
+//!   integers in packed structures and in threadgroup memory, and packed fields that start between
+//!   two words.
+//! - `words-moved-and-held`: atomics of a buffer a word chooses, structures moved between buffers
+//!   bound and named, pointers that choose between a program-scope table and a buffer, and loops of
+//!   every kind over threadgroup memory.
+//! - `texels-of-lines-and-samples`: signed 16-bit texels stored to a texture buffer, one sample of
+//!   four that a word names, a texel stored and read back by atomics, and levels a word names of a
+//!   texture and of one over a buffer's rows.
+//! - `words-stages-hand-on`: signed integers from a vertex and from a mesh function and of a target
+//!   read back, a clip distance, a depth and a buffer write beside a discard, and the sample mask
+//!   of each run of a function run once a sample.
+//! - `samples-a-word-nudges`: samples and gathers whose texel offset is a word on one axis and the
+//!   source's on the other, at stated levels, gradients and biases, and samples of ten-bit planes
+//!   through samplers the source states, a constant offset beside each. Each texel is a number of
+//!   its own or an end of its range, and each weight a quarter or three, so no filter rounds.
+//! - `what-a-quadgroup-shares`: every function by which the threads of a quadgroup give one another
+//!   values, in a kernel and over the whole quads of a draw.
+//! - `points-of-a-rate-map`: points a kernel maps from the screen to a rate map's pixels and back,
+//!   in each layer of the map of [`super::rate_map_decoders`].
+//! - `ten-bit-codes-unpacked`: words of signed and unsigned ten-bit codes.
+//!
+//! # Why this family is safe
+//!
+//! One dispatch or one draw a row, of at most 16 threads or pixels. Each loop's count is in the
+//! source or is a word below 16, each access lies inside its buffer or texture, and no thread waits
+//! for another but at a barrier all of its threadgroup reach.
+
+use crate::case::{Abort, Case, Handle};
+use crate::compute_pass::ComputeStep;
+use crate::degradation::Degradation;
+use crate::function_facts::{ConstantAt, ConstantValue};
+use crate::render::{
+    ColorState, MeshPipelineSpec, OverBuffer, PassColor, PassDepth, RenderPass, RenderPipelineSpec,
+    RenderStep, RenderWork, StageFunction, TargetSpec,
+};
+use crate::scene::{draw, Bench, Scene};
+use crate::shader_programs::{answer, f32s, given, u32s, Buffer, Row, ShaderPrograms, Word};
+use crate::texture::{TextureRequest, Upload};
+use crate::transcript::Element::{self, F16, F32, I16, I32, U32};
+use metal2vulkan::metal::state::DepthStencilDescriptor;
+use metal2vulkan::metal::{CompareFunction, DataType, PixelFormat, PrimitiveType, TextureUsage};
+
+/// A case's name and its rows.
+type Program = (&'static str, fn() -> Vec<Row>);
+
+/// Every case of the family.
+pub fn all() -> Vec<Box<dyn Case>> {
+    let programs: [Program; 5] = [
+        ("constants-gathered-before-a-run", gathered),
+        ("fields-at-odd-places", placed),
+        ("words-moved-and-held", moved),
+        ("points-of-a-rate-map", mapped),
+        ("ten-bit-codes-unpacked", codes),
+    ];
+    let mut cases: Vec<Box<dyn Case>> = Vec::new();
+    for (name, rows) in programs {
+        cases.push(Box::new(ShaderPrograms {
+            name,
+            rows,
+            allowances: Vec::new,
+        }));
+    }
+    cases.push(Box::new(Scene::new("texels-of-lines-and-samples", texels)));
+    const STAGES: &[Degradation] = &[
+        Degradation::ClippedCoverageSplit,
+        Degradation::LoopedSampleOutputs,
+        Degradation::UnorderedFetchWithinDraw,
+    ];
+    let stages = Scene::new("words-stages-hand-on", stages);
+    cases.push(Box::new(stages.announcing(STAGES)));
+    let samples = Scene::new("samples-a-word-nudges", samples);
+    cases.push(Box::new(
+        samples.announcing(&[Degradation::BicubicFilterArithmetic]),
+    ));
+    let quads = Scene::new("what-a-quadgroup-shares", quads);
+    cases.push(Box::new(
+        quads.announcing(&[Degradation::QuadsSplitByClipping]),
+    ));
+    cases
+}
+
+fn gathered() -> Vec<Row> {
+    let of = |name: &str, kind: i32, scale: f32, on: bool, along: [i32; 3]| {
+        let value = |index, data_type, bytes: Vec<u8>| ConstantValue {
+            at: ConstantAt::Index(index),
+            data_type,
+            bytes,
+        };
+        let along = along.into_iter().flat_map(i32::to_le_bytes).chain([0; 4]);
+        Row::new(
+            name,
+            "shader_programs/gathered_constants",
+            &["gc_gathered"],
+            8,
+        )
+        .constants([
+            value(0, DataType::Int, kind.to_le_bytes().to_vec()),
+            value(1, DataType::Float, scale.to_le_bytes().to_vec()),
+            ConstantValue::bool_at(2, on),
+            value(4, DataType::Int3, along.collect()),
+        ])
+        .buffers([answer(0, 8 * 24, U32)])
+    };
+    vec![
+        of("small", 1, 1.5, true, [7, 8, 9]),
+        of("off", 2, 3.25, false, [-1, 0x0400_0000, 5]),
+        of("past-the-cases", 6, -12.75, true, [100, -200, 300]),
+    ]
+}
+
+/// Words with bits in every byte, no two alike.
+fn mixed(count: u32) -> impl Iterator<Item = u32> {
+    (0..count).map(|at| (at + 1).wrapping_mul(0x9e37_79b9) ^ at << 7)
+}
+
+fn placed() -> Vec<Row> {
+    let row = |name, entries| Row::new(name, "shader_programs/odd_places", entries, 8);
+    let bytes = |count: u32| -> Vec<u8> { mixed(count).flat_map(u32::to_le_bytes).collect() };
+    let ends = [
+        0x8000_8000,
+        0x7fff_ffff,
+        0x0001_ff80,
+        0xffff_0000,
+        0x8080_7f7f,
+        0x1234_fedc,
+        0x00ff_ff00,
+        0x8001_7ffe,
+    ];
+    // The flag is a `bool`'s byte, 0 or 1.
+    let mut odd = bytes(8 * 7);
+    for of in odd.as_chunks_mut::<28>().0 {
+        of[1] &= 1;
+    }
+    // Four halves and two `bfloat`s, numbers whose sums are exact.
+    let mut sharp = bytes(76);
+    for (at, of) in (0u16..).zip(sharp.as_chunks_mut::<38>().0) {
+        let halves = [0x3c00 + 64 * at, 0xc000, 0x4400 - 32 * at, 0x3800];
+        let brains = [0x3f80 + at, 0xc1c0 - at];
+        for (into, word) in (of[20..32].as_chunks_mut::<2>().0)
+            .iter_mut()
+            .zip(halves.into_iter().chain(brains))
+        {
+            *into = word.to_le_bytes();
+        }
+    }
+    // Words 10 to 15 of each structure of 96 bytes lie between its fields.
+    let between = (0..8).flat_map(|at| (10..16).map(move |word| 24 * at + word));
+    vec![
+        row("high-halves", &["op_high"]).buffers([given(0, ends), answer(1, 64, U32)]),
+        row("vectors-of-64-bits", &["op_longs"]).buffers([
+            given(0, mixed(8 * 24)),
+            answer(1, 8 * 24, U32).except(between),
+            Buffer::of(bytes(32)).at(2, 0).compared(U32),
+        ]),
+        row("fields-between-words", &["op_odds"])
+            .buffers([Buffer::of(odd).at(0, 0), answer(1, 8 * 7, U32)]),
+        row("structures-between-words", &["op_sharp"])
+            .buffers([Buffer::of(sharp).at(0, 0), answer(1, 76, U32)]),
+        row("held-by-a-threadgroup", &["op_shared"])
+            .over([8, 1, 1], [4, 1, 1])
+            .threadgroup_memory(64)
+            .buffers([
+                // Integers of 64 bits, small ones of either sign.
+                given(
+                    0,
+                    (0..16).flat_map(|at| match at % 3 {
+                        0 => [at * 5, 0],
+                        1 => [at, 1],
+                        _ => [u32::MAX - at, u32::MAX],
+                    }),
+                ),
+                answer(1, 32, U32),
+                answer(2, 2, U32),
+            ]),
+    ]
+}
+
+fn codes() -> Vec<Row> {
+    // Each field at its ends, at zero and just past half its range.
+    let codes = [
+        0x0000_0000,
+        0xffff_ffff,
+        0x8000_0000 | 0x200 << 20 | 0x200 << 10 | 0x200,
+        0x4000_0000 | 0x1ff << 20 | 0x1ff << 10 | 0x1ff,
+        0xc000_0000 | 0x201 << 20 | 0x001 << 10 | 0x3ff,
+        0x4000_0000 | 0x100 << 20 | 0x300 << 10 | 0x155,
+        0x0aa0_5533,
+        0x9234_5678,
+    ];
+    let row = Row::new("codes", "shader_programs/ten_bit_codes", &["tb_codes"], 8);
+    vec![row.buffers([given(0, codes), answer(1, 64, F32), answer(2, 32, F32)])]
+}
+
+fn moved() -> Vec<Row> {
+    let row =
+        |name, entries, threads| Row::new(name, "shader_programs/held_words", entries, threads);
+    let blank = |bytes: usize| Buffer::of(vec![0u8; bytes]).compared(U32);
+    let bytes = |count: u32, by: u32| -> Vec<u8> {
+        mixed(count)
+            .flat_map(|word| (word ^ by).to_le_bytes())
+            .collect()
+    };
+    let named = Buffer::argument([
+        Word::Address(0, 0),
+        Word::Address(1, 0),
+        Word::Address(2, 0),
+        Word::Address(1, 0),
+    ]);
+    let nothing = || Buffer::of(vec![0u8; 16]);
+    vec![
+        row("atomics-of-a-chosen-buffer", &["hw_tallies"], 8).buffers([
+            answer(0, 16, U32),
+            answer(1, 16, U32),
+            answer(2, 16, U32),
+            given(3, [1, 0, 0, 1, 1, 1, 0, 1]),
+        ]),
+        row("structures-moved", &["hw_moved"], 4).buffers([
+            blank(8 * 64),
+            Buffer::of(bytes(64, 0)),
+            Buffer::of(bytes(48, 0x5555)).compared(U32),
+            named.clone().at(0, 0),
+            Buffer::of(bytes(64, 0xaaaa_0000)).at(1, 0),
+            blank(8 * 64).at(2, 0),
+            given(3, [1, 0, 0, 1]),
+        ]),
+        row("a-table-or-a-buffer", &["hw_tables"], 8).buffers([
+            nothing(),
+            Buffer::of(u32s([500, 600, 700, 800])),
+            nothing(),
+            named.at(0, 0),
+            given(1, 0..8),
+            answer(2, 24, U32),
+        ]),
+        row("loops-over-held-words", &["hw_loops"], 8).buffers([
+            given(0, (0..16).map(|at| at * at + 1)),
+            // Each pair's first below 14, its second any.
+            given(
+                1,
+                [
+                    0x0003_0005,
+                    0x000d_0000,
+                    0x0007_000d,
+                    0x0100_0002,
+                    0x000f_000c,
+                    9,
+                    1,
+                    0x20_0006,
+                ],
+            ),
+            answer(2, 72, U32),
+        ]),
+    ]
+}
+
+fn mapped() -> Vec<Row> {
+    let map = super::rate_map_decoders::parameters().expect("the map of two layers compiles");
+    // Screen points inside 256 by 128 and points of the map's pixels inside 64 by 32, which each
+    // layer has more of.
+    let points = (0..64).map(|at| at as f32).flat_map(|at| {
+        [
+            at * 3.968_75 + 0.5,
+            (at * 21.0) % 127.0 + 0.25,
+            at * 0.968_75 + 0.5,
+            (at * 5.0) % 31.0 + 0.5,
+        ]
+    });
+    let points = f32s(points);
+    (0..2)
+        .map(|layer| {
+            let name = format!("layer-{layer}");
+            Row::new(name, "shader_programs/mapped_points", &["mp_points"], 64).buffers([
+                Buffer::of(map.clone()).at(0, 0),
+                Buffer::of(points.clone()).at(1, 0),
+                answer(2, 256, F32),
+                given(3, [layer]),
+            ])
+        })
+        .collect()
+}
+
+const FIXTURE: &str = "shader_programs/quiet_texels";
+const SIZE: [u32; 2] = [4, 4];
+
+/// `entry` over `threads` threads of one threadgroup, `texture` bound, and `words` at buffer 1 where
+/// there are any: the `length` bytes it writes to buffer 0, where it writes any, emitted as `name`.
+fn runs(
+    b: &mut Bench<'_>,
+    (entry, name): (&str, &str),
+    texture: Handle,
+    words: &[u32],
+    (threads, length): (u32, usize),
+) -> Result<(), Abort> {
+    let kernel = b.kernel(FIXTURE, entry)?;
+    let into = match length {
+        0 => None,
+        _ => Some(b.zeroed(length)?),
+    };
+    let words = match words {
+        [] => None,
+        words => Some(b.words(words)?),
+    };
+    let mut steps = vec![
+        ComputeStep::Pipeline(kernel),
+        ComputeStep::Texture { texture, index: 0 },
+    ];
+    steps.extend((0..).zip([into, words]).filter_map(|(index, buffer)| {
+        Some(ComputeStep::Buffer {
+            buffer: buffer?,
+            offset: 0,
+            index,
+        })
+    }));
+    steps.push(ComputeStep::DispatchThreads {
+        grid: [threads, 1, 1],
+        threads: [threads, 1, 1],
+    });
+    b.compute(&steps)?;
+    if let Some(into) = into {
+        let element = if entry == "qt_seen" || entry == "qt_load" {
+            U32
+        } else {
+            F32
+        };
+        let read = b.read(into, length)?;
+        b.shows(name, read, element, 4);
+    }
+    Ok(())
+}
+
+fn texels(b: &mut Bench<'_>) {
+    use PixelFormat as F;
+    // A texel's channels and bytes, of every signed format a texture buffer has.
+    for (format, texel) in [
+        (F::R8Sint, 1),
+        (F::RG8Sint, 2),
+        (F::RGBA8Sint, 4),
+        (F::R16Sint, 2),
+        (F::RG16Sint, 4),
+        (F::RGBA16Sint, 8),
+    ] {
+        b.row(&format!("a-line-of-{format:?}"), |b| {
+            let length = 16 * texel;
+            let buffer = b.zeroed(length as usize)?;
+            let line = b.texture(
+                &TextureRequest::texel_buffer(format.as_raw(), 16, buffer, 0, length.into())
+                    .used(TextureUsage::SHADER_READ.union(TextureUsage::SHADER_WRITE)),
+            )?;
+            runs(b, ("qt_store", ""), line, &[], (16, 0))?;
+            let stored = b.read(buffer, length as usize)?;
+            b.shows("stored", stored, I16, texel);
+            runs(b, ("qt_load", "loaded"), line, &[], (16, 256))
+        });
+    }
+    b.row("a-sample-a-word-names", |b| {
+        const FORMAT: PixelFormat = PixelFormat::RGBA16Float;
+        let target = b.target(&TargetSpec::read(FORMAT, SIZE).multisampled(4))?;
+        let colors = [Some(ColorState::new(FORMAT))];
+        let pipeline = b.pipeline(
+            FIXTURE,
+            &RenderPipelineSpec::new("qt_covers", "qt_sample", &colors).multisampled(4),
+        )?;
+        let steps = vec![
+            RenderStep::Pipeline(pipeline),
+            RenderStep::Draw {
+                primitive: PrimitiveType::Triangle,
+                first: 0,
+                count: 3,
+                instances: 4,
+            },
+        ];
+        let color = PassColor::cleared(target, [0.0; 4]);
+        b.render(&[RenderWork::Pass(
+            RenderPass::clearing(vec![color]).drawing(steps),
+        )])?;
+        let which: Vec<u32> = (0..16).map(|at| at * 7 % 4).collect();
+        runs(b, ("qt_samples", "samples"), target, &which, (16, 256))
+    });
+    b.row("a-texel-stored-and-seen", |b| {
+        let texture = b.texture(
+            &TextureRequest::read_2d(F::R32Uint.as_raw(), SIZE[0], SIZE[1]).used(
+                TextureUsage::SHADER_READ
+                    .union(TextureUsage::SHADER_WRITE)
+                    .union(TextureUsage::SHADER_ATOMIC),
+            ),
+        )?;
+        runs(b, ("qt_seen", "seen"), texture, &[], (16, 64))
+    });
+    let numbers = |count: u32| -> Vec<u8> {
+        (0..count)
+            .flat_map(|at| (at as f32 + 0.5).to_le_bytes())
+            .collect()
+    };
+    b.row("levels-a-word-names", |b| {
+        let (first, second, third) = (numbers(256), numbers(64), numbers(16));
+        let uploads = [
+            Upload::level_0([8, 8], 128, 8, &first),
+            Upload {
+                level: 1,
+                ..Upload::level_0([4, 4], 64, 4, &second)
+            },
+            Upload {
+                level: 2,
+                ..Upload::level_0([2, 2], 32, 2, &third)
+            },
+        ];
+        let texture = b.texture(
+            &TextureRequest::read_2d(F::RGBA32Float.as_raw(), 8, 8)
+                .levels(3)
+                .loaded(&uploads),
+        )?;
+        let levels: Vec<u32> = (0..16).map(|at| at % 3).collect();
+        runs(b, ("qt_sizes", "levels"), texture, &levels, (16, 256))
+    });
+    b.row("rows-of-a-buffer", |b| {
+        const PITCH: u32 = 256;
+        let rows = (0..SIZE[1]).flat_map(|row| {
+            let mut bytes: Vec<u8> = (0..4 * SIZE[0])
+                .flat_map(|at| ((100 * row + at) as f32).to_le_bytes())
+                .collect();
+            bytes.resize(PITCH as usize, 0xee);
+            bytes
+        });
+        let backing = b.buffer(&rows.collect::<Vec<u8>>())?;
+        let over = OverBuffer::new(backing, 0, PITCH.into(), (16 * SIZE[0]).into());
+        let target = b.target(&TargetSpec::read(F::RGBA32Float, SIZE).over_buffer(over))?;
+        runs(b, ("qt_sizes", "rows"), target, &[0; 16], (16, 256))
+    });
+}
+
+const STAGES: &str = "shader_programs/handed_on";
+
+/// A target of `format` cleared to `under`, then drawn by `steps`: its texels.
+fn drawn(
+    b: &mut Bench<'_>,
+    format: PixelFormat,
+    under: [f64; 4],
+    steps: Vec<RenderStep>,
+    element: Element,
+) -> Result<(), Abort> {
+    let target = b.target(&TargetSpec::plain(format, SIZE))?;
+    let color = PassColor::cleared(target, under);
+    b.render(&[RenderWork::Pass(
+        RenderPass::clearing(vec![color]).drawing(steps),
+    )])?;
+    b.shows_texels("texels", target, SIZE, element, 4)
+}
+
+fn stages(b: &mut Bench<'_>) {
+    use PixelFormat as F;
+    const UNDER: [f64; 4] = [-7.0, 11.0, 13.0, 17.0];
+    b.row("signed-from-a-vertex", |b| {
+        let colors = [Some(ColorState::new(F::RGBA32Sint))];
+        let spec = RenderPipelineSpec::new("ho_cut", "ho_signed", &colors);
+        let steps = vec![
+            RenderStep::Pipeline(b.pipeline(STAGES, &spec)?),
+            draw(PrimitiveType::Triangle, 3),
+        ];
+        drawn(b, F::RGBA32Sint, UNDER, steps, I32)
+    });
+    b.row("signed-from-a-mesh", |b| {
+        let of = StageFunction::named;
+        let colors = [ColorState::new(F::RGBA32Sint)];
+        let spec = MeshPipelineSpec::new(of("ho_mesh"), of("ho_meshed"), &colors);
+        let steps = vec![
+            RenderStep::Pipeline(b.mesh_pipeline_of(STAGES, &spec)?),
+            RenderStep::DrawMeshThreadgroups {
+                groups: [1; 3],
+                mesh: [3, 1, 1],
+            },
+        ];
+        drawn(b, F::RGBA32Sint, UNDER, steps, I32)
+    });
+    b.row("a-mask-of-each-run", |b| {
+        let target = b.target(&TargetSpec::read(F::RGBA16Float, SIZE).multisampled(4))?;
+        let colors = [Some(ColorState::new(F::RGBA16Float))];
+        let spec = RenderPipelineSpec::new("ho_whole", "ho_runs", &colors).multisampled(4);
+        let pipeline = b.pipeline(STAGES, &spec)?;
+        let which = b.words(&[0b1010])?;
+        let steps = vec![
+            RenderStep::Pipeline(pipeline),
+            RenderStep::fragment_buffer(which, 0),
+            draw(PrimitiveType::Triangle, 3),
+        ];
+        let color = PassColor::cleared(target, [0.25, 0.5, 0.75, 0.125]);
+        b.render(&[RenderWork::Pass(
+            RenderPass::clearing(vec![color]).drawing(steps),
+        )])?;
+        for sample in 0..4 {
+            let name = format!("sample-{sample}");
+            runs(b, ("qt_samples", &name), target, &[sample; 16], (16, 256))?;
+        }
+        Ok(())
+    });
+    b.row("a-depth-beside-a-discard", |b| {
+        let target = b.target(&TargetSpec::plain(F::RGBA16Float, SIZE))?;
+        let depth = b.target(&TargetSpec::plain(F::Depth32Float, SIZE))?;
+        let colors = [Some(ColorState::new(F::RGBA16Float))];
+        let spec = RenderPipelineSpec::new("ho_whole", "ho_deep", &colors)
+            .depth_stencil(Some(F::Depth32Float), None);
+        let pipeline = b.pipeline(STAGES, &spec)?;
+        let mut state = DepthStencilDescriptor::default();
+        state.depth_compare_function = CompareFunction::Less;
+        state.depth_write_enabled = true;
+        let state = b.depth_state(&state)?;
+        let out = b.zeroed(64)?;
+        let steps = vec![
+            RenderStep::Pipeline(pipeline),
+            RenderStep::DepthStencilState(state),
+            RenderStep::fragment_buffer(out, 0),
+            draw(PrimitiveType::Triangle, 3),
+        ];
+        // The later half of the depths the function writes are past the cleared one.
+        let pass = RenderPass::clearing(vec![PassColor::cleared(target, [0.25; 4])])
+            .with_depth(PassDepth::cleared(depth, 0.53));
+        b.render(&[RenderWork::Pass(pass.drawing(steps))])?;
+        b.shows_texels("color", target, SIZE, F16, 4)?;
+        b.shows_texels("depth", depth, SIZE, F32, 1)?;
+        let written = b.read(out, 64)?;
+        b.shows("written", written, U32, 4);
+        Ok(())
+    });
+}
+
+const SAMPLES: &str = "shader_programs/seldom_samples";
+
+/// `RGBA32Float` of 16 by 16 and three levels, each texel's channels numbers no other has.
+fn numbered(b: &mut Bench<'_>) -> Result<Handle, Abort> {
+    let numbers = |from: u32, count: u32| -> Vec<u8> {
+        (from..from + count)
+            .flat_map(|at| (at as f32).to_le_bytes())
+            .collect()
+    };
+    let levels = [numbers(1, 1024), numbers(2001, 256), numbers(3001, 64)];
+    let uploads: Vec<Upload<'_>> = (0u32..)
+        .zip(&levels)
+        .map(|(level, bytes)| {
+            let side = 16 >> level;
+            Upload {
+                level,
+                ..Upload::level_0([side; 2], 16 * side, side, bytes)
+            }
+        })
+        .collect();
+    b.texture(
+        &TextureRequest::read_2d(PixelFormat::RGBA32Float.as_raw(), 16, 16)
+            .levels(3)
+            .loaded(&uploads),
+    )
+}
+
+/// `entry` of `SAMPLES` over `threads` threads, which reads `texture` and writes `each` texels a
+/// thread to buffer 0, with `words` at buffer 1 where there are any.
+fn sampled(
+    b: &mut Bench<'_>,
+    entry: &str,
+    texture: Handle,
+    words: &[u32],
+    (threads, each): (u32, u32),
+) -> Result<(), Abort> {
+    let length = (16 * threads * each) as usize;
+    let kernel = b.kernel(SAMPLES, entry)?;
+    let into = b.zeroed(length)?;
+    let bound = |buffer, index| ComputeStep::Buffer {
+        buffer,
+        offset: 0,
+        index,
+    };
+    let mut steps = vec![
+        ComputeStep::Pipeline(kernel),
+        ComputeStep::Texture { texture, index: 0 },
+        bound(into, 0),
+    ];
+    if !words.is_empty() {
+        steps.push(bound(b.words(words)?, 1));
+    }
+    steps.push(ComputeStep::DispatchThreads {
+        grid: [threads, 1, 1],
+        threads: [threads, 1, 1],
+    });
+    b.compute(&steps)?;
+    let read = b.read(into, length)?;
+    b.shows("texels", read, F32, 4 * each);
+    Ok(())
+}
+
+fn samples(b: &mut Bench<'_>) {
+    const FORMAT: PixelFormat = PixelFormat::RGBA32Float;
+    b.row("offsets-of-a-word", |b| {
+        let texture = numbered(b)?;
+        let words: Vec<u32> = (0..16).map(|at| (at - 8i32) as u32).collect();
+        sampled(b, "sa_offsets", texture, &words, (16, 4))
+    });
+    b.row("offsets-of-a-word-in-a-draw", |b| {
+        let texture = numbered(b)?;
+        let (by, biases) = (b.words(&[2, u32::MAX])?, b.floats(&[0.25, 1.25])?);
+        let mut targets = Vec::new();
+        for _ in 0..3 {
+            targets.push(b.target(&TargetSpec::plain(FORMAT, SIZE))?);
+        }
+        let colors = [Some(ColorState::new(FORMAT)); 3];
+        let pipeline = b.pipeline(
+            SAMPLES,
+            &RenderPipelineSpec::new("sa_covers", "sa_drawn", &colors),
+        )?;
+        let steps = vec![
+            RenderStep::Pipeline(pipeline),
+            RenderStep::FragmentTexture { texture, index: 0 },
+            RenderStep::fragment_buffer(by, 0),
+            RenderStep::fragment_buffer(biases, 1),
+            draw(PrimitiveType::Triangle, 3),
+        ];
+        let cleared = |&target: &Handle| PassColor::cleared(target, [0.0; 4]);
+        let pass = RenderPass::clearing(targets.iter().map(cleared).collect());
+        b.render(&[RenderWork::Pass(pass.drawing(steps))])?;
+        for (name, &target) in ["plain", "nudged", "beyond"].iter().zip(&targets) {
+            b.shows_texels(name, target, SIZE, F32, 4)?;
+        }
+        Ok(())
+    });
+    // Each channel's ten-bit codes at 0 and 1023 in a pattern of its own, every padding bit a one.
+    for (format, channels) in [(PixelFormat::R10UnormX6, 1), (PixelFormat::RG10UnormX12, 2)] {
+        b.row(&format!("a-plane-of-{format:?}"), |b| {
+            let codes = (0..16u32).flat_map(|at| {
+                (0..channels).map(
+                    move |channel| match (0x9d36_u32 >> (at ^ (5 * channel))) & 1 {
+                        0 => 0x003f_u16,
+                        _ => 0xffff,
+                    },
+                )
+            });
+            let bytes: Vec<u8> = codes.flat_map(u16::to_le_bytes).collect();
+            let uploads = [Upload::level_0(
+                SIZE,
+                2 * channels * SIZE[0],
+                SIZE[1],
+                &bytes,
+            )];
+            let texture = b.texture(
+                &TextureRequest::read_2d(format.as_raw(), SIZE[0], SIZE[1]).loaded(&uploads),
+            )?;
+            sampled(b, "sa_plane", texture, &[], (16, 13))
+        });
+    }
+}
+
+const QUADS: &str = "shader_programs/spoken_quads";
+
+fn quads(b: &mut Bench<'_>) {
+    b.row("a-kernel", |b| {
+        const LENGTH: usize = 16 * 7 * 16;
+        let kernel = b.kernel(QUADS, "sq_quads")?;
+        let given = b.words(&mixed(32).collect::<Vec<u32>>())?;
+        let into = b.zeroed(LENGTH)?;
+        let bound = |buffer, index| ComputeStep::Buffer {
+            buffer,
+            offset: 0,
+            index,
+        };
+        b.compute(&[
+            ComputeStep::Pipeline(kernel),
+            bound(into, 0),
+            bound(given, 1),
+            ComputeStep::DispatchThreads {
+                grid: [16, 1, 1],
+                threads: [16, 1, 1],
+            },
+        ])?;
+        let read = b.read(into, LENGTH)?;
+        b.shows("answers", read, U32, 28);
+        Ok(())
+    });
+    for by in [1, 2] {
+        b.row(&format!("a-draw-by-{by}"), |b| {
+            const FORMAT: PixelFormat = PixelFormat::RGBA32Float;
+            let targets = [
+                b.target(&TargetSpec::plain(FORMAT, SIZE))?,
+                b.target(&TargetSpec::plain(FORMAT, SIZE))?,
+            ];
+            let colors = [Some(ColorState::new(FORMAT)); 2];
+            let spec = RenderPipelineSpec::new("sq_covers", "sq_drawn", &colors);
+            let pipeline = b.pipeline(QUADS, &spec)?;
+            let by = b.words(&[by])?;
+            let steps = vec![
+                RenderStep::Pipeline(pipeline),
+                RenderStep::fragment_buffer(by, 0),
+                draw(PrimitiveType::Triangle, 3),
+            ];
+            let cleared = targets.map(|target| PassColor::cleared(target, [0.0; 4]));
+            b.render(&[RenderWork::Pass(
+                RenderPass::clearing(cleared.to_vec()).drawing(steps),
+            )])?;
+            b.shows_texels("first", targets[0], SIZE, F32, 4)?;
+            b.shows_texels("second", targets[1], SIZE, F32, 4)
+        });
+    }
+}

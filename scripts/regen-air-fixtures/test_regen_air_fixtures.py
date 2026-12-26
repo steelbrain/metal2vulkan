@@ -213,6 +213,24 @@ class RegenAirFixturesTests(unittest.TestCase):
                 with self.subTest(fixture=name + suffix):
                     self.assertEqual(files[name + suffix].splitlines()[-1], "; flags" + flags)
 
+    def test_a_source_line_compiles_the_named_source_under_its_own_directives(self):
+        name = f"{self.fixtures.name}/legacy"
+        (self.fixtures / "older.metal").write_text(
+            f"// metal-macos-min: 10.13\n// metal-source: {name}\n")
+        result = self.run_script([self.pinned])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        files = self.committed()
+        for suffix in (".ll", ".air.ll"):
+            with self.subTest(suffix=suffix):
+                self.assertEqual(files["older" + suffix].splitlines()[-1],
+                                 "; flags -mmacosx-version-min=10.13")
+        for bad in ("nowhere", f"{self.fixtures.name}/nowhere"):
+            (self.fixtures / "older.metal").write_text(f"// metal-source: {bad}\n")
+            with self.subTest(source=bad):
+                result = self.run_script([self.pinned])
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(f"older.metal: metal-source names no fixture: {bad}", result.stderr)
+
     def test_a_rename_reaches_both_companions_and_the_check(self):
         (self.fixtures / "agx.metal").write_text(
             "// air-rename: _Z4stubt llvm.agx3.yield\n"

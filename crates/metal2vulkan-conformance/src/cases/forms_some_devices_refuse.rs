@@ -203,6 +203,7 @@ fn surface(b: &mut Bench<'_>) {
                     plane: 0,
                     route,
                     rendered: true,
+                    viewed: false,
                 })?;
                 let one = [Some(ColorState::new(format))];
                 let spec = RenderPipelineSpec::new("at_box", "at_color", &one);

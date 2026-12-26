@@ -1,0 +1,336 @@
+//! Forms a program may ask for and seldom does, most of which the runtime refuses.
+//!
+//! - `functions-kept-in-an-array`: visible functions a thread keeps pointers to in an array.
+//! - `a-structure-of-two-names`: a visible function that takes a structure its caller declares by
+//!   another name.
+//! - `a-function-of-a-program-scope-buffer`: one that reads a buffer bound at program scope.
+//! - `generic-pointers-kept-in-an-array`: generic pointers, of a buffer and of threadgroup memory.
+//! - `seldom-forms-that-run`: a `switch` over a 64-bit word, a dozen steps of the same long code each
+//!   behind a gate read before all of them, and generic pointers threads leave one another in
+//!   threadgroup memory.
+//! - `seldom-forms-of-textures`: a texture of an extended-range format of two planes viewed as its
+//!   sRGB sibling and the reverse; a bicubic sample of a texture of two planes, and one written to a
+//!   colour the pass has no target for; and the level of detail of one of 96 textures and one of two
+//!   sampler states, chosen by words.
+//! - `bytes-viewed-in-other-formats`: a surface's texture, and one over a buffer's rows, of `BGRA8Unorm`
+//!   read through a view in each other format of 32 bits that reads as floats.
+//!
+//! # Why this family is safe
+//!
+//! One dispatch or one draw a row, of at most 64 threads or pixels. Each loop's count is in the
+//! source, no thread takes more than 3072 rounds of a few integer operations, each access lies
+//! inside its buffer whatever the words hold, and every texture read is bound and written first.
+
+use crate::allowance::Allowance;
+use crate::case::{Abort, Case, Handle, SamplerSpec, SurfacePlane, SurfaceRoute, SurfaceTexture};
+use crate::compute_pass::ComputeStep;
+use crate::degradation::Degradation;
+use crate::render::{
+    ColorState, OverBuffer, PassColor, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
+    TargetShape, TargetSpec,
+};
+use crate::replay::notice_allowance;
+use crate::scene::{draw, Bench, Scene};
+use crate::shader_programs::{answer, given, Buffer, Linked, Row, ShaderPrograms};
+use crate::texture_views::{ViewCall, ViewRequest};
+use crate::transcript::Element::{F32, U32};
+use crate::transcript::Value;
+use metal2vulkan::metal::{PixelFormat, PrimitiveType, TextureSwizzleChannels, TextureType};
+
+/// Every case of the family.
+pub fn all() -> Vec<Box<dyn Case>> {
+    // A case a program, as a refusal ends the case it is met in.
+    let mut cases: Vec<Box<dyn Case>> = Vec::new();
+    for (name, rows) in PROGRAMS {
+        cases.push(Box::new(ShaderPrograms {
+            name,
+            rows,
+            allowances: match name {
+                "generic-pointers-kept-in-an-array" => thread_pointers,
+                _ => Vec::new,
+            },
+        }));
+    }
+    cases.push(Box::new(
+        Scene::new("seldom-forms-of-textures", textures)
+            .announcing(&[Degradation::BicubicFilterArithmetic]),
+    ));
+    cases.push(Box::new(Scene::new(
+        "bytes-viewed-in-other-formats",
+        viewed_words,
+    )));
+    cases
+}
+
+/// The notice of a pointer into thread or threadgroup memory whose bits a program reads.
+fn thread_pointers() -> Vec<Allowance> {
+    vec![notice_allowance(Degradation::ThreadPointerBits.code())]
+}
+
+/// A case's name and its rows.
+type Program = (&'static str, fn() -> Vec<Row>);
+
+const PROGRAMS: [Program; 5] = [
+    ("functions-kept-in-an-array", || {
+        let kept = calling("kept", CALLEES, &["rk_kept"], &["rk_twice", "rk_square"]);
+        vec![kept.buffers([given(0, [0, 1, 1, 0, 2, 0, 3, 1]), answer(1, 8, U32)])]
+    }),
+    ("a-structure-of-two-names", || {
+        vec![calling("paired", CALLEES, &["rk_paired"], &["rk_sum"]).buffers([answer(1, 8, U32)])]
+    }),
+    ("a-function-of-a-program-scope-buffer", || {
+        let scoped = calling(
+            "scoped",
+            "shader_programs/seldom_bound",
+            &["rk_scoped"],
+            &["rk_bound"],
+        );
+        vec![scoped.buffers([given(0, (0..8).map(|at| 7 * at + 1)), answer(1, 8, U32)])]
+    }),
+    ("generic-pointers-kept-in-an-array", || {
+        let kept = Row::new("kept", "shader_programs/seldom_pointers", &["rp_kept"], 4);
+        vec![kept.threadgroup_memory(16).buffers([
+            given(0, [3, 5, 7, 11]),
+            given(1, [0, 1, 0, 0]),
+            answer(2, 4, U32),
+        ])]
+    }),
+    ("seldom-forms-that-run", || {
+        let words = |words: &[u64]| {
+            let bytes = words.iter().flat_map(|word| word.to_le_bytes());
+            Buffer::of(bytes.collect::<Vec<u8>>()).at(0, 0)
+        };
+        let steps = "shader_programs/seldom_steps";
+        // One past 32 bits whose low half is a case's.
+        let which = words(&[7, 0, 9, 0xffff_ffff, 0x1_0000_0007, 5, u64::MAX, 7]);
+        vec![
+            Row::new("a-switch-of-64-bits", steps, &["ss_switched"], 8)
+                .buffers([which, answer(1, 16, U32)]),
+            Row::new("a-dozen-long-steps", steps, &["ss_gated"], 8)
+                .buffers([given(0, (0..34).map(|at| at * 5 % 9)), answer(1, 16, U32)]),
+            Row::new(
+                "left-for-another-thread",
+                "shader_programs/seldom_holds",
+                &["sh_left"],
+                8,
+            )
+            .buffers([
+                given(0, (0..8).map(|at| 11 * at + 1)),
+                given(1, [3, 1, 4, 1, 5, 2, 6, 5]),
+                answer(2, 8, U32),
+            ]),
+        ]
+    }),
+];
+
+const CALLEES: &str = "shader_programs/seldom_callees";
+
+/// Eight threads of a kernel that calls `functions` of `fixture`.
+fn calling(
+    name: &str,
+    fixture: &'static str,
+    entry: &'static [&'static str],
+    functions: &'static [&'static str],
+) -> Row {
+    Row::new(name, "shader_programs/seldom_calls", entry, 8).linking(Linked {
+        fixture,
+        functions,
+        depth: 1,
+    })
+}
+
+const FIXTURE: &str = "shader_programs/seldom_forms";
+/// The textures' width and height.
+const SIZE: [u32; 2] = [4, 4];
+/// What each is cleared to: values every format here holds in its range.
+const COLOR: [f64; 4] = [0.75, 0.5, 0.25, 1.0];
+
+/// `target`, cleared to `color`, as the kernel `entry` reads the texels of `read`.
+fn shows_read(
+    b: &mut Bench<'_>,
+    target: Handle,
+    color: [f64; 4],
+    read: Handle,
+    entry: &str,
+) -> Result<(), Abort> {
+    let length = 16 * (SIZE[0] * SIZE[1]) as usize;
+    let into = b.zeroed(length)?;
+    let kernel = b.kernel(FIXTURE, entry)?;
+    b.render(&[RenderWork::Pass(RenderPass::clearing(vec![
+        PassColor::cleared(target, color),
+    ]))])?;
+    b.compute(&[
+        ComputeStep::Pipeline(kernel),
+        ComputeStep::Texture {
+            texture: read,
+            index: 0,
+        },
+        ComputeStep::Buffer {
+            buffer: into,
+            offset: 0,
+            index: 0,
+        },
+        ComputeStep::DispatchThreads {
+            grid: [SIZE[0] * SIZE[1], 1, 1],
+            threads: [SIZE[0] * SIZE[1], 1, 1],
+        },
+    ])?;
+    let read = b.read(into, length)?;
+    b.shows("texels", read, F32, 4);
+    Ok(())
+}
+
+/// The whole of a texture of one level as `format`.
+fn viewed(b: &mut Bench<'_>, texture: Handle, format: PixelFormat) -> Result<Handle, Abort> {
+    b.view(
+        texture,
+        &ViewRequest {
+            call: ViewCall::PixelFormat,
+            format,
+            texture_type: TextureType::Type2D,
+            first_level: 0,
+            level_count: 1,
+            first_slice: 0,
+            slice_count: 1,
+            swizzle: TextureSwizzleChannels::DEFAULT,
+        },
+    )
+}
+
+/// The colour the viewed bytes are cleared to: 0x40, 0x80, 0x40, 0x40, a finite number in every
+/// format of 32 bits.
+const FINITE: [f64; 4] = [64.0 / 255.0, 128.0 / 255.0, 64.0 / 255.0, 64.0 / 255.0];
+/// The formats of 32 bits that a shader reads as floats.
+const WORDS: [PixelFormat; 10] = [
+    PixelFormat::RGBA8Unorm,
+    PixelFormat::RGBA8Snorm,
+    PixelFormat::BGRA8Unorm,
+    PixelFormat::RGB10A2Unorm,
+    PixelFormat::RG11B10Float,
+    PixelFormat::RGB9E5Float,
+    PixelFormat::R32Float,
+    PixelFormat::RG16Unorm,
+    PixelFormat::RG16Snorm,
+    PixelFormat::RG16Float,
+];
+
+/// A surface's texture, and one over a buffer's rows, read through a view in each format.
+fn viewed_words(b: &mut Bench<'_>) {
+    const PITCH: u32 = 256;
+    for format in WORDS {
+        b.row(&format!("a-surface-as-{format:?}"), |b| {
+            let target = b.surface_texture(&SurfaceTexture {
+                ostype: *b"BGRA",
+                planar: false,
+                planes: vec![SurfacePlane {
+                    format: PixelFormat::BGRA8Unorm,
+                    size: SIZE,
+                    texel: 4,
+                    offset: 0,
+                    bytes_per_row: PITCH.into(),
+                }],
+                length: u64::from(PITCH * SIZE[1]),
+                plane: 0,
+                route: SurfaceRoute::VaApi,
+                rendered: true,
+                viewed: true,
+            })?;
+            let view = viewed(b, target, format)?;
+            shows_read(b, target, FINITE, view, "sf_texels")
+        });
+        b.row(&format!("rows-of-a-buffer-as-{format:?}"), |b| {
+            let backing = b.zeroed((PITCH * SIZE[1]) as usize)?;
+            let over = OverBuffer::new(backing, 0, PITCH.into(), (4 * SIZE[0]).into());
+            let target = TargetSpec::read(PixelFormat::BGRA8Unorm, SIZE).over_buffer(over);
+            let target = b.target(&target.viewed())?;
+            let view = viewed(b, target, format)?;
+            shows_read(b, target, FINITE, view, "sf_texels")
+        });
+    }
+}
+
+fn textures(b: &mut Bench<'_>) {
+    use PixelFormat as F;
+    // Neither texture holds a texel anything wrote, so none is read: whether the view is made is
+    // the whole question.
+    for (name, format, view) in [
+        ("two-planes-as-srgb", F::RGB10A82PXR10, F::RGB10A82PXR10SRGB),
+        (
+            "two-planes-of-srgb-as-linear",
+            F::RGB10A82PXR10SRGB,
+            F::RGB10A82PXR10,
+        ),
+    ] {
+        b.row(name, |b| {
+            let texture = b.target(&TargetSpec::read(format, SIZE).unrendered())?;
+            viewed(b, texture, view)?;
+            b.shows_value("viewed", Value::Bool(true));
+            Ok(())
+        });
+    }
+    b.row("a-bicubic-sample-of-two-planes", |b| {
+        let target = b.target(&TargetSpec::read(F::RGB10A82PXR10, SIZE))?;
+        shows_read(b, target, COLOR, target, "sf_bicubic")
+    });
+    b.row("a-bicubic-sample-of-no-target", |b| {
+        const FORMAT: PixelFormat = PixelFormat::RGBA32Float;
+        let source = b.target(&TargetSpec::read(F::RGBA8Unorm, SIZE))?;
+        let target = b.target(&TargetSpec::read(FORMAT, SIZE))?;
+        let colors = [Some(ColorState::new(FORMAT))];
+        let pipeline = b.pipeline(
+            FIXTURE,
+            &RenderPipelineSpec::new("sf_covers", "sf_two", &colors),
+        )?;
+        let steps = vec![
+            RenderStep::Pipeline(pipeline),
+            RenderStep::FragmentTexture {
+                texture: source,
+                index: 0,
+            },
+            draw(PrimitiveType::Triangle, 3),
+        ];
+        let color = PassColor::cleared(target, [0.0; 4]);
+        b.render(&[
+            RenderWork::Pass(RenderPass::clearing(vec![PassColor::cleared(
+                source, COLOR,
+            )])),
+            RenderWork::Pass(RenderPass::clearing(vec![color]).drawing(steps)),
+        ])?;
+        b.shows_texels("plain", target, SIZE, F32, 4)
+    });
+    b.row("a-level-of-one-of-many", |b| {
+        const FORMAT: PixelFormat = PixelFormat::RGBA32Float;
+        const PIXELS: [u32; 2] = [8, 8];
+        let leveled = TargetSpec::read(F::RGBA8Unorm, [64, 64]).shaped(TargetShape::chain(7));
+        let leveled = b.target(&leveled)?;
+        let states = [
+            b.sampler(&SamplerSpec::new())?,
+            b.sampler(&SamplerSpec::new())?,
+        ];
+        let pick = b.words(&[95, 1])?;
+        let target = b.target(&TargetSpec::read(FORMAT, PIXELS))?;
+        let colors = [Some(ColorState::new(FORMAT))];
+        let pipeline = b.pipeline(
+            FIXTURE,
+            &RenderPipelineSpec::new("sf_covers", "sf_level", &colors),
+        )?;
+        let steps = vec![
+            RenderStep::Pipeline(pipeline),
+            RenderStep::fragment_buffer(pick, 0),
+            RenderStep::FragmentTextures {
+                textures: vec![leveled; 96],
+                first: 0,
+            },
+            RenderStep::FragmentSamplers {
+                samplers: states.to_vec(),
+                first: 0,
+            },
+            draw(PrimitiveType::Triangle, 3),
+        ];
+        let color = PassColor::cleared(target, [0.0; 4]);
+        b.render(&[RenderWork::Pass(
+            RenderPass::clearing(vec![color]).drawing(steps),
+        )])?;
+        b.shows_texels("levels", target, PIXELS, F32, 4)
+    });
+}

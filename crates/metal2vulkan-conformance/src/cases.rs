@@ -293,6 +293,7 @@ pub mod pvrtc_cpu_order;
 pub mod pvrtc_rows;
 pub mod quad_helpers;
 pub mod queue_orders;
+pub mod quiet_words;
 pub mod rate_map_decoders;
 pub mod rate_map_degenerate_forms;
 pub mod rate_map_sweeps;
@@ -338,6 +339,7 @@ pub mod screen_kinds;
 pub mod screen_memory;
 pub mod screen_sized;
 pub mod screen_video;
+pub mod seldom_forms;
 pub mod seldom_loads;
 pub mod seldom_words;
 pub mod self_pointing_structs;
@@ -895,6 +897,8 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(heap_pointers::all()),
         boxed(sampler_turns::all()),
         boxed(copies_between_draws::all()),
+        seldom_forms::all(),
+        quiet_words::all(),
         boxed(seldom_loads::all()),
         boxed(seldom_words::all()),
         boxed(stencils_and_reads::all()),

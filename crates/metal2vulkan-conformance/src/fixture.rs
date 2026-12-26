@@ -29,7 +29,44 @@ use crate::case::{made, Abort, Failure, Handle, Input, ShaderSource, Side};
 use crate::recording::ShaderRef;
 use crate::transcript::Sites;
 use metal2vulkan_devtools::{engine_dir, fixtures_dir, try_llvm_assemble, AssembleError};
-use std::path::PathBuf;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+
+/// The builds [`take_builds_from`] named, and the fixtures assembled from there.
+static BUILDS: OnceLock<PathBuf> = OnceLock::new();
+static TAKEN: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
+
+/// From here on the runtime's side assembles a fixture's `.ll` out of `dir` where `dir` holds one
+/// at the fixture's place under `fixtures/public/`, in place of the committed text. A case's inputs
+/// are still the committed texts, and so is its recording: this is how the suite runs its programs
+/// as a library built for another version of macOS holds them, against the answers Metal gave.
+pub fn take_builds_from(dir: &Path) -> Result<(), String> {
+    if !dir.is_dir() {
+        return Err(format!("{}: no directory", dir.display()));
+    }
+    (BUILDS.set(dir.to_owned())).map_err(|_| "builds are taken from one directory".to_owned())
+}
+
+/// Whether the builds [`take_builds_from`] named hold `text`, a [`ShaderRef`]'s fixture.
+pub fn is_built(text: &str) -> bool {
+    BUILDS
+        .get()
+        .is_some_and(|dir| dir.join(placed(text)).is_file())
+}
+
+/// The fixtures assembled out of [`take_builds_from`]'s directory so far.
+pub fn builds_taken() -> usize {
+    TAKEN.lock().map_or(0, |taken| taken.len())
+}
+
+/// The place of `name` under `fixtures/public/`.
+fn placed(name: &str) -> String {
+    match name.contains('/') {
+        true => name.to_owned(),
+        false => format!("engine/{name}"),
+    }
+}
 
 /// The extension of the text the runtime's side assembles.
 pub const RUNTIME_TEXT: &str = ".ll";
@@ -83,7 +120,16 @@ impl Fixture {
             return std::fs::read(&committed)
                 .map_err(|error| format!("{}: {error}", committed.display()));
         }
-        try_llvm_assemble(&self.path(RUNTIME_TEXT)).map_err(|error| match error {
+        let built = (BUILDS.get())
+            .map(|dir| dir.join(format!("{}{RUNTIME_TEXT}", placed(self.name))))
+            .filter(|path| path.is_file());
+        if built.is_some() {
+            if let Ok(mut taken) = TAKEN.lock() {
+                taken.insert(self.name);
+            }
+        }
+        let path = built.unwrap_or_else(|| self.path(RUNTIME_TEXT));
+        try_llvm_assemble(&path).map_err(|error| match error {
             AssembleError::Missing(why) => format!("no llvm-as: {why}"),
             AssembleError::Rejected(why) => format!("llvm-as rejected {}: {why}", self.name),
         })

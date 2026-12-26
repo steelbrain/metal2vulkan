@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! conformance record [case ...]
-//! conformance replay [--cpu] [--runs N | --alone] [case ...]
+//! conformance replay [--cpu] [--runs N | --alone] [--built DIR] [case ...]
 //! conformance repeat [--cpu] [case ...]
 //! conformance cases
 //! ```
@@ -36,20 +36,24 @@
 //! `replay --alone` runs the runtime's side of each case once and prints its answers beside no
 //! recording ([`run::alone`]): the way a case runs on lavapipe before a Mac records it.
 //!
+//! `replay --built DIR` gives the runtime's side the builds `DIR` holds of the fixtures
+//! ([`fixture::take_builds_from`]), such as those for an older macOS, against the same recordings;
+//! with no case named it runs the cases that have one.
+//!
 //! `repeat` takes the cases that draw or work on a texture again and again on devices seconds old,
 //! and fails where a case does not answer as it first did on its device
 //! ([`metal2vulkan_conformance::repeat`]). It compares with no recording.
 
 use metal2vulkan_conformance::device::Venues;
 use metal2vulkan_conformance::known_gaps::Expectation;
-use metal2vulkan_conformance::run;
+use metal2vulkan_conformance::{fixture, run};
 
 /// What the command answers a bare invocation with. Printed rather than acted on: the verbs each
 /// take the device, and `replay` with no case named selects every case, so defaulting to it meant
 /// running the whole set against the GPU for anyone who typed the command to find out what it took.
 const USAGE: &str = "\
 conformance record [case ...]
-conformance replay [--cpu] [--runs N | --alone] [case ...]
+conformance replay [--cpu] [--runs N | --alone] [--built DIR] [case ...]
 conformance repeat [--cpu] [case ...]
 conformance cases
 
@@ -85,12 +89,18 @@ fn command() -> Result<bool, String> {
     // comparison.
     let mut passes = 1;
     let mut alone = false;
+    let mut built = false;
     let mut words = words.peekable();
     while let Some(word) = words.next() {
         match word.as_str() {
             "--cpu" => venues = Venues::Cpu,
             "--gpu" => venues = Venues::Gpu,
             "--alone" => alone = true,
+            "--built" => {
+                let dir = words.next().ok_or("--built wants a directory")?;
+                fixture::take_builds_from(std::path::Path::new(&dir))?;
+                built = true;
+            }
             "--runs" => {
                 let value = words.next().ok_or("--runs wants a number")?;
                 passes = value
@@ -104,9 +114,15 @@ fn command() -> Result<bool, String> {
             name => names.push(name.to_owned()),
         }
     }
-    let cases = run::selected(&names)?;
+    let mut cases = run::selected(&names)?;
     if verb == "replay" && names.len() == 1 {
         metal2vulkan_conformance::gpu_fault::says_sites();
+    }
+    if built && names.is_empty() {
+        cases.retain(|case| {
+            (case.shaders().iter().flatten()).any(|shader| fixture::is_built(&shader.fixture))
+        });
+        println!("{} case(s) have a build there", cases.len());
     }
     match verb.as_str() {
         "cases" => {
@@ -122,8 +138,14 @@ fn command() -> Result<bool, String> {
             let (report, stability) = run::replay_rt_on_under(venues, &cases, passes)?;
             print!("{}", report.render());
             print!("{}", stability.render());
+            if built {
+                println!(
+                    "{} fixture(s) were taken from there",
+                    fixture::builds_taken()
+                );
+            }
             // Of the whole suite alone: a selection's count is no other run's to compare with.
-            if names.is_empty() {
+            if names.is_empty() && !built {
                 print!("{}", report.lacking_records());
             }
             // The known-gaps ledger decides the exit status and nothing else: each of its rows

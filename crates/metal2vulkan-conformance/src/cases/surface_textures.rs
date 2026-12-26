@@ -68,6 +68,7 @@ fn one_plane(
         length: bytes_per_row * u64::from(SIZE[1]),
         plane: 0,
         rendered: false,
+        viewed: false,
         route: SurfaceRoute::VaApi,
     }
 }
@@ -105,6 +106,7 @@ fn two_plane(
         length: chroma_at + bytes_per_row * u64::from(CHROMA[1]),
         plane,
         rendered: false,
+        viewed: false,
         route,
     }
 }

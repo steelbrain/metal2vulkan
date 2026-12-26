@@ -2552,6 +2552,9 @@ impl Side for RtSide<'_> {
                 if spec.rendered {
                     descriptor.usage |= rt::TextureUsage::RENDER_TARGET;
                 }
+                if spec.viewed {
+                    descriptor.usage |= rt::TextureUsage::PIXEL_FORMAT_VIEW;
+                }
                 rt::PlaneSpec {
                     descriptor,
                     index: (plane == at).then_some(index),

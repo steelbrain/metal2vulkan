@@ -18,6 +18,8 @@
 # `-mmacosx-version-min=<version>` (a fixture whose framework headers spell their ABI by deployment
 # target, such as MetalPerformancePrimitives' 26.2 tensor-op names); a source without one compiles
 # for the pinned deployment target (default_macos_min below). A line
+# `// metal-source: <directory>/<other>` compiles that fixture's source under this one's directives,
+# so one source has companions for several deployment targets and standards. A line
 # `// air-rename: <declared> <intrinsic>` renames a function the source declares and never defines
 # to an `llvm.*` or `air.*` intrinsic MSL cannot spell (such as `llvm.agx3.yield`) in the typed
 # text; <name>.air is then metal-as of the renamed typed text, and <name>.ll its disassembly. A line
@@ -196,9 +198,9 @@ metal_toolchain() {
 # Sets `flags` to the compile flags the source $1's directives select, `renames` to its
 # `air-rename` pairs (declared, intrinsic, ...), `by_value` to its `air-by-value-buffer` argument
 # names, and `macos_min` to the deployment target it compiles for (`macos_min_from` saying what
-# selected it), or fails naming a bad directive.
+# selected it), and `code` to the file it compiles, or fails naming a bad directive.
 directive_flags() {
-  local source="$1" name std fast_math optimize debug_info toolchain sdk from to rest arg
+  local source="$1" name std fast_math optimize debug_info toolchain sdk from to rest arg other
   name="$(basename "$source" .metal)"
   flags=()
   renames=()
@@ -280,6 +282,19 @@ directive_flags() {
   # A source that includes a header of its own directory, by a name in quotes, finds it there: the
   # fixtures of one source for several deployment targets are each a file of two lines.
   if grep -q '^#include "' "$source"; then flags+=("-I$dir"); fi
+  # An optional `// metal-source: <directory>/<other>` line names the fixture whose source this one
+  # compiles; the directives are this file's alone, so that source has none that edits the module.
+  code="$source"
+  other="$(sed -n 's|^// metal-source: *||p' "$source" | head -n 1)"
+  if [[ -n "$other" ]]; then
+    code="$repo/crates/metal2vulkan-validation/fixtures/public/$other.metal"
+    if [[ ! "$other" =~ ^[a-z_]+/[A-Za-z0-9_]+$ || ! -f "$code" ]]; then
+      echo "$name.metal: metal-source names no fixture: $other" >&2; exit 1
+    fi
+    if grep -q -E '^// (metal-source|air-rename|air-by-value-buffer):' "$code"; then
+      echo "$name.metal: metal-source: $other names a source or edits its module" >&2; exit 1
+    fi
+  fi
 }
 
 # Every source's directives are checked before anything is compiled, whichever fixtures a run
@@ -341,9 +356,9 @@ rewrite_buffer_nodes() {
 compile_fixture() {
   local name="$1" source="$dir/$1.metal"
   directive_flags "$source"
-  xcrun -sdk macosx metal ${flags[@]+"${flags[@]}"} -c -x metal - -o "$work/$name.air" <"$source"
+  xcrun -sdk macosx metal ${flags[@]+"${flags[@]}"} -c -x metal - -o "$work/$name.air" <"$code"
   xcrun -sdk macosx metal ${flags[@]+"${flags[@]}"} -S -emit-llvm -x metal - \
-    -o "$work/$name.typed.ll" <"$source"
+    -o "$work/$name.typed.ll" <"$code"
   "$llvm_dis" -o "$work/$name.dis.ll" <"$work/$name.air"
   # A renamed fixture's module is `xcrun metal-as` of the renamed typed text. Apple's assembler
   # gives an intrinsic it knows its own declaration (`llvm.agx3.yield` becomes `convergent

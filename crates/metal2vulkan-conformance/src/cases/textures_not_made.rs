@@ -83,6 +83,7 @@ fn past_the_planes(b: &mut Bench<'_>) {
                 length: 256 * 96,
                 plane,
                 rendered: false,
+                viewed: false,
                 route: SurfaceRoute::VaApi,
             };
             b.shows_whether_made("made", |b| b.surface_texture(&surface))
