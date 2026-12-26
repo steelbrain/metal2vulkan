@@ -4059,12 +4059,11 @@ enum SampleUse {
     Dropped,
     /// The texture is also compared with null, a use that is no texture call.
     Compared,
-    /// The texture is stored twice into a stack slot, so no one store decides what the slot holds,
-    /// and sampled as loaded back from it.
-    Parked,
-    /// The texture is stored once into a stack slot and sampled as loaded back from it, which
+    /// The texture is stored into a stack slot and sampled as a volatile load reads it back.
+    Held,
+    /// The texture is stored into a stack slot and sampled as a plain load reads it back, which
     /// thread-memory forwarding reads as the texture itself.
-    ParkedOnce,
+    Parked,
 }
 
 /// `kernel k(texture2d tex, sampler smp, device float4* out)` sampling `tex` through `smp` and
@@ -4093,13 +4092,14 @@ fn absent_sample(gone: u32, how: SampleUse) -> Result<Entry, Error> {
     let one = m.const_int(i32t, 1);
     let mut f = m.define("k", fty);
     let tex = match how {
-        SampleUse::Parked | SampleUse::ParkedOnce => {
+        SampleUse::Held | SampleUse::Parked => {
             let slot = f.push(thread, InstKind::alloca(dev, one, None));
             store(&mut f, arg(0), slot);
-            if how == SampleUse::Parked {
-                store(&mut f, arg(0), slot);
+            let mut kind = InstKind::load(slot, Align::from_bytes(4));
+            if let InstKind::Load { volatile, .. } = &mut kind {
+                *volatile = how == SampleUse::Held;
             }
-            load(&mut f, dev, slot)
+            f.push(dev, kind)
         }
         SampleUse::Stored | SampleUse::Dropped | SampleUse::Compared => arg(0),
     };
@@ -4110,7 +4110,7 @@ fn absent_sample(gone: u32, how: SampleUse) -> Result<Entry, Error> {
         &[tex, arg(1), half, yes, zero2, yes, zf, zf, z],
     );
     match how {
-        SampleUse::Stored | SampleUse::Parked | SampleUse::ParkedOnce => {
+        SampleUse::Stored | SampleUse::Held | SampleUse::Parked => {
             let color = f.push(
                 v4f,
                 InstKind::ExtractValue {
@@ -4178,11 +4178,11 @@ fn an_unobserved_sample_of_an_absent_texture_goes() {
 }
 
 /// An absent texture read other than as a texture call's own operand (compared with null, or stored
-/// into a stack slot and sampled as loaded back) stays in the body, and the entry lists it for
+/// into a stack slot and read back by a volatile load) stays in the body, and the entry lists it for
 /// lowering, which follows its handle to the calls it reaches; its call stays too.
 #[test]
 fn an_absent_texture_read_beyond_texture_calls_stays_for_lowering() {
-    for how in [SampleUse::Compared, SampleUse::Parked] {
+    for how in [SampleUse::Compared, SampleUse::Held] {
         let e = absent_sample(0, how).unwrap();
         let params: Vec<u32> = e.ep.params.iter().map(|p| p.param).collect();
         assert_eq!(params, [1, 2]);
@@ -4193,9 +4193,9 @@ fn an_absent_texture_read_beyond_texture_calls_stays_for_lowering() {
         assert!(text.contains("air.sample_texture_2d"), "{text}");
         assert!(text.contains("%a0"), "{text}");
     }
-    // One a stack slot held that one store wrote is read as the texture itself: its call goes, and
-    // the entry does not list it.
-    let e = absent_sample(0, SampleUse::ParkedOnce).unwrap();
+    // One a plain load reads back is the texture itself: its call goes, and the entry does not list
+    // it.
+    let e = absent_sample(0, SampleUse::Parked).unwrap();
     assert!(e.absent_handles.is_empty());
     let text = body_text(&e);
     assert!(!text.contains("air.sample_texture_2d"), "{text}");

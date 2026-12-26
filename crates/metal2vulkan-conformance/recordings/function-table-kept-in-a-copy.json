@@ -1,0 +1,224 @@
+{
+  "format": 1,
+  "case": "function-table-kept-in-a-copy",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "unoptimized_locals.ll",
+      "entry": "abl_table",
+      "source_sha256": "6725ba92e201875d49ced0b57d81f28e4da25e934244a224a7f30a9cee778245"
+    },
+    {
+      "fixture": "unoptimized_locals.air.ll",
+      "entry": "abl_table",
+      "source_sha256": "24a2f2c50abd121678d7c8bb4e64a4a1ce6c2ba7b369a3208e451fb34b3ef4c1"
+    },
+    {
+      "fixture": "fpc_pointer_functions.ll",
+      "entry": "fpc_pointer_functions",
+      "source_sha256": "8a0a3eb7a7014475027f2ce744484e8ead56ed590bec584aa438d33ce11dd51a"
+    },
+    {
+      "fixture": "fpc_pointer_functions.air.ll",
+      "entry": "fpc_pointer_functions",
+      "source_sha256": "79ab4c521b67b3151179bcba5d29c71a6ba07f4858a8c6b61ea4f04d14544e9c"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6725ba92e201875d49ced0b57d81f28e4da25e934244a224a7f30a9cee778245"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "24a2f2c50abd121678d7c8bb4e64a4a1ce6c2ba7b369a3208e451fb34b3ef4c1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "functions:air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8a0a3eb7a7014475027f2ce744484e8ead56ed590bec584aa438d33ce11dd51a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "functions:air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "79ab4c521b67b3151179bcba5d29c71a6ba07f4858a8c6b61ea4f04d14544e9c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "run:abl_table",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c3655a5657b5380917d0938bf0e7ec182673a687c94c3b0d977ccc22f01b3d8c"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "functions",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "abl_table/run",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "abl_table",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "creation-refused",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "words",
+                      "observed": {
+                        "value": {
+                          "bytes": "AQAAAAIAAAAEAAAABAAAAAgAAAAZAAAABwAAAA4AAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

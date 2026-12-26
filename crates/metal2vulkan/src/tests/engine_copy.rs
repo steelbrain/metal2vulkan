@@ -237,7 +237,8 @@ fn swap_corners_through_a_local_is_exact() {
 }
 
 /// Two copies of a constant struct, one with its first 4 bytes and one with its first 12 bytes
-/// cleared by `memset`, and a 16-byte `memset` of the output.
+/// cleared by `memset`, and a 16-byte `memset` of the output. The second's fields are read as
+/// values; the first's vector is cleared in half, so it stays in memory.
 #[test]
 fn zero_a_struct_prefix_is_exact() {
     let bc = fixture("kernel_zero_a_struct_prefix");
@@ -249,9 +250,9 @@ fn zero_a_struct_prefix_is_exact() {
             census(
                 &prof,
                 &[
-                    ("access.memcpy", Some("arena"), Some(BUF), 2),
+                    ("access.memcpy", Some("arena"), Some(BUF), 1),
                     ("access.memset", Some(BUF), None, 1),
-                    ("access.memset", Some("arena"), None, 2),
+                    ("access.memset", Some("arena"), None, 1),
                 ]
             ),
             "{what}"

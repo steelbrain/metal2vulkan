@@ -32,7 +32,9 @@
 //!    recursive call passes the parameter on unchanged and the argument is defined outside every
 //!    copy, so devirtualization reads a table the root passes as the root's; or a constant every
 //!    call that reaches it passes, so a function pointer passed as a value is that function's
-//!    constant address, which devirtualization calls through the function's enter marker. The
+//!    constant address, which devirtualization calls through the function's enter marker. A
+//!    function pointer or table that differs between activations is passed as its word
+//!    ([`Passing`]). The
 //!    root call now calls the region's *root* marker. Inlining and devirtualization run over the
 //!    copies, and a root they reach there (a call into another component) gets its own region,
 //!    until no root is new.
@@ -137,7 +139,7 @@ use crate::ir::{IntPredicate, ModuleParts, Type, TypeId, TypeLayouts, Value};
 use super::CallStack;
 use crate::graph::{Cfg, DomTree, Graph, Sccs};
 
-use super::devirt::{constant_target, declare, FunctionWords};
+use super::devirt::{constant_target, declare, is_fn_ptr, FunctionWords};
 use super::draft::{int, Draft};
 use super::inline;
 use super::link::{Candidate, Stubs};
@@ -178,6 +180,23 @@ pub(super) struct Recursion {
     groups: BTreeMap<FuncId, FuncId>,
     /// Each member, with its enter marker (`devirt::Cx::enters`).
     enters: BTreeMap<FuncId, FuncId>,
+    passing: Passing,
+}
+
+/// How a function pointer or a function table that differs between a recursion's activations is
+/// passed (`devirt::Cx::passing`): devirtualization reads such a parameter of a copy as the word it
+/// is carried as (a function's `i32`, a table's `i64` resource ID), a marker of that type in place
+/// of the pointer's, and reads what each call passes for it as a word too, which assembly hands on.
+#[derive(Debug, Default)]
+pub(super) struct Passing {
+    /// Each parameter marker whose type a function pointer or a table has, with the marker of its
+    /// word.
+    pub words: BTreeMap<FuncId, FuncId>,
+    /// Each word marker's member and parameter.
+    pub params: BTreeMap<FuncId, (FuncId, u32)>,
+    /// Each marker that calls a member with arguments: the members it may call, and the position
+    /// of the first argument it passes them.
+    pub calls: BTreeMap<FuncId, (Vec<FuncId>, usize)>,
 }
 
 /// One recursive part of the call graph.
@@ -235,11 +254,13 @@ enum Marker {
     Root { region: usize },
     /// The head of `member`'s copy in a region.
     Head { region: usize, member: FuncId },
-    /// Parameter `index` of `member`'s copy in a region, not taken from the root.
+    /// Parameter `index` of `member`'s copy in a region, not taken from the root: the word it is
+    /// carried as, where `word` ([`Passing`]).
     Param {
         region: usize,
         member: FuncId,
         index: u32,
+        word: bool,
     },
     /// A return of `member`'s copy in a region, with its value when it has one.
     Ret { region: usize, member: FuncId },
@@ -366,8 +387,8 @@ impl Named {
         }
     }
 
-    /// Read the constants named since the last read, with their elements and operands: each
-    /// function one holds the address of joins `funcs`.
+    /// Read the constants named since the last read, with their elements and operands and what the
+    /// constant globals they address hold: each function one holds the address of joins `funcs`.
     fn read(&mut self, parts: &ModuleParts, stubs: &Stubs, m: &mut Meter) -> Result<(), Error> {
         while let Some(c) = self.work.pop() {
             m.tick(1)?;
@@ -376,6 +397,12 @@ impl Named {
             };
             if let Const::FuncAddr(f) = k.value {
                 self.funcs.push(stubs.target(f));
+            }
+            if let Const::GlobalAddr(g) = k.value {
+                let held = (parts.globals.get(g)).filter(|g| g.constant);
+                if let Some(init) = held.and_then(|g| g.init) {
+                    self.name(init);
+                }
             }
             k.value.children().iter().for_each(|&c| self.name(c));
         }
@@ -638,6 +665,7 @@ fn prepare_in(
         regions: Vec::new(),
         groups: BTreeMap::new(),
         enters: BTreeMap::new(),
+        passing: Passing::default(),
     };
     // The markers: an enter marker per member, a dispatch marker per component and type a table
     // can hold.
@@ -647,6 +675,7 @@ fn prepare_in(
             let ty = fn_ty(parts, member)?;
             let marker = declare(parts, (b"recursion enter", ty), m)?;
             r.markers.insert(marker, Marker::Enter { comp: c, member });
+            r.passing.calls.insert(marker, (vec![member], 0));
             enter.insert(member, marker);
         }
         for (&ty, words) in &comp.words {
@@ -658,6 +687,8 @@ fn prepare_in(
             let dty = parts.types.function(ret, &with_word, m)?;
             let marker = declare(parts, (b"recursion dispatch", dty), m)?;
             r.markers.insert(marker, Marker::Dispatch { comp: c, ty });
+            let called = words.iter().map(|w| w.1).collect();
+            r.passing.calls.insert(marker, (called, 1));
             for &(_, member) in words {
                 r.groups.insert(member, marker);
             }
@@ -665,7 +696,7 @@ fn prepare_in(
         hold(
             m,
             held,
-            comp.members.len() * std::mem::size_of::<(FuncId, FuncId, Marker)>() * 3,
+            comp.members.len() * std::mem::size_of::<(FuncId, FuncId, Marker)>() * 6,
         )?;
     }
     // Every direct call to a member, and every call through its constant address, calls its
@@ -1051,11 +1082,13 @@ impl Recursion {
             regions: Vec::new(),
             groups: BTreeMap::new(),
             enters: BTreeMap::new(),
+            passing: Passing::default(),
         };
         let mut enter = BTreeMap::new();
         for &member in &members {
             let marker = declare(parts, (b"shared enter", fn_ty(parts, member)?), m)?;
             r.markers.insert(marker, Marker::Enter { comp: 0, member });
+            r.passing.calls.insert(marker, (vec![member], 0));
             enter.insert(member, marker);
         }
         // The entry: the call of its own body, then the return.
@@ -1123,6 +1156,11 @@ impl Recursion {
     /// The enter marker devirtualization calls for a call through a member's constant address.
     pub fn enters(&self) -> &BTreeMap<FuncId, FuncId> {
         &self.enters
+    }
+
+    /// How a function pointer or a table that differs between activations is passed.
+    pub fn passing(&self) -> &Passing {
+        &self.passing
     }
 
     /// The entry's call stack once a region has one: the `maxCallStackDepth` the stacks are
@@ -1251,6 +1289,9 @@ impl Recursion {
             let ty = fn_ty(parts, marker)?;
             let root = declare(parts, (b"recursion root", ty), m)?;
             self.markers.insert(root, Marker::Root { region });
+            if let Some(called) = self.passing.calls.get(&marker).cloned() {
+                self.passing.calls.insert(root, called);
+            }
             let args: Vec<Value> = match out.insts.get(i).map(|i| &i.kind) {
                 Some(InstKind::Call(call)) => match kind {
                     Marker::Dispatch { .. } => call.args.iter().skip(1).copied().collect(),
@@ -1399,6 +1440,12 @@ impl Recursion {
         let ret_marker = declare(parts, (b"recursion return", ret_ty), m)?;
         self.markers
             .insert(ret_marker, Marker::Ret { region, member });
+        let i32t = parts.types.intern(Type::Int(32), m)?;
+        let i64t = parts.types.intern(Type::Int(64), m)?;
+        let words = [
+            (AddrSpace::Thread, parts.types.function(i32t, &[], m)?),
+            (AddrSpace::Device, parts.types.function(i64t, &[], m)?),
+        ];
         // The value of each parameter that holds one in every activation.
         let mut given = Vec::with_capacity(params.len());
         for (j, &pty) in params.iter().enumerate() {
@@ -1429,14 +1476,23 @@ impl Recursion {
                 None => {
                     let pty_fn = parts.types.function(pty, &[], m)?;
                     let marker = declare(parts, (b"recursion parameter", pty_fn), m)?;
-                    self.markers.insert(
-                        marker,
-                        Marker::Param {
-                            region,
-                            member,
-                            index,
-                        },
-                    );
+                    let param = |word| Marker::Param {
+                        region,
+                        member,
+                        index,
+                        word,
+                    };
+                    self.markers.insert(marker, param(false));
+                    let word = match parts.types.get(pty) {
+                        Some(Type::Ptr { space }) => words.iter().find(|(s, _)| s == space),
+                        _ => None,
+                    };
+                    if let Some(&(_, ty)) = word {
+                        let word = declare(parts, (b"recursion parameter word", ty), m)?;
+                        self.markers.insert(word, param(true));
+                        self.passing.words.insert(marker, word);
+                        self.passing.params.insert(word, (member, index));
+                    }
                     let v = out.push_inst(
                         Inst {
                             ty: pty,
@@ -1605,6 +1661,7 @@ struct Words {
     void: TypeId,
     i1: TypeId,
     i32: TypeId,
+    i64: TypeId,
     ptr: TypeId,
     zero: Value,
     one: Value,
@@ -1615,6 +1672,7 @@ impl Words {
         let void = parts.types.intern(Type::Void, m)?;
         let i1 = parts.types.intern(Type::Int(1), m)?;
         let i32 = parts.types.intern(Type::Int(32), m)?;
+        let i64 = parts.types.intern(Type::Int(64), m)?;
         let ptr = parts.types.intern(
             Type::Ptr {
                 space: AddrSpace::Thread,
@@ -1627,6 +1685,7 @@ impl Words {
             void,
             i1,
             i32,
+            i64,
             ptr,
             zero,
             one,
@@ -1689,12 +1748,15 @@ impl Recursion {
         &self,
         body: Body,
         parts: &mut ModuleParts,
+        functions: (&Stubs, &FunctionWords),
         m: &mut Meter,
     ) -> Result<Body, Error> {
         if self.regions.is_empty() {
             return Ok(body);
         }
-        let out = scoped(m, |m, held| self.assemble_in(&body, parts, m, held));
+        let out = scoped(m, |m, held| {
+            self.assemble_in(&body, parts, functions, m, held)
+        });
         body.release(m);
         out
     }
@@ -1743,6 +1805,7 @@ impl Recursion {
         &self,
         body: &Body,
         parts: &mut ModuleParts,
+        functions: (&Stubs, &FunctionWords),
         m: &mut Meter,
         held: &mut usize,
     ) -> Result<Body, Error> {
@@ -1799,6 +1862,7 @@ impl Recursion {
                         region,
                         member,
                         index,
+                        ..
                     }) => {
                         if let Some(mc) = machines.get_mut(region) {
                             mc.params.insert((member, index), i);
@@ -1889,7 +1953,8 @@ impl Recursion {
                 *f += shift;
             }
         }
-        self.emit(body, parts, &machines, &reach, &owner, &w, m, held)
+        let given = (machines.as_slice(), &reach, owner.as_slice(), &w, functions);
+        self.emit(body, parts, given, m, held)
     }
 }
 
@@ -2249,6 +2314,24 @@ struct At {
     stack: Value,
 }
 
+/// What assembly read of the body: each region's machine, how each copy's values are reached, the
+/// copy each block is in, the constants it emits with, and the functions' words.
+type Given<'a> = (
+    &'a [Machine],
+    &'a BTreeMap<InstId, Reach>,
+    &'a [Option<(usize, FuncId)>],
+    &'a Words,
+    (&'a Stubs, &'a FunctionWords),
+);
+
+/// An argument of a call of a member: its value, and the word it is carried as where a member the
+/// call may enter takes its word.
+#[derive(Clone, Copy)]
+struct Arg {
+    value: Value,
+    word: Option<Value>,
+}
+
 /// The assembly's emission state.
 struct Asm<'a> {
     rec: &'a Recursion,
@@ -2257,6 +2340,7 @@ struct Asm<'a> {
     reach: &'a BTreeMap<InstId, Reach>,
     owner: &'a [Option<(usize, FuncId)>],
     w: &'a Words,
+    functions: (&'a Stubs, &'a FunctionWords),
     d: Draft,
     /// Old values the machine replaced.
     replace: BTreeMap<u32, Value>,
@@ -2406,27 +2490,17 @@ impl Recursion {
         &self,
         body: &Body,
         parts: &mut ModuleParts,
-        machines: &[Machine],
-        reach: &BTreeMap<InstId, Reach>,
-        owner: &[Option<(usize, FuncId)>],
-        w: &Words,
+        given: Given<'_>,
         m: &mut Meter,
         held: &mut usize,
     ) -> Result<Body, Error> {
-        let segments = self.segments(body, owner, m, held)?;
+        let segments = self.segments(body, given.2, m, held)?;
         let cfg = Cfg::build(&segments, m)?;
         let doms = DomTree::compute(&cfg, m)?;
         m.release(cfg.ledger_bytes());
         drop(cfg);
         let ledger = doms.ledger_bytes();
-        let out = self.emit_in(
-            body,
-            parts,
-            (machines, reach, owner, w),
-            (segments, &doms),
-            m,
-            held,
-        );
+        let out = self.emit_in(body, parts, given, (segments, &doms), m, held);
         m.release(ledger);
         out
     }
@@ -2435,12 +2509,7 @@ impl Recursion {
         &self,
         body: &Body,
         parts: &mut ModuleParts,
-        (machines, reach, owner, w): (
-            &[Machine],
-            &BTreeMap<InstId, Reach>,
-            &[Option<(usize, FuncId)>],
-            &Words,
-        ),
+        (machines, reach, owner, w, functions): Given<'_>,
         (segments, doms): (Segments, &DomTree<u32>),
         m: &mut Meter,
         held: &mut usize,
@@ -2459,6 +2528,7 @@ impl Recursion {
             reach,
             owner,
             w,
+            functions,
             d: Draft {
                 insts,
                 blocks: Vec::new(),
@@ -3267,12 +3337,108 @@ impl Asm<'_> {
         })
     }
 
+    /// Whether a member that a call of `marker` may enter in region `r` takes the word of the
+    /// call's argument `at` ([`Passing`]).
+    fn takes_word(&self, r: usize, marker: Marker, at: usize) -> Result<bool, Error> {
+        let (targets, skip) = self.targets(r, marker)?;
+        let mc = (self.machines.get(r)).ok_or_else(|| invariant("region"))?;
+        let Some(index) = at.checked_sub(skip) else {
+            return Ok(false);
+        };
+        let index = u32::try_from(index).map_err(|_| invariant("params"))?;
+        let word = |f: FuncId| (mc.params.get(&(f, index))).is_some_and(|&p| self.is_word(p));
+        Ok(targets.iter().any(|&(_, f)| word(f)))
+    }
+
+    /// Whether parameter marker call `param` is of a word.
+    fn is_word(&self, param: InstId) -> bool {
+        let marker = (self.body.insts.get(param)).and_then(|i| self.rec.marker(&i.kind));
+        matches!(marker, Some((_, Marker::Param { word: true, .. })))
+    }
+
+    /// The arguments `raw` of a call of `marker` into region `r`, in copy `copy`, which block `b`
+    /// ends at.
+    fn args(
+        &mut self,
+        parts: &mut ModuleParts,
+        (r, marker, raw): (usize, Marker, &[Value]),
+        copy: Option<(usize, FuncId)>,
+        b: BlockId,
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<Vec<Arg>, Error> {
+        hold(m, held, std::mem::size_of_val(raw) * 3)?;
+        let mut args = Vec::with_capacity(raw.len());
+        for (at, &v) in raw.iter().enumerate() {
+            let word = match self.takes_word(r, marker, at)? {
+                true => {
+                    let w = self.word(parts, v, b, m, held)?;
+                    Some(self.fix(parts, w, copy, b, m, held)?)
+                }
+                false => None,
+            };
+            let value = self.fix(parts, v, copy, b, m, held)?;
+            args.push(Arg { value, word });
+        }
+        Ok(args)
+    }
+
+    /// The word function pointer or table `v` is carried as: a function's or no function's, the
+    /// resource ID of a table the entry is given (the address of its words) or of none, or the
+    /// integer devirtualization made the pointer of. Any other is a pointer it does not know: made
+    /// of a program's integer, or merged with one that is.
+    fn word(
+        &mut self,
+        parts: &mut ModuleParts,
+        v: Value,
+        b: BlockId,
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<Value, Error> {
+        match v {
+            Value::Const(c) => {
+                let k = (parts.consts.get(c)).ok_or_else(|| invariant("a constant"))?;
+                let of_function = is_fn_ptr(parts, k.ty);
+                let ty = if of_function { self.w.i32 } else { self.w.i64 };
+                let word = match k.value {
+                    Const::FuncAddr(f) => {
+                        let (stubs, words) = self.functions;
+                        let f = stubs.target(f);
+                        if let Some(e) = stubs.refusal(f) {
+                            return Err(e);
+                        }
+                        words.word(f)
+                    }
+                    Const::Null | Const::Undef | Const::Poison => Some(0),
+                    _ => None,
+                };
+                if let Some(w) = word {
+                    return int(parts, ty, u64::from(w), m);
+                }
+            }
+            Value::Inst(i) => {
+                if let Some(InstKind::Cast {
+                    op: CastOp::IntToPtr,
+                    v,
+                }) = self.body.insts.get(i).map(|i| &i.kind)
+                {
+                    return Ok(*v);
+                }
+            }
+            Value::Arg(_) => {
+                let kind = InstKind::cast(CastOp::PtrToInt, v);
+                return self.d.push(b, self.w.i64, kind, m, held);
+            }
+        }
+        Err(Unsupported::not_implemented(Feature::DynamicCall).into())
+    }
+
     /// Branch from `b` into region `r`'s heads for a call of `marker` with `args`.
     fn enter(
         &mut self,
         r: usize,
         marker: Marker,
-        args: &[Value],
+        args: &[Arg],
         b: BlockId,
         m: &mut Meter,
         held: &mut usize,
@@ -3292,9 +3458,9 @@ impl Asm<'_> {
                 hints: None,
             },
             _ => {
-                let word = *args
-                    .first()
-                    .ok_or_else(|| invariant("a dispatch without a word"))?;
+                let word = (args.first())
+                    .ok_or_else(|| invariant("a dispatch without a word"))?
+                    .value;
                 let mut cases = Vec::with_capacity(targets.len());
                 for &(w, f) in &targets {
                     cases.push((w, head(f)?));
@@ -3312,9 +3478,13 @@ impl Asm<'_> {
         let mut edges = Vec::new();
         for &(_, f) in &targets {
             for (&(_, j), &param) in mc.params.range((f, 0)..=(f, u32::MAX)) {
-                let v = *args
+                let arg = args
                     .get(j as usize + skip)
                     .ok_or_else(|| invariant("an argument out of range"))?;
+                let v = match self.is_word(param) {
+                    true => (arg.word).ok_or_else(|| invariant("an argument without its word"))?,
+                    false => arg.value,
+                };
                 edges.push((param, v));
             }
         }
@@ -3348,11 +3518,7 @@ impl Asm<'_> {
             return Err(invariant("a recursive call that is no call"));
         };
         let ty = inst.ty;
-        let raw: Vec<Value> = call.args.to_vec();
-        let mut args = Vec::with_capacity(raw.len());
-        for v in raw {
-            args.push(self.fix(parts, v, copy, cur, m, held)?);
-        }
+        let args = self.args(parts, (r, marker, &call.args), copy, cur, m, held)?;
         if self.rec.sharing(r).is_some() {
             return self.shared_call(parts, (x, ty), (r, copy, cur), (marker, &args), m, held);
         }
@@ -3466,7 +3632,7 @@ impl Asm<'_> {
         &mut self,
         parts: &mut ModuleParts,
         (r, marker): (usize, Marker),
-        args: &[Value],
+        args: &[Arg],
         (number, over): (u64, Option<BlockId>),
         b: BlockId,
         m: &mut Meter,
@@ -3509,7 +3675,9 @@ impl Asm<'_> {
         }
         if let Marker::Dispatch { .. } = marker {
             let kind = InstKind::Switch {
-                v: *(args.first()).ok_or_else(|| invariant("a dispatch without a word"))?,
+                v: (args.first())
+                    .ok_or_else(|| invariant("a dispatch without a word"))?
+                    .value,
                 default: *self.unreach.get(r).ok_or_else(|| invariant("region"))?,
                 cases: ways.into_boxed_slice(),
                 hints: None,
@@ -3548,7 +3716,7 @@ impl Asm<'_> {
         parts: &mut ModuleParts,
         (x, ty): (InstId, TypeId),
         (r, copy, cur): (usize, Option<(usize, FuncId)>, BlockId),
-        (marker, args): (Marker, &[Value]),
+        (marker, args): (Marker, &[Arg]),
         m: &mut Meter,
         held: &mut usize,
     ) -> Result<BlockId, Error> {
@@ -3598,17 +3766,13 @@ impl Asm<'_> {
             return Err(invariant("a root that is no call"));
         };
         let ty = inst.ty;
-        let raw: Vec<Value> = call.args.to_vec();
-        let mut args = Vec::with_capacity(raw.len());
-        for v in raw {
-            args.push(self.fix(parts, v, copy, cur, m, held)?);
-        }
         let root = self
             .rec
             .regions
             .get(r)
             .map(|g| g.root)
             .ok_or_else(|| invariant("region"))?;
+        let args = self.args(parts, (r, root, &call.args), copy, cur, m, held)?;
         let own = self.rec.sharing(r);
         if self.several(r)? {
             let none = int(parts, self.w.i32, u64::from(u32::MAX), m)?;

@@ -52,6 +52,7 @@ const NOTICES: &[(Degradation, &[&str])] = &[
             "fixture-held-members-macos11",
             "fixture-held-members-macos26",
             "fixture-msf-runtime-samplers",
+            "fixture-parked-heap-handles",
             "fixture-pph-accesses",
             "fixture-px-edges",
             "fixture-unbound-handles",

@@ -1,0 +1,634 @@
+{
+  "format": 1,
+  "case": "functions-passed-down-a-recursion",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "fpc_passed_pointers.ll",
+      "entry": "fpp_walk_dispatch",
+      "source_sha256": "dee676c0b7c551af2949be9a81ff2034c6fa7964ce53a2a77f8beb7408cd76ab"
+    },
+    {
+      "fixture": "fpc_passed_pointers.air.ll",
+      "entry": "fpp_walk_dispatch",
+      "source_sha256": "33aa63af9e7bc38386aca378367257a83eabdd328ff76ed74e62ea2ebf42f4d7"
+    },
+    {
+      "fixture": "fpc_passed_pointers.ll",
+      "entry": "fpp_swap_dispatch",
+      "source_sha256": "dee676c0b7c551af2949be9a81ff2034c6fa7964ce53a2a77f8beb7408cd76ab"
+    },
+    {
+      "fixture": "fpc_passed_pointers.air.ll",
+      "entry": "fpp_swap_dispatch",
+      "source_sha256": "33aa63af9e7bc38386aca378367257a83eabdd328ff76ed74e62ea2ebf42f4d7"
+    },
+    {
+      "fixture": "fpc_passed_pointers.ll",
+      "entry": "fpp_pick_dispatch",
+      "source_sha256": "dee676c0b7c551af2949be9a81ff2034c6fa7964ce53a2a77f8beb7408cd76ab"
+    },
+    {
+      "fixture": "fpc_passed_pointers.air.ll",
+      "entry": "fpp_pick_dispatch",
+      "source_sha256": "33aa63af9e7bc38386aca378367257a83eabdd328ff76ed74e62ea2ebf42f4d7"
+    },
+    {
+      "fixture": "fpc_passed_pointers.ll",
+      "entry": "fpp_tables_dispatch",
+      "source_sha256": "dee676c0b7c551af2949be9a81ff2034c6fa7964ce53a2a77f8beb7408cd76ab"
+    },
+    {
+      "fixture": "fpc_passed_pointers.air.ll",
+      "entry": "fpp_tables_dispatch",
+      "source_sha256": "33aa63af9e7bc38386aca378367257a83eabdd328ff76ed74e62ea2ebf42f4d7"
+    },
+    {
+      "fixture": "fpc_passed_pointers.ll",
+      "entry": "fpp_table_or_none_dispatch",
+      "source_sha256": "dee676c0b7c551af2949be9a81ff2034c6fa7964ce53a2a77f8beb7408cd76ab"
+    },
+    {
+      "fixture": "fpc_passed_pointers.air.ll",
+      "entry": "fpp_table_or_none_dispatch",
+      "source_sha256": "33aa63af9e7bc38386aca378367257a83eabdd328ff76ed74e62ea2ebf42f4d7"
+    },
+    {
+      "fixture": "fpc_passed_pointers.ll",
+      "entry": "fpp_either_table",
+      "source_sha256": "dee676c0b7c551af2949be9a81ff2034c6fa7964ce53a2a77f8beb7408cd76ab"
+    },
+    {
+      "fixture": "fpc_passed_pointers.air.ll",
+      "entry": "fpp_either_table",
+      "source_sha256": "33aa63af9e7bc38386aca378367257a83eabdd328ff76ed74e62ea2ebf42f4d7"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dee676c0b7c551af2949be9a81ff2034c6fa7964ce53a2a77f8beb7408cd76ab"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "33aa63af9e7bc38386aca378367257a83eabdd328ff76ed74e62ea2ebf42f4d7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "functions:air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dee676c0b7c551af2949be9a81ff2034c6fa7964ce53a2a77f8beb7408cd76ab"
+                        }
+                      }
+                    },
+                    {
+                      "name": "functions:air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "33aa63af9e7bc38386aca378367257a83eabdd328ff76ed74e62ea2ebf42f4d7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "run:fpp_walk_dispatch",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b231acb9a3bc67656a6bde1b61e755657c6e7c8efeb945981152b0e0832f35e6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "run:fpp_swap_dispatch",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c2e4eaa101540aa451823e1b52d63cf1a8d3a88445e3a119c70dd7a508da1882"
+                        }
+                      }
+                    },
+                    {
+                      "name": "run:fpp_pick_dispatch",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "45bb8aa790688ee5e0327b8f48627406631c624dcd0129319e171dae73d3bf71"
+                        }
+                      }
+                    },
+                    {
+                      "name": "run:fpp_tables_dispatch",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1fb15343740c06c01907bb4f7516774fb0058e8107ba8522aa29083db81a0341"
+                        }
+                      }
+                    },
+                    {
+                      "name": "run:fpp_table_or_none_dispatch",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ca7bd5877ab1665cee2734e6cf9234a969fba7e47c26c0cbf296f226566d782e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "run:fpp_either_table",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3b7ff1050715915047b78b1f860fce92e861f538612f5899c65909b32eeb07f5"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "functions",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "fpp_walk_dispatch/run",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "fpp_walk_dispatch",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "creation-refused",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "words",
+                      "observed": {
+                        "value": {
+                          "bytes": "GQAAAAYAAAAfAAAAIAAAAGEAAABgAAAAKQEAACQBAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "fpp_swap_dispatch/run",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "fpp_swap_dispatch",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "creation-refused",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "words",
+                      "observed": {
+                        "value": {
+                          "bytes": "7gMAAO4DAABBAAAAHgAAAJnAAACgwAAAkwwAANkFAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "fpp_pick_dispatch/run",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "fpp_pick_dispatch",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "creation-refused",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "words",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAADGCQAAxgkAAOIwAADiMAAAcPQAAHD0AAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "fpp_tables_dispatch/run",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "fpp_tables_dispatch",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "creation-refused",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "words",
+                      "observed": {
+                        "value": {
+                          "bytes": "AQAAAAEAAAACAAAAAgAAABMAAAATAAAAIgAAACIAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "fpp_table_or_none_dispatch/run",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "fpp_table_or_none_dispatch",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "creation-refused",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "words",
+                      "observed": {
+                        "value": {
+                          "bytes": "AQAAAAEAAAB6AAAAegAAAIUAAACFAAAAxgQAAMYEAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "fpp_either_table/run",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "fpp_either_table",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "creation-refused",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "words",
+                      "observed": {
+                        "value": {
+                          "bytes": "WgAAAAIAAABcAAAABAAAAF4AAAAZAAAAYAAAAA4AAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

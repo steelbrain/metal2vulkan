@@ -7,11 +7,13 @@
 //! last, which is a PHI where ways with different stores meet. A field is the bytes several
 //! accesses of an object ([`Object`]) share, and it is read as a value when
 //!
-//! - no memory call reads the object, and none writes the field's bytes;
+//! - no memory call reads the object, none writes the field's bytes, and they lie in no array of it
+//!   that the run indexes;
 //! - each of its accesses covers exactly the field, and all are of one type; and
-//! - that type is a scalar or a vector of numbers, and no store writes a pointer's bits. A pointer
-//!   picked by the run between thread objects would leave them no typed form, so a field of
-//!   pointers stays in memory.
+//! - that type is a scalar or a vector of numbers, and no store writes a pointer's bits, or a
+//!   pointer to memory that is no thread's (a buffer's, or a texture or sampler handle). A pointer
+//!   picked by the run between thread objects would leave them no typed form, so a field of those
+//!   stays in memory.
 //!
 //! A load that a way reaches without a store reads bytes no store wrote, which Metal leaves
 //! undefined: it reads zero there.
@@ -31,7 +33,9 @@ use std::collections::BTreeMap;
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::graph::Cfg;
-use crate::ir::{BlockId, Body, CastOp, Const, Constant, FastMath, Inst, InstId, InstKind};
+use crate::ir::{
+    AddrSpace, BlockId, Body, CastOp, Const, Constant, FastMath, Inst, InstId, InstKind,
+};
 use crate::ir::{Idx, ModuleParts, Type, TypeId, TypeLayouts, Value};
 
 use super::forward::{objects_of, past_index, Cx, Object};
@@ -89,7 +93,7 @@ pub(super) fn promoted(
             layouts,
             params,
         };
-        let objects = objects_of(cx, m, held)?;
+        let (objects, _) = objects_of(cx, m, held)?;
         read(body, parts, (layouts, params), objects, m, held)
     })
 }
@@ -108,7 +112,7 @@ pub(super) fn read(
     let mut zeros: BTreeMap<TypeId, Value> = BTreeMap::new();
     for &(_, _, ty) in objects.iter().flat_map(|o| &o.loads) {
         m.tick(1)?;
-        if is_value(parts, ty) && !zeros.contains_key(&ty) {
+        if is_read(parts, ty) && !zeros.contains_key(&ty) {
             let value = Const::Null;
             let zero = parts.consts.intern(Constant { ty, value }, m)?;
             zeros.insert(ty, Value::Const(zero));
@@ -205,9 +209,9 @@ fn object(
     accesses.sort_unstable_by_key(|a| (a.at, a.inst));
     // An access of a member names it by an address of its own.
     let member = !matches!(walk.cx.body.insts.get(o.inst).map(|i| &i.kind),
-        Some(&InstKind::Alloca { ty, .. }) if is_value(walk.cx.parts, ty));
+        Some(&InstKind::Alloca { ty, .. }) if is_read(walk.cx.parts, ty));
     let each = if member { 2 } else { 1 };
-    let (mut start, mut changed, mut all) = (0usize, false, true);
+    let (mut start, mut changed, mut all) = (0usize, false, o.indexed.is_empty());
     while let Some(first) = accesses.get(start) {
         // The accesses that share bytes with the first, or with one that does.
         let (mut end, mut last) = (start, first.at.saturating_add(first.len));
@@ -216,6 +220,10 @@ fn object(
             end += 1;
         }
         let field = accesses.get(start..end).unwrap_or(&[]);
+        if o.indexes(first.at, last.saturating_sub(first.at)) {
+            (start, all) = (end, false);
+            continue;
+        }
         // A field no load reads needs no type: its stores go with the object, or stay.
         let ty = value_type(walk.cx, field);
         match ty.and_then(|ty| Some((ty, *zeros.get(&ty)?))) {
@@ -247,10 +255,19 @@ pub(super) fn is_value(parts: &ModuleParts, ty: TypeId) -> bool {
     number(ty) || matches!(parts.types.get(ty), Some(&Type::Vector { elem, .. }) if number(elem))
 }
 
+/// Whether a field of type `ty` may be read as a value: numbers, and pointers to memory that is no
+/// thread's (the module docs).
+fn is_read(parts: &ModuleParts, ty: TypeId) -> bool {
+    use AddrSpace::{Constant, Device, Threadgroup};
+    is_value(parts, ty)
+        || matches!(parts.types.get(ty), Some(Type::Ptr { space })
+            if matches!(space, Constant | Device | Threadgroup))
+}
+
 /// The type `field`, the accesses that share its bytes, is read as a value of (module docs).
 fn value_type(cx: Cx<'_>, field: &[Access]) -> Option<TypeId> {
     let first = field.first()?;
-    let ty = first.ty.filter(|&ty| is_value(cx.parts, ty))?;
+    let ty = first.ty.filter(|&ty| is_read(cx.parts, ty))?;
     let bits = |a: &Access| match a.store {
         Some(Value::Inst(i)) => matches!(
             cx.body.insts.get(i).map(|i| &i.kind),

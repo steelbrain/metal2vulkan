@@ -262,6 +262,7 @@ impl StructCfg {
     }
 
     /// The number of edges, parallel edges counted.
+    #[cfg(test)]
     pub fn edge_count(&self) -> usize {
         self.blocks.iter().map(|b| b.term.targets().count()).sum()
     }

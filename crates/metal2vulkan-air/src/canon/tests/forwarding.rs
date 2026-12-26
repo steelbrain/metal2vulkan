@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::intrinsics::{Elem, LlvmIntrinsic};
+use crate::ir::{CallAttrs, ParamAttrs};
 
 /// How [`kernel_of`]'s kernel writes and reads its private `int x`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -352,4 +353,274 @@ fn a_constant_struct_reached_through_thread_memory_reads_as_its_fields_constant(
         }
         assert_eq!(text.matches(" = select ").count(), 1, "{space:?}: {text}");
     }
+}
+
+/// How [`copied_struct`]'s kernel fills its struct, and what else reads it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Copies {
+    /// Two copies in a chain, each stating the struct's alignment.
+    Chain,
+    /// The same, with one word of the last struct written between the copy and its read.
+    Changed,
+    /// Two copies that state no alignment.
+    Unaligned,
+    /// The chain, whose last struct is copied whole into a buffer too.
+    Kept,
+    /// A fill of zeros, and the word read.
+    Zeros,
+}
+
+/// `kernel k(device S *in, device int *out)`, `S` a `{ device int *to; int x, y; }`, that copies
+/// `*in` into a private `S`, that one into another as `how` says, and stores the last one's `x`
+/// through its `to`; under [`Copies::Zeros`] it stores the `x` of a private `S` of zeros to `out`.
+fn copied_struct(how: Copies) -> Entry {
+    let mut m = ModuleBuilder::new();
+    let void = m.void();
+    let (i1, i8t) = (m.int(1), m.int(8));
+    let i32t = m.int(32);
+    let i64t = m.int(64);
+    let dev = m.ptr(AddrSpace::Device);
+    let thread = m.ptr(AddrSpace::Thread);
+    let s = m.struct_ty(&[dev, i32t, i32t]);
+    let one = m.const_int(i32t, 1);
+    let sixteen = m.const_int(i64t, 16);
+    let eight = m.const_int(i64t, 8);
+    let (no, zero) = (m.const_int(i1, 0), m.const_int(i8t, 0));
+    let [[within, into], [out_of, _]] = [AddrSpace::Thread, AddrSpace::Device].map(|space| {
+        let to = m.ptr(space);
+        [AddrSpace::Thread, AddrSpace::Device].map(|from| {
+            let source = m.ptr(from);
+            let ty = m.fn_ty(void, &[to, source, i64t, i1]);
+            let name = |s| if s == AddrSpace::Thread { 0 } else { 1 };
+            let decl = m.declare(
+                &format!("llvm.memcpy.p{}.p{}.i64", name(space), name(from)),
+                ty,
+            );
+            let op = LlvmIntrinsic::Memcpy {
+                dst: space,
+                src: from,
+                len: Elem::I64,
+                volatile: false,
+                overlaps: false,
+            };
+            Callee::Llvm { decl, op }
+        })
+    });
+    let set_ty = m.fn_ty(void, &[thread, i8t, i64t, i1]);
+    let set = Callee::Llvm {
+        decl: m.declare("llvm.memset.p0.i64", set_ty),
+        op: LlvmIntrinsic::Memset {
+            dst: AddrSpace::Thread,
+            len: Elem::I64,
+            volatile: false,
+        },
+    };
+    let fty = m.fn_ty(void, &[dev, dev]);
+    let mut f = m.define("k", fty);
+    let whole = |f: &mut FunctionBuilder<'_>, callee: Callee, args: &[Value]| {
+        let mut call = Call::plain(callee, args);
+        if how != Copies::Unaligned {
+            let of = |align| ParamAttrs {
+                align: Align::from_bytes(align),
+                ..ParamAttrs::default()
+            };
+            call.attrs = Some(Box::new(CallAttrs {
+                params: Box::new([of(8), of(8)]),
+                ..CallAttrs::default()
+            }));
+        }
+        f.push(void, InstKind::Call(Box::new(call)));
+    };
+    let last = f.push(thread, InstKind::alloca(s, one, None));
+    let at = |f: &mut FunctionBuilder<'_>| {
+        f.push(
+            thread,
+            InstKind::Gep {
+                src_ty: i8t,
+                base: last,
+                indices: [eight].into(),
+                inbounds: true,
+            },
+        )
+    };
+    let to = if how == Copies::Zeros {
+        whole(&mut f, set, &[last, zero, sixteen, no]);
+        arg(1)
+    } else {
+        let first = f.push(thread, InstKind::alloca(s, one, None));
+        whole(&mut f, into, &[first, arg(0), sixteen, no]);
+        whole(&mut f, within, &[last, first, sixteen, no]);
+        if how == Copies::Changed {
+            let x = at(&mut f);
+            store(&mut f, one, x);
+        }
+        if how == Copies::Kept {
+            whole(&mut f, out_of, &[arg(1), last, sixteen, no]);
+        }
+        f.push(dev, InstKind::load(last, Align::from_bytes(8)))
+    };
+    let x = at(&mut f);
+    let x = load(&mut f, i32t, x);
+    store(&mut f, x, to);
+    f.ret(None);
+    let k = f.finish();
+    let module = m.finish().unwrap();
+    let abi = abi(
+        vec![kernel(k, vec![buffer(0, 0), buffer(1, 1)])],
+        Vec::new(),
+    );
+    specialize(module, &abi, &request(&[]), &mut meter()).unwrap()
+}
+
+/// A struct handed on by copies from a buffer through two private ones reads as the buffer's own
+/// fields: each field that is read is loaded where the first copy was, with the alignment its place
+/// has, and no copy, no private struct and no load of the word nothing reads is left. A word written
+/// after the copy reads as what was written, and a struct of zeros as zero.
+#[test]
+fn copies_of_a_struct_read_as_the_fields_of_their_source() {
+    let text = body_text(&copied_struct(Copies::Chain));
+    for gone in ["alloca", "memcpy"] {
+        assert!(!text.contains(gone), "{gone}: {text}");
+    }
+    assert_eq!(text.matches("= load ").count(), 2, "{text}");
+    assert_eq!(text.matches("store ").count(), 1, "{text}");
+    let text = body_text(&copied_struct(Copies::Changed));
+    for gone in ["alloca", "memcpy", "load i32"] {
+        assert!(!text.contains(gone), "{gone}: {text}");
+    }
+    assert!(text.contains("store i32 1,"), "{text}");
+    let text = body_text(&copied_struct(Copies::Zeros));
+    for gone in ["alloca", "memset", "load"] {
+        assert!(!text.contains(gone), "{gone}: {text}");
+    }
+}
+
+/// A copy that states no alignment stays, as a load of a word of it would assume one, and so does one
+/// into a struct that is copied whole into a buffer, whose every byte is read.
+#[test]
+fn a_copy_stays_where_its_fields_are_not_all_that_is_read() {
+    for how in [Copies::Unaligned, Copies::Kept] {
+        let text = body_text(&copied_struct(how));
+        assert!(text.contains("alloca"), "{how:?}: {text}");
+        assert!(text.contains("memcpy"), "{how:?}: {text}");
+    }
+}
+
+/// What [`beside_an_array`]'s kernel does with the elements of the array beside its pointer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Elements {
+    /// It writes one the run picks and reads it back.
+    Numbers,
+    /// They are pointers a copy from a buffer fills, and a copy takes one the run picks.
+    Copied,
+}
+
+/// `kernel k(device int *in, device int *pick)`, `at` being `*pick`: under [`Elements::Numbers`], a
+/// private `{ device int *to; int each[4]; }` whose `to` is `in`, whose element `at` is written and
+/// read, and that is read back through `to`; under [`Elements::Copied`], a private
+/// `device int *each[2]` copied from `in`, of which element `at` is copied to a private pointer that
+/// is read.
+fn beside_an_array(how: Elements) -> Entry {
+    let mut m = ModuleBuilder::new();
+    let void = m.void();
+    let i1 = m.int(1);
+    let i32t = m.int(32);
+    let i64t = m.int(64);
+    let dev = m.ptr(AddrSpace::Device);
+    let thread = m.ptr(AddrSpace::Thread);
+    let numbers = m.array(i32t, 4);
+    let beside = m.struct_ty(&[dev, numbers]);
+    let pointers = m.array(dev, 2);
+    let holds = m.struct_ty(&[pointers]);
+    let one = m.const_int(i32t, 1);
+    let zero = m.const_int(i32t, 0);
+    let (eight, sixteen) = (m.const_int(i64t, 8), m.const_int(i64t, 16));
+    let no = m.const_int(i1, 0);
+    let mut copy = |from: AddrSpace, name: &str| {
+        let source = m.ptr(from);
+        let ty = m.fn_ty(void, &[thread, source, i64t, i1]);
+        let op = LlvmIntrinsic::Memcpy {
+            dst: AddrSpace::Thread,
+            src: from,
+            len: Elem::I64,
+            volatile: false,
+            overlaps: false,
+        };
+        let decl = m.declare(name, ty);
+        Callee::Llvm { decl, op }
+    };
+    let within = copy(AddrSpace::Thread, "llvm.memcpy.p0.p0.i64");
+    let into = copy(AddrSpace::Device, "llvm.memcpy.p0.p1.i64");
+    let fty = m.fn_ty(void, &[dev, dev]);
+    let mut f = m.define("k", fty);
+    let whole = |f: &mut FunctionBuilder<'_>, callee: Callee, args: &[Value]| {
+        let mut call = Call::plain(callee, args);
+        let of = || ParamAttrs {
+            align: Align::from_bytes(8),
+            ..ParamAttrs::default()
+        };
+        call.attrs = Some(Box::new(CallAttrs {
+            params: Box::new([of(), of()]),
+            ..CallAttrs::default()
+        }));
+        f.push(void, InstKind::Call(Box::new(call)));
+    };
+    let element = |f: &mut FunctionBuilder<'_>, src_ty, base, indices: &[Value]| {
+        let kind = InstKind::Gep {
+            src_ty,
+            base,
+            indices: indices.into(),
+            inbounds: true,
+        };
+        f.push(thread, kind)
+    };
+    let at = load(&mut f, i32t, arg(1));
+    match how {
+        Elements::Numbers => {
+            let it = f.push(thread, InstKind::alloca(beside, one, None));
+            store(&mut f, arg(0), it);
+            let each = element(&mut f, beside, it, &[zero, one]);
+            let picked = element(&mut f, numbers, each, &[zero, at]);
+            store(&mut f, one, picked);
+            let again = element(&mut f, beside, it, &[zero, one, at]);
+            let x = load(&mut f, i32t, again);
+            let to = f.push(dev, InstKind::load(it, Align::from_bytes(8)));
+            store(&mut f, x, to);
+        }
+        Elements::Copied => {
+            let all = f.push(thread, InstKind::alloca(holds, one, None));
+            whole(&mut f, into, &[all, arg(0), sixteen, no]);
+            let last = f.push(thread, InstKind::alloca(dev, one, None));
+            let picked = element(&mut f, holds, all, &[zero, zero, at]);
+            whole(&mut f, within, &[last, picked, eight, no]);
+            let to = f.push(dev, InstKind::load(last, Align::from_bytes(8)));
+            store(&mut f, one, to);
+        }
+    }
+    f.ret(None);
+    let k = f.finish();
+    let module = m.finish().unwrap();
+    let abi = abi(
+        vec![kernel(k, vec![buffer(0, 0), buffer(1, 1)])],
+        Vec::new(),
+    );
+    specialize(module, &abi, &request(&[]), &mut meter()).unwrap()
+}
+
+/// A pointer kept in a struct beside an array the run indexes is read as the pointer that was
+/// stored, and the store goes; the array stays in memory.
+#[test]
+fn a_pointer_beside_an_array_the_run_indexes_is_read_as_what_was_stored() {
+    let text = body_text(&beside_an_array(Elements::Numbers));
+    assert!(text.contains("alloca"), "{text}");
+    assert!(!text.contains("load ptr"), "{text}");
+    assert_eq!(text.matches("store ").count(), 2, "{text}");
+}
+
+/// A copy of an element the run picks reads every element, so the copy that wrote them stays.
+#[test]
+fn a_copy_of_an_element_the_run_picks_keeps_what_was_copied() {
+    let text = body_text(&beside_an_array(Elements::Copied));
+    assert_eq!(text.matches("memcpy").count(), 1, "{text}");
+    assert_eq!(text.matches("load ptr").count(), 1, "{text}");
 }

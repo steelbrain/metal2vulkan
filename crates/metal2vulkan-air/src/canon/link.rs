@@ -232,6 +232,22 @@ impl Stubs {
         self.imports.iter().any(|i| matches!(i, Item::Global(_)))
     }
 
+    /// Whether some stub is not resolved: only then can a constant hold one's address.
+    pub fn unresolved(&self) -> bool {
+        (self.of.values()).any(|s| !matches!(s, Stub::Resolved { .. }))
+    }
+
+    /// Why a surviving use of stub `f` is refused, where linking did not resolve it.
+    pub fn refusal(&self, f: FuncId) -> Option<Error> {
+        match self.of.get(&f)? {
+            Stub::Missing(s) => Some(Error::NeedsInput(MissingInput::LinkedFunction {
+                symbol: diag(&s.0),
+            })),
+            Stub::Refused(e) => Some(e.clone()),
+            Stub::Resolved { .. } => None,
+        }
+    }
+
     /// Why a surviving use of the declaration `item`, of symbol `symbol`, is refused when it is
     /// a dynamic-library import: its search's refusal, the install name not loaded, or that no
     /// library exports it. `None` when it is no import.

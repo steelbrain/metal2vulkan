@@ -209,7 +209,9 @@ fold_loop_extract_baked.ll 63a5ec093d58248e
 fold_static_init_widen.ll 689f095e47a7b3be
 format_scout.ll 9cfa17cb697c8a5c
 fpc_chosen_pointers.ll aeca1228efbf41c2
+fpc_constant_tables.ll a386da87ef035262
 fpc_frames.ll c1ab8d0e476cf28f
+fpc_passed_pointers.ll 7dc56d79fd1cb7b5
 fpc_pointer_functions.ll 9b62fc35f14ca07c
 fpv_bfloat_textures.ll 46c337c11910d04c
 fpv_rgbx_textures.ll 247ccce6625f8d63
@@ -226,6 +228,7 @@ fragment_field_writes.ll 0e4ffbdf57e9ced6
 fragment_float_atomics.ll 5ed3603c6a751ba0
 fragment_half_derivatives.ll 55960936c394b504
 fragment_imageblock_views.ll 32660d5a120671e1
+fragment_quad_handles.ll 04801494e7874728
 fragment_rog.ll 288c34fee3ad6ff1
 fragment_rog_msl22.ll 6528e456b966e62d
 fragment_rog_order.ll 2b77c5d76a68ac43
@@ -702,6 +705,7 @@ unk_size_queries.ll c4f3b1a16b7acb2c
 unk_ulong_atomics.ll 0861c0b268efd550
 unk_ulong_rw.ll 8fa629d3fddc6636
 unmeasured_speculation.ll e9dd4cc0c54e7c86
+unoptimized_locals.ll 97ec87c74b286738
 unspecialized_stage_functions.ll d75c3b8d09469dbf
 unv_runtime_levels.ll 2cc33bed485d50ce
 var_reads.ll a43a70e33d32b4dc

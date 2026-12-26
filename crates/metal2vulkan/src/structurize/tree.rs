@@ -295,6 +295,7 @@ impl StructTree {
     /// the entry block, plus per construct its merge and one first block per arm (`If` 3,
     /// `GuardPending` 2, `Switch` 1 + arms, `Dispatch` its arms and 2 per switch), plus 4 per `Loop` (header, first body
     /// block, continue, merge). Every statement of the arena counts.
+    #[cfg(test)]
     pub fn lowered_blocks(&self) -> u64 {
         self.stmts.iter().fold(1u64, |blocks, stmt| {
             blocks.saturating_add(match stmt {

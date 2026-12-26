@@ -15,12 +15,12 @@ use State::{Clamp, Repeat};
 use Word::{Address, Plain, Sampler, Texture};
 
 /// Every case of this module.
-pub fn all() -> [ShaderPrograms; 6] {
+pub fn all() -> [ShaderPrograms; 7] {
     CASES
 }
 
 /// The cases of this module.
-const CASES: [ShaderPrograms; 6] = [
+const CASES: [ShaderPrograms; 7] = [
     ShaderPrograms {
         name: "shader-argument-buffer-elements",
         rows: elements,
@@ -29,6 +29,11 @@ const CASES: [ShaderPrograms; 6] = [
     ShaderPrograms {
         name: "shader-argument-buffer-locals",
         rows: locals,
+        allowances: both_samplers,
+    },
+    ShaderPrograms {
+        name: "shader-locals-not-optimized",
+        rows: || locals_of("unoptimized_locals"),
         allowances: both_samplers,
     },
     ShaderPrograms {
@@ -158,7 +163,7 @@ fn elements() -> Vec<Row> {
 
 /// An argument buffer's handles kept in a function's own arrays and structs, and read back at a
 /// place the run picks.
-fn locals() -> Vec<Row> {
+fn locals_of(fixture: &'static str) -> Vec<Row> {
     let material = || {
         Buffer::argument([
             Texture(Colour(0)),
@@ -172,13 +177,12 @@ fn locals() -> Vec<Row> {
         ])
         .at(0, 0)
     };
-    const LOCALS: &str = "argument_buffer_locals";
     let mut rows = Vec::new();
     let mut over = |entries: &'static [&'static str], picks: &[&[u32]]| {
         for pick in picks {
             let name = format!("{}/{pick:?}", entries[0]);
             rows.push(
-                Row::new(name.replace(", ", "-"), LOCALS, entries, 4)
+                Row::new(name.replace(", ", "-"), fixture, entries, 4)
                     .buffers([material(), given(1, pick.iter().copied()), vectors(2, 4)])
                     .textures([(0, Colour(4))])
                     .samplers([(0, Clamp)]),
@@ -191,6 +195,12 @@ fn locals() -> Vec<Row> {
     over(&["abl_whole"], &[&[0, 0], &[0, 1], &[1, 0], &[1, 1]]);
     over(&["abl_beside_bound"], &[&[0], &[1], &[2]]);
     over(&["abl_samplers_beside_bound"], &[&[0], &[1], &[2]]);
+    rows
+}
+
+/// [`locals_of`] the optimized kernels, and handles parked in memory.
+fn locals() -> Vec<Row> {
+    let mut rows = locals_of("argument_buffer_locals");
     // Handles parked in a struct beside arrays a loop writes. The loop runs `n` passes, which is
     // at least 4, so that it writes each row and weight.
     for (entries, n) in [

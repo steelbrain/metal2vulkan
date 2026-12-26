@@ -2113,6 +2113,38 @@ fn argument_buffer_handles_in_a_functions_own_memory_are_heap_lookups() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// The same kernels compiled without optimization (`engine/unoptimized_locals.ll`), whose structs are
+/// assigned by copies: every one translates on every profile.
+#[test]
+fn argument_buffer_handles_in_unoptimized_memory_translate() {
+    let bc = engine_fixture("unoptimized_locals");
+    let mut wrong = Vec::new();
+    for (stem, p) in committed_profiles().expect("profiles") {
+        if !has_sampled_heap(&p) {
+            continue;
+        }
+        for entry in [
+            "abl_textures",
+            "abl_samplers",
+            "abl_struct",
+            "abl_whole",
+            "abl_beside_bound",
+            "abl_samplers_beside_bound",
+        ] {
+            let what = format!("{stem} {entry}");
+            match compile(&bc, entry, &p) {
+                Ok(a) => {
+                    if let Err(e) = link_and_validate(&a, &p) {
+                        wrong.push(format!("{what}: L3: {e}"));
+                    }
+                }
+                Err(e) => wrong.push(format!("{what}: {e}")),
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// A bound handle kept in a function's own memory beside an argument buffer's
 /// (`engine/argument_buffer_locals.ll`) is its resource ID there as the runtime gave it. A
 /// sampler's index is held below the sampler arrays' length, `IDENTITY_SAMPLERS`, where it is

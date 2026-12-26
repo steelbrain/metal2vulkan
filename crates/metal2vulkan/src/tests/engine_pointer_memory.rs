@@ -817,7 +817,8 @@ fn check_field_atomic(plan: &Plan, m: &TypedModule, what: &str) {
 /// A pointer parked in a private struct whose field one store writes, ahead of the read, is read
 /// back as that pointer itself (`canon::forward`): no cell is left, and the compare-exchange
 /// through it is exact (`slots`). The other field, which nothing reads back, goes with the struct.
-/// (The copied and zero-filled variants below keep the struct a forwarding cell.)
+/// (The copied and zero-filled variants below read it by a volatile load, which keeps the struct a
+/// forwarding cell.)
 #[test]
 fn a_pointer_parked_in_a_private_struct_is_exact() {
     let bc = assemble(FIELD_ATOMIC);
@@ -830,10 +831,18 @@ fn a_pointer_parked_in_a_private_struct_is_exact() {
     }
 }
 
+/// `text` whose helper reads the pointer by a volatile load, which keeps its struct in memory: read
+/// plainly, the pointer is the value stored (`canon::forward`).
+fn held(text: &str) -> String {
+    let (plain, volatile) = ("%5 = load ptr", "%5 = load volatile ptr");
+    assert_eq!(text.matches(plain).count(), 1);
+    text.replace(plain, volatile)
+}
+
 /// `FIELD_ATOMIC` with the struct copied whole by `memcpy` into `%copy` before the helper reads
 /// the copy, plus `extra` after the copy.
 fn field_atomic_copied(extra: &str) -> String {
-    let text = FIELD_ATOMIC
+    let text = held(FIELD_ATOMIC)
         .replace(
             "  %5 = alloca %struct.cache, align 8\n",
             "  %5 = alloca %struct.cache, align 8\n  %copy = alloca %struct.cache, align 8\n",
@@ -853,15 +862,16 @@ fn field_atomic_copied(extra: &str) -> String {
     text
 }
 
-/// The same struct copied whole by `memcpy` before the helper reads it: the copy moves both pointer
-/// slots, so both allocas stay forwarding cells, and the pointer read back from the copy is exactly
-/// the one stored into the original, a static fat pointer.
+/// The same struct copied whole by `memcpy` before the helper reads it: the copy stores the
+/// one pointer slot read again from it, with the value the original's store gave, so the copy alone
+/// stays a forwarding cell, and the pointer read back is exactly the one stored into the original, a
+/// static fat pointer.
 #[test]
 fn a_pointer_copied_through_a_private_struct_is_exact() {
     let bc = assemble(&field_atomic_copied(""));
     for (what, p) in profiles() {
         let (plan, m) = checked(&bc, "field_atomic", &p, &LowerInputs::new(), &what);
-        assert_eq!(uses(&plan, "access.cell.store"), 2, "{what}");
+        assert_eq!(uses(&plan, "access.cell.store"), 1, "{what}");
         assert_eq!(uses(&plan, "access.cell.load"), 1, "{what}");
         assert_eq!(uses(&plan, "access.atomic.buffer.cmpxchg"), 1, "{what}");
         check_field_atomic(&plan, &m, &what);
@@ -904,7 +914,7 @@ fn a_pointer_copied_through_an_open_private_struct_is_its_guest_address() {
 /// `FIELD_ATOMIC` with its struct zero-filled by a `memset` of `len` bytes before its fields are
 /// stored, as a zero-initialized struct is.
 fn field_atomic_zeroed(len: u32) -> String {
-    let text = FIELD_ATOMIC
+    let text = held(FIELD_ATOMIC)
         .replace(
             "  %5 = alloca %struct.cache, align 8\n",
             &format!(

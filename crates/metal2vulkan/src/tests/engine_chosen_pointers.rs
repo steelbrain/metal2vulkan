@@ -6,7 +6,10 @@
 //! integer written to device memory and read back by the neighbouring thread, a table's entry
 //! merged with an address and stored beside one, and recursion through a pointer each function
 //! chooses. The functions are `engine/fpc_pointer_functions`', which the pipeline links;
-//! `fpc_own_*` choose among the caller's own functions and link nothing.
+//! `fpc_own_*` choose among the caller's own functions and link nothing. `engine/fpc_constant_tables`
+//! holds kernels whose pointers lie in program-scope constants, read at an index the run knows, and
+//! `engine/fpc_passed_pointers` functions that recurse and pass on a pointer or a table that differs
+//! between their calls.
 //!
 //! - On the CPU interpreter every kernel computes what Metal does (our probes ran the fixture's own
 //!   AIR): the select, phi, loop, array, comparison and threadgroup shapes; the integer round trip,
@@ -36,8 +39,12 @@ use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::testing::committed_profiles;
 use crate::spirv::testing::refuses_threadgroup_memory;
 
+use super::engine_word_phases::ZERO_UNMAPPED;
+
 const CALLER: &str = "fpc_chosen_pointers";
 const FUNCTIONS: &str = "fpc_pointer_functions";
+const TABLES: &str = "fpc_constant_tables";
+const PASSED: &str = "fpc_passed_pointers";
 /// The functions every kernel but the `fpc_own_*` ones links, in this order: their handles are
 /// words 2 to 6.
 const LINKED: [&str; 5] = [
@@ -46,6 +53,16 @@ const LINKED: [&str; 5] = [
     "fpc_sq",
     "fpc_rec_even",
     "fpc_rec_odd",
+];
+/// The functions of [`PASSED`], which its kernels link.
+const PASSING: [&str; 7] = [
+    "fpp_inc",
+    "fpp_dbl",
+    "fpp_sq",
+    "fpp_walk",
+    "fpp_swap",
+    "fpp_pick",
+    "fpp_tables",
 ];
 /// Threads of each dispatch, all in one threadgroup.
 const N: u32 = 40;
@@ -58,6 +75,8 @@ fn fixtures() -> (Vec<u8>, Vec<u8>) {
 fn linked_names(kernel: &str) -> &'static [&'static str] {
     if kernel.starts_with("fpc_own_") {
         &[]
+    } else if kernel.starts_with("fpp_") {
+        &PASSING
     } else {
         &LINKED
     }
@@ -101,6 +120,15 @@ fn compile(
     )
 }
 
+/// The zero range's first bytes, which a null table's words are read from.
+fn none_read() -> Buffer {
+    Buffer {
+        slot: None,
+        address: Some(ZERO_UNMAPPED),
+        bytes: vec![0; 8],
+    }
+}
+
 /// Run `kernel` at depth `k` on `p` over [`N`] threads in one threadgroup, buffer `i` of
 /// `buffers` at its index: every buffer's bytes after the run.
 fn dispatch(
@@ -109,6 +137,18 @@ fn dispatch(
     k: u32,
     p: &DeviceProfile,
     buffers: &[(u32, Vec<u8>)],
+) -> Vec<Vec<u8>> {
+    dispatch_over(fx, kernel, k, p, buffers, &[])
+}
+
+/// [`dispatch`] with the memory of `more` mapped too.
+fn dispatch_over(
+    fx: &(Vec<u8>, Vec<u8>),
+    kernel: &str,
+    k: u32,
+    p: &DeviceProfile,
+    buffers: &[(u32, Vec<u8>)],
+    more: &[Buffer],
 ) -> Vec<Vec<u8>> {
     let none = FunctionConstantValues::defaults();
     let linked = sources(&fx.1, linked_names(kernel), &none);
@@ -125,6 +165,7 @@ fn dispatch(
                 address: None,
                 bytes: bytes.clone(),
             })
+            .chain(more.iter().cloned())
             .collect(),
         push,
         spec,
@@ -196,6 +237,24 @@ const SHAPES: [Shape; 9] = [
     ("fpc_own_compare", compared),
 ];
 
+/// Each kernel of [`TABLES`].
+const HELD: [Shape; 5] = [
+    ("fpc_constant_table", |t| OPS[(t % 3) as usize](t)),
+    ("fpc_own_constant_table", |t| OPS[(t % 3) as usize](t)),
+    ("fpc_constant_steps", |t| {
+        OPS[(t % 3) as usize](t) + 100 * (t / 2 % 3 + 1)
+    }),
+    ("fpc_own_constant_pairs", |t| {
+        let (functions, k) = [([0, 1], 10), ([2, 0], 20)][(t >> 1 & 1) as usize];
+        OPS[functions[(t & 1) as usize]](t) + k
+    }),
+    ("fpc_own_constant_gaps", |t| match t & 3 {
+        0 => inc(t) + 2000,
+        2 => sq(t),
+        _ => 1000,
+    }),
+];
+
 /// Every other kernel.
 const OTHERS: [&str; 5] = [
     "fpc_int_back",
@@ -250,6 +309,47 @@ fn pointers_chosen_at_run_time_call_the_functions_they_hold() {
     }
 }
 
+/// A pointer loaded from a program-scope constant calls the function whose address the constant
+/// holds, and a null one is null: an array of functions, linked ones' and the caller's own, one of
+/// structs with a function beside a number, whose number reads as written, and arrays nested in
+/// structs. Each kernel validates on every committed profile.
+#[test]
+fn pointers_a_program_scope_constant_holds_call_their_functions() {
+    let fx = (engine_fixture(TABLES), engine_fixture(FUNCTIONS));
+    let p = profile("moltenvk-m3").expect("profile");
+    for (kernel, want) in HELD {
+        let out = dispatch(&fx, kernel, 1, &p, &[(0, zeros())]);
+        let all: Vec<u32> = (0..N).map(want).collect();
+        assert_eq!(le_words(&out[0])[..N as usize], all, "{kernel}");
+    }
+    for (stem, p) in committed_profiles().expect("profiles") {
+        for (kernel, _) in HELD {
+            let a = compile(&fx, kernel, linked_names(kernel), 1, &p)
+                .unwrap_or_else(|e| panic!("{stem} {kernel}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem} {kernel}: L3: {e}"));
+        }
+    }
+}
+
+/// A program-scope constant that holds the address of a visible function the pipeline does not link
+/// needs that function, as Metal refuses the pipeline ("unresolved visible function reference"),
+/// where the kernel reads the constant, and no other kernel of the module does.
+#[test]
+fn a_constant_of_functions_needs_each_function_it_holds() {
+    let fx = (engine_fixture(TABLES), engine_fixture(FUNCTIONS));
+    let p = profile("moltenvk-m3").expect("profile");
+    for kernel in ["fpc_constant_table", "fpc_constant_steps"] {
+        let got = compile(&fx, kernel, &["fpc_inc", "fpc_sq"], 1, &p).map(|_| ());
+        let missing = RuntimeInput::LinkedFunction {
+            symbol: DiagName::new("fpc_dbl"),
+        };
+        assert_eq!(got, Err(Error::NeedsInput(missing)), "{kernel}");
+    }
+    for (kernel, _) in HELD.iter().filter(|(k, _)| k.starts_with("fpc_own_")) {
+        compile(&fx, kernel, &[], 1, &p).unwrap_or_else(|e| panic!("{kernel}: {e}"));
+    }
+}
+
 /// A pointer converted to a 64-bit integer, written to device memory, read back by the
 /// neighbouring thread and converted back calls its function. Its bits are its function's word
 /// zero-extended, the same in every thread that holds the function: with no table read in the
@@ -275,6 +375,25 @@ fn a_pointer_through_an_integer_is_its_word() {
     assert_eq!(bits, want);
 }
 
+/// A table of the first `entries` functions of `names`, which the pipeline links, of the library
+/// `functions`: their handles are words 2 and on.
+fn table_of(functions: &[u8], names: &[&str], entries: u32) -> FunctionTableWords {
+    let mut table = FunctionTableWords::new(entries);
+    let lib = crate::library::Library::from_air(functions).expect("library");
+    let linked = names
+        .iter()
+        .fold(crate::pipeline::LinkedFunctions::new(), |l, name| {
+            l.with_function(lib.function(name).expect("function"))
+        });
+    for (i, name) in (0..entries).zip(names) {
+        let f = crate::pipeline::LinkedFunction::new(lib.function(name).expect("function"));
+        let handle = linked.function_handle(&f).expect("a handle");
+        assert_eq!(handle.word(), i + 2, "{name}");
+        assert!(table.set(i, Some(handle)));
+    }
+    table
+}
+
 /// A table's entry merged with a function's address, compared with one, and stored beside one
 /// calls and compares as Metal's does: the table holds `fpc_inc`, `fpc_dbl` and `fpc_sq`, an
 /// entry holding a function's handle equal to that function's address.
@@ -282,19 +401,7 @@ fn a_pointer_through_an_integer_is_its_word() {
 fn table_entries_and_addresses_call_and_compare_alike() {
     let fx = fixtures();
     let p = profile("moltenvk-m3").expect("profile");
-    let mut table = FunctionTableWords::new(3);
-    let lib = crate::library::Library::from_air(&fx.1).expect("library");
-    let linked = LINKED
-        .iter()
-        .fold(crate::pipeline::LinkedFunctions::new(), |l, name| {
-            l.with_function(lib.function(name).expect("function"))
-        });
-    for (i, name) in LINKED[..3].iter().enumerate() {
-        let f = crate::pipeline::LinkedFunction::new(lib.function(name).expect("function"));
-        let handle = linked.function_handle(&f).expect("a handle");
-        assert_eq!(handle.word(), i as u32 + 2, "{name}");
-        assert!(table.set(i as u32, Some(handle)));
-    }
+    let table = table_of(&fx.1, &LINKED, 3);
     for kernel in ["fpc_table_mix", "fpc_table_store"] {
         let out = dispatch(&fx, kernel, 1, &p, &[(0, zeros()), (1, table.to_bytes())]);
         let all: Vec<u32> = (0..N)
@@ -335,6 +442,128 @@ fn recursion_through_chosen_pointers_reaches_metal_s_depth() {
                 recursed(t & 1 != 0, t / 2, u32::MAX),
                 "k {k} t {t}"
             );
+        }
+    }
+}
+
+/// The function thread `t` starts [`walked`] with, and [`swapped`] as its second.
+fn start(t: u32) -> usize {
+    if t & 1 != 0 {
+        0
+    } else {
+        2
+    }
+}
+
+/// What `fpp_walk(n, f)` answers, `f` by its position in [`OPS`].
+fn walked(n: u32, f: usize) -> u32 {
+    match n {
+        0 => OPS[f](5),
+        _ => OPS[f](n) + 3 * walked(n - 1, (n % 3) as usize),
+    }
+}
+
+/// What `fpp_swap(n, f, g)` answers.
+fn swapped(n: u32, f: usize, g: usize) -> u32 {
+    match n {
+        0 => OPS[f](3) + 1000 * u32::from(f == 1),
+        _ => OPS[f](n) + 7 * swapped(n - 1, g, f),
+    }
+}
+
+/// What `fpp_pick(n, f)` answers, no function for `None`.
+fn picked(n: u32, f: Option<usize>) -> u32 {
+    let Some(f) = f else { return 500 };
+    let next = [Some(2), None, Some(0)][(n % 3) as usize];
+    OPS[f](n) + 5 * if n == 0 { 0 } else { picked(n - 1, next) }
+}
+
+/// What `fpp_tables(n, a, b)` answers, one of the two tables none and the other [`OPS`], `given`
+/// where that is `a`.
+fn called_by_tables(n: u32, given: bool) -> u32 {
+    let called = if given { OPS[(n % 3) as usize](n) } else { 40 };
+    match n {
+        0 => called,
+        _ => called + 3 * called_by_tables(n - 1, !given),
+    }
+}
+
+/// A table bound at a buffer index and the null table are one value to a program: chosen by the
+/// thread, and passed on the other way round by each call of a recursion, on every committed
+/// profile's lowering.
+#[test]
+fn a_bound_table_and_none_are_chosen_and_passed_on() {
+    let fx = (engine_fixture(PASSED), engine_fixture(PASSED));
+    let p = profile("moltenvk-m3").expect("profile");
+    let table = table_of(&fx.1, &PASSING, 3);
+    let kernels: [Shape; 2] = [
+        ("fpp_table_or_none_dispatch", |t| {
+            called_by_tables(t / 8, true)
+        }),
+        ("fpp_either_table", |t| match t & 1 {
+            0 => 90 + t,
+            _ => OPS[(t % 3) as usize](t),
+        }),
+    ];
+    let depths: Vec<u8> = (0..N).flat_map(|t| (t / 8).to_le_bytes()).collect();
+    for (kernel, want) in kernels {
+        let buffers = [(0, zeros()), (1, table.to_bytes()), (2, depths.clone())];
+        let out = dispatch_over(&fx, kernel, 8, &p, &buffers, &[none_read()]);
+        let all: Vec<u32> = (0..N).map(want).collect();
+        assert_eq!(le_words(&out[0])[..N as usize], all, "{kernel}");
+    }
+    for (stem, p) in committed_profiles().expect("profiles") {
+        for kernel in [
+            "fpp_table_or_none_dispatch",
+            "fpp_either_table",
+            "fpp_tables_dispatch",
+        ] {
+            let a = compile(&fx, kernel, linked_names(kernel), 8, &p)
+                .unwrap_or_else(|e| panic!("{stem} {kernel}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem} {kernel}: L3: {e}"));
+        }
+    }
+}
+
+/// A table a kernel compiled without optimization stores to its own memory, copies and loads back
+/// is the table it was given.
+#[test]
+fn a_table_kept_in_a_copy_is_the_table() {
+    let fx = (
+        engine_fixture("unoptimized_locals"),
+        engine_fixture(FUNCTIONS),
+    );
+    let p = profile("moltenvk-m3").expect("profile");
+    let table = table_of(&fx.1, &LINKED, 3).to_bytes();
+    let out = dispatch(&fx, "abl_table", 1, &p, &[(0, zeros()), (1, table)]);
+    let all: Vec<u32> = (0..N).map(|t| OPS[(t % 3) as usize](t)).collect();
+    assert_eq!(le_words(&out[0])[..N as usize], all);
+}
+
+/// A function that recurses and passes on another function pointer each time calls, compares and
+/// tests the one each of its calls was given, on every committed profile's lowering: one chosen by
+/// the depth, two that change places, and one read from the thread's own array, which holds none
+/// in one place.
+#[test]
+fn a_recursion_passes_on_the_pointer_it_chooses() {
+    let fx = (engine_fixture(PASSED), engine_fixture(PASSED));
+    let p = profile("moltenvk-m3").expect("profile");
+    let kernels: [Shape; 3] = [
+        ("fpp_walk_dispatch", |t| walked(t / 8, start(t))),
+        ("fpp_swap_dispatch", |t| swapped(t / 8, 1, start(t))),
+        ("fpp_pick_dispatch", |t| picked(t / 8, Some(1))),
+    ];
+    let depths: Vec<u8> = (0..N).flat_map(|t| (t / 8).to_le_bytes()).collect();
+    for (kernel, want) in kernels {
+        let out = dispatch(&fx, kernel, 8, &p, &[(0, zeros()), (2, depths.clone())]);
+        let all: Vec<u32> = (0..N).map(want).collect();
+        assert_eq!(le_words(&out[0])[..N as usize], all, "{kernel}");
+    }
+    for (stem, p) in committed_profiles().expect("profiles") {
+        for (kernel, _) in kernels {
+            let a = compile(&fx, kernel, linked_names(kernel), 8, &p)
+                .unwrap_or_else(|e| panic!("{stem} {kernel}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem} {kernel}: L3: {e}"));
         }
     }
 }

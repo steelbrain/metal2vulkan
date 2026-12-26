@@ -401,9 +401,8 @@ fn table_and_buffer_pointers_carried_in_a_struct_are_forwarded() {
 
 /// MPS's `_MPSNDArrays` shape. The table pointer and a buffer pointer are stored into a private
 /// struct beside data, which is `memcpy`'d whole into a second struct and `memmove`'d on into a
-/// third: each copy moves the pointer slots, so the table pointer stays parked in forwarding cells
-/// (its `u32` offset, never an escape) and `out[1] = tab[k][0]` read through the third struct is
-/// exact, as are the buffer pointer and the data words read through the second and third; an
+/// third: each field read of the copies is the value stored in the first, so the table pointer
+/// takes no forwarding cell and `out[1] = tab[k][0]` read through the third struct is exact, as are the buffer pointer and the data words read through the second and third; an
 /// out-of-range index is still clamped into the table.
 #[test]
 fn a_table_pointer_copied_between_cells_is_exact() {
@@ -418,7 +417,7 @@ fn a_table_pointer_copied_between_cells_is_exact() {
         let uses = |name: &str| a.strategies.entries.get(name).map_or(0, |u| u.uses);
         assert_eq!(
             (uses("access.cell.store"), uses("access.cell.load")),
-            (2, 2),
+            (0, 0),
             "{what}"
         );
         assert_eq!(uses("access.buffer_table.load.clamped"), 1, "{what}");

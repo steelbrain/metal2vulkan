@@ -12,7 +12,8 @@
 //! - **Visible-function tables.** The entry's `visible_function_table` parameters are read as
 //!   buffers of `u32` words (`pipeline::table`): `size()` loads word 1,
 //!   `is_null_visible_function_table` compares word 0 with 0, and entry `i` is word `2 + i`, the
-//!   function pointer's value. A function pointer so made (through `phi`, `select`, `freeze`, and
+//!   function pointer's value. So is a function pointer loaded from a program-scope constant, whose
+//!   functions' addresses become their words (`super::function_words`). A function pointer so made (through `phi`, `select`, `freeze`, and
 //!   no-op casts whose other operands are words too) is carried as that word: an equality
 //!   comparison of two words (or a word and null, 0) compares words, a `ptrtoint` is the word,
 //!   and a call through it is a **switch at the call** over
@@ -35,29 +36,31 @@
 //! an argument is passed as a pointer again, an `inttoptr` before the call ([`Passed`]): once the
 //! callee is inlined its uses there are of that `inttoptr`, which the next pass reads as the word
 //! or the id it was made of. A copy of a recursive function that takes it unchanged in every
-//! activation takes the root's (`super::recursion`); a parameter that varies between activations
-//! is no word, and an operation on it is refused.
+//! activation takes the root's (`super::recursion`). A parameter that varies between activations and
+//! is used as a word is its function's word, which each call of the function passes
+//! ([`Passing`]).
 //!
 //! **Tables loaded from memory**. A table held in memory, an argument buffer's
 //! `visible_function_table` member, is the 8 bytes of its resource id (`gpuResourceID`, the
 //! member's AIR type is a pointer of that size; an array member is an `i64` that `inttoptr`
 //! makes the table). A table value made of such loads ([`ids`]: a `load` of it, an `inttoptr`
 //! of an `i64`, and `phi`, `select`, `freeze`, and no-op casts of those and of null, `undef`, or
-//! `poison`) is carried as its `i64` id: the load reads the id (`load i64` from the same
-//! address), and a table operation on it is word `w` of the table of that id
+//! `poison`, and of an entry parameter's table, whose id is the address of its words) is
+//! carried as its `i64` id: the load reads the id (`load i64` from the same address), and a table operation on it is word `w` of the table of that id
 //! ([`FunctionTable::Word`], which the access family reads at the id, the device address of the
 //! table's words): `size()` is word 1, `is_null_visible_function_table` word 0 = 0,
 //! and entry `i` word `2 + i`, a function-pointer word as above. Every word of the null table
 //! itself, the constant, is 0 and reads nothing. A store of one stores its id,
 //! the 8 bytes Metal stores (a table copied into memory). An id used any other way is an
-//! escape as a word is. A table operation on anything else (a table merged with an entry
-//! parameter, or made otherwise) is left as it is, and a call through it is `DynamicCall`.
+//! escape as a word is. A table operation on anything else is left as it is, and a call through it
+//! is `DynamicCall`.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::budget::Meter;
 use crate::error::{DiagName, Error, Feature, MissingInput, Unsupported};
 use crate::intrinsics::{AirIntrinsic, FunctionTable};
+use crate::ir::ArgIdx;
 use crate::ir::{AddrSpace, Align, BlockId, Body, Call, Callee, CastOp, Const};
 use crate::ir::{BinOp, IntPredicate, ModuleParts, Type, TypeId, Users, Value};
 use crate::ir::{ConstExpr, ConstId, GlobalId};
@@ -67,6 +70,7 @@ use super::fold::Folder;
 use super::function_table::{FIRST_ENTRY_WORD, SIZE_WORD};
 use super::link::{self, Candidate, Stub, Stubs};
 use super::out::Blocks;
+use super::recursion::Passing;
 use super::renumber::isomorphism;
 use super::rewrite::{hold, invariant, scoped, Renamed, UNBUILT};
 use super::sccp::{self, Fact, FcState};
@@ -95,6 +99,8 @@ pub(super) struct Cx<'a> {
     /// The functions an explicit call stack calls, each with its enter marker: a call through
     /// one's constant address calls the marker, as every direct call to it does.
     pub enters: &'a BTreeMap<FuncId, FuncId>,
+    /// How those functions pass a function pointer that differs between their activations.
+    pub passing: &'a Passing,
     /// The word each function whose address is taken is carried as.
     pub words: &'a FunctionWords,
     /// The function constants as SCCP sees them, and the entry's name: what the constants bound
@@ -102,6 +108,13 @@ pub(super) struct Cx<'a> {
     /// ([`sccp::facts`]).
     pub fcs: &'a HashMap<GlobalId, FcState>,
     pub name: &'a DiagName,
+}
+
+impl Cx<'_> {
+    /// Whether `v` is an entry parameter's table.
+    fn is_table(&self, v: Value) -> bool {
+        matches!(v, Value::Arg(a) if self.tables.iter().any(|t| t.arg == a.raw()))
+    }
 }
 
 /// The word a function's address is carried as.
@@ -181,6 +194,9 @@ pub(super) struct Pass {
     pub body: Body,
     /// Whether it made a direct call to a defined function (inlining runs again).
     pub calls: bool,
+    /// Whether a copy of a recursive function takes a function's word as a parameter, so what a
+    /// call passes for it may be read as a word yet: another pass runs.
+    pub passes: bool,
 }
 
 /// The table a table operation reads.
@@ -224,6 +240,9 @@ enum Plan {
     /// A function pointer loaded from memory: `load i64` from its address, the word in its low
     /// half.
     WordLoad,
+    /// A parameter of a recursive function's copy: the call of the marker of its word
+    /// ([`Passing::words`]).
+    Param(FuncId),
     /// A function pointer made of an integer (`inttoptr`) other than 32 bits wide: that integer
     /// cast to the word's 32 bits by this.
     FromInt(CastOp),
@@ -302,9 +321,13 @@ pub(super) fn pass(
         let Some(analysis) = analyze(body, parts, stubs, cx, m, held)? else {
             return Ok(None);
         };
-        let calls = analysis.calls;
+        let (calls, passes) = (analysis.calls, analysis.passes);
         let body = emit(body, parts, &analysis, cx, m, held)?;
-        Ok(Some(Pass { body, calls }))
+        Ok(Some(Pass {
+            body,
+            calls,
+            passes,
+        }))
     })
 }
 
@@ -313,6 +336,8 @@ struct Analysis {
     plans: BTreeMap<InstId, Plan>,
     sites: Vec<Site>,
     calls: bool,
+    /// [`Pass::passes`].
+    passes: bool,
     /// The function-pointer words (the web), which the rewrite carries as `i32`, and the tables
     /// carried as their `i64` resource ids ([`ids`]).
     words: BTreeSet<InstId>,
@@ -328,6 +353,8 @@ struct Analysis {
     /// Each constant converting a function's address to an integer, as its word at that width:
     /// replaced in every operand.
     consts: BTreeMap<ConstId, ConstId>,
+    /// Whether an entry parameter's table is carried as its resource id, beside others.
+    param_ids: bool,
 }
 
 /// A word, or a table carried as its resource id, that a call takes as an argument: the call takes
@@ -639,6 +666,12 @@ fn id_plan(
                 .and_then(|t| parts.types.int_bits(t));
             (bits == Some(64)).then_some(Plan::Forward(*v))
         }
+        InstKind::Call(call) => match call.callee {
+            Callee::Direct(f) if !is_fn_ptr(parts, inst.ty) => {
+                cx.passing.words.get(&f).copied().map(Plan::Param)
+            }
+            _ => None,
+        },
         InstKind::Cast {
             op: CastOp::Bitcast | CastOp::AddrSpaceCast,
             v,
@@ -677,8 +710,9 @@ fn carries(parts: &ModuleParts, user: &Inst, v: InstId) -> bool {
 /// The id web: the table values carried as their `i64` resource ids, found from `seeds` (the table
 /// operands of table operations on no entry parameter) through each member's carried operands and
 /// its `phi`, `select`, `freeze`, and no-op cast users. A value is a member when it has an
-/// [`id_plan`] and every operand it carries is a member or null, `undef`, or `poison`; the others
-/// are pruned to a fixed point, and a table operation on one is left as it is.
+/// [`id_plan`] and every operand it carries is a member, an entry parameter's table, or null,
+/// `undef`, or `poison`; the others are pruned to a fixed point, and a table operation on one is
+/// left as it is.
 fn ids(
     (body, parts, cx): (&Body, &ModuleParts, &Cx<'_>),
     seeds: &[Value],
@@ -754,7 +788,8 @@ fn ids(
         id_plan((body, parts, cx), inst, &mut carried);
         let fine = carried.iter().all(|&x| match x {
             Value::Inst(i) => members.contains_key(&i),
-            other => word_constant(parts, other),
+            Value::Arg(_) => cx.is_table(x),
+            Value::Const(_) => word_constant(parts, x),
         });
         if !fine {
             members.remove(&v);
@@ -793,7 +828,7 @@ fn addr_word(parts: &ModuleParts, stubs: &Stubs, cx: &Cx<'_>, v: Value) -> Optio
 
 /// Whether `ty` is a function pointer's type: a pointer into the thread space, as a function's
 /// address is.
-fn is_fn_ptr(parts: &ModuleParts, ty: TypeId) -> bool {
+pub(super) fn is_fn_ptr(parts: &ModuleParts, ty: TypeId) -> bool {
     matches!(
         parts.types.get(ty),
         Some(Type::Ptr {
@@ -802,7 +837,7 @@ fn is_fn_ptr(parts: &ModuleParts, ty: TypeId) -> bool {
     )
 }
 
-/// Whether `ptr`, an address, points into memory a function pointer can live in: a thread's or
+/// Whether `ptr`, an address, points into memory a function pointer can be written to: a thread's or
 /// its threadgroup's. Metal refuses a function pointer as a buffer's pointee, so one
 /// in device or constant memory has no Metal meaning to keep.
 fn holds_fn_ptrs(body: &Body, parts: &ModuleParts, cx: &Cx<'_>, ptr: Value) -> bool {
@@ -811,6 +846,19 @@ fn holds_fn_ptrs(body: &Body, parts: &ModuleParts, cx: &Cx<'_>, ptr: Value) -> b
             .and_then(|t| parts.types.get(t)),
         Some(Type::Ptr {
             space: AddrSpace::Thread | AddrSpace::Threadgroup
+        })
+    )
+}
+
+/// Whether `ptr` points into constant memory. A function pointer loaded from there is a
+/// program-scope constant's, which holds the functions' words (`super::function_words`): Metal
+/// refuses a buffer of function pointers.
+fn constant_address(body: &Body, parts: &ModuleParts, cx: &Cx<'_>, ptr: Value) -> bool {
+    matches!(
+        body.value_ty(&parts.consts, cx.params, ptr)
+            .and_then(|t| parts.types.get(t)),
+        Some(Type::Ptr {
+            space: AddrSpace::Constant
         })
     )
 }
@@ -908,7 +956,7 @@ fn reach(
         r.any = true;
         // A word an earlier pass passed to a function may be a table's entry: no other pointer is
         // made of a 32-bit integer.
-        r.table |= matches!(plans.get(&i), Some(Plan::Lookup { .. }))
+        r.table |= matches!(plans.get(&i), Some(Plan::Lookup { .. } | Plan::Param(_)))
             || made_of_word((body, parts, cx), v).is_some();
     }
     Ok(r)
@@ -934,6 +982,10 @@ fn analyze(
     let mut demand: Vec<InstId> = Vec::new();
     // The calls through a pointer that is no constant: each call, its callee, and its type.
     let mut indirect: Vec<(InstId, InstId, TypeId)> = Vec::new();
+    // The parameters of recursive functions that are words in some copy.
+    let mut worded: BTreeSet<(FuncId, u32)> = BTreeSet::new();
+    // The stores of an entry parameter's table.
+    let mut table_stores: Vec<InstId> = Vec::new();
     // The stores of a function's address.
     let mut addr_stores: Vec<InstId> = Vec::new();
     // Each function address's word as an `i32` constant, and each constant converting a
@@ -1028,6 +1080,10 @@ fn analyze(
                 hold(m, held, std::mem::size_of::<InstId>())?;
                 addr_stores.push(i);
             }
+            InstKind::Store { val, .. } if cx.is_table(*val) => {
+                hold(m, held, std::mem::size_of::<InstId>())?;
+                table_stores.push(i);
+            }
             kind if is_ptr(parts, inst.ty) => {
                 operands.clear();
                 if carried(kind, &mut operands) && operands.iter().any(|&v| is_addr(v)) {
@@ -1063,6 +1119,12 @@ fn analyze(
             continue;
         };
         match &call.callee {
+            Callee::Direct(f) => {
+                if let Some(&param) = cx.passing.params.get(f) {
+                    hold(m, held, std::mem::size_of::<(FuncId, u32)>() * 2)?;
+                    worded.insert(param);
+                }
+            }
             Callee::Air {
                 op: AirIntrinsic::FunctionTable(op),
                 ..
@@ -1085,7 +1147,7 @@ fn analyze(
                     ),
                     _ => None,
                 };
-                let Value::Arg(a) = table else {
+                let Value::Arg(_) = table else {
                     hold(m, held, std::mem::size_of::<IdOp>())?;
                     id_ops.push(IdOp {
                         at: i,
@@ -1095,7 +1157,7 @@ fn analyze(
                     });
                     continue;
                 };
-                if !cx.tables.iter().any(|t| t.arg == a.raw()) {
+                if !cx.is_table(table) {
                     continue;
                 }
                 let plan = match index {
@@ -1126,6 +1188,46 @@ fn analyze(
                 }
             }
             _ => {}
+        }
+    }
+    // What a call of a recursive function passes for a parameter that is a word: a function's
+    // is demanded as one, and a table's read as its resource id.
+    let mut tables: Vec<Value> = Vec::new();
+    let mut passes = !worded.is_empty();
+    if passes {
+        for inst in body.insts.values() {
+            m.tick(1)?;
+            let InstKind::Call(call) = &inst.kind else {
+                continue;
+            };
+            let Callee::Direct(marker) = call.callee else {
+                continue;
+            };
+            let Some((called, first)) = cx.passing.calls.get(&marker) else {
+                continue;
+            };
+            for (at, &v) in (0u32..).zip(call.args.iter().skip(*first)) {
+                if !called.iter().any(|&f| worded.contains(&(f, at))) {
+                    continue;
+                }
+                let Value::Inst(y) = v else { continue };
+                let made = body.insts.get(y);
+                let made = made.ok_or_else(|| invariant("an argument out of range"))?;
+                if matches!(
+                    made.kind,
+                    InstKind::Cast {
+                        op: CastOp::IntToPtr,
+                        ..
+                    }
+                ) {
+                    continue;
+                }
+                hold(m, held, std::mem::size_of::<(InstId, Value)>())?;
+                match is_fn_ptr(parts, made.ty) {
+                    true => demand.push(y),
+                    false => tables.push(v),
+                }
+            }
         }
     }
     // What the function constants bound so far decide of the values a use needs as words, by
@@ -1174,7 +1276,9 @@ fn analyze(
             Ok(())
         })?;
     }
-    let users = match seeds.is_empty() && id_ops.is_empty() && demand.is_empty() {
+    tables.extend(id_ops.iter().map(|o| o.table));
+    hold(m, held, id_ops.len() * std::mem::size_of::<Value>())?;
+    let users = match seeds.is_empty() && tables.is_empty() && demand.is_empty() {
         true => None,
         false => {
             let users = Users::of(body, m)?;
@@ -1186,10 +1290,23 @@ fn analyze(
     // words by that id.
     let mut idweb: BTreeMap<InstId, Plan> = BTreeMap::new();
     let mut word = None;
-    if let (Some(users), false) = (&users, id_ops.is_empty()) {
-        let operands: Vec<Value> = id_ops.iter().map(|o| o.table).collect();
-        hold(m, held, operands.len() * std::mem::size_of::<Value>())?;
-        idweb = ids((body, parts, cx), &operands, users, m, held)?;
+    let mut param_ids = false;
+    if let (Some(users), false) = (&users, tables.is_empty()) {
+        idweb = ids((body, parts, cx), &tables, users, m, held)?;
+        let mut operands = Vec::new();
+        for (&v, plan) in &idweb {
+            passes |= matches!(plan, Plan::Param(_));
+            if let Some(inst) = body.insts.get(v) {
+                id_plan((body, parts, cx), inst, &mut operands);
+            }
+            param_ids |= operands.drain(..).any(|x| cx.is_table(x));
+        }
+        // An entry parameter's table is stored as its id beside those read as one.
+        if !idweb.is_empty() {
+            param_ids |= !table_stores.is_empty();
+            hold(m, held, charge * table_stores.len())?;
+            plans.extend(table_stores.iter().map(|&i| (i, Plan::IdStore)));
+        }
         for o in &id_ops {
             let read = match o.table {
                 Value::Inst(t) => idweb.contains_key(&t),
@@ -1270,7 +1387,11 @@ fn analyze(
                         volatile: false,
                         atomic: None,
                         ..
-                    } if holds_fn_ptrs(body, parts, cx, *ptr) => Some(Plan::WordLoad),
+                    } if holds_fn_ptrs(body, parts, cx, *ptr)
+                        || constant_address(body, parts, cx, *ptr) =>
+                    {
+                        Some(Plan::WordLoad)
+                    }
                     InstKind::Cast {
                         op: CastOp::IntToPtr,
                         v: x,
@@ -1285,6 +1406,13 @@ fn analyze(
                             None => None,
                         }
                     }
+                    InstKind::Call(call) => match call.callee {
+                        Callee::Direct(f) => cx.passing.words.get(&f).copied().map(|word| {
+                            passes = true;
+                            Plan::Param(word)
+                        }),
+                        _ => None,
+                    },
                     _ => None,
                 };
                 match plan {
@@ -1655,12 +1783,14 @@ fn analyze(
         plans,
         sites,
         calls,
+        passes,
         words,
         escapes,
         passed,
         word,
         addrs,
         consts,
+        param_ids,
     }))
 }
 
@@ -1843,6 +1973,8 @@ struct Emit<'a> {
     /// The words and tables the instruction being emitted takes as arguments, each with the pointer
     /// made of it ([`Passed`]).
     given: Vec<(InstId, Value)>,
+    /// Each entry parameter's table with its resource id: the address of its words.
+    param_ids: Vec<(Value, Value)>,
     renamed: Renamed,
 }
 
@@ -1914,8 +2046,10 @@ impl Emit<'_> {
     /// The output resource id of table operand `v`: an id-web value's, an `i64` an `inttoptr` made
     /// the table of, or the id of null (0), `undef`, or `poison`.
     fn id(&self, parts: &ModuleParts, v: Value) -> Result<Value, Error> {
-        let Value::Const(c) = self.map(v)? else {
-            return self.map(v);
+        let v = self.map(v)?;
+        let Value::Const(c) = v else {
+            let param = self.param_ids.iter().find(|(table, _)| *table == v);
+            return Ok(param.map_or(v, |&(_, id)| id));
         };
         let k = parts
             .consts
@@ -1999,6 +2133,7 @@ fn emit(
         words,
         out: Blocks::default(),
         given: Vec::new(),
+        param_ids: Vec::new(),
         renamed: Renamed::new(body, m, held)?,
     };
     let table_ty = |table: Value| -> Result<TypeId, Error> {
@@ -2014,6 +2149,14 @@ fn emit(
     for (_, block) in body.blocks.iter() {
         m.tick(1)?;
         let first = e.out.open(block.name)?;
+        if a.param_ids && ends.is_empty() {
+            for t in cx.tables {
+                let table = Value::Arg(ArgIdx::new(t.arg));
+                let cast = InstKind::cast(CastOp::PtrToInt, table);
+                let id = e.out.push(e.words.i64t, cast, m)?;
+                e.param_ids.push((table, id));
+            }
+        }
         for i in block.inst_ids() {
             m.tick(1)?;
             let inst = body
@@ -2114,6 +2257,14 @@ fn emit(
                     let wide = e.out.push(e.words.i64t, kind, m)?;
                     let cast = InstKind::cast(CastOp::Trunc, wide);
                     e.out.push(e.words.i32t, cast, m)?
+                }
+                Some(Plan::Param(word)) => {
+                    let ty = match is_fn_ptr(parts, inst.ty) {
+                        true => e.words.i32t,
+                        false => e.words.i64t,
+                    };
+                    let kind = InstKind::call(Callee::Direct(word), []);
+                    e.out.push(ty, kind, m)?
                 }
                 Some(Plan::FromInt(op)) => {
                     let InstKind::Cast { v, .. } = inst.kind else {

@@ -12,9 +12,9 @@
 //! format on a profile that asks for it (the floor, without formatless storage), as the runtime
 //! compiles the variant of the bound texture's format.
 //!
-//! A slot one store writes, ahead of every read of it, is read as the value stored before the plan
-//! sees it (`canon::forward`), and leaves no cell. So each kernel here that reads back a slot it
-//! writes once writes it twice, the same value: no one store decides the read, and the cell stays.
+//! An object whose stores and copies are plain and at constant offsets is read as the values stored
+//! before the plan sees it (`canon::forward`), and leaves no cell. So a kernel here whose object is
+//! one reads its slot by a volatile load, which keeps the cell.
 
 use std::collections::BTreeMap;
 
@@ -148,15 +148,13 @@ fn buffer_pointers_parked_in_a_struct_read_back_statically() {
   %s = alloca %S, align 8
   %f0 = getelementptr inbounds %S, ptr %s, i64 0, i32 0
   store ptr addrspace(1) %b1, ptr %f0, align 8
-  store ptr addrspace(1) %b1, ptr %f0, align 8
   %f1 = getelementptr inbounds %S, ptr %s, i64 0, i32 1
   store ptr addrspace(1) %b0, ptr %f1, align 8
-  store ptr addrspace(1) %b0, ptr %f1, align 8
   %i = zext i32 %t to i64
-  %src = load ptr addrspace(1), ptr %f0, align 8
+  %src = load volatile ptr addrspace(1), ptr %f0, align 8
   %sp = getelementptr inbounds i32, ptr addrspace(1) %src, i64 %i
   %v = load i32, ptr addrspace(1) %sp, align 4
-  %dst = load ptr addrspace(1), ptr %f1, align 8
+  %dst = load volatile ptr addrspace(1), ptr %f1, align 8
   %dp = getelementptr inbounds i32, ptr addrspace(1) %dst, i64 %i
   %w = add i32 %v, 1
   store i32 %w, ptr addrspace(1) %dp, align 4
@@ -166,7 +164,7 @@ fn buffer_pointers_parked_in_a_struct_read_back_statically() {
     let bc = assemble(&text);
     let inp = input(3);
     let want: Vec<u32> = inp.iter().map(|v| v.wrapping_add(1)).collect();
-    for (stem, bufs) in run_everywhere(&bc, "parked", &[vec![0; THREADS as usize], inp], (4, 2)) {
+    for (stem, bufs) in run_everywhere(&bc, "parked", &[vec![0; THREADS as usize], inp], (2, 2)) {
         assert_eq!(bufs[0], want, "{stem}");
     }
 }
@@ -199,7 +197,7 @@ n:
   store ptr addrspace(1) null, ptr %f, align 8
   br label %c
 c:
-  %p = load ptr addrspace(1), ptr %f, align 8
+  %p = load volatile ptr addrspace(1), ptr %f, align 8
   %i = zext i32 %t to i64
   %q = getelementptr inbounds i32, ptr addrspace(1) %p, i64 %i
   store i32 7, ptr addrspace(1) %q, align 4
@@ -315,11 +313,10 @@ fn a_threadgroup_address_parked_in_a_cell_is_its_arena_offset() {
         r#"entry:
   %s = alloca ptr addrspace(3), align 8
   store ptr addrspace(3) @g, ptr %s, align 8
-  store ptr addrspace(3) @g, ptr %s, align 8
   %i = zext i32 %t to i64
   %pad = getelementptr inbounds [8 x i32], ptr addrspace(3) @pad, i64 0, i64 0
   store i32 9, ptr addrspace(3) %pad, align 4
-  %p = load ptr addrspace(3), ptr %s, align 8
+  %p = load volatile ptr addrspace(3), ptr %s, align 8
   %q = getelementptr inbounds i32, ptr addrspace(3) %p, i64 %i
   %v = mul i32 %t, 5
   store i32 %v, ptr addrspace(3) %q, align 4
@@ -332,7 +329,7 @@ fn a_threadgroup_address_parked_in_a_cell_is_its_arena_offset() {
     );
     let bc = assemble(&text);
     let want: Vec<u32> = (0..THREADS).map(|t| t * 5).collect();
-    for (stem, bufs) in run_everywhere(&bc, "shared", &[vec![0; THREADS as usize]], (2, 1)) {
+    for (stem, bufs) in run_everywhere(&bc, "shared", &[vec![0; THREADS as usize]], (1, 1)) {
         assert_eq!(bufs[0], want, "{stem}");
     }
 }
@@ -348,11 +345,10 @@ entry:
   %h = alloca %H, align 8
   %f = getelementptr inbounds %H, ptr %h, i64 0, i32 0, i32 0
   store ptr addrspace(1) %tex, ptr %f, align 8
-  store ptr addrspace(1) %tex, ptr %f, align 8
   %g = getelementptr inbounds %H, ptr %h, i64 0, i32 1
   store <2 x i16> %pos, ptr %g, align 8
   %c = load <2 x i16>, ptr %g, align 8
-  %u = load ptr addrspace(1), ptr %f, align 8
+  %u = load volatile ptr addrspace(1), ptr %f, align 8
   call void @air.write_texture_2d.i16.v4f16(ptr addrspace(1) %u, <2 x i16> %c, <4 x half> <half 1.0, half 1.0, half 1.0, half 1.0>, i16 0, i32 2)
   ret void
 }
@@ -377,7 +373,7 @@ declare void @air.write_texture_2d.i16.v4f16(ptr addrspace(1), <2 x i16>, <4 x h
         let uses = |n: &str| a.strategies.entries.get(n).map_or(0, |u| u.uses);
         assert_eq!(
             (uses("access.cell.store"), uses("access.cell.load")),
-            (2, 1),
+            (1, 1),
             "{stem}"
         );
         assert!(
@@ -444,13 +440,12 @@ fn a_copy_beside_a_pointer_slot_keeps_the_cell() {
   %s = alloca %S, align 8
   %f = getelementptr inbounds %S, ptr %s, i64 0, i32 1
   store ptr addrspace(1) %b1, ptr %f, align 8
-  store ptr addrspace(1) %b1, ptr %f, align 8
   %d = getelementptr inbounds %S, ptr %s, i64 0, i32 0
   call void @llvm.memcpy.p0.p1.i64(ptr align 8 %d, ptr addrspace(1) align 4 %b1, i64 16, i1 false)
   %i = zext i32 %t to i64
   %dk = getelementptr inbounds [4 x i32], ptr %d, i64 0, i64 2
   %x = load i32, ptr %dk, align 4
-  %p = load ptr addrspace(1), ptr %f, align 8
+  %p = load volatile ptr addrspace(1), ptr %f, align 8
   %q = getelementptr inbounds i32, ptr addrspace(1) %p, i64 %i
   %v = load i32, ptr addrspace(1) %q, align 4
   %r = add i32 %v, %x
@@ -462,7 +457,7 @@ fn a_copy_beside_a_pointer_slot_keeps_the_cell() {
     let bc = assemble(&text);
     let inp = input(5);
     let want: Vec<u32> = inp.iter().map(|v| v.wrapping_add(inp[2])).collect();
-    for (stem, bufs) in run_everywhere(&bc, "copied", &[vec![0; THREADS as usize], inp], (2, 1)) {
+    for (stem, bufs) in run_everywhere(&bc, "copied", &[vec![0; THREADS as usize], inp], (1, 1)) {
         assert_eq!(bufs[0], want, "{stem}");
     }
 }
@@ -489,7 +484,7 @@ fn a_copy_of_a_whole_struct_moves_its_pointer_slot() {
   store i32 %t, ptr %n, align 8
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %c, ptr align 8 %s, i64 16, i1 false)
   call void @llvm.memmove.p0.p0.i64(ptr align 8 %d, ptr align 8 %c, i64 16, i1 false)
-  %p = load ptr addrspace(1), ptr %d, align 8
+  %p = load volatile ptr addrspace(1), ptr %d, align 8
   %dn = getelementptr inbounds %S, ptr %d, i64 0, i32 1
   %k = load i32, ptr %dn, align 8
   %i = zext i32 %t to i64
@@ -799,13 +794,11 @@ fn a_blob_pointer_parked_in_a_cell_is_its_offset() {
   %s = alloca %S, align 8
   %f0 = getelementptr inbounds %S, ptr %s, i64 0, i32 0
   store ptr addrspace(2) %q, ptr %f0, align 8
-  store ptr addrspace(2) %q, ptr %f0, align 8
   %f1 = getelementptr inbounds %S, ptr %s, i64 0, i32 1
   store ptr addrspace(2) @k, ptr %f1, align 8
-  store ptr addrspace(2) @k, ptr %f1, align 8
-  %r = load ptr addrspace(2), ptr %f0, align 8
+  %r = load volatile ptr addrspace(2), ptr %f0, align 8
   %v = load i32, ptr addrspace(2) %r, align 4
-  %g = load ptr addrspace(2), ptr %f1, align 8
+  %g = load volatile ptr addrspace(2), ptr %f1, align 8
   %g3 = getelementptr inbounds i32, ptr addrspace(2) %g, i64 3
   %w = load i32, ptr addrspace(2) %g3, align 4
   %x = add i32 %v, %w
@@ -818,7 +811,7 @@ fn a_blob_pointer_parked_in_a_cell_is_its_offset() {
     let want: Vec<u32> = (0..THREADS as usize)
         .map(|t| TABLE_WORDS[t & 3] + TABLE_WORDS[3])
         .collect();
-    for (stem, bufs) in run_everywhere(&bc, "blob_cell", &[vec![0; THREADS as usize]], (4, 2)) {
+    for (stem, bufs) in run_everywhere(&bc, "blob_cell", &[vec![0; THREADS as usize]], (2, 2)) {
         assert_eq!(bufs[0], want, "{stem}");
     }
 }
@@ -842,7 +835,7 @@ b:
   store ptr addrspace(2) @k, ptr %s, align 8
   br label %m
 m:
-  %p = load ptr addrspace(2), ptr %s, align 8
+  %p = load volatile ptr addrspace(2), ptr %s, align 8
   %i = zext i32 %t to i64
   %h = lshr i64 %i, 1
   %j = and i64 %h, 1
@@ -865,8 +858,8 @@ m:
 
 /// A slot written with a constant global's address on odd threads and a `constant` buffer on even
 /// ones reads back a static fat pointer over both, which names the blob `BLOB_ROOT`: the blob
-/// address is stored as `(BLOB_ROOT, offset)`. A `memcpy` of the cell onward (a slot copy) carries
-/// it to the copy's loads, which read the same pair.
+/// address is stored as `(BLOB_ROOT, offset)`. A `memcpy` of the cell onward is one store of
+/// that pair into the copy, whose loads read it.
 #[test]
 fn a_blob_pointer_parked_beside_a_buffer_is_a_fat_pointer() {
     let text = constant_b1_kernel(
@@ -885,7 +878,7 @@ b:
   br label %m
 m:
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %c, ptr align 8 %s, i64 8, i1 false)
-  %p = load ptr addrspace(2), ptr %c, align 8
+  %p = load volatile ptr addrspace(2), ptr %c, align 8
   %i = zext i32 %t to i64
   %j = and i64 %i, 3
   %q = getelementptr inbounds i32, ptr addrspace(2) %p, i64 %j
@@ -907,7 +900,7 @@ m:
         })
         .collect();
     let bufs = [vec![0; THREADS as usize], inp.clone()];
-    for (stem, out) in run_everywhere(&bc, "blob_or_buffer", &bufs, (2, 1)) {
+    for (stem, out) in run_everywhere(&bc, "blob_or_buffer", &bufs, (1, 1)) {
         assert_eq!(out[0], want, "{stem}");
     }
 }
@@ -1079,7 +1072,7 @@ b:
   store ptr addrspace(2) %r, ptr %s, align 8
   br label %m
 m:
-  %p = load ptr addrspace(2), ptr %s, align 8
+  %p = load volatile ptr addrspace(2), ptr %s, align 8
   %v = load i32, ptr addrspace(2) %p, align 4
   %o = getelementptr inbounds i32, ptr addrspace(1) %b0, i64 %i
   store i32 %v, ptr addrspace(1) %o, align 4
@@ -1126,7 +1119,7 @@ b:
   store ptr addrspace(2) null, ptr %s, align 8
   br label %m
 m:
-  %p = load ptr addrspace(2), ptr %s, align 8
+  %p = load volatile ptr addrspace(2), ptr %s, align 8
   br i1 %odd, label %d, label %z
 d:
   %q = getelementptr inbounds i32, ptr addrspace(2) %p, i64 %j
@@ -1503,13 +1496,11 @@ body:
   %x0 = extractvalue %A %g1, 0
   %e0 = getelementptr inbounds %A, ptr %a, i64 0, i32 0
   store ptr addrspace(1) %x0, ptr %e0, align 8
-  store ptr addrspace(1) %x0, ptr %e0, align 8
   %x1 = extractvalue %A %g1, 1
   %e1 = getelementptr inbounds %A, ptr %a, i64 0, i32 1
   store ptr addrspace(1) %x1, ptr %e1, align 8
-  store ptr addrspace(1) %x1, ptr %e1, align 8
-  %p = load ptr addrspace(1), ptr %e0, align 8
-  %q = load ptr addrspace(1), ptr %e1, align 8
+  %p = load volatile ptr addrspace(1), ptr %e0, align 8
+  %q = load volatile ptr addrspace(1), ptr %e1, align 8
   %c = and i32 %t, 1
   %odd = icmp ne i32 %c, 0
   %r = select i1 %odd, ptr addrspace(1) %p, ptr addrspace(1) %q
@@ -1525,7 +1516,7 @@ body:
     let want: Vec<u32> = (0..THREADS)
         .map(|t| if t % 2 == 1 { 9 } else { 7 })
         .collect();
-    for (stem, bufs) in run_everywhere(&bc, "nullmember", &[vec![0; THREADS as usize]], (4, 2)) {
+    for (stem, bufs) in run_everywhere(&bc, "nullmember", &[vec![0; THREADS as usize]], (2, 2)) {
         assert_eq!(bufs[0], want, "{stem}");
     }
     for stem in PROFILES {
@@ -1606,20 +1597,17 @@ body:
   %x0 = extractvalue %A %g1, 0, 0
   %e0 = getelementptr inbounds %A, ptr %a, i64 0, i32 0, i32 0
   store ptr addrspace(1) %x0, ptr %e0, align 8
-  store ptr addrspace(1) %x0, ptr %e0, align 8
   %x1 = extractvalue %A %g1, 1, 0
   %e1 = getelementptr inbounds %A, ptr %a, i64 0, i32 1, i32 0
-  store ptr addrspace(1) %x1, ptr %e1, align 8
   store ptr addrspace(1) %x1, ptr %e1, align 8
   %x2 = extractvalue %A %g1, 2, 0
   %e2 = getelementptr inbounds %A, ptr %a, i64 0, i32 2, i32 0
   store ptr addrspace(1) %x2, ptr %e2, align 8
-  store ptr addrspace(1) %x2, ptr %e2, align 8
-  %u = load ptr addrspace(1), ptr %e0, align 8
+  %u = load volatile ptr addrspace(1), ptr %e0, align 8
   call void @air.write_texture_2d.i16.v4f16(ptr addrspace(1) %u, <2 x i16> %pos, <4 x half> <half 1.0, half 1.0, half 1.0, half 1.0>, i16 0, i32 2)
-  %w1 = load ptr addrspace(1), ptr %e1, align 8
+  %w1 = load volatile ptr addrspace(1), ptr %e1, align 8
   call void @air.write_texture_2d.i16.v4f16(ptr addrspace(1) %w1, <2 x i16> %pos, <4 x half> <half 2.0, half 2.0, half 2.0, half 2.0>, i16 0, i32 2)
-  %w2 = load ptr addrspace(1), ptr %e2, align 8
+  %w2 = load volatile ptr addrspace(1), ptr %e2, align 8
   call void @air.write_texture_2d.i16.v4f16(ptr addrspace(1) %w2, <2 x i16> %pos, <4 x half> <half 3.0, half 3.0, half 3.0, half 3.0>, i16 0, i32 2)
   ret void
 }
@@ -1649,7 +1637,7 @@ declare void @air.write_texture_2d.i16.v4f16(ptr addrspace(1), <2 x i16>, <4 x h
                 uses("access.cell.load"),
                 uses("texture.null.switch"),
             ),
-            (3, 6, 3, 2),
+            (3, 3, 3, 2),
             "{stem}: {:?}",
             a.strategies.entries.keys().collect::<Vec<_>>()
         );

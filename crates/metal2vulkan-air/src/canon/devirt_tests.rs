@@ -189,6 +189,7 @@ fn a_devirtualized_body_is_charged_exactly_its_footprint() {
         params: &params,
         groups: &BTreeMap::new(),
         enters: &BTreeMap::new(),
+        passing: &recursion::Passing::default(),
         words: &devirt::FunctionWords::default(),
         fcs: &std::collections::HashMap::new(),
         name: &DiagName::new("k"),
@@ -1061,6 +1062,7 @@ fn a_pointer_function_constants_choose_is_decided_before_its_switch() {
             params: &params,
             groups: &BTreeMap::new(),
             enters: &BTreeMap::new(),
+            passing: &recursion::Passing::default(),
             words: &words,
             fcs: &fcs,
             name: &DiagName::new("k"),
@@ -1406,7 +1408,7 @@ fn passing_candidates(recurse: bool, varying: bool) -> LinkedModule {
 /// A table loaded from an argument buffer and passed to a call through itself is its resource id
 /// in the function called: `through`'s lookup reads the table's words by the id the kernel loaded,
 /// and no pointer is left. A recursion that passes it on unchanged runs on a call stack, as with a
-/// table bound at a buffer index; one that passes another each time stays a dynamic call.
+/// table bound at a buffer index; one that passes another each time passes its id.
 #[test]
 fn a_loaded_table_passed_as_an_argument_is_its_id() {
     let run = |recurse, varying| {
@@ -1433,7 +1435,10 @@ fn a_loaded_table_passed_as_an_argument_is_its_id() {
     );
     assert!(text.contains("= type [1 x "), "{text}");
     assert!(!text.contains("inttoptr"), "{text}");
-    assert_eq!(refusal(run(true, true)).feature, Feature::DynamicCall);
+    let e = run(true, true).unwrap_or_else(|e| panic!("{e}"));
+    let text = print(&e.module);
+    assert!(text.contains("phi i64"), "{text}");
+    assert!(!text.contains("inttoptr"), "{text}");
 }
 
 /// A `select` of two loaded tables, or of a loaded table and the null table, is carried as a

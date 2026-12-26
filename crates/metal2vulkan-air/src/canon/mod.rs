@@ -32,9 +32,10 @@
 //!    an unsupplied constant that the entry's own entry block makes certain is refused as SCCP
 //!    would refuse it. **Devirtualization** then reads each member of a struct value that holds a
 //!    pointer as the value inserted into it (`members`), makes the inlined body's calls through
-//!    constant function addresses direct, reads visible-function tables as buffers of words, and
-//!    makes each call through a table a switch over the functions it may call; the direct calls this
-//!    makes are inlined in turn, round after round, until none is made.
+//!    constant function addresses direct, reads visible-function tables as buffers of words and the
+//!    function pointers a program-scope constant holds as the words its addresses become
+//!    (`function_words`), and makes each call through one a switch over the functions it may call;
+//!    the direct calls this makes are inlined in turn, round after round, until none is made.
 //! 7. **SCCP** over the inlined entry, including `air.is_function_constant_defined`, loads of
 //!    bound constants, loads of the integer and pointer fields of a constant global whose value is
 //!    its initializer (`const_loads`), the integer `llvm.*`
@@ -46,7 +47,8 @@
 //!    it (a load of an aggregate that holds a pointer excepted), and removes an allocation no read
 //!    is left of, with its stores: a lambda's closure of captured addresses, and a struct passed
 //!    to a function by pointer, leave the captured objects' own addresses, and a pointer's bits
-//!    read back and turned back into its pointer are the pointer (`forward`). A scalar or vector
+//!    read back and turned back into its pointer are the pointer (`forward`). A copy into such an
+//!    allocation is first made of the fields its loads read (`copies`). A scalar or vector
 //!    field several stores write is then read as the value of the store the run passed last, a PHI
 //!    where ways with different stores meet (`promote`), and where such PHIs choose among structs of one
 //!    constant buffer, one PHI chooses the struct's offset and its members are loaded once
@@ -133,6 +135,7 @@ mod choices;
 mod const_hoist;
 mod const_loads;
 mod const_tables;
+mod copies;
 mod devirt;
 #[cfg(test)]
 mod devirt_tests;
@@ -147,6 +150,7 @@ mod fc;
 mod fold;
 mod forward;
 pub mod function_table;
+mod function_words;
 mod generic;
 mod global_binding;
 mod global_builtin;
@@ -205,8 +209,8 @@ use crate::error::{Error, Feature, MissingInput, RequestError, Unsupported};
 use crate::graph::{Cfg, DomTree};
 use crate::intrinsics::{self, AirIntrinsic};
 use crate::ir::{AddrSpace, BlockId, Body, Callee, DataLayout, FuncId, GlobalId, Idx};
+use crate::ir::{CastOp, InstKind, Module, TypeLayouts};
 use crate::ir::{Const, ConstTable, ModuleParts, Type, TypeId, TypeTable, Value};
-use crate::ir::{InstKind, Module, TypeLayouts};
 use crate::metal::DataType;
 
 pub use global_binding::program_scope;
@@ -633,20 +637,28 @@ pub fn specialize_dynamic(
             name: &name,
             groups: &groups,
             enters: &enters,
+            passing: &recursion::Passing::default(),
             words: &words,
             fcs: &fcs,
         };
-        let (mut body, mut rewritten) = inline_rounds(body, &mut parts, &mut stubs, &round, m)?;
+        let mut body = inline_rounds(body, &mut parts, &mut stubs, &round, m)?;
         // Each root of a recursive part gets its copies, inlined and devirtualized in turn, until
         // no root is new; then each becomes its machine.
         if let Some(rec) = recursion.as_mut() {
             let params = entry_params(&parts, func)?.to_vec();
             while let Some(next) = rec.islands(&body, &mut parts, (&params, &emap), m)? {
                 body.release(m);
-                (body, rewritten) = reinline(next, &mut parts, &mut stubs, &round, m)?;
+                let round = Round {
+                    passing: rec.passing(),
+                    ..round
+                };
+                body = reinline(next, &mut parts, &mut stubs, &round, m)?;
             }
-            body = rec.assemble(body, &mut parts, m)?;
+            body = rec.assemble(body, &mut parts, (&stubs, &words), m)?;
         }
+        // The functions' addresses a program-scope constant holds are the words the loads read.
+        function_words::in_constants(&mut parts, &stubs, &words, m)?;
+        let rewritten = read_as_words(&body, &tables, m)?;
         Ok((body, rewritten))
     });
     m.release(emap.len() * std::mem::size_of::<crate::ir::ConstId>());
@@ -1221,6 +1233,7 @@ fn erased(
 }
 
 /// What the rounds of devirtualization and inlining work on.
+#[derive(Clone, Copy)]
 struct Round<'a> {
     func: FuncId,
     emap: &'a [crate::ir::ConstId],
@@ -1232,6 +1245,8 @@ struct Round<'a> {
     groups: &'a BTreeMap<FuncId, FuncId>,
     /// The enter markers of recursive functions.
     enters: &'a BTreeMap<FuncId, FuncId>,
+    /// How recursive functions pass a function pointer that differs between their activations.
+    passing: &'a recursion::Passing,
     /// The words of the functions whose address is taken.
     words: &'a devirt::FunctionWords,
     /// The function constants as SCCP sees them (devirtualization asks SCCP what they decide of a
@@ -1247,7 +1262,7 @@ fn reinline(
     stubs: &mut Stubs,
     r: &Round<'_>,
     m: &mut Meter,
-) -> Result<(Body, Vec<u32>), Error> {
+) -> Result<Body, Error> {
     let body = inlined_again(body, parts, r, m)?;
     inline_rounds(body, parts, stubs, r, m)
 }
@@ -1286,8 +1301,7 @@ fn inlined_entry(
 
 /// Devirtualize the inlined, erased entry `body`, inline the direct calls that makes, and repeat
 /// until a round makes none, each round over the body whose members of struct values are read as
-/// the values inserted ([`members`]). Returns the body and the table parameters every use of which
-/// was rewritten into word loads.
+/// the values inserted ([`members`]). Returns the body.
 ///
 /// Each round's new calls lie in code the round before inlined, so a chain of rounds longer than
 /// the module's defined functions calls some function from within its own inlined body: a round
@@ -1298,7 +1312,7 @@ fn inline_rounds(
     stubs: &mut Stubs,
     r: &Round<'_>,
     m: &mut Meter,
-) -> Result<(Body, Vec<u32>), Error> {
+) -> Result<Body, Error> {
     let defined = parts.funcs.values().filter(|f| f.body.is_some()).count();
     let params = entry_params(parts, r.func)?.to_vec();
     let cx = devirt::Cx {
@@ -1308,6 +1322,7 @@ fn inline_rounds(
         params: &params,
         groups: r.groups,
         enters: r.enters,
+        passing: r.passing,
         words: r.words,
         fcs: r.fcs,
         name: r.name,
@@ -1319,6 +1334,9 @@ fn inline_rounds(
         body.release(m);
         body = pass.body;
         if !pass.calls {
+            if pass.passes {
+                continue;
+            }
             break;
         }
         rounds += 1;
@@ -1328,9 +1346,18 @@ fn inline_rounds(
         body = inlined_again(body, parts, r, m)?;
         body = members::read(body, parts, &params, r.tables, m)?;
     }
-    // A table parameter keeps its role when anything but a word load or its address uses it.
+    Ok(body)
+}
+
+/// The parameters among `tables` that `body` uses for nothing but their words and their address:
+/// one that anything else uses keeps its role.
+fn read_as_words(
+    body: &Body,
+    tables: &[devirt::TableParam],
+    m: &mut Meter,
+) -> Result<Vec<u32>, Error> {
     let mut rewritten = Vec::new();
-    for t in r.tables {
+    for t in tables {
         let arg = Value::Arg(crate::ir::ArgIdx::new(t.arg));
         let mut words_only = true;
         for inst in body.insts.values() {
@@ -1341,6 +1368,12 @@ fn inline_rounds(
                 InstKind::Gep { base, indices, .. } => {
                     *base == arg && !indices.iter().copied().any(uses)
                 }
+                // Its resource ID, and the same eight bytes stored.
+                InstKind::Cast {
+                    op: CastOp::PtrToInt,
+                    ..
+                }
+                | InstKind::Store { .. } => true,
                 _ => false,
             };
             let mut named = false;
@@ -1354,7 +1387,7 @@ fn inline_rounds(
             rewritten.push(t.arg);
         }
     }
-    Ok((body, rewritten))
+    Ok(rewritten)
 }
 
 /// `Recursion` at the first direct call to a defined function left in `body`, naming its callee.
@@ -1554,8 +1587,8 @@ fn post_check(
     control_points: &[(u32, FuncId)],
     m: &mut Meter,
 ) -> Result<(), Error> {
-    if stubs.imports_variables() {
-        rewrite::scoped(m, |m, held| declared_imports(body, parts, stubs, m, held))?;
+    if stubs.imports_variables() || stubs.unresolved() {
+        rewrite::scoped(m, |m, held| unresolved_names(body, parts, stubs, m, held))?;
     }
     for (b, block) in body.blocks.iter() {
         for i in block.inst_ids() {
@@ -1713,9 +1746,10 @@ fn external(abi: &AirAbi, reaches: impl Fn(GlobalId) -> bool) -> Option<Unsuppor
     Some(refusal.naming(read.name.clone()))
 }
 
-/// Refuse the first use in `body` of a variable import that is still a declaration: no dynamic
-/// library supplied it.
-fn declared_imports(
+/// Refuse the first use in `body` of a name nothing resolved: a variable import that is still a
+/// declaration, as no dynamic library supplied it, and a program-scope constant that holds the
+/// address of a visible function no linked function resolves, as Metal refuses the pipeline.
+fn unresolved_names(
     body: &Body,
     parts: &ModuleParts,
     stubs: &Stubs,
@@ -1723,17 +1757,18 @@ fn declared_imports(
     held: &mut usize,
 ) -> Result<(), Error> {
     let mut seen = BTreeSet::new();
+    // Each constant, and whether it lies in a global's initializer.
     let mut stack = Vec::new();
     for inst in body.insts.values() {
         m.tick(1)?;
         inst.kind.for_each_value(|v| {
             if let Value::Const(c) = v {
-                stack.push(c);
+                stack.push((c, false));
             }
         });
-        while let Some(c) = stack.pop() {
+        while let Some((c, held_by_global)) = stack.pop() {
             m.tick(1)?;
-            if !seen.insert(c) {
+            if !seen.insert((c, held_by_global)) {
                 continue;
             }
             let Some(k) = parts.consts.get(c) else {
@@ -1742,8 +1777,13 @@ fn declared_imports(
             hold(
                 m,
                 held,
-                std::mem::size_of::<crate::ir::ConstId>() * (k.value.children().len() + 3),
+                std::mem::size_of::<(crate::ir::ConstId, bool)>() * (k.value.children().len() + 3),
             )?;
+            if let (Const::FuncAddr(f), true) = (&k.value, held_by_global) {
+                if let Some(e) = stubs.refusal(*f) {
+                    return Err(e);
+                }
+            }
             if let Const::GlobalAddr(g) = k.value {
                 let declared = parts.globals.get(g).filter(|g| g.init.is_none());
                 if let Some(global) = declared {
@@ -1752,8 +1792,10 @@ fn declared_imports(
                         return Err(e);
                     }
                 }
+                let constant = parts.globals.get(g).filter(|g| g.constant);
+                stack.extend(constant.and_then(|g| g.init).map(|c| (c, true)));
             }
-            stack.extend_from_slice(k.value.children());
+            stack.extend(k.value.children().iter().map(|&c| (c, held_by_global)));
         }
     }
     Ok(())

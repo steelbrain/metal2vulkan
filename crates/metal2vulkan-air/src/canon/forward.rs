@@ -46,27 +46,35 @@
 //! memory plan reads as the pointer the slot holds; the `inttoptr` is read as `p` itself, so the
 //! round trip stays the pointer once its memory goes.
 //!
+//! An object that holds a pointer may also hold an array whose elements the run indexes (a struct of
+//! textures and of numbers a loop writes). An access of the array at such an index stays in the
+//! array, so nothing is known of the array's bytes alone: the object stays, its other fields are
+//! read as ever, and a store of one nothing reads any more goes.
+//!
 //! An object that no load and no memory call reads after that is read by nothing: its stores, the
 //! memory calls that write it, its derived addresses and the `alloca` go. A stored address that
 //! was its own object's only use outside its accesses no longer escapes, so that object is an
 //! object in the next round: the closure's fields are read as the captured locals' addresses in
 //! one round, the closure goes, and the locals are plain objects of their own, which the memory
-//! plan holds typed, at the offsets the accesses name. At most [`ROUNDS`] rounds run, each over
-//! the body the last rebuilt.
+//! plan holds typed, at the offsets the accesses name. A round that finds neither makes the copies
+//! into the objects of the fields their loads read ([`super::copies`]), for the next to read. At most
+//! [`ROUNDS`] rounds run, each over the body the last rebuilt.
 
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::graph::{Cfg, DomTree};
 use crate::intrinsics::LlvmIntrinsic;
+use crate::ir::gep::{self, Over, Step};
 use crate::ir::{AddrSpace, Const, Type, TypeId, TypeLayouts, Value};
 use crate::ir::{BlockId, Body, Callee, CastOp, Idx, Inst, InstId, InstKind, Layout, ModuleParts};
 
 use super::pieces::{gep_offset, int};
-use super::promote;
 use super::rewrite::{apply, filled, invariant, push, scoped, BodyEdit};
+use super::{copies, promote};
 
-/// The most rounds: a round removes the objects whose stores held the next round's addresses.
-pub(super) const ROUNDS: usize = 4;
+/// The most rounds: a round removes the objects whose stores held the next round's addresses, one
+/// for each function a front end that optimizes nothing passed an address through.
+pub(super) const ROUNDS: usize = 24;
 
 /// The largest object whose bytes are followed.
 pub(super) const MAX_BYTES: u64 = 1 << 16;
@@ -83,6 +91,9 @@ const MANY: u32 = u32::MAX - 1;
 struct Place {
     object: u32,
     at: Option<u64>,
+    /// With no offset: the array the run indexes, where the address was reached through one at a
+    /// constant offset, with that offset. An index stays in the array it indexes.
+    within: Option<(u64, TypeId)>,
 }
 
 /// One write of an object.
@@ -104,11 +115,76 @@ pub(super) struct Object {
     pub out: bool,
     /// A memory call reads it.
     pub copied: bool,
+    /// A memory call reads it from an offset only the run knows.
+    pub copied_somewhere: bool,
+    /// Its type holds a pointer.
+    pub pointers: bool,
+    /// The arrays in it that accesses reach at an index only the run knows, of an object that holds
+    /// a pointer: nothing is known of what their bytes hold, and the rest of it is as ever.
+    pub indexed: Vec<Array>,
     pub writes: Vec<Write>,
     /// Its loads: the load, its offset and its type.
     pub loads: Vec<(InstId, u64, TypeId)>,
     /// Its derived addresses, its stores and the memory calls that write it.
     pub owned: Vec<InstId>,
+}
+
+/// An array in an object: its offset, its bytes and its type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Array {
+    pub at: u64,
+    pub len: u64,
+    pub ty: TypeId,
+}
+
+impl Object {
+    /// Whether the `len` bytes from `at` share one with an array the run indexes.
+    pub fn indexes(&self, at: u64, len: u64) -> bool {
+        let end = at.saturating_add(len);
+        (self.indexed.iter()).any(|a| a.at < end && at < a.at.saturating_add(a.len))
+    }
+
+    /// Record an access at an offset only the run knows, `within` an array of the object or
+    /// anywhere in it, which lets the object out.
+    fn reached(
+        &mut self,
+        cx: Cx<'_>,
+        within: Option<(u64, TypeId)>,
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<(), Error> {
+        let array = within.filter(|_| self.pointers).and_then(|(at, ty)| {
+            let len = cx.layouts.alloc_size(ty)?;
+            let inside = at.checked_add(len)? <= self.bytes?;
+            inside.then_some(Array { at, len, ty })
+        });
+        match array {
+            Some(a) if self.indexed.contains(&a) => Ok(()),
+            Some(a) if !self.indexes(a.at, a.len) => push(&mut self.indexed, a, m, held),
+            _ => {
+                self.out = true;
+                Ok(())
+            }
+        }
+    }
+}
+
+/// One plain memory call that writes or copies an object.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Move {
+    pub call: InstId,
+    /// The address it writes, and the object and offset there.
+    pub to: Value,
+    pub dst: Option<(u32, u64)>,
+    /// The address it copies, and the object and offset there; or what it fills with.
+    pub from: Value,
+    pub src: Option<(u32, u64)>,
+    /// Whether it copies (`llvm.memcpy`, `llvm.memmove`) rather than fills (`llvm.memset`).
+    pub copies: bool,
+    /// Its bytes, `None` where only the run knows how many.
+    pub len: Option<u64>,
+    /// The alignment it states of every address it takes, in bytes.
+    pub align: u64,
 }
 
 /// What [`forward`] did to a body.
@@ -136,6 +212,11 @@ pub(super) fn forward(
         match round(&mut body, parts, params, m)? {
             Round::Nothing => break,
             Round::Forwarded => read.changed = true,
+            Round::Split(split) => {
+                body.release(m);
+                body = split;
+                read.changed = true;
+            }
             Round::Values(values) => {
                 body.release(m);
                 body = values;
@@ -155,6 +236,8 @@ enum Round {
     Nothing,
     /// It read loads as the values of one store, or removed objects.
     Forwarded,
+    /// This is the body with the copies into its objects made of the fields that are read.
+    Split(Body),
     /// It changed nothing itself, and this is the body with its fields read as values.
     Values(Body),
 }
@@ -200,24 +283,21 @@ fn round(
                 layouts: &layouts,
                 params,
             };
-            let objects = objects_of(cx, m, held)?;
-            Ok(match plan(cx, &objects, m, edit_held)? {
-                Some(edit) => Err(edit),
-                None => Ok(promote::read(
-                    body,
-                    parts,
-                    (&layouts, params),
-                    objects,
-                    m,
-                    held,
-                )?),
-            })
+            let (objects, moves) = objects_of(cx, m, held)?;
+            if let Some(edit) = plan(cx, &objects, m, edit_held)? {
+                return Ok(Err(edit));
+            }
+            let typed = (&layouts, params);
+            if let Some(split) = copies::split(body, parts, typed, (&objects, &moves), m, held)? {
+                return Ok(Ok(Round::Split(split)));
+            }
+            let values = promote::read(body, parts, typed, objects, m, held)?;
+            Ok(Ok(values.map_or(Round::Nothing, Round::Values)))
         });
         m.release(layout_bytes(parts));
         match found? {
             Err(edit) => apply(body, &edit, &|c| c, m).map(|()| Round::Forwarded),
-            Ok(Some(values)) => Ok(Round::Values(values)),
-            Ok(None) => Ok(Round::Nothing),
+            Ok(done) => Ok(done),
         }
     })
 }
@@ -260,12 +340,13 @@ fn plan(
     Ok(Some(edit))
 }
 
-/// Every `alloca` of the body with what reaches it (module docs), charged to `held`.
+/// Every `alloca` of the body with what reaches it (module docs), and the memory calls that write or
+/// copy one, in the body's order, charged to `held`.
 pub(super) fn objects_of(
     cx: Cx<'_>,
     m: &mut Meter,
     held: &mut usize,
-) -> Result<Vec<Object>, Error> {
+) -> Result<(Vec<Object>, Vec<Move>), Error> {
     let Cx {
         body,
         parts,
@@ -289,6 +370,9 @@ pub(super) fn objects_of(
                 bytes,
                 out: bytes.is_none(),
                 copied: false,
+                copied_somewhere: false,
+                pointers: parts.types.holds_pointer(ty),
+                indexed: Vec::new(),
                 writes: Vec::new(),
                 loads: Vec::new(),
                 owned: Vec::new(),
@@ -298,6 +382,7 @@ pub(super) fn objects_of(
                 *slot = Some(Place {
                     object,
                     at: Some(0),
+                    within: None,
                 });
             }
             if let Some(d) = done.get_mut(i.index()) {
@@ -305,8 +390,9 @@ pub(super) fn objects_of(
             }
         }
     }
+    let mut moves: Vec<Move> = Vec::new();
     if objects.is_empty() {
-        return Ok(objects);
+        return Ok((objects, moves));
     }
     let mut chain: Vec<InstId> = Vec::new();
     for (i, _) in body.insts.iter() {
@@ -317,9 +403,9 @@ pub(super) fn objects_of(
     // Each use of an object's address.
     for (i, inst) in body.insts.iter() {
         m.tick(1)?;
-        uses(cx, (i, inst), &places, &mut objects, m, held)?;
+        uses(cx, (i, inst), &places, (&mut objects, &mut moves), m, held)?;
     }
-    Ok(objects)
+    Ok((objects, moves))
 }
 
 /// Read each `inttoptr` of a load `edit` reads as a pointer's bits, at the pointer's width and to
@@ -367,12 +453,13 @@ fn round_trips(cx: Cx<'_>, edit: &mut BodyEdit, m: &mut Meter) -> Result<(), Err
     Ok(())
 }
 
-/// Record the uses instruction `inst` (`i`) makes of the objects' addresses (module docs).
+/// Record the uses instruction `inst` (`i`) makes of the objects' addresses (module docs), and the
+/// memory call it is of one.
 fn uses(
     cx: Cx<'_>,
     (i, inst): (InstId, &Inst),
     places: &[Option<Place>],
-    objects: &mut [Object],
+    (objects, moves): (&mut [Object], &mut Vec<Move>),
     m: &mut Meter,
     held: &mut usize,
 ) -> Result<(), Error> {
@@ -411,7 +498,7 @@ fn uses(
                 if let Some(o) = objects.get_mut(p.object as usize) {
                     match p.at {
                         Some(at) => push(&mut o.loads, (i, at, inst.ty), m, held)?,
-                        None => o.out = true,
+                        None => o.reached(cx, p.within, m, held)?,
                     }
                 }
             }
@@ -437,6 +524,7 @@ fn uses(
                             push(&mut o.writes, w, m, held)?;
                             push(&mut o.owned, i, m, held)?;
                         }
+                        (None, Some(_)) => o.reached(cx, p.within, m, held)?,
                         _ => o.out = true,
                     }
                 }
@@ -446,6 +534,26 @@ fn uses(
             (Some(copies), &[dst, src, len, ..]) => {
                 for &v in c.args.iter().skip(2) {
                     escape(v, objects);
+                }
+                let known = |v: Value| place(v).and_then(|p| Some((p.object, p.at?)));
+                let (to, from) = (known(dst), known(src).filter(|_| copies));
+                if place(dst).is_some() || copies && place(src).is_some() {
+                    let ends = if copies { 2 } else { 1 };
+                    let stated = |k: usize| {
+                        let p = c.attrs.as_ref().and_then(|a| a.params.get(k));
+                        p.and_then(|p| p.align).map_or(1, |a| a.bytes())
+                    };
+                    let call = Move {
+                        call: i,
+                        to: dst,
+                        dst: to,
+                        from: src,
+                        src: from,
+                        copies,
+                        len: int(cx.parts, len),
+                        align: (0..ends).map(stated).min().unwrap_or(1),
+                    };
+                    push(moves, call, m, held)?;
                 }
                 if let Some(p) = place(dst) {
                     if let Some(o) = objects.get_mut(p.object as usize) {
@@ -468,8 +576,10 @@ fn uses(
                     }
                 }
                 if copies {
-                    if let Some(o) = place(src).and_then(|p| objects.get_mut(p.object as usize)) {
+                    if let Some(p) = place(src) {
+                        let o = objects.get_mut(p.object as usize).ok_or_else(past_index)?;
                         o.copied = true;
+                        o.copied_somewhere |= p.at.is_none();
                     }
                 } else {
                     escape(src, objects);
@@ -501,8 +611,13 @@ fn decide(
     let mut owner: Vec<u32> = Vec::new();
     m.reserve_exact(&mut owner, len)?;
     owner.resize(len, NONE);
+    // The loads that stay, of an object that stays for an array the run indexes.
+    let mut stay: Vec<(u64, u64)> = Vec::new();
     let r = (|| -> Result<bool, Error> {
-        let mut read_left = o.copied;
+        let mut read_left = o.copied || !o.indexed.is_empty();
+        if !o.indexed.is_empty() {
+            m.reserve_exact(&mut stay, o.loads.len())?;
+        }
         for (k, w) in o.writes.iter().enumerate() {
             m.tick(1 + u32::try_from(w.len >> 10).unwrap_or(u32::MAX))?;
             let k = u32::try_from(k).map_err(|_| past_index())?;
@@ -518,9 +633,14 @@ fn decide(
                 *b = if *b == NONE { k } else { MANY };
             }
         }
+        for a in &o.indexed {
+            let span = owner.get_mut(a.at as usize..a.at.saturating_add(a.len) as usize);
+            span.ok_or_else(past_index)?.fill(MANY);
+        }
         let mut changed = false;
         for &(load, at, ty) in &o.loads {
             m.tick(1)?;
+            let size = cx.layouts.store_size(ty).unwrap_or(u64::MAX);
             let store = cx.layouts.store_size(ty).and_then(|n| {
                 let span = owner.get(at as usize..usize::try_from(at.checked_add(n)?).ok()?)?;
                 let &k = span.first()?;
@@ -536,6 +656,9 @@ fn decide(
             });
             let Some((store, val)) = store else {
                 read_left = true;
+                if !o.indexed.is_empty() {
+                    stay.push((at, size));
+                }
                 continue;
             };
             let (Some(sb), Some(lb)) = (cx.body.block_of(store), cx.body.block_of(load)) else {
@@ -557,6 +680,22 @@ fn decide(
                 changed = true;
             } else {
                 read_left = true;
+                if !o.indexed.is_empty() {
+                    stay.push((at, size));
+                }
+            }
+        }
+        if !o.indexed.is_empty() && !o.copied {
+            // The stores of bytes nothing reads go, as they would with the object.
+            for w in &o.writes {
+                m.tick(1 + u32::try_from(stay.len()).unwrap_or(u32::MAX))?;
+                let end = w.at.saturating_add(w.len);
+                let read = o.indexes(w.at, w.len)
+                    || (stay.iter()).any(|&(at, len)| at < end && w.at < at.saturating_add(len));
+                if let (Some((store, _)), false) = (w.store, read) {
+                    edit.delete(store);
+                    changed = true;
+                }
             }
         }
         if !read_left {
@@ -569,6 +708,7 @@ fn decide(
         Ok(changed)
     })();
     m.release(len * std::mem::size_of::<u32>());
+    m.release(stay.capacity() * std::mem::size_of::<(u64, u64)>());
     r
 }
 
@@ -645,11 +785,21 @@ fn place_of(
                 base: Value::Inst(b),
                 indices,
                 ..
-            }) => places.get(b.index()).copied().flatten().map(|p| Place {
-                object: p.object,
-                at: p.at.and_then(|a| {
-                    a.checked_add(gep_offset(cx.parts, cx.layouts, *src_ty, indices)?)
-                }),
+            }) => places.get(b.index()).copied().flatten().map(|p| {
+                let Some(base) = p.at else {
+                    return p;
+                };
+                let by = gep_offset(cx.parts, cx.layouts, *src_ty, indices);
+                let within = match by {
+                    Some(_) => None,
+                    None => array_of(cx, *src_ty, indices)
+                        .and_then(|(at, ty)| Some((base.checked_add(at)?, ty))),
+                };
+                Place {
+                    object: p.object,
+                    at: by.and_then(|by| base.checked_add(by)),
+                    within,
+                }
             }),
             Some(InstKind::Cast {
                 op: CastOp::Bitcast,
@@ -665,6 +815,42 @@ fn place_of(
         }
     }
     Ok(())
+}
+
+/// The array that the first index of `getelementptr src_ty, _, indices..` which is no constant
+/// indexes, with its offset; `None` where that index steps over the pointer or a vector's lanes.
+fn array_of(cx: Cx<'_>, src_ty: TypeId, indices: &[Value]) -> Option<(u64, TypeId)> {
+    let types = &cx.parts.types;
+    let (mut at, mut into) = (0u64, None);
+    let steps = gep::steps((types, &cx.parts.consts), cx.layouts, src_ty, indices);
+    for (step, &index) in steps.zip(indices) {
+        let by = match (step?, into) {
+            (
+                Step::Elements {
+                    konst: None, over, ..
+                },
+                Some(array),
+            ) => {
+                return matches!(over, Over::Array(_)).then_some((at, array));
+            }
+            (Step::Elements { konst, elem, .. }, _) => {
+                into = Some(elem);
+                let k = u64::try_from(konst?).ok()?;
+                k.checked_mul(cx.layouts.alloc_size(elem)?)?
+            }
+            (Step::Field(offset), Some(of)) => {
+                let Some(Type::Struct { fields, .. }) = types.get(of) else {
+                    return None;
+                };
+                let k = usize::try_from(int(cx.parts, index)?).ok()?;
+                into = Some(*fields.get(k)?);
+                offset
+            }
+            (Step::Field(_), None) => return None,
+        };
+        at = at.checked_add(by)?;
+    }
+    None
 }
 
 /// An object or byte index past its type: the internal invariant's refusal.
