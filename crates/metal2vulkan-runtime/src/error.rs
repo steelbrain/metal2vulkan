@@ -2240,9 +2240,9 @@ pub enum TextureBytesCause {
     /// that element.
     MultisampleUnread,
     /// A texture held as its planes ([`Buffer::new_ycbcr_texture`](crate::Buffer::new_ycbcr_texture)),
-    /// by [`Texture::replace_region`](crate::Texture::replace_region),
-    /// [`Texture::get_bytes`](crate::Texture::get_bytes) or a blit copy: its texels are two planes'
-    /// codes, which no copy unit names, and its bytes are its surface's, which the consumer reaches.
+    /// in a blit between two such textures whose region covers a part of a chroma pair's texels in
+    /// either: it starts on an odd texel of an axis the format halves, or ends on one that is not
+    /// the texture's last.
     YCbCrPlanes,
 }
 
@@ -3017,7 +3017,7 @@ pub enum YCbCrPlanesGap {
     RenderTarget,
     /// A swizzle other than each channel from itself, which would apply to the converted texel.
     Swizzle,
-    /// A view of the texture in another format or of another type than its own, and any that
+    /// A view of the texture of another type than its own, and any that
     /// [`Texture::retarget_views`](crate::Texture::retarget_views) would move onto it.
     View,
     /// A render pass into a two-plane RGB or converted texture whose index a later texture took

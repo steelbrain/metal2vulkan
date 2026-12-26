@@ -3712,8 +3712,8 @@ same colour with the larger mantissas.
     (`Gap::TwoPlaneUse`) and of a two-plane YCbCr one (`Gap::YCbCrPlanes`);
   - an `RGB10A8_2P_XR10` texture viewed as its sRGB twin (`Gap::TextureFormat`), and one over a
     buffer that is no surface, in which Metal lays both planes (`Gap::TextureOverBuffer`);
-  - `get_bytes` of a two-plane YCbCr texture (`Gap::TextureBytes`), which Metal answers with its
-    converted texels, four bytes each;
+  - a blit between two two-plane YCbCr textures of a region that covers a part of a chroma pair's
+    texels (`Gap::TextureBytes`);
   - the levels of a `BGR10_XR_sRGB` texture (`Gap::MipmapFilter`).
 - Intel's driver for Windows copies part of a multisample stencil between two images
   (`vkCmdCopyImage`, on a UHD Graphics 630 at 101.2140: half its texels at 2 samples, a sixteenth at
@@ -4725,9 +4725,13 @@ same colour with the larger mantissas.
   exactly, under each format's own addressing (a read outside it, docs/API.md section 10); a linear
   sample is the device's sample of each plane converted or taken as it is, under `PrecisionNote::PlaneSampleConversion`; a gather is Metal's texel at each of its
   footprint's four texels, exactly; a bicubic sample is refused (`Feature::TwoPlaneBicubic`), as is,
-  by `Gap::YCbCrPlanes`, a device whose limits hold no set 2, a swizzle, a view in another format or
-  of another type than its own, and a pass into any view. A copy of its
-  bytes (`Texture::get_bytes`, `Texture::replace_region`, a blit copy) is `Gap::TextureBytes`. The
+  by `Gap::YCbCrPlanes`, a device whose limits hold no set 2, a swizzle, a view of another type than
+  its own, and a pass into any view. A view in the sRGB twin of a converted texture, or in the format
+  the twin is of, reads the same planes; one in any other format is refused as Metal refuses it.
+  `Texture::get_bytes`, `Texture::replace_region` and a blit between the texture and a buffer
+  move the luma plane's bytes, a code a texel, as Metal's do (the conformance case
+  `ycbcr-plane-bytes`), and a blit between two such textures both planes'
+  ([docs/API.md](../../docs/API.md), section 10, names where Metal's differs). The
   texture is made of any usage and answers it, as Metal's is (the conformance cases
   `two-plane-usage-*`: `RGB8_420_2P` and `YCBCR8_420_2P` over a `420f` surface, made for shader
   read, write and render target, for write and render target, for render target alone and for

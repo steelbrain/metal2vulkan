@@ -33,8 +33,9 @@ mod on_device {
     use crate::texture::TextureObject;
     use crate::{
         Buffer, CommandQueue, ComputePipelineDescriptor, ComputePipelineState, Device,
-        FunctionDescriptor, IndexClass, Library, MemoryClass, NumberedSampler, PixelFormat, Region,
-        SamplerState, StageSource, Texture, TextureDescriptor, TextureType, TextureUsage,
+        FunctionDescriptor, HostBytes, IndexClass, Library, MemoryClass, NumberedSampler,
+        PixelFormat, Region, SamplerState, StageSource, Texture, TextureDescriptor, TextureType,
+        TextureUsage,
     };
     use metal2vulkan_devtools::{fixtures_dir, llvm_assemble};
 
@@ -403,8 +404,10 @@ mod on_device {
     /// a 512 x 512 `444f` surface and `YCBCR8_444_2P` over a 3840 x 2160 `444f` surface.
     /// Each plane stays in place where the plane's own format does, with nothing copied at
     /// creation. The texture answers its format and its word carries the surface's range
-    /// and matrix, as a view's in its own format does, over the same planes. Bytes and a view of
-    /// another type are refused, as is creation on a device whose limits hold no second-plane array.
+    /// and matrix, as a view's in its own format and in its sRGB twin does,
+    /// over the same planes. The host's copies move the luma plane's codes, in the surface's bytes.
+    /// A view in any other format or of another type is refused, as is creation on a device
+    /// whose limits hold no second-plane array.
     #[test]
     fn a_two_plane_surface_s_texture_lies_in_its_planes_and_answers_its_format() {
         use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
@@ -467,7 +470,7 @@ mod on_device {
             metal2vulkan::metal::format::YCbCrMatrix,
         ),
     ) {
-        use crate::error::{Error, Gap, TextureBytesCause, YCbCrPlanesGap};
+        use crate::error::{Error, Gap, Refusal, YCbCrPlanesGap};
         use metal2vulkan::metal::resource_word::TextureWord;
         let surface = buffer(name, device, chroma.end());
         let (width, height) = luma.size;
@@ -519,20 +522,31 @@ mod on_device {
         if in_place {
             assert_eq!(copies(), before, "{name}: in place, nothing is copied");
         }
-        let mut bytes = vec![0u8; 16];
-        let region = Region {
-            origin: [0; 3],
-            size: [2, 2, 1],
+        // The host's copies move the luma plane's codes, in the surface's bytes.
+        let codes = [[1u8, 64, 3, 128], [5, 192, 7, 224]];
+        let texel = match luma.format {
+            PixelFormat::R16Unorm => 2,
+            _ => 1,
         };
-        let read = texture.get_bytes(&mut bytes, 8, 16, region, 0, 0);
-        let refused = matches!(
-            read,
-            Err(Error::Unsupported(Gap::TextureBytes {
-                cause: TextureBytesCause::YCbCrPlanes,
-                ..
-            }))
-        );
-        assert!(refused, "{name}: its bytes: {read:?}");
+        let region = Region {
+            origin: [4, 1, 0],
+            size: [4 / texel, 2, 1],
+        };
+        let from = HostBytes::from(codes.as_flattened());
+        (texture.replace_region(region, 0, 0, from, 4, 8))
+            .unwrap_or_else(|error| panic!("{name}: {pf:?}: its bytes written: {error}"));
+        let mut bytes = [0u8; 8];
+        (texture.get_bytes(&mut bytes, 4, 8, region, 0, 0))
+            .unwrap_or_else(|error| panic!("{name}: {pf:?}: its bytes: {error}"));
+        assert_eq!(&bytes, codes.as_flattened(), "{name}: {pf:?}: its bytes");
+        let contents = surface.contents().expect("the surface's bytes").as_ptr();
+        for (row, codes) in (1..).zip(&codes) {
+            let at = luma.offset + row * luma.bytes_per_row + 4 * u64::from(texel);
+            // SAFETY: a texel and its next four bytes of the luma plane, which the surface's buffer
+            // holds and no command writes.
+            let held = unsafe { std::slice::from_raw_parts(contents.add(at as usize), 4) };
+            assert_eq!(held, codes, "{name}: {pf:?}: row {row} of the luma plane");
+        }
         let view = |ty| texture.new_texture_view(pf, ty, 0..1, 0..1, Some(at + 6));
         let own = view(TextureType::Type2D);
         let own = own.unwrap_or_else(|error| panic!("{name}: {pf:?}: its view: {error}"));
@@ -548,6 +562,45 @@ mod on_device {
             .is_some_and(|plane| std::sync::Arc::ptr_eq(plane, chroma_texture));
         assert!(same, "{name}: {pf:?}: its view's chroma plane");
         drop(own);
+        // A view in the sRGB twin, or in the format it is the twin of, answers that format's word.
+        const TWINS: [[PixelFormat; 2]; 3] = [
+            [PixelFormat::YCBCR84202P, PixelFormat::YCBCR84202PSRGB],
+            [PixelFormat::YCBCR104202P, PixelFormat::YCBCR104202PSRGB],
+            [PixelFormat::YCBCR84442P, PixelFormat::YCBCR84442PSRGB],
+        ];
+        let same =
+            |other| (TWINS.iter()).any(|twins| twins.contains(&pf) && twins.contains(&other));
+        let formats = [
+            PixelFormat::YCBCR84202P,
+            PixelFormat::YCBCR84202PSRGB,
+            PixelFormat::RGB84202P,
+            PixelFormat::YCBCR104202P,
+            PixelFormat::YCBCR104202PSRGB,
+            PixelFormat::RGB104202P,
+            PixelFormat::YCBCR84442P,
+            PixelFormat::YCBCR84442PSRGB,
+            PixelFormat::RGB84442P,
+        ];
+        let others = formats.into_iter().filter(|&other| other != pf);
+        for other in others {
+            let ty = TextureType::Type2D;
+            let made = texture.new_texture_view(other, ty, 0..1, 0..1, Some(at + 6));
+            if !same(other) {
+                let refused =
+                    matches!(made, Err(Error::Refused(Refusal::TextureViewFormat { .. })));
+                assert!(refused, "{name}: {pf:?} as {other:?}: {:?}", made.err());
+                continue;
+            }
+            let made = made.unwrap_or_else(|error| panic!("{name}: {pf:?} as {other:?}: {error}"));
+            assert_eq!(made.descriptor().pixel_format, other, "{name}: {pf:?}");
+            let (range, matrix) = conversion;
+            let word = TextureWord::of_ycbcr(other, made.descriptor().swizzle, range, matrix);
+            let held = TextureWord(made.gpu_resource_id().word);
+            assert_eq!(Some(held), word, "{name}: {pf:?} as {other:?}: its word");
+            let shared = (made.object().plane_texture())
+                .is_some_and(|plane| std::sync::Arc::ptr_eq(plane, chroma_texture));
+            assert!(shared, "{name}: {pf:?} as {other:?}: its chroma plane");
+        }
         let view = view(TextureType::Type2DArray);
         let refused = matches!(
             view,

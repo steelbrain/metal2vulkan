@@ -40,8 +40,8 @@ use crate::case::{
     CopyState, EncodedRange, Failure, FragmentFill, FragmentFilled, Handle, HostCall, Linking,
     MappedCoordinates, MeshCommand, MeshFunctions, MeshReflectionSpec, MeshSlots, MeshStage,
     MeshStep, PassOutcome, RangeWrite, RateMapFacts, RateMapForm, RateMapLayer, RateMapRequest,
-    SamplerSpec, ShaderSource, Side, StageInRegion, StageInput, TextureRole, TextureSpec,
-    TileFacts, TilePipelineSpec, TileStep, Venue,
+    SamplerSpec, ShaderSource, Side, StageInRegion, StageInput, TextureBlit, TextureRole,
+    TextureSpec, TileFacts, TilePipelineSpec, TileStep, Venue,
 };
 use crate::command_buffer_facts::CommandBufferFacts;
 use crate::compute_descriptors::{
@@ -8308,6 +8308,81 @@ impl Side for MetalSide {
     /// 0 — and the surface is kept beside the texture so it outlives it. A texture over a surface
     /// takes `usage`: shader read for [`Side::plane_texture`], the [`Side::plane_target`] usage's,
     /// or [`Side::plane_texture_of_usage`]'s own.
+    fn blit_textures(&mut self, copies: &[TextureBlit]) -> Answer<Handle> {
+        let place = |[x, y]: [u32; 2]| MTLOrigin {
+            x: x as usize,
+            y: y as usize,
+            z: 0,
+        };
+        let whole = |[width, height]: [u32; 2]| MTLSize {
+            width: width as usize,
+            height: height as usize,
+            depth: 1,
+        };
+        let command_buffer = command_buffer_of(&self.queue)?;
+        let blit = blit_encoder(&command_buffer)?;
+        for copy in copies {
+            match *copy {
+                TextureBlit::ToBuffer {
+                    texture,
+                    origin,
+                    size,
+                    buffer,
+                    row,
+                } => {
+                    let (texture, buffer) = (self.held_texture(texture)?, self.held(buffer)?);
+                    region_inside(texture, origin, size)?;
+                    let image = u64::from(row) * u64::from(size[1]);
+                    range_inside(buffer, 0, image)?;
+                    // SAFETY: the texture holds the region and the buffer its rows.
+                    unsafe {
+                        blit.copyFromTexture_sourceSlice_sourceLevel_sourceOrigin_sourceSize_toBuffer_destinationOffset_destinationBytesPerRow_destinationBytesPerImage(
+                            texture, 0, 0, place(origin), whole(size), buffer, 0, row as usize, image as usize,
+                        );
+                    }
+                }
+                TextureBlit::FromBuffer {
+                    buffer,
+                    row,
+                    size,
+                    texture,
+                    origin,
+                } => {
+                    let (texture, buffer) = (self.held_texture(texture)?, self.held(buffer)?);
+                    region_inside(texture, origin, size)?;
+                    let image = u64::from(row) * u64::from(size[1]);
+                    range_inside(buffer, 0, image)?;
+                    // SAFETY: the buffer holds the region's rows and the texture the region.
+                    unsafe {
+                        blit.copyFromBuffer_sourceOffset_sourceBytesPerRow_sourceBytesPerImage_sourceSize_toTexture_destinationSlice_destinationLevel_destinationOrigin(
+                            buffer, 0, row as usize, image as usize, whole(size), texture, 0, 0, place(origin),
+                        );
+                    }
+                }
+                TextureBlit::ToTexture {
+                    from,
+                    from_origin,
+                    size,
+                    to,
+                    to_origin,
+                } => {
+                    let (from, to) = (self.held_texture(from)?, self.held_texture(to)?);
+                    region_inside(from, from_origin, size)?;
+                    region_inside(to, to_origin, size)?;
+                    // SAFETY: each texture holds its region.
+                    unsafe {
+                        blit.copyFromTexture_sourceSlice_sourceLevel_sourceOrigin_sourceSize_toTexture_destinationSlice_destinationLevel_destinationOrigin(
+                            from, 0, 0, place(from_origin), whole(size), to, 0, 0, place(to_origin),
+                        );
+                    }
+                }
+            }
+        }
+        blit.endEncoding();
+        command_buffer.commit();
+        Ok(keep(&mut self.command_buffers, command_buffer))
+    }
+
     fn texture_over_planes(
         &mut self,
         buffer: Handle,

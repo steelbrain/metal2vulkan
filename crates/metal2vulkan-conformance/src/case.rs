@@ -451,6 +451,36 @@ pub enum StageInRegion {
     Indirect { buffer: Handle, offset: u64 },
 }
 
+/// One copy of a blit pass over textures the case holds ([`Side::blit_textures`]): `size` texels of
+/// level 0 and slice 0, a buffer's rows from its first byte.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextureBlit {
+    /// `copyFromTexture:…:toBuffer:…`, `row` bytes to a row.
+    ToBuffer {
+        texture: Handle,
+        origin: [u32; 2],
+        size: [u32; 2],
+        buffer: Handle,
+        row: u32,
+    },
+    /// `copyFromBuffer:…:toTexture:…`, `row` bytes to a row.
+    FromBuffer {
+        buffer: Handle,
+        row: u32,
+        size: [u32; 2],
+        texture: Handle,
+        origin: [u32; 2],
+    },
+    /// `copyFromTexture:…:toTexture:…`.
+    ToTexture {
+        from: Handle,
+        from_origin: [u32; 2],
+        size: [u32; 2],
+        to: Handle,
+        to_origin: [u32; 2],
+    },
+}
+
 /// What a side answered a call with.
 pub type Answer<T> = Result<T, Failure>;
 
@@ -1757,6 +1787,9 @@ side! { pub trait Side {
         usage: metal2vulkan::metal::TextureUsage,
         swizzle: TextureSwizzleChannels,
     ) -> Answer<Handle>;
+
+    /// One command buffer with one blit encoder that makes `copies` in order, committed.
+    fn blit_textures(&mut self, copies: &[TextureBlit]) -> Answer<Handle>;
 
     /// [`Side::texture_over_planes`] of a texture shaders read.
     fn plane_texture(&mut self, buffer: Handle, over: &PlaneTexture) -> Answer<Handle> {

@@ -26,7 +26,7 @@
 
 use crate::case::{
     Answer, ArgumentSlot, Bindings, Failure, Handle, SamplerSpec, ShaderSource, Side,
-    StageInRegion, StageInput, TextureSpec, Venue,
+    StageInRegion, StageInput, TextureBlit, TextureSpec, Venue,
 };
 use crate::command_buffer_facts::CommandBufferFacts;
 use crate::device::Venues;
@@ -2606,6 +2606,70 @@ impl Side for RtSide<'_> {
             .new_texture(&descriptor, index, offset, bytes_per_row))
         .map_err(|error| self.on.failure(&error))?;
         Ok(keep(&mut self.textures, texture))
+    }
+
+    fn blit_textures(&mut self, copies: &[TextureBlit]) -> Answer<Handle> {
+        let of_rt = |error: rt::Error| Failure::of_rt(&error);
+        let place = |[x, y]: [u32; 2]| rt::TexturePlace {
+            slice: 0,
+            level: 0,
+            origin: [x, y, 0],
+        };
+        let whole = |[width, height]: [u32; 2]| [width, height, 1];
+        let rows = |row: u32, size: [u32; 2]| rt::BufferLayout {
+            offset: 0,
+            bytes_per_row: row.into(),
+            bytes_per_image: u64::from(row) * u64::from(size[1]),
+        };
+        let command_buffer = self.queue()?.command_buffer().map_err(of_rt)?;
+        let mut blit = command_buffer.blit_command_encoder().map_err(of_rt)?;
+        for copy in copies {
+            match *copy {
+                TextureBlit::ToBuffer {
+                    texture,
+                    origin,
+                    size,
+                    buffer,
+                    row,
+                } => blit.copy_from_texture_to_buffer(
+                    self.held_texture(texture)?,
+                    place(origin),
+                    whole(size),
+                    self.held(buffer)?,
+                    rows(row, size),
+                ),
+                TextureBlit::FromBuffer {
+                    buffer,
+                    row,
+                    size,
+                    texture,
+                    origin,
+                } => blit.copy_from_buffer(
+                    self.held(buffer)?,
+                    rows(row, size),
+                    whole(size),
+                    self.held_texture(texture)?,
+                    place(origin),
+                ),
+                TextureBlit::ToTexture {
+                    from,
+                    from_origin,
+                    size,
+                    to,
+                    to_origin,
+                } => blit.copy_from_texture(
+                    self.held_texture(from)?,
+                    place(from_origin),
+                    whole(size),
+                    self.held_texture(to)?,
+                    place(to_origin),
+                ),
+            }
+            .map_err(of_rt)?;
+        }
+        blit.end_encoding();
+        command_buffer.commit().map_err(of_rt)?;
+        Ok(keep(&mut self.command_buffers, command_buffer))
     }
 
     fn texture_usage(&mut self, texture: Handle) -> Answer<u64> {

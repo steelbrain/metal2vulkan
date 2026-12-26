@@ -4549,6 +4549,13 @@ named states the rule in full.
   texel at a coordinate of `0xffffffff`; and for each of the eight, at level 1 of a texture of one
   level, a colour at a coordinate inside
   (`crates/metal2vulkan-conformance/probes/ycbcr_reads_outside.m`).
+- **A blit between two textures over two-plane YCbCr surfaces moves each chroma pair with the texels
+  it colors.** Metal moves the chroma plane by the luma region's own bytes and rows (measured on an
+  Apple M3 Max under macOS 27.0.1): of an 8-bit 4:2:0 texture a region of every row from an even
+  column comes out whole there (the conformance case `ycbcr-plane-bytes`), a region that starts below
+  the first row takes the chroma of other rows or of none, and of a 4:4:4 or a 10-bit texture half
+  the region's pairs move. A region that covers a part of a pair's texels is `Gap::TextureBytes` of
+  `TextureBytesCause::YCbCrPlanes`.
 - **A copy or `replaceRegion:` of an `RGB10A8_2P_XR10` texture moves the region's color words as
   documented Metal lays out a region.** Metal describes the format at 2 bytes a texel, where its
   color words take 4, and its copies and `replaceRegion:` of a Shared texture of the format, alone

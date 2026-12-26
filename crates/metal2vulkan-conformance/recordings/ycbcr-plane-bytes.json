@@ -1,0 +1,3507 @@
+{
+  "format": 1,
+  "case": "ycbcr-plane-bytes",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "fpv_swizzled_reads.ll",
+      "entry": "fpv_swz_read",
+      "source_sha256": "b91fae6759b1cb6496c80a57c5628aef675497891efefe9f6cdd5a8a38a6703e"
+    },
+    {
+      "fixture": "fpv_swizzled_reads.air.ll",
+      "entry": "fpv_swz_read",
+      "source_sha256": "18992f6252c2fcdc827256266349a4efc8b5d5428dbb37a6f22218db7a9c8a54"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b91fae6759b1cb6496c80a57c5628aef675497891efefe9f6cdd5a8a38a6703e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "18992f6252c2fcdc827256266349a4efc8b5d5428dbb37a6f22218db7a9c8a54"
+                        }
+                      }
+                    },
+                    {
+                      "name": "positions",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "48bd2bd23140760ec7ab3049a8784e9dfd5b400e2d44c8e2ccbe0ffbbccf5f66"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ycbcr8-420/formats",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "40fc40457fff793b1dc177f9e3bf269afdd8157d6ffc2e0c0a81767e7fe453d7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ycbcr8-420/ostype",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cb01ee92235ca7c348de2f6e68c59ee3ccb41560f0ebcbffcd563255823f8990"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ycbcr8-420/surface",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "85ddb062b1410e23ad477cc692ca3ab22bdc43046e78610707c344538d6e8543"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ycbcr8-420/to",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2b773260520419d4416df85e2d99aaab53d4fcddb0cad3850c60d80777a57ba0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ycbcr8-420/put",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7d76c7d8f7aadca1f682ecfb1638b8a6b9cb17d9ae8eeca1b653286df9ea7971"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ycbcr8-420/from",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "787d6aadaafb2d5d679d803cfcd3ec6ede3999d65945e5bf56bb44ae642fafdc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ycbcr10-420/formats",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c12e06a09c97e46772e9d4c2e4d63a08fbb125176c3ba3250bb412361dc44619"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ycbcr10-420/ostype",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e544b91018210a29d3721852f4c65e12b36668f07e5ac384048f6ee094716c7e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ycbcr10-420/surface",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "94e993f778ee80d39fa0dd86ad7bb4880a52730c0f69e9f0b0927730c1e30bcd"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ycbcr10-420/to",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d22d54d69cc91dd5828a97e1b175809591e17f3a79f300f52074bc1f45b0775f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ycbcr10-420/put",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5ebcf99854550b5c474da661912b67f2ad51bba759c590fb98504314d46ca83d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ycbcr10-420/from",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1985ab1afdfacd4298b05927658a9614413790d4821f9cee6929bf02fc0f40ee"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ycbcr8-444/formats",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "92e2b6e23f1cf49c892b4248fb8fdf8e66f68655536dd5081321212c982a687c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ycbcr8-444/ostype",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a4b2307f57ad0188c7169c742855dc6b1412a4cadea475562a734a1acae0f1e8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ycbcr8-444/surface",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8394863a928047ad29d58409c0fc1b3db3484eb70b673b70415f4577b10238d2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ycbcr8-444/to",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1ef70289aa98cc21b9a7d6e194519f6df74d676994ee05e44632d8f4ac0c0060"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ycbcr8-444/put",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7d76c7d8f7aadca1f682ecfb1638b8a6b9cb17d9ae8eeca1b653286df9ea7971"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ycbcr8-444/from",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "787d6aadaafb2d5d679d803cfcd3ec6ede3999d65945e5bf56bb44ae642fafdc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "whole",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a41b26d933d0ebd6ece4b6c7c70409d2c968aef6b3545c131c61c1347af9206b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "columns",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3bd20979efe5855aa50d4ab9ba2484c960127d6bca3d27360c890c4e854de88f"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "positions",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/surface",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/get-bytes",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/got",
+                  "observed": {
+                    "value": {
+                      "bytes": "FTpfhKnOKx2rq6urq6urq6urq6urq6urq6urq6urq6vOKx1CZ4yx1qurq6urq6urq6urq6urq6urq6urq6urq4yx1jMlSm+Uq6urq6urq6urq6urq6urq6urq6urq6urSm+UuRY7LVKrq6urq6urq6urq6urq6urq6urq6urq6s="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 128
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 32,
+                        "row_pitch": 32,
+                        "rows": 4,
+                        "image_pitch": 128,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/blank",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/to-buffer",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/to-buffer-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/blitted",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/blitted-bytes",
+                  "observed": {
+                    "value": {
+                      "bytes": "Kx1CZ4yrq6urq6urq6urq6urq6urq6urq6urq6urq6ux1jMlSqurq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6s="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 128
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 32,
+                        "row_pitch": 32,
+                        "rows": 4,
+                        "image_pitch": 128,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/replace",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/replaced/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/replaced/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/replaced/dispatch-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/replaced/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/replaced/texels",
+                  "observed": {
+                    "value": {
+                      "bytes": "AAAAAABgPj8AAAAAAACAPwCAWz4A4FM/AIADPgAAgD8A4A8/AOBaPwAAsz4AAIA/AIAAPgAAoj0AAAAAAACAPwBA8j4AAJI9AACSPgAAgD8AQI0+AADaPQCADz4AAIA/AAAAAACAFT8AAAAAAACAPwAAAAAAIGU/AAAAAAAAgD8AAPU9AMBiPwAAtT4AAIA/AIC0PgDgfj8AgOY+AACAPwAAAAAAQJU+AAAAAAAAgD8AAFY+AMCmPgAAAAAAAIA/AIC2PgAA8T0AgBM+AACAPwDA5D4AAJU+AACUPgAAgD8AQI8+AGAlPwAALz4AAIA/AECIPgDAZT8AgDw+AACAPwAAhD4A4H0/AGB+PwAAgD8AAAAAAMC9PgAACD4AAIA/AAAAAADAsz4AAAAAAACAPwAAoDsAgOA+AAAAAAAAgD8AgLQ+AIDcPgAAvD0AAIA/AMAcPwDA9z4AANI+AACAPwBASj8AgBg/AGAjPwAAgD8AoHM/AIA5PwAgUz8AAIA/AAAAAACAsz4AQB0/AACAPwAAAAAAQK0+AICCPgAAgD8AAAAAAIASPwAAAAAAAIA/AADAPQBgLj8AAAAAAACAPwAA4j4AYCw/AAAhPgAAgD8A4Ek/AGAqPwAADz8AAIA/AACAPwBgKD8AwHU/AACAPwCAGD8AAAAAAEDkPgAAgD8="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 512
+                          }
+                        },
+                        "element": "f32",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 16,
+                        "rows": 32,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/from",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/from-buffer",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/from-buffer-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/filled/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/filled/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/filled/dispatch-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/filled/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/filled/texels",
+                  "observed": {
+                    "value": {
+                      "bytes": "AAAAAABgPj8AAAAAAACAPwCAWz4A4FM/AIADPgAAgD8A4A8/AOBaPwAAsz4AAIA/AIAAPgAAoj0AAAAAAACAPwBA8j4AAJI9AACSPgAAgD8AQI0+AADaPQCADz4AAIA/AAAAAACAFT8AAAAAAACAPwAAAAAAIGU/AAAAAAAAgD8AAPU9AMBiPwAAtT4AAIA/AIC0PgDgfj8AgOY+AACAPwAAAAAAQJU+AAAAAAAAgD8A4BU/AMAzPwBAoz4AAIA/AOBuPwDAMT8AYDg/AACAPwCAdD4AAKo9AACmPQAAgD8AQI8+AGAlPwAALz4AAIA/AECIPgDAZT8AgDw+AACAPwAAhD4A4H0/AGB+PwAAgD8AAAAAAMC9PgAACD4AAIA/AAAAAADAsz4AAAAAAACAPwCAAT4AYA8/AAAAAAAAgD8AwPI+AGANPwCAWj4AAIA/AOA7PwDgGj8AIAg/AACAPwBASj8AgBg/AGAjPwAAgD8AoHM/AIA5PwAgUz8AAIA/AAAAAACAsz4AQB0/AACAPwAAAAAAQK0+AICCPgAAgD8AAAAAAIASPwAAAAAAAIA/AADAPQBgLj8AAAAAAACAPwAA4j4AYCw/AAAhPgAAgD8A4Ek/AGAqPwAADz8AAIA/AACAPwBgKD8AwHU/AACAPwCAGD8AAAAAAEDkPgAAgD8="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 512
+                          }
+                        },
+                        "element": "f32",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 16,
+                        "rows": 32,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/whole/from/surface",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/whole/from/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/whole/to/surface",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/whole/to/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/whole/blit",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/whole/blit-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/whole/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/whole/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/whole/dispatch-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/whole/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/whole/texels",
+                  "observed": {
+                    "value": {
+                      "bytes": "AAAAAABA0D4AAAAAAACAPwAAAAAAQPs+AAAAAAAAgD8AgGY+AIAEPwAAUDwAAIA/AIASPwCgBj8AQKk+AACAPwCAaz8AoAQ/AGA7PwAAgD8AQGw/AOBAPwCAST8AAIA/AAAAAADA5D4AAAAAAACAPwAAAAAAwA4/AAAAAAAAgD8AwKk+AACAPwDAED8AAIA/AAAAAACA2D4AAAAAAACAPwAAAAAAQJs+AAAAAAAAgD8AAGI+AMCsPgAAAAAAAIA/AIARPwDAqD4AALY+AACAPwCgKD8AoAA/ACAAPwAAgD8AwPs+AKBbPwDAwz4AAIA/AMD0PgAAgD8AwMo+AACAPwAADD0AoEQ/ACBFPwAAgD8AAGo+AGBuPwCgMT8AAIA/AADyPgAAgD8AwMo+AACAPwAAAAAAgNQ+AAAAAAAAgD8AAAQ+AABUPgAAAAAAAIA/AADHPgBAhT4AAD8+AACAPwAgET8AwL4+AEDUPgAAgD8AYDo/AEAAPwDgGT8AAIA/AAAAAADA8z4AYD0/AACAPwAAAAAA4Ck/AKAUPwAAgD8AgAw+AMBlPwAA4D0AAIA/AMDWPgAAgD8AAKc9AACAPwAAAAAAgFs+AAAAAAAAgD8AAKk+AIBTPgAAzT0AAIA/AID0PgAAAAAAQJo+AACAPwCgOD8AAI89AEASPwAAgD8="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 512
+                          }
+                        },
+                        "element": "f32",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 16,
+                        "rows": 32,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/columns/from/surface",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/columns/from/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/columns/to/surface",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/columns/to/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/columns/blit",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/columns/blit-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/columns/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/columns/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/columns/dispatch-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/columns/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-420/columns/texels",
+                  "observed": {
+                    "value": {
+                      "bytes": "AEDfPgAA6j4AgDw+AACAPwBgLz8AAAY/AADsPgAAgD8AAIA/AAAEPwDAXD8AAIA/AADBPgAAAAAAAE8+AACAPwBA4z4AwLw+AIBTPgAAgD8AgBI/AKAGPwBAqT4AAIA/AIBrPwCgBD8AYDs/AACAPwAAgD8AwBY/AACAPwAAgD8AALg9AECHPgAAAAAAAIA/AMCqPgCAqz4AAK09AACAPwBgLj8AgKc+AMD4PgAAgD8AQE8/AAD4PgAgHD8AAIA/AAC8PQCAOD4AAAAAAACAPwAAYj4AwKw+AAAAAAAAgD8AgBE/AMCoPgAAtj4AAIA/AEBRPwDAyj4A4CE/AACAPwAAAAAAAK8+AAAAAAAAgD8AAME9AEDTPgAAAAAAAIA/AIB3PgCAUT4AAAAAAACAPwCAvT4AgLk+AAD7PQAAgD8AACM/AACAPwBApz4AAIA/AAAAAACA1D4AAAAAAACAPwAABD4AAFQ+AAAAAAAAgD8AgME+AECMPgCAFD4AAIA/AMCQPgAAcD8AAAAAAACAPwAgCD8AAIA/AIBYPgAAgD8AAMM9AABZPgAAAAAAAIA/AADEPACALT4AAAAAAACAPwDAlD4AYFk/AAAAAAAAgD8AwNY+AACAPwAApz0AAIA/AAAAAACAWz4AAAAAAACAPwCAZz4AAJI+AAAAAAAAgD8="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 512
+                          }
+                        },
+                        "element": "f32",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 16,
+                        "rows": 32,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/surface",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/get-bytes",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/got",
+                  "observed": {
+                    "value": {
+                      "bytes": "FTpfhKnOKx2rq6urq6urq6urq6urq6urq6urq6urq6vOKx1CZ4yx1qurq6urq6urq6urq6urq6urq6urq6urq4yx1jMlSm+Uq6urq6urq6urq6urq6urq6urq6urq6urSm+UuRY7LVKrq6urq6urq6urq6urq6urq6urq6urq6s="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 128
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 32,
+                        "row_pitch": 32,
+                        "rows": 4,
+                        "image_pitch": 128,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/blank",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/to-buffer",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/to-buffer-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/blitted",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/blitted-bytes",
+                  "observed": {
+                    "value": {
+                      "bytes": "Kx1CZ4yrq6urq6urq6urq6urq6urq6urq6urq6urq6ux1jMlSqurq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6s="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 128
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 32,
+                        "row_pitch": 32,
+                        "rows": 4,
+                        "image_pitch": 128,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/replace",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/replaced/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/replaced/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/replaced/dispatch-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/replaced/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/replaced/texels",
+                  "observed": {
+                    "value": {
+                      "bytes": "tbQ0PtfW1j7t7Gw+AACAP4GAgD6RkBA/g4KCPgAAgD/Lyso+trU1P5mYmD4AAIA/i4oKP5GQkD3Lyso+AACAP7CvLz/d3Fw+i4oKPwAAgD+WlRU/paQkPvv6+j4AAIA/8fBwPp2cnD75+Hg+AACAP4GAgD3n5uY+8fDwPQAAgD+lpCQ+mZgYP7u6uj4AAIA/5eRkPr69PT+trKw+AACAP6+urj7R0NA9kZCQPgAAgD/z8vI+/fx8PqmoqD4AAIA/n54eP8XERD7z8vI+AACAP5WUFD+trKw+8/LyPgAAgD+3trY+9/b2Pqempj4AAIA/+fh4PqGgID+BgIA+AACAP4mICD7GxUU/oaAgPwAAgD+trCw+iYgIPoGAAD8AAIA/9fR0PqGgoD2BgIA+AACAP7GwsD7l5GQ+zcxMPgAAgD/7+vo+vby8PrGwsD4AAIA/k5ISP4SDAz/j4uI+AACAP5mYGD+pqCg/+/r6PgAAgD+cmxs/zs1NP4SDAz8AAIA/8fDwPamoKD7CwUE/AACAP5GQED7h4OA9lpUVPwAAgD+9vDw+g4KCPvHwcD4AAIA/kZCQPs3MzD6NjAw+AACAP9va2j6Miws/kZCQPgAAgD+TkhI/sbAwP9va2j4AAIA/uLc3P9bVVT+TkhI/AACAP8rJST/JyEg+paQkPwAAgD8="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 512
+                          }
+                        },
+                        "element": "f32",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 16,
+                        "rows": 32,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/from",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/from-buffer",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/from-buffer-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/filled/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/filled/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/filled/dispatch-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/filled/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/filled/texels",
+                  "observed": {
+                    "value": {
+                      "bytes": "tbQ0PtfW1j7t7Gw+AACAP4GAgD6RkBA/g4KCPgAAgD/Lyso+trU1P5mYmD4AAIA/i4oKP5GQkD3Lyso+AACAP7CvLz/d3Fw+i4oKPwAAgD+WlRU/paQkPvv6+j4AAIA/8fBwPp2cnD75+Hg+AACAP4GAgD3n5uY+8fDwPQAAgD+lpCQ+mZgYP7u6uj4AAIA/5eRkPr69PT+trKw+AACAP6+urj7R0NA9kZCQPgAAgD/z8vI+oJ8fP6moqD4AAIA/n54eP8XERD/z8vI+AACAP5WUFD+FhAQ+8/LyPgAAgD+3trY+9/b2Pqempj4AAIA/+fh4PqGgID+BgIA+AACAP4mICD7GxUU/oaAgPwAAgD+trCw+iYgIPoGAAD8AAIA/9fR0PqGgoD2BgIA+AACAP7GwsD6xsLA+zcxMPgAAgD/7+vo++/r6PrGwsD4AAIA/k5ISP6OiIj/j4uI+AACAP5mYGD+pqCg/+/r6PgAAgD+cmxs/zs1NP4SDAz8AAIA/8fDwPamoKD7CwUE/AACAP5GQED7h4OA9lpUVPwAAgD+9vDw+g4KCPvHwcD4AAIA/kZCQPs3MzD6NjAw+AACAP9va2j6Miws/kZCQPgAAgD+TkhI/sbAwP9va2j4AAIA/uLc3P9bVVT+TkhI/AACAP8rJST/JyEg+paQkPwAAgD8="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 512
+                          }
+                        },
+                        "element": "f32",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 16,
+                        "rows": 32,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/whole/from/surface",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/whole/from/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/whole/to/surface",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/whole/to/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/whole/blit",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/whole/blit-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/whole/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/whole/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/whole/dispatch-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/whole/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/whole/texels",
+                  "observed": {
+                    "value": {
+                      "bytes": "tbQ0PqmoqD3t7Gw+AACAP4GAgD7p6Gg+g4KCPgAAgD/Lyso+v76+PpmYmD4AAIA/i4oKP4WEBD/Lyso+AACAP7CvLz+qqSk/i4oKPwAAgD+WlRU/z85OP/v6+j4AAIA/8fBwPq2sLD75+Hg+AACAP4GAgD3p6Og98fDwPQAAgD+lpCQ+z85OP7u6uj4AAIA/5eRkPq2sLD6trKw+AACAP6+urj7p6Og9kZCQPgAAgD/z8vI+hYSEPqmoqD4AAIA/n54eP8/Ozj7z8vI+AACAP5WUFD+NjAw/8/LyPgAAgD+3trY+srExP6empj4AAIA/+fh4PtfWVj+BgIA+AACAP4mICD6NjAw/oaAgPwAAgD+trCw+srExP4GAAD8AAIA/9fR0PtfWVj+BgIA+AACAP7GwsD7NzEw+zcxMPgAAgD/7+vo+lZQUPrGwsD4AAIA/k5ISP5WUlD7j4uI+AACAP5mYGD/f3t4++/r6PgAAgD+cmxs/lZQUP4SDAz8AAIA/8fDwPZWUlD7CwUE/AACAP5GQED7f3t4+lpUVPwAAgD+9vDw+lZQUP/HwcD4AAIA/kZCQPrq5OT+NjAw+AACAP9va2j6xsLA9kZCQPgAAgD+TkhI/7exsPtva2j4AAIA/uLc3P7W0ND6TkhI/AACAP8rJST+lpKQ+paQkPwAAgD8="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 512
+                          }
+                        },
+                        "element": "f32",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 16,
+                        "rows": 32,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/columns/from/surface",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/columns/from/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/columns/to/surface",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/columns/to/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/columns/blit",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/columns/blit-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/columns/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/columns/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/columns/dispatch-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/columns/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-420/columns/texels",
+                  "observed": {
+                    "value": {
+                      "bytes": "hIMDP9fW1j69vLw+AACAP5eWFj+RkBA/4+LiPgAAgD+8uzs/trU1P5eWFj8AAIA/ubg4P5GQkD2UkxM/AACAP46NDT+/vr4+0dDQPgAAgD+Ligo/hYQEP8vKyj4AAIA/sK8vP6qpKT+Ligo/AACAP8LBQT/Pzk4/nZwcPwAAgD/n5uY+paQkPp2cnD4AAIA/hoUFP52cnD7BwMA+AACAP6uqKj/n5uY+hoUFPwAAgD+opyc/mZgYP4OCAj8AAIA/+fj4Puno6D2vrq4+AACAP/Py8j6FhIQ+qaioPgAAgD+fnh4/z87OPvPy8j4AAIA/srExP42MDD+NjAw/AACAP6WkpD7R0NA9tbQ0PgAAgD/JyMg+/fx8Pv38fD4AAIA/iokJP8XERD7JyMg+AACAP4eGBj+trKw+w8LCPgAAgD+3trY+19ZWP9nYWD4AAIA/sbCwPs3MTD7NzEw+AACAP/v6+j6VlBQ+sbCwPgAAgD+RkBA/lZSUPtfW1j4AAIA/g4KCPqGgID/h4OA9AACAP6moqD7GxUU/vbw8PgAAgD/z8vI+iYgIPqmoqD4AAIA/7ezsPqGgoD2joqI+AACAP5eWlj6VlBQ/mZgYPgAAgD+RkJA+urk5P42MDD4AAIA/29raPrGwsD2RkJA+AACAP//+/j7t7Gw+tbS0PgAAgD8="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 512
+                          }
+                        },
+                        "element": "f32",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 16,
+                        "rows": 32,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/surface",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/get-bytes",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/got",
+                  "observed": {
+                    "value": {
+                      "bytes": "ABVAOoBfwIQAqUDOgCvAHaurq6urq6urq6urq6urq6sAJ0AZgD7AYwCIQK2A0sAvq6urq6urq6urq6urq6urqwDOQCuAHcBCAGdAjICxwNarq6urq6urq6urq6urq6urAK1A0oAvwCEARkBrgJDAtaurq6urq6urq6urq6urq6s="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 128
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 32,
+                        "row_pitch": 32,
+                        "rows": 4,
+                        "image_pitch": 128,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/blank",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/to-buffer",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/to-buffer-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/blitted",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/blitted-bytes",
+                  "observed": {
+                    "value": {
+                      "bytes": "QBmAPsBjAIhAraurq6urq6urq6urq6urq6urq6urq6tAK4AdwEIAZ0CMq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6s="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 128
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 32,
+                        "row_pitch": 32,
+                        "rows": 4,
+                        "image_pitch": 128,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/replace",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/replaced/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/replaced/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/replaced/dispatch-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/replaced/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/replaced/texels",
+                  "observed": {
+                    "value": {
+                      "bytes": "ACAwPwCAhz4AYAA/AACAPwCgKT8AAPI+AOBGPwAAgD8AwO0+AEA+PwAAgD8AAIA/AAAAAACAWj4AQLs+AACAPwAAAAAAwOI+AAAAAAAAgD8AAAAAAEC2PgAAAAAAAIA/AICjPgAAsj4AAIQ9AACAPwAAET8AgNU+AECtPgAAgD8AoFE/AEDzPgDgHj8AAIA/ACBLPwDALj8AYGU/AACAPwAAAAAAgC8+AGAEPwAAgD8AAAAAAMDWPgBAAT8AAIA/AAAAAACA4T4AAAAAAACAPwAAzj0AoA0/AAAAAAAAgD8AgOY+AMANPwAAUT4AAIA/AIAyPwCAID8AAOo+AACAPwCAZz8AIDg/AKAuPwAAgD8AAMc9AAAUPgCAMz4AAIA/AAAAAAAAXT4AQMI+AACAPwAAAAAAAOk+AADTPgAAgD8AAAAAAMAoPwAAkj0AAIA/AAA/PgCgRT8AAB49AACAPwAgCT8AAEo/AECfPgAAgD8AYEg/AABfPwDgBD8AAIA/AMCBPgCAFj4AAJw8AACAPwAA6DwAAB8+AADCPQAAgD8AAAAAAADaPgAA/z4AAIA/AAAAAABAKT8AwA0/AACAPwAAHj0AQFs/AACEPgAAgD8AQKI+AAB4PwCAZj4AAIA/AKAqPwCgfj8AgOc+AACAPwCABj4AAJk+AAAAAAAAgD8="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 512
+                          }
+                        },
+                        "element": "f32",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 16,
+                        "rows": 32,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/from",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/from-buffer",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/from-buffer-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/filled/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/filled/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/filled/dispatch-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/filled/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/filled/texels",
+                  "observed": {
+                    "value": {
+                      "bytes": "ACAwPwCAhz4AYAA/AACAPwCgKT8AAPI+AOBGPwAAgD8AwO0+AEA+PwAAgD8AAIA/AAAAAACAWj4AQLs+AACAPwAAAAAAwOI+AAAAAAAAgD8AAAAAAEC2PgAAAAAAAIA/AICjPgAAsj4AAIQ9AACAPwAAET8AgNU+AECtPgAAgD8AoFE/AEDzPgDgHj8AAIA/ACBLPwDALj8AYGU/AACAPwAAAAAAgC8+AGAEPwAAgD8AAEM+AKBKPwCgYD8AAIA/AMDLPgAAgD8AQOg+AACAPwAAAAAAwLE+AAAAAAAAgD8AgOY+AMANPwAAUT4AAIA/AIAyPwCAID8AAOo+AACAPwCAZz8AIDg/AKAuPwAAgD8AAMc9AAAUPgCAMz4AAIA/AAAAAAAAXT4AQMI+AACAPwAAAAAAgNc+AIDBPgAAgD8AAAAAAADcPgAAAAAAAIA/AAAAAADACj8AAAAAAACAPwAgCT8AAEo/AECfPgAAgD8AYEg/AABfPwDgBD8AAIA/AMCBPgCAFj4AAJw8AACAPwAA6DwAAB8+AADCPQAAgD8AAAAAAADaPgAA/z4AAIA/AAAAAABAKT8AwA0/AACAPwAAHj0AQFs/AACEPgAAgD8AQKI+AAB4PwCAZj4AAIA/AKAqPwCgfj8AgOc+AACAPwCABj4AAJk+AAAAAAAAgD8="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 512
+                          }
+                        },
+                        "element": "f32",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 16,
+                        "rows": 32,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/whole/from/surface",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/whole/from/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/whole/to/surface",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/whole/to/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/whole/blit",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/whole/blit-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/whole/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/whole/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/whole/dispatch-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/whole/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/whole/texels",
+                  "observed": {
+                    "value": {
+                      "bytes": "AAC0PgAAAAAAgCk+AACAPwAApz4AgAs+AMDhPgAAgD8AAAM+AEDQPgAAWD8AAIA/AECAPgAAEj8A4HU/AACAPwCAMD8AQB8/ACBJPwAAgD8A4E8/AABJPwDgZj8AAIA/AAAAAABAjD4A4AU/AACAPwAAAAAAAJE+AOAYPwAAgD8AAME+AAAIPQAANz4AAIA/AIAbPgAAKj0AQII+AACAPwAAAAAAwJ8+AGAoPwAAgD8AAJw9AEDzPgAgRj8AAIA/AOADPwDgBj8AYBk/AACAPwDAND8AwCc/ACA3PwAAgD8AICU/AEBbPwAAgD8AAIA/AAAAAAAAfj4AQBw/AACAPwCAcD8AIEE/AKA3PwAAgD8AgAc+AAA4PgCAVz4AAIA/AAAAAACAgD4AQNQ+AACAPwAAAAAAQNQ+AOAHPwAAgD8AgJc+AMDuPgBAtj4AAIA/AKAfPwBgBj8AwPE+AACAPwAgVj8AIBY/AEBgPwAAgD8AAIA/AMAwPwAAgD8AAIA/AABEPwDAKD8AAAg/AACAPwBgPT8AAF4/AIBOPwAAgD8AAAAAAAC2PgAA2z4AAIA/AAAAAACAoz4AgLA+AACAPwAA+T0AAL4+AAAuPgAAgD8AoAQ/AEDKPgCAkj4AAIA/ACBePwAAxj4AoDA/AACAPwAAgD8AgOk+AMB2PwAAgD8="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 512
+                          }
+                        },
+                        "element": "f32",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 16,
+                        "rows": 32,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/columns/from/surface",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/columns/from/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/columns/to/surface",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/columns/to/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/columns/blit",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/columns/blit-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/columns/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/columns/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/columns/dispatch-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/columns/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr10-420/columns/texels",
+                  "observed": {
+                    "value": {
+                      "bytes": "AACEPQBgPD8AAAAAAACAPwBA1T4AwDk/AAD0PQAAgD8AAHo/AOAOPwAgSj8AAIA/AADyPgAAAAAAgKQ+AACAPwDAHz8AAHA+AIDdPgAAgD8AQAY/AAD/PgBAHT8AAIA/AAClPgDAQz8AAIA/AACAPwBAlz4AIHk/AACAPwAAgD8AAAAAAOASPwAAAAAAAIA/AAB4PgCgFD8AAEU+AACAPwBgTT8AwOQ+AKAwPwAAgD8AAIA/AEACPwDAaj8AAIA/AEDmPgAADz4AAHw+AACAPwCA1j4AgLw+AEDbPgAAgD8AALU+AKAQPwDgUz8AAIA/AEDKPgAgPT8AAIA/AACAPwAAAAAAAMI+AECkPgAAgD8AALg8AIDWPgDA7z4AAIA/AEAVPwBAtD4AoB4/AACAPwCAXD8AQOU+AIAsPwAAgD8AAGw+AAChPQAAQDsAAIA/AECsPgAAcz4AgD0+AACAPwCACz8AAJc+AKAVPwAAgD8AQDk/AEDMPgDAWz8AAIA/AAAAAAAA1T4AIC4/AACAPwAAAAAAAIw+AMAKPwAAgD8AQNE+AAB2PgAgBT8AAIA/AOAvPwDAtD4AgPk+AACAPwAAgz4AgDs+AACEPAAAgD8AAGw+AADcPQAAAAAAAIA/AIATPwAAwz0AAMw+AACAPwDAUj8AgCg+ACAsPwAAgD8="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 512
+                          }
+                        },
+                        "element": "f32",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 16,
+                        "rows": 32,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/surface",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/get-bytes",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/got",
+                  "observed": {
+                    "value": {
+                      "bytes": "ABVAOoBfwIQAqUDOgCvAHaurq6urq6urq6urq6urq6sAJ0AZgD7AYwCIQK2A0sAvq6urq6urq6urq6urq6urqwDOQCuAHcBCAGdAjICxwNarq6urq6urq6urq6urq6urAK1A0oAvwCEARkBrgJDAtaurq6urq6urq6urq6urq6s="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 128
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 32,
+                        "row_pitch": 32,
+                        "rows": 4,
+                        "image_pitch": 128,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/blank",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/to-buffer",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/to-buffer-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/blitted",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/blitted-bytes",
+                  "observed": {
+                    "value": {
+                      "bytes": "QBmAPsBjAIhAraurq6urq6urq6urq6urq6urq6urq6tAK4AdwEIAZ0CMq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6s="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 128
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 32,
+                        "row_pitch": 32,
+                        "rows": 4,
+                        "image_pitch": 128,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/replace",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/replaced/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/replaced/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/replaced/dispatch-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/replaced/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/replaced/texels",
+                  "observed": {
+                    "value": {
+                      "bytes": "W2wxP4011j4JIww/AACAP4kkEj8ZZBA/uucePwAAgD+qqaY+a601PwwxRD8AAIA/jjlmPokllj2baio/AACAP2miiT4ON1w+yiijPgAAgD+MLro+SiklPs43Xz4AAIA/mGACP0onnT6MLro+AACAPznlFD/uuec+zjffPgAAgD9LKik/CiYYP/jgAz8AAIA/eeIJP1xvPT+ppRY/AACAP4kllj4NNdQ9/O47PwAAgD9MMUU+0D9/PkopJT8AAIA/jzxyPgwxRD5qqaU+AACAP2uqqT4rq6w+DjlkPgAAgD8PPfQ+zz33Puurrz4AAIA/KaMMPzroID+ts84+AACAPyqmGD9MMUU/rrnmPgAAgD+vvPI+SSIJPoghBj8AAIA/jzpqPgoppD3bais/AACAP8ggAz7OOWc+yiYbPwAAgD8LLDA+DC+8Pquqqj4AAIA/KaKIPthgAz+PO24+AACAP8000z4rqig/6qabPgAAgD8QPvg+ffNNP2urrT4AAIA/GWQQPwsqKD6NNdY+AACAP4444j6OOOI98L77PgAAgD9NMkk+yCCDPsooIz8AAIA/DDHEPW2zzT6JJRY/AACAP8kjDz7JIgs/a6utPgAAgD8PPHA+G2wwPw89dD4AAIA/rLDCPm21VT9ppJE+AACAP+655z7NMks+SiedPgAAgD8="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 512
+                          }
+                        },
+                        "element": "f32",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 16,
+                        "rows": 32,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/from",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/from-buffer",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/from-buffer-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/filled/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/filled/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/filled/dispatch-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/filled/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/filled/texels",
+                  "observed": {
+                    "value": {
+                      "bytes": "W2wxP4011j4JIww/AACAP4kkEj8ZZBA/uucePwAAgD+qqaY+a601PwwxRD8AAIA/jjlmPokllj2baio/AACAP2miiT4ON1w+yiijPgAAgD+MLro+SiklPs43Xz4AAIA/mGACP0onnT6MLro+AACAPznlFD/uuec+zjffPgAAgD9LKik/CiYYP/jgAz8AAIA/eeIJP1xvPT+ppRY/AACAP4kllj4NNdQ9/O47PwAAgD9MMUU+yicfP0opJT8AAIA/jzxyPhxxRD9qqaU+AACAP2uqqT6IIQY+DjlkPgAAgD8PPfQ+zz33Puurrz4AAIA/KaMMPzroID+ts84+AACAPyqmGD9MMUU/rrnmPgAAgD+vvPI+SSIJPoghBj8AAIA/jzpqPgoppD3bais/AACAP8ggAz4MMUQ+yiYbPwAAgD8LLDA+SSMNPquqqj4AAIA/KaKIPkkkkT6PO24+AACAP8000z4rqig/6qabPgAAgD8QPvg+ffNNP2urrT4AAIA/GWQQPwsqKD6NNdY+AACAP4444j6OOOI98L77PgAAgD9NMkk+yCCDPsooIz8AAIA/DDHEPW2zzT6JJRY/AACAP8kjDz7JIgs/a6utPgAAgD8PPHA+G2wwPw89dD4AAIA/rLDCPm21VT9ppJE+AACAP+655z7NMks+SiedPgAAgD8="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 512
+                          }
+                        },
+                        "element": "f32",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 16,
+                        "rows": 32,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/whole/from/surface",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/whole/from/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/whole/to/surface",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/whole/to/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/whole/blit",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/whole/blit-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/whole/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/whole/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/whole/dispatch-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/whole/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/whole/texels",
+                  "observed": {
+                    "value": {
+                      "bytes": "W2wxPwsqqD0JIww/AACAP4kkEj9POmk+uucePwAAgD+qqaY+zC+/PgwxRD8AAIA/iieePjjhBD/87z8/AACAP1hhBT9LKik/iSQSPwAAgD9IIAE/nXNOP3njDT8AAIA/KKGEPosrLj7LLDM/AACAP8kiCz6PO+49bLFFPwAAgD9LKik/CiccPvjgAz8AAIA/eeIJP40yyj2ppRY/AACAP4kllj6QPno+/O47PwAAgD9po40+7LHHPuutNz8AAIA/kD76PgkiCD954gk/AACAP1hhBT9bay0/aKEFPwAAgD/ML78+rbRSP7vqKj8AAIA/SiaZPswvPz5cbz0/AACAPyqmGD+NM04/rrnmPgAAgD+vvPI+SystPoghBj8AAIA/jzpqPg877D3bais/AACAP042WT5ooYU+yiknPwAAgD9ONtk+jTPOPq+88j4AAIA/eeMNPxljDD+POuo+AACAP4omGj9rrDE/mmYaPwAAgD8KKCA/vfVWPzvrLD8AAIA/GWQQP0srLT+NNdY+AACAP4444j6ddFI/8L77PgAAgD9NMkk+jC8+PsooIz8AAIA/DC44PsghBz665x4/AACAPy2yyD4JI4w+jjjiPgAAgD+JJBI/rbXWPm622T4AAIA/2203PymkED+JJBI/AACAP33yST977TU/KqkkPwAAgD8="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 512
+                          }
+                        },
+                        "element": "f32",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 16,
+                        "rows": 32,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/columns/from/surface",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/columns/from/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/columns/to/surface",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/columns/to/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/columns/blit",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/columns/blit-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/columns/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/columns/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/columns/dispatch-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/columns/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb10-420/columns/texels",
+                  "observed": {
+                    "value": {
+                      "bytes": "UD99Po011j4NNNA9AACAP40yyj4ZZBA/0D9/PgAAgD877DA/a601P+miCz8AAIA/TTJJP4kllj366CM/AACAP3vrLT/ML78+KaIIPwAAgD9IIAE/OOEEP3njDT8AAIA/KKGEPksqKT/LLDM/AACAP8kiCz6dc04/bLFFPwAAgD8ON1w+CSWUPuihhz4AAIA/bK65Pq633j6MLro+AACAPyuqKD8ppRQ/+eMPPwAAgD888EA/fO45P+qmGz8AAIA/aqklP5A+ej4YYAA/AACAP1hhBT/sscc+aKEFPwAAgD/ML78+CSIIP7vqKj8AAIA/SiaZPltrLT9cbz0/AACAP4omGj4KKSQ+2WUXPwAAgD8qppg+KqecPumlFz8AAIA/CiYYP8455z4aZhg/AACAPxtsMD865hg/ySILPwAAgD9JJRU/DzvsPe633z4AAIA/eeMNP2ihhT6POuo+AACAP4omGj+NM84+mmYaPwAAgD8KKCA/GWMMPzvrLD8AAIA/jzzyPQ87bD5MMEE/AACAPwkiiD5LLTU+O+00PwAAgD/54w8/SimlPiqnHD8AAIA/CyooP++77z644AI/AACAPznjDD+MLz4+zTPPPgAAgD+JJBI/yCEHPm622T4AAIA/2203PwkjjD6JJBI/AACAP33yST+ttdY+KqkkPwAAgD8="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 512
+                          }
+                        },
+                        "element": "f32",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 16,
+                        "rows": 32,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-444/surface",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-444/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-444/get-bytes",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-444/got",
+                  "observed": {
+                    "value": {
+                      "bytes": "FTpfhKnOKx2rq6urq6urq6urq6urq6urq6urq6urq6vOKx1CZ4yx1qurq6urq6urq6urq6urq6urq6urq6urq4yx1jMlSm+Uq6urq6urq6urq6urq6urq6urq6urq6urSm+UuRY7LVKrq6urq6urq6urq6urq6urq6urq6urq6s="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 128
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 32,
+                        "row_pitch": 32,
+                        "rows": 4,
+                        "image_pitch": 128,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-444/blank",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-444/to-buffer",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-444/to-buffer-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-444/blitted",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-444/blitted-bytes",
+                  "observed": {
+                    "value": {
+                      "bytes": "Kx1CZ4yrq6urq6urq6urq6urq6urq6urq6urq6urq6ux1jMlSqurq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6s="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 128
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 32,
+                        "row_pitch": 32,
+                        "rows": 4,
+                        "image_pitch": 128,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-444/replace",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-444/replaced/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-444/replaced/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-444/replaced/dispatch-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-444/replaced/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-444/replaced/texels",
+                  "observed": {
+                    "value": {
+                      "bytes": "AAAAAABgPj8AAAAAAACAPwAABD8AwCY/AAB8PgAAgD8AAIA/AED7PgBgZz8AAIA/AAAAAADAAz8AAAAAAACAPwAAADwAQNg+AAAAAAAAgD8AQLc+AAB8PQCAHT4AAIA/AAAAAAAA6z4AoE8/AACAPwAArT0AAEc/AAAAAAAAgD8AAHI9AEBIPwAAgD8AAIA/AICpPgAAgD8AAAAAAACAPwAAxj0AgB8+AAAAAAAAgD8AgCU/AAAAAABA/j4AAIA/AAAAAABgGj8AAAAAAACAPwCAMT4AwAI/AAAAAAAAgD8AIDk/AECzPgDgBz8AAIA/AIA2PgBgPz8AAIA/AACAPwBAeD8AYCw/AABEPwAAgD8AAAAAAICSPgBgIz8AAIA/AAAAAABAzz4AAAAAAACAPwBAhj4AAHo+AACEPAAAgD8A4E8/AACrPQBgLD8AAIA/AAAAAABAZD8AAAAAAACAPwDgCT8AoEw/AECAPgAAgD8AAIA/AIAjPwCAaD8AAIA/AAAAOgBArT4AAAAAAACAPwCAsz4AAAAAAAAiPgAAgD8AAAAAAADAPgDAUD8AAIA/AACePQCAMT8AAAAAAACAPwCgID8AYAg/AEDJPgAAgD8AAKg9ACBuPwAAgD8AAIA/AAC1PgAAgD8AQKU+AACAPwAA9T0AgJs+AAAAAAAAgD8="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 512
+                          }
+                        },
+                        "element": "f32",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 16,
+                        "rows": 32,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-444/from",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-444/from-buffer",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-444/from-buffer-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-444/filled/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-444/filled/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-444/filled/dispatch-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-444/filled/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr8-444/filled/texels",
+                  "observed": {
+                    "value": {
+                      "bytes": "AAAAAABgPj8AAAAAAACAPwAABD8AwCY/AAB8PgAAgD8AAIA/AED7PgBgZz8AAIA/AAAAAADAAz8AAAAAAACAPwAAADwAQNg+AAAAAAAAgD8AQLc+AAB8PQCAHT4AAIA/AAAAAAAA6z4AoE8/AACAPwAArT0AAEc/AAAAAAAAgD8AAHI9AEBIPwAAgD8AAIA/AICpPgAAgD8AAAAAAACAPwAAxj0AgB8+AAAAAAAAgD8AAIA/AEC+PgCAXz8AAIA/AIBMPgAAgD8AgBQ+AACAPwAAAAAAQJs+AAAAAAAAgD8AIDk/AECzPgDgBz8AAIA/AIA2PgBgPz8AAIA/AACAPwBAeD8AYCw/AABEPwAAgD8AAAAAAICSPgBgIz8AAIA/AAAAAABAzz4AAAAAAACAPwBAxD4AQLs+AIAMPgAAgD8AAG8/AABSPgCASz8AAIA/AADhPQAAgD8AAIo9AACAPwDgCT8AoEw/AECAPgAAgD8AAIA/AIAjPwCAaD8AAIA/AAAAOgBArT4AAAAAAACAPwCAsz4AAAAAAAAiPgAAgD8AAAAAAADAPgDAUD8AAIA/AACePQCAMT8AAAAAAACAPwCgID8AYAg/AEDJPgAAgD8AAKg9ACBuPwAAgD8AAIA/AAC1PgAAgD8AQKU+AACAPwAA9T0AgJs+AAAAAAAAgD8="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 512
+                          }
+                        },
+                        "element": "f32",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 16,
+                        "rows": 32,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-444/surface",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-444/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-444/get-bytes",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-444/got",
+                  "observed": {
+                    "value": {
+                      "bytes": "FTpfhKnOKx2rq6urq6urq6urq6urq6urq6urq6urq6vOKx1CZ4yx1qurq6urq6urq6urq6urq6urq6urq6urq4yx1jMlSm+Uq6urq6urq6urq6urq6urq6urq6urq6urSm+UuRY7LVKrq6urq6urq6urq6urq6urq6urq6urq6s="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 128
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 32,
+                        "row_pitch": 32,
+                        "rows": 4,
+                        "image_pitch": 128,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-444/blank",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-444/to-buffer",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-444/to-buffer-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-444/blitted",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-444/blitted-bytes",
+                  "observed": {
+                    "value": {
+                      "bytes": "Kx1CZ4yrq6urq6urq6urq6urq6urq6urq6urq6urq6ux1jMlSqurq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6s="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 128
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 32,
+                        "row_pitch": 32,
+                        "rows": 4,
+                        "image_pitch": 128,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-444/replace",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-444/replaced/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-444/replaced/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-444/replaced/dispatch-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-444/replaced/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-444/replaced/texels",
+                  "observed": {
+                    "value": {
+                      "bytes": "tbQ0PtfW1j7t7Gw+AACAP+/u7j6RkBA/paSkPgAAgD/CwUE/trU1P52cHD8AAIA/gYCAPZGQkD3x8PA9AACAP7W0tD7d3Fw+1dRUPgAAgD+lpCQ/paQkPv/+/j4AAIA/mZgYPp2cnD7KyUk/AACAP/X0dD7n5uY+wcDAPQAAgD/x8PA9mZgYP8LBQT8AAIA/1dRUPr69PT+BgIA9AACAP//+/j7R0NA9tbS0PgAAgD/KyUk//fx8PqWkJD8AAIA/wcDAPcXERD6ZmBg+AACAP8XExD6trKw+9fR0PgAAgD+trCw/9/b2PoiHBz8AAIA/ubg4PqGgID/S0VE/AACAP6WkJD/GxUU///7+PgAAgD+ZmBg+iYgIPsrJST8AAIA/9fR0PqGgoD3BwMA9AACAP4iHBz/l5GQ+xcTEPgAAgD/S0VE/vby8Pq2sLD8AAIA/gYAAPoSDAz+5uDg+AACAP9XU1D6pqCg/i4qKPgAAgD+1tDQ/zs1NP5CPDz8AAIA/xcTEPqmoKD719HQ+AACAP62sLD/h4OA9iIcHPwAAgD+5uDg+g4KCPtLRUT8AAIA/i4qKPs3MzD6BgAA+AACAP5CPDz+Miws/1dTUPgAAgD+JiIg9sbAwP7W0ND8AAIA/oaAgPtbVVT/Z2Fg+AACAP+Xk5D7JyEg+m5qaPgAAgD8="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 512
+                          }
+                        },
+                        "element": "f32",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 16,
+                        "rows": 32,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-444/from",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-444/from-buffer",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-444/from-buffer-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-444/filled/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-444/filled/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-444/filled/dispatch-status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-444/filled/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rgb8-444/filled/texels",
+                  "observed": {
+                    "value": {
+                      "bytes": "tbQ0PtfW1j7t7Gw+AACAP+/u7j6RkBA/paSkPgAAgD/CwUE/trU1P52cHD8AAIA/gYCAPZGQkD3x8PA9AACAP7W0tD7d3Fw+1dRUPgAAgD+lpCQ/paQkPv/+/j4AAIA/mZgYPp2cnD7KyUk/AACAP/X0dD7n5uY+wcDAPQAAgD/x8PA9mZgYP8LBQT8AAIA/1dRUPr69PT+BgIA9AACAP//+/j7R0NA9tbS0PgAAgD/KyUk/oJ8fP6WkJD8AAIA/wcDAPcXERD+ZmBg+AACAP8XExD6FhAQ+9fR0PgAAgD+trCw/9/b2PoiHBz8AAIA/ubg4PqGgID/S0VE/AACAP6WkJD/GxUU///7+PgAAgD+ZmBg+iYgIPsrJST8AAIA/9fR0PqGgoD3BwMA9AACAP4iHBz+xsLA+xcTEPgAAgD/S0VE/+/r6Pq2sLD8AAIA/gYAAPqOiIj+5uDg+AACAP9XU1D6pqCg/i4qKPgAAgD+1tDQ/zs1NP5CPDz8AAIA/xcTEPqmoKD719HQ+AACAP62sLD/h4OA9iIcHPwAAgD+5uDg+g4KCPtLRUT8AAIA/i4qKPs3MzD6BgAA+AACAP5CPDz+Miws/1dTUPgAAgD+JiIg9sbAwP7W0ND8AAIA/oaAgPtbVVT/Z2Fg+AACAP+Xk5D7JyEg+m5qaPgAAgD8="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 512
+                          }
+                        },
+                        "element": "f32",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 16,
+                        "rows": 32,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

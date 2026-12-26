@@ -212,7 +212,7 @@ rt:Gap	TwoPlaneUse:TexelPitch	case heap-sizes-two-plane-extended-range
 rt:Gap	YCbCrPlanes:SecondPlaneArray	host ?
 rt:Gap	YCbCrPlanes:RenderTarget	no-oracle ?
 rt:Gap	YCbCrPlanes:Swizzle	case texture-forms-read
-rt:Gap	YCbCrPlanes:View	case texture-forms-read
+rt:Gap	YCbCrPlanes:View	case ycbcr-plane-views
 rt:Gap	YCbCrPlanes:Displaced	consumer
 rt:Gap	YCbCrPlanes:LinearStorage	host ?
 rt:Gap	MipmapFilter	case texture-forms-copied
@@ -221,7 +221,7 @@ rt:Gap	TextureBytes:NoSuchAspect	metal	Metal's validation layer refuses a stenci
 rt:Gap	TextureBytes:PackedDepth	host	No Mac that records has `Depth24Unorm_Stencil8` (`isDepth24Stencil8PixelFormatSupported`)
 rt:Gap	TextureBytes:Multisample	metal
 rt:Gap	TextureBytes:MultisampleUnread	host ?	a device with no fetch tail, or one that is full
-rt:Gap	TextureBytes:YCbCrPlanes	case texture-forms-read
+rt:Gap	TextureBytes:YCbCrPlanes	no-oracle	Metal moves the chroma of such a region by the luma's own bytes and rows, so it leaves the pairs of other texels or none (macOS 27.0.1)
 rt:Gap	TextureCopy	host ?	a device without maintenance5, or whose driver-bug row refuses a multisample stencil
 rt:Gap	OverlappingCopy	owed
 rt:Gap	TextureOverBuffer	case texture-forms-read

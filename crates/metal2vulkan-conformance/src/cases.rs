@@ -433,6 +433,7 @@ pub mod wide_points;
 pub mod write_after_read;
 pub mod written_buffers;
 pub mod xr10_surface_planes;
+pub mod ycbcr_bytes;
 pub mod ycbcr_converted_targets;
 pub mod ycbcr_gathers;
 pub mod ycbcr_minify;
@@ -629,6 +630,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed([scheduled_handlers::WithAnEncoderOpen]),
         chroma_pairs::all(),
         ycbcr_textures::all(),
+        boxed(ycbcr_bytes::all()),
         boxed(two_plane_usages::all()),
         boxed(ycbcr_minify::all()),
         ycbcr_gathers::all(),

@@ -368,7 +368,9 @@ impl BlitCommandEncoder {
     /// [`copy_from_buffer_to_buffer`](Self::copy_from_buffer_to_buffer) does (the same bytes copy
     /// nothing), and one between a texture buffer and another texture copies its row in its
     /// buffer as [`copy_from_buffer`](Self::copy_from_buffer) or
-    /// [`copy_from_texture_to_buffer`](Self::copy_from_texture_to_buffer) does.
+    /// [`copy_from_texture_to_buffer`](Self::copy_from_texture_to_buffer) does. Two textures over
+    /// surfaces of two YCbCr planes ([`Buffer::new_ycbcr_texture`]) copy both planes, by a copy
+    /// each, their chroma planes the pairs of the region's texels.
     ///
     /// Where either is a texture of `Memoryless` storage, whatever the size, the call records
     /// nothing and answers `Ok`, and the command buffer fails with
@@ -378,7 +380,9 @@ impl BlitCommandEncoder {
     /// Err: [`Refusal::OtherDevice`] for another device's texture;
     /// [`Refusal::TextureRegion`] for a level, slice or region outside either texture or off its
     /// format's block grid;
-    /// [`Refusal::TextureCopyMismatch`]; [`Gap::TextureCopy`]; [`Gap::OverlappingCopy`], counted,
+    /// [`Refusal::TextureCopyMismatch`]; [`Gap::TextureCopy`]; [`Gap::TextureBytes`] of
+    /// [`TextureBytesCause::YCbCrPlanes`] for a region of a texture over two YCbCr planes that
+    /// covers a part of a chroma pair's texels; [`Gap::OverlappingCopy`], counted,
     /// for regions of two textures over one buffer whose rows meet where neither a cut along one
     /// axis nor rows one at a time order them (one destination row on a source row before its own
     /// and another on one after its own), and for a whole level into a whole level between two
@@ -421,6 +425,10 @@ impl BlitCommandEncoder {
         let Some(copy) = texture_copy(&sides.0, from, size, &sides.1, to, same)? else {
             return Ok(());
         };
+        let chroma = (
+            source.chroma_place(from.origin, size)?,
+            destination.chroma_place(to.origin, size)?,
+        );
         if copy.slabs.is_none() {
             let pixel_format = sides.0.descriptor.pixel_format;
             return Err(Error::Unsupported(Gap::OverlappingCopy { pixel_format }));
@@ -436,7 +444,19 @@ impl BlitCommandEncoder {
             return self.copy_through_a_block((source, destination), into, &copy, &moves, unit);
         }
         let commands = copy.regions().map(|region| [region]);
-        self.record_texture_copies(source, destination, into, copy.layouts(), &moves, commands)
+        self.record_texture_copies(source, destination, into, copy.layouts(), &moves, commands)?;
+        // Two textures held as their planes copy their chroma planes too, as this call does.
+        match chroma {
+            (Some((source, from, size)), Some((destination, to, _))) => {
+                let at = |origin| TexturePlace {
+                    slice: 0,
+                    level: 0,
+                    origin,
+                };
+                self.copy_from_texture(&source, at(from), size, &destination, at(to))
+            }
+            _ => Ok(()),
+        }
     }
 
     /// Whether the device copies `copy`, of `pixel_format`, between images of its two textures'
