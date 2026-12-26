@@ -2073,7 +2073,7 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   guest session, all 998 of the consumer's host-pointer imports took the pages in place, none
   refused, and its 97 copies were the read-only ones.
 - An exported surface takes the copy form, its planes copied into their images after each change
-  of the block's bytes and back after each write of a plane, in five cases the build found. A
+  of the block's bytes and back after each write of a plane, in six cases the build found. A
   copy form's planes are textures over a buffer in the exported block, which is Private, so the
   CPU's `replace_region` and `get_bytes` on them are refused (`Refusal::TextureBytesPrivate`):
   - A dma-buf surface on a device without `VK_EXT_image_drm_format_modifier`, or whose
@@ -2098,6 +2098,13 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
     features hold the colour attachment, and a dma-buf of one plane whose spec names them lies in
     place in one of them (Exported surfaces, Modifiers). The opaque fd surface of the same planes is
     in place where its pitch multiple divides the driver's pitch (above), its planes marked.
+  - An opaque handle's surface on NVIDIA's proprietary driver (`SurfaceCopy::DriverBug`, row
+    `floor::DriverBug::OpaqueSurfaceCompression`): an exported allocation in video memory is
+    compressed, and a write another API's copy engine makes into it (CUDA's `cuMemcpy2D`, as
+    NVDEC's landing) stores compressible blocks compressed, which the linear image over them
+    reads as texels (measured on Linux at 580.196.07, an RTX 4060 Laptop GPU; reported at
+    580.178.04). The exported block holds the other API's bytes, which the runtime copies into
+    each plane's own image through Vulkan.
   - A plane whose texture asks a usage its image in place does not hold (`SurfaceCopy::Usage`):
     storage, for a `ShaderWrite` plane, where the tiling's format features lack what the optimal
     image has for it or the external image format query does not offer it with the handle. The

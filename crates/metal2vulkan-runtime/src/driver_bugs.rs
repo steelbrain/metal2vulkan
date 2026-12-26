@@ -291,6 +291,21 @@ const ROWS: &[Row] = rows! {
         versions: 0..,
         repro: "crates/metal2vulkan-devtools/examples/input_attachment_layer_repro.rs",
     },
+    // NVIDIA's proprietary driver: an exported opaque surface's video memory is compressed by a
+    // write another API's copy engine makes (CUDA's cuMemcpy2D, as NVDEC's landing), and the
+    // linear image over it reads the compressed bytes as texels. Measured on Linux, an RTX 4060
+    // Laptop GPU at 580.196.07 (and reported on an RTX 5060 Laptop GPU at 580.178.04): a
+    // 3840x2160 R16Unorm linear image on an opaque-fd allocation, written by cuMemcpy2D device to
+    // device from a compressible pattern, read 0 of 8,294,400 texels right through
+    // vkCmdCopyImageToBuffer while CUDA readback held every one, and a host-to-device copy of the
+    // same bytes read right. No fixed driver is known, so the range is open from 580.178.04
+    // (580 << 22 | 178 << 14 | 4 << 6).
+    DriverBug {
+        bug: DriverBug::OpaqueSurfaceCompression,
+        driver: vk::DriverId::NVIDIA_PROPRIETARY,
+        versions: 2435612928..,
+        repro: "https://github.com/steelbrain/reims-vgpu/issues/184",
+    },
 };
 
 /// The bugs of the rows that apply to a driver of ID `driver` at version `version`, in the table's
