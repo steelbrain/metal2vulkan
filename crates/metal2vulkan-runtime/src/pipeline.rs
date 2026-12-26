@@ -69,7 +69,7 @@ use crate::encoder::{
     Sizes, BUFFER_SLOTS,
 };
 use crate::error::{Error, Gap, KernelInputKind, Refusal};
-use crate::fault::{Held, PipelinePart};
+use crate::fault::{Held, HeldKernel, PipelinePart};
 use crate::hazard::Access;
 use crate::kernel_map::{bound_slots, under_bindings, Chroma, KernelKey, MadeFor, MEMO_ENTRIES};
 use crate::last_used::{take_idle, LastUsed};
@@ -630,6 +630,9 @@ pub(crate) struct Kernel {
     /// What it was made from, for the device's slowest pipeline makes
     /// ([`Counters::slow_pipelines`](crate::Counters::slow_pipelines)).
     origin: Origin,
+    /// How it uses its buffers, for a loss ([`crate::HeldPipeline::kernel`]): none for a hand-made
+    /// one of the tests.
+    uses: Option<HeldKernel>,
     /// The `VkPipeline`s made so far, by their specialization.
     variants: Variants,
 }
@@ -3094,6 +3097,7 @@ impl ComputePipelineState {
             entry: c"main",
             interface,
             origin: Origin::unnamed(),
+            uses: None,
             variants: Variants::default(),
         };
         let answers = Answers::default();
@@ -3260,14 +3264,15 @@ impl Compiled {
         lazy.get()
     }
 
-    /// The content's functions, and the last driver calls that made pipelines of each of its
-    /// modules, for a loss ([`crate::HeldPipeline`]).
+    /// The content's functions, how its kernel uses its buffers, and the last driver calls that
+    /// made pipelines of each of its modules, for a loss ([`crate::HeldPipeline`]).
     pub(crate) fn held(&self) -> Held {
         let whole = &self.whole.origin;
         let later = self.variants_made().map(|(kernel, _)| &kernel.origin);
         let creations = std::iter::once(whole).chain(later);
         (
             whole.functions,
+            self.whole.uses,
             creations.flat_map(Origin::creations).collect(),
         )
     }
@@ -3464,6 +3469,10 @@ impl Kernel {
         if interface.planes && core.planes_layout.is_none() {
             return Err(KernelInputKind::DescriptorSet);
         }
+        let uses = HeldKernel {
+            buffers: pipeline.buffers,
+            bound: !interface.views.is_empty(),
+        };
         let stage = pipeline.stage;
         let heavy = Heavy::of(&stage);
         let code = match heavy {
@@ -3475,6 +3484,7 @@ impl Kernel {
             entry: stage.entry_point,
             interface,
             origin: Origin::kernel(&descriptor.kernel, began),
+            uses: Some(uses),
             variants: Variants::default(),
         })
     }

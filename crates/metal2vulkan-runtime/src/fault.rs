@@ -14,7 +14,8 @@ use crate::command::{CommandBufferError, DeviceLoss};
 use crate::device::{lock, Core};
 use crate::memory::{AllocationId, BlockId, MemoryClass};
 use ash::vk;
-use metal2vulkan::cache::Hash256;
+use metal2vulkan::cache::{Hash256, SEMANTICS_VERSION};
+use metal2vulkan::pipeline::KernelBuffers;
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::sync::atomic::AtomicU64;
@@ -34,6 +35,9 @@ pub(crate) const UNFINISHED: usize = 64;
 /// The most recently made pipelines [`LossTiming`]'s line names of each command buffer in flight,
 /// and the calls it names of each pipeline.
 const NAMED: usize = 4;
+
+/// The kernels in flight [`LossTiming`]'s line names: the first this many.
+const KERNELS_NAMED: usize = 32;
 
 /// The command buffers each queue keeps for its device's fault report ([`Recent`]): its last
 /// committed.
@@ -287,9 +291,53 @@ pub struct HeldPipeline {
     /// The [`FunctionInfo::air_hash`](metal2vulkan::library::FunctionInfo::air_hash) of its
     /// functions, as [`SlowPipeline::functions`](crate::SlowPipeline::functions) gives them.
     pub functions: [Option<Hash256>; 3],
+    /// How its kernel uses its buffers: None for a render state's.
+    pub kernel: Option<HeldKernel>,
     /// The driver calls that made its pipelines, in the order they returned, the last 16 of each
     /// translated module of a kernel and of a render state. States of one content share them.
     pub creations: Vec<PipelineCreation>,
+}
+
+/// How the kernel of a compute pipeline a command buffer in flight at a loss holds uses its buffers
+/// ([`HeldPipeline::kernel`]): what the translator counted as it compiled the kernel, kept with the
+/// state and in the cache directory, so a dispatch does nothing for it. Its `Display` is one short
+/// text, with no name and no part of the kernel's code.
+///
+/// No Metal counterpart.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeldKernel {
+    /// The counts of its buffers, as its pipeline states them
+    /// ([`ComputePipeline::buffers`](metal2vulkan::pipeline::ComputePipeline::buffers)).
+    pub buffers: KernelBuffers,
+    /// Whether its buffers are bound as descriptors, each with a range the device checks; else
+    /// the kernel reaches each by its device address.
+    pub bound: bool,
+}
+
+/// "7 buffers bound, 4 read only, 3 written, 1 loaded again after a store" ("by address" for
+/// "bound"), then ", and memory by loaded pointers" where the kernel uses some.
+impl fmt::Display for HeldKernel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let KernelBuffers {
+            read_only,
+            written,
+            reloaded,
+            loaded_pointers,
+            ..
+        } = self.buffers;
+        write!(
+            f,
+            "{} buffers {}, {read_only} read only, {written} written, {reloaded} loaded again \
+             after a store",
+            read_only + written,
+            if self.bound { "bound" } else { "by address" },
+        )?;
+        match loaded_pointers {
+            true => f.write_str(", and memory by loaded pointers"),
+            false => Ok(()),
+        }
+    }
 }
 
 /// One `vkCreateComputePipelines` or `vkCreateGraphicsPipelines` call that made a pipeline
@@ -330,8 +378,13 @@ pub enum PipelinePart {
     Link,
 }
 
-/// A content's functions and the driver calls that made its pipelines ([`HeldPipeline`]).
-pub(crate) type Held = ([Option<Hash256>; 3], Vec<PipelineCreation>);
+/// A content's functions, how its kernel uses its buffers, and the driver calls that made its
+/// pipelines ([`HeldPipeline`]).
+pub(crate) type Held = (
+    [Option<Hash256>; 3],
+    Option<HeldKernel>,
+    Vec<PipelineCreation>,
+);
 
 /// "the completion thread last saw a completion 2.345 s before the loss, with 0 command buffers in
 /// flight then" (or "the completion thread saw no completion before the loss"); then "; the submit
@@ -347,8 +400,11 @@ pub(crate) type Held = ([Option<Hash256>; 3], Vec<PipelineCreation>);
 /// last made: render 0x2a (link 1.300 s before in 0.000020 s, from the cache, beside 0 others, on
 /// worker-1; ...)" (each command buffer's 4 most recently made pipelines, each with its last 4
 /// calls, the latest first; "compiled" for one the cache did not answer, nothing where the driver
-/// does not say) or "; no command buffer in flight at the loss"; then "; the last pipelines
-/// destroyed 0.500 s, 0.200 s before" or "; no pipeline destroyed".
+/// does not say) or "; no command buffer in flight at the loss"; then, where those command buffers
+/// hold a kernel, "; 2 kernels in flight, of translator 0.2.0/2606: compute 0x7 [7 buffers bound, 4
+/// read only, 3 written, 1 loaded again after a store], a kernel's variant [...]" (the first 32,
+/// each once: [`HeldKernel`]; the translator's version, then its `SEMANTICS_VERSION`); then "; the
+/// last pipelines destroyed 0.500 s, 0.200 s before" or "; no pipeline destroyed".
 impl fmt::Display for LossTiming {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.last_completion {
@@ -411,6 +467,7 @@ impl fmt::Display for LossTiming {
             }
             cb.name(f, self.at)?;
         }
+        kernels(f, &self.unfinished)?;
         if self.pipelines_destroyed.is_empty() {
             return f.write_str("; no pipeline destroyed");
         }
@@ -422,6 +479,45 @@ impl fmt::Display for LossTiming {
             write!(f, "{:.3} s", ago(self.at, at))?;
         }
         f.write_str(" before")
+    }
+}
+
+/// The kernels `unfinished` holds, for [`LossTiming`]'s line: each once, by its state, its function
+/// and how it uses its buffers, in the order the command buffers name them. A variant of a kernel
+/// named already is that kernel again.
+fn kernels(f: &mut fmt::Formatter<'_>, unfinished: &[UnfinishedCommandBuffer]) -> fmt::Result {
+    let mut named: Vec<(&HeldPipeline, HeldKernel)> = Vec::new();
+    for held in unfinished.iter().flat_map(|cb| &cb.pipelines) {
+        let Some(kernel) = held.kernel else { continue };
+        let same = |&(other, of): &(&HeldPipeline, HeldKernel)| {
+            of == kernel
+                && other.functions == held.functions
+                && (held.state.is_none() || other.state == held.state)
+        };
+        if !named.iter().any(same) {
+            named.push((held, kernel));
+        }
+    }
+    if named.is_empty() {
+        return Ok(());
+    }
+    write!(
+        f,
+        "; {} kernels in flight, of translator {}/{SEMANTICS_VERSION}: ",
+        named.len(),
+        env!("CARGO_PKG_VERSION")
+    )?;
+    for (n, (held, kernel)) in named.iter().take(KERNELS_NAMED).enumerate() {
+        f.write_str(if n == 0 { "" } else { ", " })?;
+        match held.state {
+            Some(state) => write!(f, "{state}")?,
+            None => f.write_str("a kernel's variant")?,
+        }
+        write!(f, " [{kernel}]")?;
+    }
+    match named.len().saturating_sub(KERNELS_NAMED) {
+        0 => Ok(()),
+        more => write!(f, ", and {more} more"),
     }
 }
 

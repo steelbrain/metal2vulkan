@@ -135,8 +135,8 @@ pub use event::{Event, SharedEvent};
 pub use export::{Export, ExportHandle};
 pub use extension::{ConsumerFeature, DeviceExtension};
 pub use fault::{
-    BoundState, DeviceFault, FaultAddress, FaultPlace, FaultRange, GpuProgress, HeldPipeline,
-    LossMetBy, LossTiming, PipelineCreation, PipelinePart, RangeFreed, RangeKind,
+    BoundState, DeviceFault, FaultAddress, FaultPlace, FaultRange, GpuProgress, HeldKernel,
+    HeldPipeline, LossMetBy, LossTiming, PipelineCreation, PipelinePart, RangeFreed, RangeKind,
     RecentCommandBuffer, UnfinishedCommandBuffer,
 };
 pub use fence::Fence;

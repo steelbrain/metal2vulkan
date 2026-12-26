@@ -12,9 +12,11 @@ use crate::fault::{
     split, Binds, FaultAddress, RangeKind, Recent, Spans, BINDS_KEPT, FREED, RECENT,
 };
 use crate::{BlockId, BoundState, CommandBufferError, LossMetBy, LossTiming};
-use crate::{FaultRange, HeldPipeline, PipelineCreation, PipelinePart, RangeFreed};
+use crate::{FaultRange, HeldKernel, HeldPipeline, PipelineCreation, PipelinePart, RangeFreed};
 use crate::{GpuProgress, UnfinishedCommandBuffer};
 use ash::vk::{self, DeviceFaultAddressInfoEXT, DeviceFaultAddressTypeEXT as Kind, Handle};
+use metal2vulkan::cache::SEMANTICS_VERSION;
+use metal2vulkan::pipeline::KernelBuffers;
 
 #[test]
 fn instruction_pointers_stay_apart_from_accesses_as_reported() {
@@ -332,7 +334,17 @@ fn a_loss_timing_names_the_last_completion_the_failing_call_and_the_frees_before
     let held = |state, creations| HeldPipeline {
         state: Some(state),
         functions: [None; 3],
+        kernel: None,
         creations,
+    };
+    let mut buffers = KernelBuffers::default();
+    (buffers.read_only, buffers.written, buffers.reloaded) = (4, 3, 1);
+    let kernel = HeldPipeline {
+        kernel: Some(HeldKernel {
+            buffers,
+            bound: true,
+        }),
+        ..held(BoundState::Compute(0x7), Vec::new())
     };
     let made = |part, began, cache_hit: Option<bool>| PipelineCreation {
         part,
@@ -373,7 +385,7 @@ fn a_loss_timing_names_the_last_completion_the_failing_call_and_the_frees_before
                 committed: 6_000_000_000,
                 progress: GpuProgress::Begun,
                 pipelines: vec![
-                    held(BoundState::Compute(0x7), Vec::new()),
+                    kernel.clone(),
                     held(
                         BoundState::Render(0x2a),
                         vec![
@@ -406,7 +418,12 @@ fn a_loss_timing_names_the_last_completion_the_failing_call_and_the_frees_before
          oldest first: 0x13 of queue 2, committed 1.000 s before, begun and not ended, 2 pipelines, last made: render \
          0x2a (link 1.050 s before in 0.017400 s, beside 2 others, on a thread without a name; library 1.100 s \
          before in 0.017400 s, compiled, beside 2 others, on worker-1); 0x0 of queue 1, committed 0.750 s before, \
-         not begun, 0 pipelines; the last pipelines destroyed 2.000 s, 0.500 s before"
+         not begun, 0 pipelines; 1 kernels in flight, of translator VERSION: compute 0x7 [7 buffers bound, 4 read only, \
+         3 written, 1 loaded again after a store]; the last pipelines destroyed 2.000 s, 0.500 s before"
+            .replace(
+                "VERSION",
+                &format!("{}/{SEMANTICS_VERSION}", env!("CARGO_PKG_VERSION"))
+            )
     );
     for (progress, said) in [
         (GpuProgress::Ended, "ended"),
@@ -457,6 +474,97 @@ fn a_loss_timing_names_the_last_completion_the_failing_call_and_the_frees_before
     );
 }
 
+/// A loss names each kernel in flight once, whatever command buffers hold it and whichever variant
+/// of it ran, with how it uses its buffers; the first 32 of them, and how many more there are; and
+/// nothing of kernels where no command buffer in flight holds one.
+#[test]
+fn a_loss_timing_names_each_kernel_in_flight_once() {
+    let mut buffers = KernelBuffers::default();
+    (buffers.read_only, buffers.written, buffers.reloaded) = (1, 2, 0);
+    let of = |state, function, bound| HeldPipeline {
+        state,
+        functions: [Some([function; 32]), None, None],
+        kernel: Some(HeldKernel { buffers, bound }),
+        creations: Vec::new(),
+    };
+    let render = HeldPipeline {
+        kernel: None,
+        ..of(Some(BoundState::Render(0x2a)), 9, true)
+    };
+    let holding = |pipelines| UnfinishedCommandBuffer {
+        tag: 0,
+        queue: 1,
+        committed: 0,
+        progress: GpuProgress::Begun,
+        pipelines,
+    };
+    let line = |unfinished| {
+        let timing = LossTiming {
+            at: 0,
+            met_by: LossMetBy::Consumer,
+            last_completion: None,
+            in_flight: 0,
+            call_nanos: None,
+            call_met_free: None,
+            frees_in_flight: 0,
+            freed: Vec::new(),
+            unfinished,
+            pipelines_destroyed: Vec::new(),
+        };
+        let line = timing.to_string();
+        let end = line
+            .strip_suffix("; no pipeline destroyed")
+            .expect("the end");
+        end.split_once(" kernels in flight, ")
+            .map(|(before, kernels)| {
+                let count = before.rsplit("; ").next().expect("the count");
+                format!("{count}: {kernels}")
+            })
+    };
+    assert_eq!(line(vec![holding(vec![render.clone()])]), None);
+
+    let version = format!(
+        "of translator {}/{SEMANTICS_VERSION}: ",
+        env!("CARGO_PKG_VERSION")
+    );
+    let compute = |tag, function, bound| of(Some(BoundState::Compute(tag)), function, bound);
+    let twice = vec![
+        holding(vec![render, compute(1, 1, true), of(None, 1, true)]),
+        holding(vec![
+            compute(1, 1, true),
+            compute(1, 2, false),
+            of(None, 3, true),
+        ]),
+    ];
+    let bound = "[3 buffers bound, 1 read only, 2 written, 0 loaded again after a store]";
+    let address = bound.replace("bound", "by address");
+    assert_eq!(
+        line(twice),
+        Some(format!(
+            "3: {version}compute 0x1 {bound}, compute 0x1 {address}, a kernel's variant {bound}"
+        ))
+    );
+
+    let many = (0..40).map(|n| compute(n, 1, true)).collect();
+    let many = line(vec![holding(many)]).expect("kernels");
+    assert!(many.starts_with("40: "), "{many}");
+    assert!(
+        many.ends_with(&format!("compute 0x1f {bound}, and 8 more")),
+        "{many}"
+    );
+
+    buffers.loaded_pointers = true;
+    let loaded = HeldKernel {
+        buffers,
+        bound: false,
+    };
+    assert_eq!(
+        loaded.to_string(),
+        "3 buffers by address, 1 read only, 2 written, 0 loaded again after a store, and memory by \
+         loaded pointers"
+    );
+}
+
 /// The book's freed ranges since a host time are those whose free came at it or later, oldest
 /// first; a live range is none of them.
 #[test]
@@ -487,9 +595,10 @@ mod on_device {
     use crate::memory::GateAt;
     use crate::tests::allocation_retries::HeldFrees;
     use crate::tests::command::on_device::{
-        each_device, fill, finished, ran, shared_event, Arena, Busy, PATIENCE,
+        each_device, fill, finished, ran, shared_event, within, Arena, Busy, PATIENCE,
     };
     use crate::tests::compute::on_device::step;
+    use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::draw::on_device::{descriptor, examples, pass, state, target};
     use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
     use crate::tests::skips::skipped;
@@ -497,9 +606,14 @@ mod on_device {
     use crate::{
         Buffer, CommandBuffer, ComputePipelineState, GpuProgress, LossMetBy, PipelinePart,
     };
+    use crate::{
+        ComputePipelineDescriptor, DeviceOptions, FunctionDescriptor, Gauges, Library, StageSource,
+    };
     use crate::{Device, TextureUsage};
     use crate::{PixelFormat, RecentCommandBuffer};
     use ash::vk;
+    use metal2vulkan::cache::SEMANTICS_VERSION;
+    use metal2vulkan_devtools::llvm_assemble_text;
     use std::sync::atomic::Ordering::{Relaxed, SeqCst};
     use std::sync::mpsc;
     use std::thread;
@@ -1167,6 +1281,110 @@ mod on_device {
             }
             drop((held, gate, compute, drawn, color, x, arena, queues, device));
         });
+    }
+
+    /// A kernel that reads its buffer 0, stores to its buffer 1 and loads from there again, and
+    /// writes its buffer 2: each thread's own words.
+    const AGAIN: &str = r#"; Owned synthetic kernel.
+source_filename = "again.metal"
+target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
+target triple = "air64_v28-apple-macosx26.0.0"
+
+define void @again(ptr addrspace(2) %c, ptr addrspace(1) %a, ptr addrspace(1) %b, i32 %i) {
+  %z = zext i32 %i to i64
+  %x = load i32, ptr addrspace(2) %c, align 4
+  %at = getelementptr inbounds i32, ptr addrspace(1) %a, i64 %z
+  store i32 %x, ptr addrspace(1) %at, align 4
+  %far = getelementptr inbounds i32, ptr addrspace(1) %at, i64 32
+  %y = load i32, ptr addrspace(1) %far, align 4
+  %bt = getelementptr inbounds i32, ptr addrspace(1) %b, i64 %z
+  store i32 %y, ptr addrspace(1) %bt, align 4
+  ret void
+}
+
+!air.kernel = !{!0}
+!air.version = !{!20}
+!air.language_version = !{!21}
+!0 = !{ptr @again, !1, !2}
+!1 = !{}
+!2 = !{!3, !4, !5, !6}
+!3 = !{i32 0, !"air.buffer", !"air.buffer_size", i32 8, !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_size", i32 8, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"ulong", !"air.arg_name", !"c"}
+!4 = !{i32 1, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"a"}
+!5 = !{i32 2, !"air.buffer", !"air.location_index", i32 2, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"b"}
+!6 = !{i32 3, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"i"}
+!20 = !{i32 2, i32 8, i32 0}
+!21 = !{!"Metal", i32 4, i32 0, i32 0}
+"#;
+
+    /// A loss's line names a kernel in flight by its state's tag, with how it uses its buffers, on
+    /// a device that compiled the kernel and on one that took it from the cache directory.
+    #[test]
+    fn a_loss_names_how_each_kernel_in_flight_uses_its_buffers() {
+        let library = Library::from_air(&llvm_assemble_text(AGAIN)).expect("the library");
+        let function = library.function("again").expect("the kernel");
+        let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+            FunctionDescriptor::new(function),
+        ));
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let dir = std::env::temp_dir().join(format!("m2v-rt-uses-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            for (round, translated) in [(1, 0), (0, 1)].into_iter().enumerate() {
+                let options = DeviceOptions {
+                    pipeline_cache_dir: Some(dir.clone()),
+                    ..DeviceOptions::default()
+                };
+                let device = Device::new(physical, options)
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let state = (device
+                    .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+                state.set_tag(0xa6);
+                let counters = device.counters();
+                let metrics = counters.metrics();
+                assert_eq!(
+                    (metrics.translations, metrics.translations_loaded),
+                    translated,
+                    "{name}: device {round}'s lowerings"
+                );
+                let mut arena = Arena::new(&device);
+                let buffers = [(); 3].map(|()| arena.buffer());
+                let queue = device.new_command_queue(4).expect("a queue");
+                let gate = Busy::new(&device);
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
+                    .expect("an encoder");
+                for (n, buffer) in (0..).zip(&buffers) {
+                    encoder.set_buffer(Some(buffer), 0, n).expect("a buffer");
+                }
+                (encoder.set_compute_pipeline_state(&state)).expect("a state");
+                (encoder.dispatch_threadgroups([1, 1, 1], [16, 1, 1])).expect("a dispatch");
+                encoder.end_encoding();
+                command_buffer.commit().expect("a commit");
+                waited(name, &device, "a submission", || {
+                    device.core().done.command_buffers_in_flight() == 1
+                });
+                lost(&device);
+                let line = device.loss_timing().expect("the loss's timing").to_string();
+                println!("{name}: {line}");
+                let bound = !state.inner.compiled.whole.interface.views.is_empty();
+                let want = format!(
+                    "; 1 kernels in flight, of translator {}/{SEMANTICS_VERSION}: compute 0xa6 [3 \
+                     buffers {}, 1 read only, 2 written, 1 loaded again after a store]; ",
+                    env!("CARGO_PKG_VERSION"),
+                    if bound { "bound" } else { "by address" },
+                );
+                assert!(line.contains(&want), "{name}: device {round}: {line}");
+                gate.open();
+                finished(name, &command_buffer);
+                drop((command_buffer, gate, state, buffers, arena, queue, device));
+                // The teardown ends once the reaper wrote what it was given.
+                within("the teardown", || counters.gauges() == Gauges::default());
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     /// A loss the consumer reports of `device`.

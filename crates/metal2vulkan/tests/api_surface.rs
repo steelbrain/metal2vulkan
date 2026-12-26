@@ -333,6 +333,7 @@ surface! {
         struct YCbCrStoreBlock E;
         struct ComputePipeline N;
         struct ComputePipelineMetalInfo N;
+        struct KernelBuffers N;
         struct CompileReport N;
         struct EntryDescriptor N;
         struct EntryPlan N;

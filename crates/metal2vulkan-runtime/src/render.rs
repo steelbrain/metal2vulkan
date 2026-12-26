@@ -5334,7 +5334,7 @@ impl RenderCompiled {
     /// The content's functions, and the last driver calls that made its pipelines and their
     /// libraries, for a loss ([`crate::HeldPipeline`]).
     pub(crate) fn held(&self) -> Held {
-        (self.origin.functions, self.origin.creations())
+        (self.origin.functions, None, self.origin.creations())
     }
 }
 

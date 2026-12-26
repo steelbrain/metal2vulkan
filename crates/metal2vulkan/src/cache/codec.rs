@@ -33,9 +33,9 @@ use crate::metal;
 use crate::metal::format::{ExtendedRange, WordAttachment, WordField};
 use crate::metal::{CompareFunction, TextureWriteRoundingMode};
 use crate::pipeline::artifact::{
-    ComputePipeline, ComputePipelineMetalInfo, ModuleStats, PrecisionNote, RenderPipeline,
-    RuntimeDependency, SpecConstant, SpecializationLayout, StageModule, StrategyCensus,
-    StrategyUse,
+    ComputePipeline, ComputePipelineMetalInfo, KernelBuffers, ModuleStats, PrecisionNote,
+    RenderPipeline, RuntimeDependency, SpecConstant, SpecializationLayout, StageModule,
+    StrategyCensus, StrategyUse,
 };
 use crate::pipeline::descriptor::TessellationDescriptor;
 use crate::pipeline::facts::RuntimeFact;
@@ -1178,12 +1178,13 @@ codec_struct! {
     TextureReferenceType { data_type, texture_type, access, depth }
     KernelFacts {
         max_total_threads, work_group_size, flat_local_size, static_threadgroup_bytes,
-        partition_oblivious, image_only,
+        partition_oblivious, image_only, buffers,
     }
+    KernelBuffers { read_only, written, reloaded, loaded_pointers }
     StrategyCensus { entries }
     StrategyUse { uses, words }
     ComputePipeline {
-        key, profile, stage, layout, dependencies, interface, metal_info, requirements,
+        key, profile, stage, layout, dependencies, interface, metal_info, requirements, buffers,
     }
     RenderPipeline {
         key, profile, stages, layout, vertex_input, graphics, dependencies, interface,

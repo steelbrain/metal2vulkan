@@ -896,6 +896,7 @@ impl Device {
             interface: linked.interface,
             metal_info,
             requirements: a.requirements.clone(),
+            buffers: a.kernel.buffers,
         })
     }
 
@@ -943,6 +944,7 @@ impl Device {
             interface: linked.interface,
             metal_info,
             requirements: a.requirements.clone(),
+            buffers: a.kernel.buffers,
         })
     }
 

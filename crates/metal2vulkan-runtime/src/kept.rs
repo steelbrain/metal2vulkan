@@ -476,9 +476,10 @@ impl ByKind {
     /// the variants its dispatches ran, each with the driver calls that made its pipelines: what
     /// a loss names of a command buffer in flight.
     pub(crate) fn held_pipelines(&self) -> Vec<HeldPipeline> {
-        let held = |state, (functions, creations): Held| HeldPipeline {
+        let held = |state, (functions, kernel, creations): Held| HeldPipeline {
             state,
             functions,
+            kernel,
             creations,
         };
         let render = (self.render_pipelines.iter()).map(|state| {

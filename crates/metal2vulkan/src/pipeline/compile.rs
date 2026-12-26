@@ -14,6 +14,7 @@
 //! key derivation is [`key`].
 
 pub mod api;
+mod buffers;
 mod entry;
 mod images;
 pub mod key;
@@ -50,7 +51,7 @@ use crate::library::{
 use crate::lower::dispatch::LocalSizeForm;
 use crate::lower::insert_sorted;
 use crate::lower::select::{LowerInputs, Plan};
-use crate::pipeline::artifact::{PrecisionNote, StrategyCensus, StrategyUse};
+use crate::pipeline::artifact::{KernelBuffers, PrecisionNote, StrategyCensus, StrategyUse};
 use crate::pipeline::compile::key::{DynamicKey, LinkedKey};
 use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, DynamicLibraries, FunctionDescriptor, LinkedFunction,
@@ -3022,12 +3023,13 @@ struct Analyzed {
 }
 
 /// What a lowering reads of an ordered entry whatever inputs it lowers under: its memory plan for
-/// the profile, whether it observes the partition, whether it is image-only, and what it reads and
-/// writes through anything but its bound slots.
+/// the profile, whether it observes the partition, whether it is image-only, how it uses its
+/// buffers, and what it reads and writes through anything but its bound slots.
 struct EntryAnalysis {
     memory: crate::memory::plan::MemoryPlan,
     observed: bool,
     image_only: bool,
+    buffers: KernelBuffers,
     unbound: unbound::Unbound,
 }
 
@@ -3041,6 +3043,7 @@ impl EntryAnalysis {
         Ok(EntryAnalysis {
             observed: partition::observes(spec),
             image_only: images::image_only(spec),
+            buffers: buffers::buffers(spec, &memory),
             unbound: unbound::unbound(spec, &memory),
             memory,
         })
@@ -3085,6 +3088,7 @@ impl Analyzed {
             },
             partition_oblivious: !analysis.observed,
             image_only: analysis.image_only,
+            buffers: analysis.buffers,
         };
         Ok((plan, kernel))
     }

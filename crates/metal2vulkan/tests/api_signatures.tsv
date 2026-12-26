@@ -1383,8 +1383,11 @@ field	metal2vulkan-runtime::FunctionDescriptor.specialized	pub specialized: bool
 field	metal2vulkan-runtime::HeapRange.block	pub block: BlockId
 field	metal2vulkan-runtime::HeapRange.len	pub len: u64
 field	metal2vulkan-runtime::HeapRange.offset	pub offset: u64
+field	metal2vulkan-runtime::HeldKernel.bound	pub bound: bool
+field	metal2vulkan-runtime::HeldKernel.buffers	pub buffers: KernelBuffers
 field	metal2vulkan-runtime::HeldPipeline.creations	pub creations: Vec<PipelineCreation>
 field	metal2vulkan-runtime::HeldPipeline.functions	pub functions: [Option<Hash256>; 3]
+field	metal2vulkan-runtime::HeldPipeline.kernel	pub kernel: Option<HeldKernel>
 field	metal2vulkan-runtime::HeldPipeline.state	pub state: Option<BoundState>
 field	metal2vulkan-runtime::IdleFrees.over_bound	pub over_bound: u64
 field	metal2vulkan-runtime::IdleFrees.passed_over	pub passed_over: u64
@@ -2149,6 +2152,7 @@ field	metal2vulkan::pipeline::CombinedSampler.integer	pub integer: bool
 field	metal2vulkan::pipeline::CombinedSampler.sampler	pub sampler: SamplerRef
 field	metal2vulkan::pipeline::CompileReport.ledger_peak	pub ledger_peak: u64
 field	metal2vulkan::pipeline::CompileReport.work_units	pub work_units: u64
+field	metal2vulkan::pipeline::ComputePipeline.buffers	pub buffers: KernelBuffers
 field	metal2vulkan::pipeline::ComputePipeline.dependencies	pub dependencies: Vec<RuntimeDependency>
 field	metal2vulkan::pipeline::ComputePipeline.interface	pub interface: PipelineInterface
 field	metal2vulkan::pipeline::ComputePipeline.key	pub key: PipelineKey
@@ -2245,6 +2249,10 @@ field	metal2vulkan::pipeline::ImageHandleClass.dim	pub dim: ImageDim
 field	metal2vulkan::pipeline::ImageHandleClass.format	pub format: StorageFormatClass
 field	metal2vulkan::pipeline::ImageHandleClass.multisampled	pub multisampled: bool
 field	metal2vulkan::pipeline::ImageHandleClass.sampled_type	pub sampled_type: SampledType
+field	metal2vulkan::pipeline::KernelBuffers.loaded_pointers	pub loaded_pointers: bool
+field	metal2vulkan::pipeline::KernelBuffers.read_only	pub read_only: u32
+field	metal2vulkan::pipeline::KernelBuffers.reloaded	pub reloaded: u32
+field	metal2vulkan::pipeline::KernelBuffers.written	pub written: u32
 field	metal2vulkan::pipeline::LinkedFunction.constants	pub constants: FunctionConstantValues
 field	metal2vulkan::pipeline::LinkedFunction.function	pub function: Function
 field	metal2vulkan::pipeline::LinkedFunction.precompiled	pub precompiled: bool
@@ -7242,6 +7250,7 @@ struct	metal2vulkan-runtime::Fence	#[derive(Clone)] pub struct Fence
 struct	metal2vulkan-runtime::FunctionDescriptor	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct FunctionDescriptor
 struct	metal2vulkan-runtime::FunctionHandle	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct FunctionHandle(u32)
 struct	metal2vulkan-runtime::HeapRange	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct HeapRange
+struct	metal2vulkan-runtime::HeldKernel	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct HeldKernel
 struct	metal2vulkan-runtime::HeldPipeline	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct HeldPipeline
 struct	metal2vulkan-runtime::HostBytes	#[derive(Clone, Copy, Debug)] pub struct HostBytes<'a>
 struct	metal2vulkan-runtime::IdleFrees	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)] #[non_exhaustive] pub struct IdleFrees
@@ -7418,6 +7427,7 @@ struct	metal2vulkan::pipeline::GraphicsState	#[cfg_attr(feature = "serde", deriv
 struct	metal2vulkan::pipeline::HeldColor	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct HeldColor
 struct	metal2vulkan::pipeline::ImageHandleClass	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct ImageHandleClass
 struct	metal2vulkan::pipeline::IndirectDrawLayout	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct IndirectDrawLayout
+struct	metal2vulkan::pipeline::KernelBuffers	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct KernelBuffers
 struct	metal2vulkan::pipeline::LevelBlock	#[derive(Clone, Copy, Debug)] pub struct LevelBlock
 struct	metal2vulkan::pipeline::LinkedFunction	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct LinkedFunction
 struct	metal2vulkan::pipeline::LinkedFunctions	#[derive(Clone, Debug, Default, PartialEq, Eq)] #[non_exhaustive] pub struct LinkedFunctions
@@ -7538,6 +7548,7 @@ trait-impl	metal2vulkan-runtime::FaultAddress impl fmt::Debug	impl fmt::Debug fo
 trait-impl	metal2vulkan-runtime::FaultPlace impl fmt::Display	impl fmt::Display for FaultPlace
 trait-impl	metal2vulkan-runtime::Gap impl fmt::Display	impl fmt::Display for Gap
 trait-impl	metal2vulkan-runtime::GpuProgress impl fmt::Display	impl fmt::Display for GpuProgress
+trait-impl	metal2vulkan-runtime::HeldKernel impl fmt::Display	impl fmt::Display for HeldKernel
 trait-impl	metal2vulkan-runtime::HostBytes impl From<&'a [u8]>	impl<'a> From<&'a [u8]> for HostBytes<'a>
 trait-impl	metal2vulkan-runtime::IndirectCommandType impl std::ops::BitOr	impl std::ops::BitOr for IndirectCommandType
 trait-impl	metal2vulkan-runtime::Limit impl fmt::Display	impl fmt::Display for Limit

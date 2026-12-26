@@ -149,6 +149,7 @@ const COMPUTE_PIPELINE: &[(&str, Verdict)] = &[
         "requirements",
         Fact("the translator's profile is the set device creation enables"),
     ),
+    ("buffers", Applied),
 ];
 
 const COMPUTE_METAL_INFO: &[(&str, Verdict)] = &[

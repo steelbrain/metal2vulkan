@@ -13,7 +13,7 @@ use std::sync::Arc;
 use crate::cache::{write_hex, Hash256};
 use crate::device::requirements::Requirements;
 use crate::device::subgroup::SubgroupRequirement;
-use crate::pipeline::artifact::{ModuleStats, PrecisionNote, StrategyCensus};
+use crate::pipeline::artifact::{KernelBuffers, ModuleStats, PrecisionNote, StrategyCensus};
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::{AttributeFetch, SlotInterface, StageInterface};
 use crate::pipeline::lower_inputs::VertexFetch;
@@ -354,4 +354,7 @@ pub struct KernelFacts {
     /// pointer into the `device` address space. Loads of `constant` memory and texture writes are
     /// allowed. Decided from the entry's AIR alone; `false` for a function that is not a kernel.
     pub image_only: bool,
+    /// How the kernel uses the buffers of its slots (`pipeline::compile`'s `buffers`). No part of
+    /// the translation reads it. Zero for a function that is not a kernel.
+    pub buffers: KernelBuffers,
 }

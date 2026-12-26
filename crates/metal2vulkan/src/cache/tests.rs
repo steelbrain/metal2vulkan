@@ -475,6 +475,35 @@ fn the_version_535_member_round_trips() {
     assert_ne!(encode(&facts), encode(&KernelFacts::default()));
 }
 
+/// The members format version 658 appends encode and decode as themselves: how a kernel uses its
+/// buffers, in a compiled function's facts and in a pipeline, whose content digest leaves it out.
+#[test]
+fn the_version_658_members_round_trip() {
+    use crate::library::KernelFacts;
+    use crate::pipeline::KernelBuffers;
+    let buffers = KernelBuffers {
+        read_only: 4,
+        written: 3,
+        reloaded: 1,
+        loaded_pointers: true,
+    };
+    let facts = KernelFacts {
+        buffers,
+        ..KernelFacts::default()
+    };
+    assert_eq!(decode::<KernelFacts>(&encode(&facts)), Ok(facts));
+    assert_ne!(encode(&facts), encode(&KernelFacts::default()));
+
+    let dev = device("moltenvk-m3");
+    let (_, mut pipe) = store_const(&dev);
+    let digest = pipe.content_digest();
+    assert_ne!(pipe.buffers, buffers);
+    pipe.buffers = buffers;
+    let decoded = ComputePipeline::from_bytes(&pipe.to_bytes(), &dev).expect("decode");
+    assert_eq!(decoded.buffers, buffers);
+    assert_eq!(decoded.content_digest(), digest);
+}
+
 /// The members format version 596 appends encode and decode as themselves: a stencil output drawn
 /// by bits, `PushField::StencilBit`, `RuntimeFact::StencilBitDraws` and
 /// `PrecisionNote::StencilOutputOverlap`.

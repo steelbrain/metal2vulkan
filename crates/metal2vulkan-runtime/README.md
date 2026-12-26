@@ -11689,6 +11689,10 @@ has seven parts, joined by "; ":
   begun and not ended, 3 pipelines, last made: render 0x2a (link 11.000 s before in 0.000020 s, compiled, beside 0 others, on worker-1;
   library 11.020 s before in 0.017400 s, compiled, beside 2 others, on worker-1)", or "no command buffer in flight at
   the loss" (`LossTiming::unfinished`);
+- "2 kernels in flight, of translator 0.2.0/2606: compute 0x7 [7 buffers bound, 4 read only, 3
+  written, 1 loaded again after a store], compute 0x8 [2 buffers by address, 1 read only, 1 written, 0
+  loaded again after a store, and memory by loaded pointers]" (`HeldPipeline::kernel`), or nothing
+  where those command buffers hold no kernel;
 - "the last pipelines destroyed 12.000 s, 11.500 s before", or "no pipeline destroyed"
   (`LossTiming::pipelines_destroyed`: the last 8 `vkDestroyPipeline` calls).
 
@@ -11700,7 +11704,13 @@ variant of a kernel its dispatches ran (`HeldPipeline`), each with its functions
 driver calls that made its pipelines (`PipelineCreation`): what the call made (a whole pipeline, a
 library, a link of two), when, for how long, on which thread, whether the pipeline cache answered it,
 and how many other such calls the driver was running as it began. The line names of each command buffer its 4 most recently made pipelines, each with its last 4
-calls. A translated kernel module and a render state's content each keep their last 16 such calls,
+calls. Every kernel among the pipelines is named once, up to 32 of them, with how it uses its buffers
+(`HeldKernel`): how many it only reads, how many it writes, how many of those it may load again after
+a store of its own, whether they are bound or reached by address, and whether it also uses memory
+through pointers it loads. The translator counts them once, as it compiles the kernel, over the
+instructions there are; they are kept with the state and in the cache directory. The version before
+them is the translator's, with its `SEMANTICS_VERSION`. The text holds no name and no code of a
+kernel. A translated kernel module and a render state's content each keep their last 16 such calls,
 written as each returns; each `vkDestroyPipeline` on the reaper thread notes its time. The list of
 command buffers is read at the loss from what the completion side holds to retire them, so a commit, a
 draw and a dispatch do nothing for it.

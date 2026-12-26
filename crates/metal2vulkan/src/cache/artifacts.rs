@@ -96,8 +96,9 @@ impl ComputePipeline {
     /// **What it covers.** Every field but the cache identity: the stage's module (its SPIR-V
     /// words and everything else [`StageModule`] states), the layout, the runtime dependencies,
     /// the interface, the Metal information, and the requirements. It excludes
-    /// `key`, which every version bump of the crate moves, and `profile`, the device profile's
-    /// fingerprint. So two builds whose pipelines for an input say the same thing give the same
+    /// `key`, which every version bump of the crate moves, `profile`, the device profile's
+    /// fingerprint, and `buffers`, which describes the kernel for a report and changes nothing a
+    /// pipeline does. So two builds whose pipelines for an input say the same thing give the same
     /// digest, whatever their versions, and a cache of driver objects keyed on it (a built
     /// `VkPipeline`, a part of a pipeline cache) survives a release that changed nothing the
     /// pipeline says.
@@ -124,6 +125,7 @@ impl ComputePipeline {
             interface,
             metal_info,
             requirements,
+            buffers: _,
         } = self;
         Node::fields(&mut [
             ("stage", stage.digest()),
