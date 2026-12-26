@@ -7,6 +7,7 @@
 //! | `fragment-effects-after-a-discard` | `fragment_discarded_effects` | which stores, atomics and texture writes of a fragment stand once it discarded, where a quad holds kept and discarded pixels side by side |
 //! | `render-pipelines-under-a-function-constant` | `specialized_stages` | a vertex attribute, a color input, a raster order group and `bool` varyings, with function constant 0 false and true: which pipelines Metal makes, and what they draw |
 //! | `fragment-thread-memory` | `fragment_thread_memory` | what is left in the thread objects of a function compiled without optimization: twelve of 32 KiB with their first and last word written on either side of a branch, and a struct chosen from a buffer member by member, with a loop over what was chosen |
+//! | `fragment-thread-fields-written-again` | `fragment_field_writes` | what the fields of a struct in thread memory hold, compiled without optimization, once each is written several times: in one block, in the arms of a branch and of a switch, by the turns of a loop, whole and by member, at an index the pixel gives, and by a function called twice |
 //!
 //! A row is one fragment function and what it is drawn with: one pass over a 16 by 8 `RGBA32Uint`
 //! target cleared to `CLEAR`, one draw of a fullscreen triangle or two, and then the target, each
@@ -20,7 +21,7 @@
 //! whether its pipeline was refused, and draws nothing.
 //!
 //! Nothing here can fault a GPU: one or two triangles a row into one small target, every index a
-//! pixel's own, and the one loop bounded at 4 steps by the source.
+//! pixel's own, and every loop bounded at 7 steps by the source.
 
 use crate::allowance::Allowance;
 use crate::case::{
@@ -285,6 +286,25 @@ fn object_rows() -> Vec<Row> {
     ]
 }
 
+fn field_rows() -> Vec<Row> {
+    // `FfwInput` is four weights and two colors.
+    let input = [0.0f32, 0.25, 0.5, 0.75]
+        .into_iter()
+        .chain([1.0, 2.0, 3.0, 0.0])
+        .chain([4.0, 6.0, 8.0, 0.0])
+        .map(f32::to_bits);
+    [
+        "ffw_straight",
+        "ffw_arms",
+        "ffw_loop",
+        "ffw_whole",
+        "ffw_indexed",
+        "ffw_called",
+    ]
+    .map(|fragment| Row::new("ffw_vertex", fragment, vec![read(input.clone())]))
+    .into()
+}
+
 /// The three vertices of a fullscreen triangle, each a position and a color. Every vertex holds
 /// the same color but for its last word, which a flat varying takes from the provoking vertex.
 fn vertices() -> Vec<u8> {
@@ -327,6 +347,11 @@ pub fn all() -> Vec<StageWords> {
             name: "fragment-thread-memory",
             fixture: "fragment_thread_memory",
             rows: object_rows,
+        },
+        StageWords {
+            name: "fragment-thread-fields-written-again",
+            fixture: "fragment_field_writes",
+            rows: field_rows,
         },
     ]
 }

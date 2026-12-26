@@ -222,6 +222,7 @@ fragment_discard_hoist.ll 1a08cda8bddf2d10
 fragment_discard_msl22.ll 933955d91af89a28
 fragment_discarded_effects.ll 0c67e7b3321e3fa7
 fragment_fetch.ll 33972a3611b51bc7
+fragment_field_writes.ll 0e4ffbdf57e9ced6
 fragment_float_atomics.ll 5ed3603c6a751ba0
 fragment_half_derivatives.ll 55960936c394b504
 fragment_imageblock_views.ll 32660d5a120671e1
