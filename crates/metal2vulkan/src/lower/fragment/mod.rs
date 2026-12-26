@@ -22,8 +22,9 @@
 //! - **Sample positions** (`get_sample_position`): Vulkan has no instruction that reads where a
 //!   sample lies, so the function reads the sample's sixteenths from the words the consumer pushes
 //!   (`PushField::SamplePositions`). An index past the pass's samples, undefined in Metal, reads
-//!   one of the eight samples the words hold. Metal's header spells the call with second operand 0;
-//!   another is refused, as the count's is.
+//!   one of the eight samples the words hold. Metal's header spells the call with second operand 0,
+//!   and without it in a library for macOS 10.13 or older; another operand is refused, as the
+//!   count's is.
 //! - **Stencil output**: a `[[stencil]]` output is `FragStencilRefEXT` where the device has
 //!   `VK_EXT_shader_stencil_export` (`stage_io`). Without it the function stores no reference and
 //!   keeps a fragment only where its output holds the bit the draw pushes, and the consumer draws
@@ -772,11 +773,10 @@ pub fn select(cx: &mut SelectCx<'_>, at: InstId, inst: &Inst) -> Result<Fragment
         Fragment::NumSamples { .. } if cx.stage == Stage::Fragment => {
             num_samples(cx, inst, &call.args)
         }
-        Fragment::SamplePosition if cx.stage == Stage::Fragment => {
-            let &[index, zero] = &call.args[..] else {
-                return Err(cx.invariant("get_sample_position takes two operands"));
-            };
-            if cx.entry.module.int(zero) != Some(0) {
+        Fragment::SamplePosition { .. } if cx.stage == Stage::Fragment => {
+            let (&index, rest) = (call.args.split_first())
+                .ok_or_else(|| cx.invariant("get_sample_position takes an index"))?;
+            if (rest.iter()).any(|&zero| cx.entry.module.int(zero) != Some(0)) {
                 return Err(not_lowered());
             }
             let ty = cx
@@ -788,7 +788,7 @@ pub fn select(cx: &mut SelectCx<'_>, at: InstId, inst: &Inst) -> Result<Fragment
             cx.push.insert(PushField::SamplePositions);
             Ok(FragmentStrategy::SamplePosition(index))
         }
-        Fragment::NumSamples { .. } | Fragment::SamplePosition => Err(not_lowered()),
+        Fragment::NumSamples { .. } | Fragment::SamplePosition { .. } => Err(not_lowered()),
         Fragment::IsHelperThread => {
             if cx.stage == Stage::Fragment {
                 cx.families.fragment.helper_queries = true;

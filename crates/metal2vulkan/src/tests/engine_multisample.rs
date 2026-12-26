@@ -596,16 +596,25 @@ fn the_sample_count_reads_alike_without_its_operand() {
 
 /// `get_sample_position()` reads the words the consumer pushes for the pass's samples, 16 bytes,
 /// and states the fact they answer, on each profile; the SPIR-V is valid there. A function that
-/// asks for the sample count alone pushes none.
+/// asks for the sample count alone pushes none. The call of a library for macOS 10.12, which has
+/// one operand, reads the same words.
 #[test]
 fn a_sample_position_reads_the_pushed_words() {
     let bitcode = |fixture: &str| llvm_assemble(&engine_dir().join(format!("{fixture}.ll")));
-    for (fixture, reads) in [("sample_position_reads", true), ("spc_num_samples", false)] {
+    for (fixture, entry, reads) in [
+        ("sample_position_reads", "sample_position_reads", true),
+        (
+            "../shader_programs/old_sample_positions",
+            "sample_position_reads",
+            true,
+        ),
+        ("spc_num_samples", "spc_num_samples", false),
+    ] {
         let bc = bitcode(fixture);
         for stem in ["moltenvk-m3", "runtime-floor", "amd-780m-radv"] {
             let what = format!("{fixture} on {stem}");
             let p = profile(stem).expect("profile");
-            let a = compile(&bc, fixture, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
             link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
             let pushed = (a.interface.push.fields.iter())
                 .find(|f| f.field == PushField::SamplePositions)

@@ -8220,7 +8220,7 @@ variant	metal2vulkan-air::intrinsics::Fragment::Discard	Discard
 variant	metal2vulkan-air::intrinsics::Fragment::IsHelperThread	IsHelperThread
 variant	metal2vulkan-air::intrinsics::Fragment::MapCoordinates	MapCoordinates { to_physical: bool, integer: bool }
 variant	metal2vulkan-air::intrinsics::Fragment::NumSamples	NumSamples { operand: bool }
-variant	metal2vulkan-air::intrinsics::Fragment::SamplePosition	SamplePosition
+variant	metal2vulkan-air::intrinsics::Fragment::SamplePosition	SamplePosition { operand: bool }
 variant	metal2vulkan-air::intrinsics::FunctionConstant::IsDefined	IsDefined
 variant	metal2vulkan-air::intrinsics::FunctionConstant::NormalizePredicate	NormalizePredicate(Elem)
 variant	metal2vulkan-air::intrinsics::FunctionTable::GetFunctionPointer	GetFunctionPointer

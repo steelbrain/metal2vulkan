@@ -153,7 +153,7 @@ fn call_observes(callee: &Callee) -> bool {
             Fragment::Discard
             | Fragment::MapCoordinates { .. }
             | Fragment::NumSamples { .. }
-            | Fragment::SamplePosition,
+            | Fragment::SamplePosition { .. },
         )
         | AirIntrinsic::Tensor(_)
         | AirIntrinsic::AccelerationStructure(_)

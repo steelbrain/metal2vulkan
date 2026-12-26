@@ -1,6 +1,7 @@
 //! Where a pass's samples lie as its fragment function asks: `get_sample_position()`.
 //!
-//! One case a sample count, 1, 2 and 4. One render pipeline state draws in passes of one command
+//! One case a sample count, 1, 2 and 4, and one of the same functions in a library for macOS 10.12,
+//! whose calls take one operand. One render pipeline state draws in passes of one command
 //! buffer that differ in their positions alone: none set, where the count takes custom ones two sets
 //! off Metal's grid, and none set again. The owned fixture `sample_position_reads` covers a target of
 //! one pixel, and its fragment function writes each sample's position, asked by an index the draw
@@ -24,7 +25,12 @@ use crate::transcript::{ByteLayout, Element, Observed, Sites, Value};
 use crate::values::SamplePosition;
 use metal2vulkan::metal::PixelFormat;
 
-const FIXTURE: &str = "sample_position_reads";
+const FIXTURE: Fixture = Fixture::new("sample_position_reads");
+/// The same functions in a library for macOS 10.12, whose calls take one operand.
+const OLD: Fixture = Fixture {
+    name: "shader_programs/old_sample_positions",
+    entry: "sample_position_reads",
+};
 const VERTEX: &str = "sample_position_vertex";
 const FRAGMENT: &str = "sample_position_reads";
 const COLOR: PixelFormat = PixelFormat::RGBA8Unorm;
@@ -41,6 +47,7 @@ const fn at(x: f32, y: f32) -> SamplePosition {
 /// A row: its pass's samples and each pass's positions, none for the default ones.
 struct Shape {
     name: &'static str,
+    fixture: Fixture,
     samples: u32,
     passes: &'static [&'static [SamplePosition]],
 }
@@ -48,11 +55,13 @@ struct Shape {
 const SHAPES: &[Shape] = &[
     Shape {
         name: "sample-position-reads-1x",
+        fixture: FIXTURE,
         samples: 1,
         passes: &[&[]],
     },
     Shape {
         name: "sample-position-reads-2x",
+        fixture: FIXTURE,
         samples: 2,
         passes: &[
             &[],
@@ -63,6 +72,7 @@ const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "sample-position-reads-4x",
+        fixture: FIXTURE,
         samples: 4,
         passes: &[
             &[],
@@ -79,6 +89,20 @@ const SHAPES: &[Shape] = &[
                 at(0.3, 0.53),
             ],
             &[],
+        ],
+    },
+    Shape {
+        name: "sample-position-reads-metal-1-2",
+        fixture: OLD,
+        samples: 4,
+        passes: &[
+            &[],
+            &[
+                at(0.99, 0.97),
+                at(0.01, 0.53125),
+                at(0.03125, 0.55),
+                at(0.3, 0.53),
+            ],
         ],
     },
 ];
@@ -158,12 +182,12 @@ impl Case for Reads {
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
-        let fixture = Fixture::new(FIXTURE);
+        let fixture = self.shape.fixture;
         fixture.shaders(&[&format!("{VERTEX}+{FRAGMENT}")])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
-        let fixture = Fixture::new(FIXTURE);
+        let fixture = self.shape.fixture;
         let states = colors();
         let zero = crate::case::Handle(0);
         let handles = Handles {
@@ -192,7 +216,7 @@ impl Case for Reads {
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let shape = self.shape;
-        let library = Fixture::new(FIXTURE).library(side, sites, "library")?;
+        let library = shape.fixture.library(side, sites, "library")?;
         let states = colors();
         let pipeline = made(
             sites,

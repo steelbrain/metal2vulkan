@@ -140,8 +140,12 @@ pub enum Fragment {
         operand: bool,
     },
     /// `air.get_sample_position.v2f32`: `<2 x float> (i32 index, i32)`, where sample `index` of the
-    /// render pass lies in its pixel, from the top left corner.
-    SamplePosition,
+    /// render pass lies in its pixel, from the top left corner; without `operand`, the
+    /// `<2 x float> (i32 index)` of a library for macOS 10.13 or older, the same position.
+    SamplePosition {
+        /// Whether the declaration takes the second operand.
+        operand: bool,
+    },
     /// `air.quad_is_helper_thread` and `air.simd_is_helper_thread`: `i1 ()`, whether the calling
     /// thread is a helper. Apple's compiler takes both in every stage, and Metal answers them alike
     /// for every thread (measured): a fragment function's helper, one rasterization runs only to
@@ -170,17 +174,22 @@ impl Fragment {
                 integer: true,
             },
             "get_num_samples.i32" => Fragment::NumSamples { operand: true },
-            "get_sample_position.v2f32" => Fragment::SamplePosition,
+            "get_sample_position.v2f32" => Fragment::SamplePosition { operand: true },
             "quad_is_helper_thread" | "simd_is_helper_thread" => Fragment::IsHelperThread,
             _ => return None,
         })
     }
 
-    /// The other declaration the same name may have: Metal 1.1 to 2.0's sample count without the
-    /// operand.
+    /// The other declaration the same name may have: Metal 1.1 to 2.0's sample count and sample
+    /// position without the operand.
     pub(super) fn alternative(self) -> Option<Fragment> {
-        (self == Fragment::NumSamples { operand: true })
-            .then_some(Fragment::NumSamples { operand: false })
+        match self {
+            Fragment::NumSamples { operand: true } => Some(Fragment::NumSamples { operand: false }),
+            Fragment::SamplePosition { operand: true } => {
+                Some(Fragment::SamplePosition { operand: false })
+            }
+            _ => None,
+        }
     }
 
     /// The typed signature.
@@ -201,9 +210,13 @@ impl Fragment {
                     false => Signature::new(i32s, &[]),
                 }
             }
-            Fragment::SamplePosition => {
+            Fragment::SamplePosition { operand } => {
                 let i32s = num(Elem::I32, 1);
-                Signature::new(num(Elem::F32, 2), &[i32s, i32s])
+                let position = num(Elem::F32, 2);
+                match operand {
+                    true => Signature::new(position, &[i32s, i32s]),
+                    false => Signature::new(position, &[i32s]),
+                }
             }
             Fragment::IsHelperThread => Signature::new(num(Elem::I1, 1), &[]),
         }
