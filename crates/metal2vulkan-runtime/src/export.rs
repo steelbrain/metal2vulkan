@@ -89,8 +89,10 @@ pub struct Export {
     /// The allocation's size, at least the block's length, which an import of the handle names
     /// (`VkMemoryAllocateInfo::allocationSize`).
     pub size: u64,
-    /// The index of the memory type it is in, the device's Private type, which a Vulkan import of
-    /// an opaque handle names again.
+    /// The index of the memory type it is in, which a Vulkan import of an opaque handle names
+    /// again: the device's Private type, or its Shared type for an opaque handle's block on a
+    /// driver of the row
+    /// [`DriverBug::OpaqueSurfaceCompression`](crate::floor::DriverBug::OpaqueSurfaceCompression).
     pub memory_type: u32,
 }
 
@@ -194,7 +196,10 @@ impl Device {
     /// A dma-buf also needs `VK_EXT_queue_family_foreign`: the other side of a dma-buf is another
     /// driver, which an ownership transfer names as the foreign queue family
     /// (`VUID-VkBufferMemoryBarrier2-srcQueueFamilyIndex-09099`). The memory is in the device's
-    /// Private type.
+    /// Private type, but for an opaque handle's on a driver of the row
+    /// [`DriverBug::OpaqueSurfaceCompression`](crate::floor::DriverBug::OpaqueSurfaceCompression),
+    /// which is in its Shared type where the buffer takes it: still a Private block, which the
+    /// host never maps.
     ///
     /// With the block comes the [`Export`]: a new handle of the memory (`vkGetMemoryFdKHR`,
     /// `vkGetMemoryWin32HandleKHR`), the consumer's to close, and what an import of it names: the
@@ -225,7 +230,7 @@ impl Device {
     ///
     /// Err: [`Limit::NoExport`] where the device does not export the handle;
     /// [`Limit::ExportType`] for a dma-buf on a device without the foreign queue family, or where
-    /// the buffer's memory requirements do not list the Private type;
+    /// the buffer's memory requirements do not list the type;
     /// [`Limit::BlockLen`] past the device's longest allocation or
     /// buffer; [`Limit::MemoryAllocations`];
     /// [`Error::Vulkan`] where the buffer, the
@@ -250,7 +255,7 @@ impl Device {
             }));
         }
         // SAFETY: the device's buffers export `handle`, its extensions enabled.
-        let (memory, size) = unsafe { memory::export(core, len, handle) }?;
+        let (memory, size, memory_type) = unsafe { memory::export(core, len, handle) }?;
         let info = memory.info();
         let raw = memory.device_memory();
         let block = Block::claim(core, info, memory::Block::new(memory, Arc::clone(core)));
@@ -263,7 +268,7 @@ impl Device {
         let export = Export {
             handle,
             size,
-            memory_type: core.memory_type(crate::MemoryClass::Private),
+            memory_type,
         };
         Ok((block, export))
     }

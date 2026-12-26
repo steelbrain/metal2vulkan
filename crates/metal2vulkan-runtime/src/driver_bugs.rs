@@ -291,20 +291,33 @@ const ROWS: &[Row] = rows! {
         versions: 0..,
         repro: "crates/metal2vulkan-devtools/examples/input_attachment_layer_repro.rs",
     },
-    // NVIDIA's proprietary driver: an exported opaque surface's video memory is compressed by a
-    // write another API's copy engine makes (CUDA's cuMemcpy2D, as NVDEC's landing), and the
-    // linear image over it reads the compressed bytes as texels. Measured on Linux, an RTX 4060
-    // Laptop GPU at 580.196.07 (and reported on an RTX 5060 Laptop GPU at 580.178.04): a
-    // 3840x2160 R16Unorm linear image on an opaque-fd allocation, written by cuMemcpy2D device to
-    // device from a compressible pattern, read 0 of 8,294,400 texels right through
-    // vkCmdCopyImageToBuffer while CUDA readback held every one, and a host-to-device copy of the
-    // same bytes read right. No fixed driver is known, so the range is open from 580.178.04
-    // (580 << 22 | 178 << 14 | 4 << 6).
+    // NVIDIA's driver: a linear image over device-local memory exported through an opaque handle
+    // reads other bytes than CUDA copied into it from device memory. Measured by the row's author
+    // on Linux, on an RTX 4060 Laptop GPU at 580.196.07: a 3840x2160 `R16_UNORM` linear image in an
+    // opaque fd's allocation, written by `cuMemcpy2D` from device memory with a pattern that
+    // compresses, read none of 8,294,400 texels right through `vkCmdCopyImageToBuffer`, where CUDA
+    // read every one back, and a copy of the same bytes from host memory read right. That the
+    // memory holds them compressed is inferred from those reads. Decoded pictures with green blocks
+    // were reported on an RTX 5060 Laptop GPU at 580.178.04
+    // (https://github.com/steelbrain/reims-vgpu/issues/184), where the row starts; their cause was
+    // not measured there. The repro, a program that writes such memory through CUDA and reads it
+    // through the image, a buffer over the same bytes and CUDA, read right in all 420 cases on an
+    // RTX 5080 Laptop GPU at 615.71.09 and in all 340 it ran on an RTX 2080 at 620.85.02. It has
+    // not run on an affected driver, so whether a buffer reads right there is not measured, nor is
+    // any version below 580.178.04 or between 580.196.07 and 615.71.09. The row ends at 615.71.09,
+    // the first version measured right, not a version known to hold a fix.
+    // There an opaque handle's surface takes the copy form, and an opaque handle's block is in the
+    // Shared memory type, the host's memory on a card with its own (`memory::export`).
+    // NVIDIA's open kernel module compresses no such memory: at 580.196.07
+    // `memmgrComprSupported_IMPL` (src/nvidia/src/kernel/gpu/mem_mgr/mem_mgr.c:1568) allows it for
+    // system memory only on chips that share one memory with the host. That this reads right on an
+    // affected driver is not measured.
     DriverBug {
         bug: DriverBug::OpaqueSurfaceCompression,
         driver: vk::DriverId::NVIDIA_PROPRIETARY,
-        versions: 2435612928..,
-        repro: "https://github.com/steelbrain/reims-vgpu/issues/184",
+        versions: 0x912c_8100..0x99d1_c240,
+        repro: "https://github.com/steelbrain/metal2vulkan/pull/127#issuecomment-7959594511",
+        dies: "each_row_applies_to_its_own_driver_alone",
     },
 };
 

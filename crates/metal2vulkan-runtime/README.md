@@ -1509,7 +1509,9 @@ allocation's size and its memory type index, which an import of the handle names
 - `ExportHandle::OpaqueWin32` (Windows): an NT handle (`VK_KHR_external_memory_win32`).
 
 The block is one form on every device: an allocation of its own in the device's Private memory
-type, dedicated to the one buffer that spans it (`VkMemoryDedicatedAllocateInfo`), never a range
+type (an opaque handle's in its Shared type where the driver-bug row
+`floor::DriverBug::OpaqueSurfaceCompression` applies, Known gaps of memory blocks), dedicated to the
+one buffer that spans it (`VkMemoryDedicatedAllocateInfo`), never a range
 of a pooled allocation. Vulkan lets a driver require a dedicated allocation for an export
 (`VK_EXTERNAL_MEMORY_FEATURE_DEDICATED_ONLY_BIT`), so this is the form every driver takes, and
 what exportable memory costs each submission falls on these allocations alone. That cost grows
@@ -1741,7 +1743,7 @@ counts in the same metrics.
 
 **The copy form** is taken where any of that fails, and the answer's `SurfaceForm::Copy` names
 why (`SurfaceCopy`): `NoModifier`, `Tiling`, `Usage`, `Dedicated`, `Pitch`, `Start` or
-`MemoryType`. The
+`MemoryType`, or `DriverBug`, a driver-bug row's (Known gaps of memory blocks). The
 surface is then an exported block (as above) laid by the same rule at the tightest pitch the
 multiples allow, and each plane's texture is a texture over a buffer in it, an image of its own
 that the submissions copy the bytes into and back (`Metrics::over_copies`): in, once after each
@@ -2098,13 +2100,22 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
     features hold the colour attachment, and a dma-buf of one plane whose spec names them lies in
     place in one of them (Exported surfaces, Modifiers). The opaque fd surface of the same planes is
     in place where its pitch multiple divides the driver's pitch (above), its planes marked.
-  - An opaque handle's surface on NVIDIA's proprietary driver (`SurfaceCopy::DriverBug`, row
-    `floor::DriverBug::OpaqueSurfaceCompression`): an exported allocation in video memory is
-    compressed, and a write another API's copy engine makes into it (CUDA's `cuMemcpy2D`, as
-    NVDEC's landing) stores compressible blocks compressed, which the linear image over them
-    reads as texels (measured on Linux at 580.196.07, an RTX 4060 Laptop GPU; reported at
-    580.178.04). The exported block holds the other API's bytes, which the runtime copies into
-    each plane's own image through Vulkan.
+  - An opaque handle's surface on NVIDIA's driver from 580.178.04 to below 615.71.09
+    (`SurfaceCopy::DriverBug`, the driver-bug row `floor::DriverBug::OpaqueSurfaceCompression`). A
+    linear image over exported device-local memory reads other bytes there than CUDA copied into that
+    memory from device memory: on an RTX 4060 Laptop GPU at 580.196.07 none of the 8,294,400 texels of
+    a 3840x2160 `R16_UNORM` image were right, of a picture that compresses, where CUDA read every one
+    back. An RTX 5080 Laptop GPU at 615.71.09 and an RTX 2080 at 620.85.02 read such a surface right
+    in place; no version between was measured, so the row ends at the first that was right. The
+    surface's block there, and every opaque handle's exported block, is in the Shared memory type: on
+    a card with memory of its own that is the host's, which NVIDIA's open kernel module of 580.196.07
+    never compresses on such a card. The price on those drivers is a copy of each picture into the
+    planes' images, and one back for a plane the runtime wrote, each over the card's link to the host,
+    as the other API's own copy is: an RTX 5080 Laptop GPU at 615.71.09 took 0.72 ms for CUDA to write
+    a plane of 3840x2160 texels of 2 bytes there and 1.04 ms for the copy into its image, against 0.10
+    ms and 0.30 ms in device-local memory. A block the runtime alone writes, an encoder's input,
+    crosses it too, as no call says who writes one. No read through a buffer was measured on an
+    affected driver, neither of this block nor of a device-local one.
   - A plane whose texture asks a usage its image in place does not hold (`SurfaceCopy::Usage`):
     storage, for a `ShaderWrite` plane, where the tiling's format features lack what the optimal
     image has for it or the external image format query does not offer it with the handle. The

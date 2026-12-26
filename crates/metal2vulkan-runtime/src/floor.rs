@@ -1647,14 +1647,15 @@ pub enum DriverBug {
     /// one goes through a copy, and a state whose fragment function blends over such an input is
     /// refused in it.
     LayeredInputReads,
-    /// NVIDIA's proprietary driver, from 580.178.04 and with no fixed version known (measured on
-    /// Linux with an RTX 4060 Laptop GPU at 580.196.07, and reported on an RTX 5060 Laptop GPU at
-    /// 580.178.04): an exported surface's memory is compressed, a write another API's copy engine
-    /// makes into it (CUDA's `cuMemcpy2D`, as NVDEC's landing) stores compressible blocks
-    /// compressed, and the linear image over them reads the compressed bytes as texels. An opaque
-    /// handle's surface is made in the copy form ([`SurfaceCopy::DriverBug`](crate::SurfaceCopy::DriverBug)):
-    /// the exported block holds the other API's bytes, which the runtime copies into each plane's
-    /// own image through Vulkan.
+    /// NVIDIA's driver (`VK_DRIVER_ID_NVIDIA_PROPRIETARY`), from 580.178.04 to below 615.71.09: a
+    /// linear image over device-local memory exported through an opaque handle reads other bytes
+    /// than CUDA copied into it from device memory, as a decoded picture is. Measured on an RTX 4060
+    /// Laptop GPU at 580.196.07; an RTX 5080 Laptop GPU at 615.71.09 and an RTX 2080 at 620.85.02
+    /// read right, and no version between was measured. An opaque handle's surface takes the copy
+    /// form there ([`SurfaceCopy::DriverBug`](crate::SurfaceCopy::DriverBug)), and an opaque
+    /// handle's block is in the Shared memory type, which on a card with memory of its own is the
+    /// host's, where the driver compresses nothing. No read of that form was measured on an
+    /// affected driver.
     OpaqueSurfaceCompression,
 }
 

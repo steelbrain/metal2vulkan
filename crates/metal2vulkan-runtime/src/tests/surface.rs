@@ -4,7 +4,9 @@
 //! plane holding the coded picture's rows: 8 and 4 rows below the 1080p planes, none below the
 //! 4K ones), its NVIDIA row (an opaque handle at a pitch multiple of 4, each plane directly below
 //! the one before) and a copy-form row (an opaque handle at a pitch multiple of 4096, which no
-//! driver's fixed pitch of these pictures meets). Each surface's layout is checked against the
+//! driver's fixed pitch of these pictures meets), and the NVIDIA row again under the driver-bug row
+//! of compressed exports (`floor::DriverBug::OpaqueSurfaceCompression`), which takes the copy form
+//! for that cause with its block in the Shared memory type. Each layout is checked against the
 //! rule (plane 0 at 0, one pitch, exact starts); its ready wait waits once, for the submission of
 //! its making, which releases it to the other API once; a second device of the same physical
 //! device imports the handle and writes three pictures, each read by rt through its plane
@@ -60,6 +62,8 @@ fn no_plane_in_place_takes_the_optimal_tiling() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::buffer::BufferObject;
+    use crate::device::lock;
+    use crate::floor::DriverBug;
     use crate::submit::{GROUP_RUN, IN_FLIGHT};
     use crate::tests::command::on_device::{
         behind_busy, each_device, finished, physical_of, ran, within, BODY_RUN, PATIENCE,
@@ -602,9 +606,13 @@ pub(crate) mod on_device {
 
     /// For each handle the device exports and each picture, each row's surface: its layout, three
     /// pictures written by the other device and read by rt, the reference round, the encode round
-    /// and the render round, each byte compared; the form and the make's wall time printed.
+    /// and the render round, each byte compared; the form and the make's wall time printed. Last,
+    /// the opaque handle's row at the driver's pitch once more with the driver-bug row
+    /// `floor::DriverBug::OpaqueSurfaceCompression` applied (`Stands::driver_bugs`): the copy form
+    /// for that cause, its block in the Shared memory type.
     #[test]
     fn every_device_carries_each_form_of_surface() {
+        const COMPRESSED: DriverBug = DriverBug::OpaqueSurfaceCompression;
         each_device(|name, instance, device| {
             let counters = device.counters();
             let freed = || {
@@ -627,7 +635,9 @@ pub(crate) mod on_device {
             // The compute rounds' two textures, each round's displacing the last's.
             let first = IndexClass::Texture.range().start;
             let _grant = (device.grant_indices(IndexClass::Texture, first, 2)).expect("a grant");
-            for row in &ROWS {
+            let rounds = (ROWS.iter().map(|row| (row, None))).chain([(&ROWS[1], Some(COMPRESSED))]);
+            for (row, bug) in rounds {
+                lock(&device.core().stands.driver_bugs).extend(bug);
                 let handle = row.handle;
                 if !exports_for(name, &device, row.name, handle) {
                     continue;
@@ -650,6 +660,16 @@ pub(crate) mod on_device {
                     let made = began.elapsed();
                     let form = export.form;
                     let after = counters.metrics();
+                    if let Some(bug) = bug {
+                        assert_eq!(
+                            (form, export.export.memory_type),
+                            (
+                                SurfaceForm::Copy(SurfaceCopy::DriverBug(bug)),
+                                device.core().memory_type(MemoryClass::Shared)
+                            ),
+                            "{label}: the form and the memory type under the driver-bug row"
+                        );
+                    }
                     // The export's bytes: the opaque handle's allocation in place and the copy
                     // form's exported block; a dma-buf's in place are its planes' imports.
                     let exported = match (form, handle) {
@@ -775,6 +795,13 @@ pub(crate) mod on_device {
                         (3, 3),
                         "{label}"
                     );
+                    // The copy form copies each plane in once a mark and none back, as rt wrote none.
+                    let copied = u64::from(form != SurfaceForm::InPlace) * 2;
+                    assert_eq!(
+                        read.over_copies - pictures.over_copies,
+                        3 * copied,
+                        "{label}: three marked pictures copied in"
+                    );
 
                     // The reference round: picture 3, which rt read and its submission released,
                     // is read by the other API (a decoder reading its reference picture) and
@@ -855,6 +882,11 @@ pub(crate) mod on_device {
                         ),
                         (1, 1),
                         "{label}: the encode's submission acquires and releases the surface"
+                    );
+                    assert_eq!(
+                        encoded.over_copies - encode.over_copies,
+                        copied,
+                        "{label}: each plane written whole copied back once, and none in"
                     );
                     other.read(&label, &theirs, false);
                     assert_eq!(

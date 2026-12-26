@@ -4985,8 +4985,11 @@ pub(crate) unsafe fn allocate_exportable(
 /// exports `handle`, its dedicated allocation in the Private memory type, exportable as `handle`
 /// (counted against the device's allocations, [`allocate`]), bound at its first byte, the
 /// buffer's address, and its numbers: the block's, and its allocation's, which no hook is told
-/// of. Private; never mapped. With it, the allocation's size, which an import of
-/// the handle names.
+/// of. Private; never mapped. With it, the allocation's size and memory type, which an import of
+/// the handle names. On a driver of the row
+/// [`DriverBug::OpaqueSurfaceCompression`](crate::floor::DriverBug::OpaqueSurfaceCompression) an
+/// opaque handle's is in the Shared memory type, where the buffer lists it: on a card with memory
+/// of its own the host's, which the driver does not compress.
 ///
 /// Err: [`Limit::BlockLen`] past the device's longest allocation or buffer; [`Limit::ExportType`]
 /// where the buffer's memory requirements do not list the Private type;
@@ -5001,7 +5004,7 @@ pub(crate) unsafe fn export(
     core: &Core,
     len: u64,
     handle: crate::ExportHandle,
-) -> Result<(Memory, u64), Error> {
+) -> Result<(Memory, u64, u32), Error> {
     let device = &core.device;
     let handle_type = handle.vk();
     let len = round(len, GRANULE, core.max_block_len)?;
@@ -5017,7 +5020,14 @@ pub(crate) unsafe fn export(
     };
     // SAFETY: the buffer is live.
     let needs = unsafe { device.get_buffer_memory_requirements(buffer) };
-    let index = core.memory_type(MemoryClass::Private);
+    let shared = core.memory_type(MemoryClass::Shared);
+    let index = match !handle.foreign()
+        && core.has_bug(crate::floor::DriverBug::OpaqueSurfaceCompression)
+        && needs.memory_type_bits & (1 << shared) != 0
+    {
+        true => shared,
+        false => core.memory_type(MemoryClass::Private),
+    };
     if needs.memory_type_bits & (1 << index) == 0 {
         destroy();
         return Err(Error::Limit(Limit::ExportType {
@@ -5045,7 +5055,7 @@ pub(crate) unsafe fn export(
         address,
         ..Memory::own(core, MemoryClass::Private, len, numbers, index, own)
     };
-    Ok((memory, needs.size))
+    Ok((memory, needs.size, index))
 }
 
 /// Makes a surface's allocation in place ([`crate::surface`]): `len` bytes rounded up to 64 KiB

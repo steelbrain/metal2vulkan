@@ -42,14 +42,14 @@ const QUALCOMM_512_842_3: u32 = (512 << 22) | (842 << 12) | 3;
 /// Mesa's KosmicKrisp, `VK_DRIVER_ID_MESA_KOSMICKRISP`, which `ash` does not name.
 const MESA_KOSMICKRISP: vk::DriverId = vk::DriverId::from_raw(28);
 
-/// NVIDIA's `driverVersion` at 580.178.04, where the opaque surface compression row starts
-/// (reported there, measured at 580.196.07).
-const NVIDIA_580_178_04: u32 = nvidia(580, 178, 4);
+/// NVIDIA's `driverVersion` at 580.178.04, where the opaque surface compression row starts (reported
+/// there, measured at 580.196.07), and at 615.71.09, the first version measured right, where it ends.
+const NVIDIA_COMPRESSED: std::ops::Range<u32> = nvidia(580, 178, 4)..nvidia(615, 71, 9);
 
 /// The rows a driver of ID `driver` holds at `version`: the pipeline-library row on AMD's
 /// open-source (AMDVLK) and proprietary drivers, the linear plane pitch row on RADV and the
 /// capture-replay rows on NVIDIA's and AMD's proprietary drivers and Intel's for Windows, each at
-/// every version; the opaque surface compression row on NVIDIA's from [`NVIDIA_580_178_04`]; the
+/// every version; the opaque surface compression row on NVIDIA's in [`NVIDIA_COMPRESSED`]; the
 /// multisample stencil copy row on Intel's for Windows from
 /// [`INTEL_101_2140`] on, and the wrong pages row in [`INTEL_LEGACY`] alone; the raster-order
 /// writes row on Qualcomm's and the indirect patch instances row on KosmicKrisp, each at every
@@ -58,7 +58,7 @@ const NVIDIA_580_178_04: u32 = nvidia(580, 178, 4);
 /// every version.
 fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
     match driver {
-        vk::DriverId::NVIDIA_PROPRIETARY if version >= NVIDIA_580_178_04 => &[
+        vk::DriverId::NVIDIA_PROPRIETARY if NVIDIA_COMPRESSED.contains(&version) => &[
             DriverBug::CaptureReplay,
             DriverBug::OpaqueSurfaceCompression,
         ],
@@ -117,9 +117,10 @@ fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
 /// later instance's patches ran on an earlier one's control points, and at every version below and
 /// past it, and not to MoltenVK's ID, which drives the same GPUs. The layered input reads row
 /// applies to lavapipe at every version and to no other driver ID.
-/// The opaque surface compression row applies to NVIDIA's proprietary driver from 580.178.04,
-/// where it was reported and measured at 580.196.07, at every version from there and not below,
-/// and to no other driver ID.
+/// The opaque surface compression row applies to NVIDIA's proprietary driver at 580.178.04, where
+/// it was reported, and at 580.196.07, where it was measured, and not at 615.71.09, 620.70.06 or
+/// 620.85.02 or past them, the first and the last of which read right, nor below 580.178.04; and
+/// to no other driver ID.
 #[test]
 fn each_row_applies_to_its_own_driver_alone() {
     let versions = [
@@ -135,13 +136,14 @@ fn each_row_applies_to_its_own_driver_alone() {
         MESA_26_3_2 + 1,
         vk::make_api_version(0, 27, 0, 0),
         nvidia(579, 255, 0),
-        NVIDIA_580_178_04 - 1,
-        NVIDIA_580_178_04,
+        NVIDIA_COMPRESSED.start - 1,
+        NVIDIA_COMPRESSED.start,
         nvidia(580, 196, 7) - 1,
         nvidia(580, 196, 7),
         nvidia(580, 196, 7) + 1,
         nvidia(581, 0, 0),
-        nvidia(615, 71, 9),
+        NVIDIA_COMPRESSED.end - 1,
+        NVIDIA_COMPRESSED.end,
         nvidia(620, 70, 6),
         nvidia(620, 85, 2),
         nvidia(620, 85, 2) + 1,
@@ -251,7 +253,7 @@ fn the_linear_plane_pitch_row_misreads_a_slice_off_its_alignment() {
 /// graphics pipeline libraries where Vulkan names AMD's open-source or proprietary driver, the
 /// linear plane pitch row where it names RADV, the capture-replay row and no capture and replay
 /// where it names NVIDIA's or AMD's proprietary driver or Intel's for Windows, the opaque surface
-/// compression row on NVIDIA's from 580.178.04, the raster-order writes row where it names Qualcomm's, the input attachment reads row there from 512.800.64,
+/// compression row on NVIDIA's from 580.178.04 to below 615.71.09, the raster-order writes row where it names Qualcomm's, the input attachment reads row there from 512.800.64,
 /// the drawless resolve row there from 512.842.3, the indirect
 /// patch instances row where it names KosmicKrisp, the layered input reads row where it names
 /// lavapipe, and no row elsewhere. Its capabilities line is printed, for the leg's log.

@@ -3,7 +3,9 @@
 //! that writes decoded pictures into it, or an encoder that reads the pictures rt renders. Metal
 //! has no counterpart, as it has none of exports: the consumer's own path.
 //!
-//! The surface takes one of two forms, decided at its make by the device's queries alone:
+//! The surface takes one of two forms, decided at its make by the device's queries, and by the
+//! driver-bug row `floor::DriverBug::OpaqueSurfaceCompression`, which takes an opaque handle's to
+//! the copy form:
 //!
 //! - **In place.** Each plane's texture is a linear image in the shared memory, laid where the
 //!   answer says. A dma-buf's planes are images of the DRM format modifier
@@ -201,9 +203,9 @@ pub enum SurfaceForm {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SurfaceCopy {
-    /// The driver-bug table's row for the device's driver makes the surface take the copy form
-    /// ([`DriverBug`]): the driver's exported surfaces cannot be written by the other API in
-    /// place.
+    /// A driver-bug row that applies to the device's driver
+    /// ([`DriverBug::OpaqueSurfaceCompression`]): its linear images read other bytes than another
+    /// API wrote into an opaque handle's memory.
     DriverBug(DriverBug),
     /// A dma-buf on a device without `VK_EXT_image_drm_format_modifier`.
     NoModifier,
@@ -1108,7 +1110,8 @@ impl Device {
     /// dma-buf's import).
     ///
     /// **Form.** In place where the device's queries and the images made hold the layout exactly
-    /// (the crate's guide says what each handle asks); else the copy form, whose reason the
+    /// (the crate's guide says what each handle asks) and no driver-bug row says that the driver
+    /// reads such images wrong; else the copy form, whose reason the
     /// answer names, laid alike at the tightest pitch the multiples allow. Decided at the make.
     /// The call makes no submission and waits for nothing. The memory is the runtime's until its
     /// making: in place, each plane's image moves out of the undefined layout to the general one
@@ -1187,10 +1190,8 @@ impl Device {
             pitch_multiple: spec.pitch_multiple,
             start_multiple: spec.start_multiple,
         }))?;
-        // A driver-bug row on an opaque handle's surface: the copy form, as the row's docs say.
-        let opaque = matches!(handle, ExportHandle::OpaqueFd | ExportHandle::OpaqueWin32);
-        let bug = (opaque && core.has_bug(DriverBug::OpaqueSurfaceCompression))
-            .then_some(DriverBug::OpaqueSurfaceCompression);
+        let bug = DriverBug::OpaqueSurfaceCompression;
+        let bug = (!handle.foreign() && core.has_bug(bug)).then_some(bug);
         let in_place = |plans: &[PlanePlan]| match bug {
             Some(bug) => Ok(Err(SurfaceCopy::DriverBug(bug))),
             None => match handle {
