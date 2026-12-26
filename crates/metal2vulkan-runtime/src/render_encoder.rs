@@ -7089,6 +7089,9 @@ impl RenderCommandEncoder {
             // draw looks at (`asks_more`), and what a draw that reads an attachment looks at, which
             // settles nothing. A draw leaves each as another of its kind finds it, but for those
             // asked here.
+            // A new one asks too whether an encoder that goes on in the rendering takes it over
+            // (`leave_open`), or `stays_open` keeps the rendering from staying open where it holds
+            // anything.
             pass,
             discard: _,
             secondary: _,

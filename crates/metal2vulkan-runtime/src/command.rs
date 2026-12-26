@@ -3753,6 +3753,10 @@ impl Building {
     /// (`RenderCommandEncoder::continue_in`): the fences `before` waits on and updates and the
     /// blocks it keeps are this one's too, and, where the encoder's tables hold bytes in `before`'s
     /// part of the ring (`bytes`), that part is held until both retired.
+    ///
+    /// No pattern names what is left behind here: what a command marks on its command buffer is
+    /// marked again by the encoder's calls there (`render_encoder::pass_cut`). Its test is the
+    /// conformance suite's replay of every case with each pass cut (`cut_work`).
     pub(crate) fn carry(&mut self, before: &mut Building, bytes: bool) {
         self.gpu.fences.carry(&before.gpu.fences);
         for block in before.gpu.kept.blocks.iter() {
