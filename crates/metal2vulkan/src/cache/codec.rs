@@ -1231,7 +1231,7 @@ codec_struct! {
     PulledAttribute { attribute, buffer_index, format, offset, step_function, step_rate, stride }
     GraphicsState {
         topology, color_attachments, depth_format, stencil_format, rasterization_samples,
-        alpha_to_coverage, alpha_to_one, rasterizer_discard, dynamic_states,
+        alpha_to_coverage, alpha_to_one, rotated_blend_color, rasterizer_discard, dynamic_states,
         max_vertex_amplification_count, declares_layer,
         tessellation, vertex_writes_memory, writes_viewport_index, writes_point_size,
         reads_barycentric_coord, reads_flat_input, reads_primitive_id, interpolates_at_sample,

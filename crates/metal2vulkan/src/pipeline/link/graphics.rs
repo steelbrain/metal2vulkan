@@ -187,7 +187,9 @@ use crate::pipeline::color_writes;
 use crate::pipeline::graphics::{ColorAttachmentState, GraphicsState, TessellationState};
 use crate::pipeline::interface::StageInterface;
 use crate::pipeline::link::RenderLinkInputs;
-use crate::pipeline::rotated_blend::{alpha_in_red_blend, rotated_blend, RotatedBlend};
+use crate::pipeline::rotated_blend::{
+    alpha_in_red_blend, rotated_blend, rotates_blend_color, RotatedBlend,
+};
 use crate::pipeline::stage_io::{
     CoverageLoop, Interpolation, IoNumeric, IoRole, Sampling, StageBuiltin, StageIo,
 };
@@ -627,6 +629,7 @@ pub fn graphics_state(
                 .map_err(|e| e.at_attachment(Attachment::Color(index as u32)))?;
         }
     }
+    let rotated_blend_color = rotated_blend_color(r, &color_attachments, p)?;
     let alpha_to_coverage = reads_alpha_to_coverage(r, fs)?;
     let ds = BTreeSet::from([FormatUsage::DepthStencilAttachment]);
     let depth_format = match r.depth_format {
@@ -719,6 +722,7 @@ pub fn graphics_state(
         rasterization_samples,
         alpha_to_coverage,
         alpha_to_one: r.alpha_to_one,
+        rotated_blend_color,
         rasterizer_discard: !r.rasterization_enabled,
         dynamic_states,
         max_vertex_amplification_count,
@@ -1035,6 +1039,38 @@ fn reads_alpha_to_coverage(
         return Err(refused.at_attachment(Attachment::Color(0)).into());
     }
     Ok(reads)
+}
+
+/// Whether the blends of `states`, the attachments `r` describes, read the blend constants rotated
+/// (`rotated_blend::rotates_blend_color`), one state of all of a draw's attachments.
+///
+/// Err: `NotImplemented(Format)` naming `FormatCause::RotatedBlend`, at the attachment that rotates
+/// them, where another's blend reads them unrotated.
+pub(super) fn rotated_blend_color(
+    r: &RenderLinkInputs,
+    states: &[Option<ColorAttachmentState>],
+    p: &DeviceProfile,
+) -> Result<bool, Error> {
+    let mut read = [None; 2];
+    for (index, (state, of)) in states.iter().zip(&r.color_attachments).enumerate() {
+        let (Some(state), Some(of)) = (state, of) else {
+            continue;
+        };
+        // An attachment the draw writes nothing of takes any blend.
+        let blend = state.blend.filter(|_| !state.write_mask.is_empty());
+        if blend.is_some_and(|blend| blend.reads_constants()) {
+            let turned =
+                metal::format::rotated_channels(of.pixel_format) && rotates_blend_color(of, p);
+            read[usize::from(turned)] = Some(index as u32);
+        }
+    }
+    match read {
+        [None, Some(_)] => Ok(true),
+        [_, Some(index)] => Err(Unsupported::format_use(FormatCause::RotatedBlend)
+            .at_attachment(Attachment::Color(index))
+            .into()),
+        [_, None] => Ok(false),
+    }
 }
 
 /// The color attachment states `states` made identical, on a profile without `independentBlend`,

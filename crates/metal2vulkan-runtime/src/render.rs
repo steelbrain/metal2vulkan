@@ -617,6 +617,9 @@ pub(crate) struct Draws {
     pub(crate) strides: bool,
     /// Whether a function reads through an address that is not one of its slots.
     pub(crate) reads_unbound: bool,
+    /// The draws' blend constants are Metal's blend color rotated
+    /// (`GraphicsState::rotated_blend_color`).
+    pub(crate) rotated_blend_color: bool,
     /// Why, where a stage before the fragments may touch what an earlier pass rendered, or write what
     /// an earlier command reads: it uses a texture slot, writes memory, or reads through something
     /// other than its slots. A pass that draws it waits for the passes before
@@ -2577,6 +2580,7 @@ fn draws(
         bindings,
         strides: per_bind_strides(pipeline),
         reads_unbound: translated.reads_unbound_resources,
+        rotated_blend_color: pipeline.graphics.rotated_blend_color,
         early,
         copies_commands: (pipeline.dependencies.iter())
             .any(|dependency| dependency.fact == RuntimeFact::CommandCopies),

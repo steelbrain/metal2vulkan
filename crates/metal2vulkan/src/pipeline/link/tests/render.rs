@@ -2775,3 +2775,55 @@ fn packed_ten_bit_attachments_link_render_pipelines() {
 fn tied(u: Unsupported, attachment: Attachment) -> Error {
     Error::Unsupported(u.at(Location::render_pipeline().with_attachment(attachment)))
 }
+
+/// The blend constants are one state of all of a draw's attachments: an `ARGB8Unorm` attachment
+/// that blends by the blend color's own channels has them rotated, and is refused beside one whose
+/// blend reads them in Metal's order, but not beside one the draw writes nothing of.
+#[test]
+fn one_pipeline_reads_the_blend_color_in_one_order() {
+    use super::super::graphics::rotated_blend_color;
+    use crate::error::FormatCause;
+    use crate::metal::state::blend_factors;
+    use crate::metal::BlendFactor as F;
+    use crate::pipeline::descriptor::ColorAttachmentDescriptor;
+    use crate::pipeline::graphics::ColorAttachmentState;
+
+    let p = profile("moltenvk-m3").expect("profile");
+    let blended = |format, factor| {
+        let mut a = ColorAttachmentDescriptor::new(format);
+        a.blending_enabled = true;
+        (a.source_rgb_blend_factor, a.source_alpha_blend_factor) = (factor, factor);
+        a
+    };
+    let state = |a: &ColorAttachmentDescriptor, write_mask| ColorAttachmentState {
+        format: vk::Format::R8G8B8A8_UNORM,
+        write_mask,
+        blend: blend_factors(a, &p).expect("a blend"),
+    };
+    let all = vk::ColorComponentFlags::known_bits();
+    let none = vk::ColorComponentFlags::empty();
+    let turned = blended(PixelFormat::ARGB8Unorm, F::BlendColor);
+    let kept = blended(PixelFormat::ARGB8Unorm, F::BlendAlpha);
+    let plain = blended(PixelFormat::RGBA8Unorm, F::BlendColor);
+    let of = |beside: &ColorAttachmentDescriptor, mask| {
+        let mut r = RenderLinkInputs::new();
+        r.color_attachments[0] = Some(*beside);
+        r.color_attachments[2] = Some(turned);
+        let states = [Some(state(beside, mask)), None, Some(state(&turned, all))];
+        rotated_blend_color(&r, &states, &p)
+    };
+    assert_eq!(of(&turned, all), Ok(true));
+    for beside in [&kept, &plain] {
+        assert_eq!(of(beside, none), Ok(true));
+        let Err(Error::Unsupported(u)) = of(beside, all) else {
+            panic!("{beside:?}");
+        };
+        assert_eq!(u.cause, Some(Cause::Format(FormatCause::RotatedBlend)));
+        let at = u.location.as_ref().and_then(Location::attachment);
+        assert_eq!(at, Some(Attachment::Color(2)));
+    }
+    let mut r = RenderLinkInputs::new();
+    r.color_attachments[0] = Some(plain);
+    let states = [Some(state(&plain, all))];
+    assert_eq!(rotated_blend_color(&r, &states, &p), Ok(false));
+}

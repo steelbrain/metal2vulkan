@@ -13,8 +13,14 @@
 //! - **One operation.** Metal's color and alpha operations must be one, as Vulkan's color
 //!   operation governs Metal's alpha and red alike. A minimum or a maximum takes no factor.
 //! - **Factors the image answers in place:** zero, one, the source's or destination's own
-//!   channel, one minus it, and the blend constant's alpha (Metal's, which the encoder sets
-//!   unrotated). An alpha factor of Metal's reads Metal's alpha, which is the channel's own there.
+//!   channel, one minus it, and the blend constant's alpha. An alpha factor of Metal's reads
+//!   Metal's alpha, which is the channel's own there.
+//! - **The blend color's own channel.** The encoder sets the blend constants as Metal's, unrotated,
+//!   where a blend reads no more of them than its alpha. Where a blend reads the channel itself,
+//!   the encoder sets them rotated as the image's channels are ([`rotates_blend_color`],
+//!   `GraphicsState::rotated_blend_color`), and each constant is the channel's own. The blend
+//!   constants are one state of all of a draw's attachments, so a pipeline whose attachments need
+//!   both is refused (`link::graphics`).
 //! - **Factors of a second output.** Where Metal's factors read a source channel the image's
 //!   factors cannot reach there (Metal's source alpha in a color factor, as `SourceAlpha` over
 //!   `OneMinusSourceAlpha` reads it), the fragment function writes a second output whose channels
@@ -24,7 +30,8 @@
 //!   needs `dualSrcBlend`. A blend of Metal's own second output (`Source1` factors) reads that
 //!   output, which the function stores rotated as the image's channels are.
 //! - **What no such factor gives is refused:** Metal's destination alpha in a color factor, the
-//!   saturated source alpha, the blend color's red, green or blue, and different color and alpha
+//!   saturated source alpha, the blend color's alpha beside its red, green or blue in one color
+//!   factor pair, different color and alpha
 //!   operations, and Metal's own second output beside one the rotation needs (`rotated_blend`
 //!   refuses them `NotImplemented(Format)`, naming `FormatCause::RotatedBlend`). The fragment
 //!   function's own blend over an ordered read of the texel is not built. A one minus a value the
@@ -174,12 +181,17 @@ const ORDER: [vk::BlendFactor; 18] = [
 
 /// The value of Vulkan's factor `f` at channel `i` of the image, in Metal's channels: the source's
 /// and destination's channel there are Metal's `HELD[i]`, an alpha is the image's (Metal's blue),
-/// and the blend constant is Metal's as the encoder sets it. `None` for a factor of the second
+/// and the blend constants are Metal's, set in Metal's order or, where `turned`, as the image holds
+/// its channels. `None` for a factor of the second
 /// output ([`second_lanes`]) and for the saturated alpha, which reads Metal's blue.
-fn vulkan_value(f: vk::BlendFactor, i: usize) -> Option<Value> {
+fn vulkan_value(f: vk::BlendFactor, i: usize, turned: bool) -> Option<Value> {
     use vk::BlendFactor as B;
     use Value as V;
     let (own, alpha) = (HELD[i], HELD[3]);
+    let constant = match turned {
+        true => (own, alpha),
+        false => (i as u8, 3),
+    };
     Some(match f {
         B::ZERO => V::Zero,
         B::ONE => V::One,
@@ -191,10 +203,10 @@ fn vulkan_value(f: vk::BlendFactor, i: usize) -> Option<Value> {
         B::ONE_MINUS_SRC_ALPHA => V::OneMinusSource(alpha),
         B::DST_ALPHA => V::Destination(alpha),
         B::ONE_MINUS_DST_ALPHA => V::OneMinusDestination(alpha),
-        B::CONSTANT_COLOR => V::Constant(i as u8),
-        B::ONE_MINUS_CONSTANT_COLOR => V::OneMinusConstant(i as u8),
-        B::CONSTANT_ALPHA => V::Constant(3),
-        B::ONE_MINUS_CONSTANT_ALPHA => V::OneMinusConstant(3),
+        B::CONSTANT_COLOR => V::Constant(constant.0),
+        B::ONE_MINUS_CONSTANT_COLOR => V::OneMinusConstant(constant.0),
+        B::CONSTANT_ALPHA => V::Constant(constant.1),
+        B::ONE_MINUS_CONSTANT_ALPHA => V::OneMinusConstant(constant.1),
         _ => return None,
     })
 }
@@ -242,17 +254,18 @@ fn second_lanes(
 
 /// The Vulkan factors that take the value `wanted[i]` at each channel `i` of `channels`, in
 /// [`ORDER`], each with the lanes of the second output it needs (none for a factor the image
-/// answers).
+/// answers); the blend constants as `turned` states ([`vulkan_value`]).
 fn candidates(
     channels: &[usize],
     wanted: &[Value; 4],
+    turned: bool,
 ) -> Vec<(vk::BlendFactor, [Option<Lane>; 4])> {
     ORDER
         .into_iter()
         .filter_map(|f| {
             if channels
                 .iter()
-                .all(|&i| vulkan_value(f, i) == Some(wanted[i]))
+                .all(|&i| vulkan_value(f, i, turned) == Some(wanted[i]))
             {
                 return Some((f, [None; 4]));
             }
@@ -294,6 +307,21 @@ pub(crate) fn rotated_blend(
     a: &ColorAttachmentDescriptor,
     p: &DeviceProfile,
 ) -> Result<Option<RotatedBlend>, Error> {
+    Ok(solve(a, p)?.map(|(blend, _)| blend))
+}
+
+/// Whether the blend of attachment `a`, held with its channels rotated, on `p` reads the blend
+/// constants rotated as the image's channels are (`GraphicsState::rotated_blend_color`). `false`
+/// for one [`rotated_blend`] refuses.
+pub(crate) fn rotates_blend_color(a: &ColorAttachmentDescriptor, p: &DeviceProfile) -> bool {
+    matches!(solve(a, p), Ok(Some((_, true))))
+}
+
+/// [`rotated_blend`]'s answer, and whether it reads the blend constants rotated.
+fn solve(
+    a: &ColorAttachmentDescriptor,
+    p: &DeviceProfile,
+) -> Result<Option<(RotatedBlend, bool)>, Error> {
     // Metal 4's blend placeholders resolve to their slot's own default before anything here reads
     // a factor or an operation, so the rotated form of a blend holding one is the rotated form of
     // the blend Metal draws with (`ColorAttachmentDescriptor::specialized`).
@@ -310,7 +338,7 @@ pub(crate) fn rotated_blend(
         a.rgb_blend_operation,
         BlendOperation::Min | BlendOperation::Max
     ) {
-        return Ok(Some(RotatedBlend::Direct(plain)));
+        return Ok(Some((RotatedBlend::Direct(plain), false)));
     }
     let op = blend_op(a.rgb_blend_operation)?;
     let src = metal_values(a.source_rgb_blend_factor, a.source_alpha_blend_factor);
@@ -321,13 +349,6 @@ pub(crate) fn rotated_blend(
     let (Some(src), Some(dst)) = (src, dst) else {
         return Err(refused());
     };
-    let (color, alpha): (&[usize], &[usize]) = (&[0, 1, 2], &[3]);
-    let [src_colors, dst_colors, src_alphas, dst_alphas] = [
-        candidates(color, &src),
-        candidates(color, &dst),
-        candidates(alpha, &src),
-        candidates(alpha, &dst),
-    ];
     // Metal's own second output, which the function stores rotated, is the one Vulkan's factors
     // read where Metal's blend reads it; a second output for the rotation otherwise.
     let own_second = plain.reads_second_output();
@@ -338,21 +359,38 @@ pub(crate) fn rotated_blend(
             Some(_) => !own_second,
         })
     };
-    let mut fitting = Vec::new();
-    for (s, sl) in &src_colors {
-        for (d, dl) in &dst_colors {
-            for (sa, sal) in &src_alphas {
-                for (da, dal) in &dst_alphas {
-                    let lanes = merged(*sl, *dl)
-                        .and_then(|l| merged(l, *sal))
-                        .and_then(|l| merged(l, *dal));
-                    if let Some(lanes) = lanes.filter(fits) {
-                        fitting.push(([*s, *d, *sa, *da], lanes));
+    let fitting = |turned: bool| {
+        let (color, alpha): (&[usize], &[usize]) = (&[0, 1, 2], &[3]);
+        let [src_colors, dst_colors, src_alphas, dst_alphas] = [
+            candidates(color, &src, turned),
+            candidates(color, &dst, turned),
+            candidates(alpha, &src, turned),
+            candidates(alpha, &dst, turned),
+        ];
+        let mut fitting = Vec::new();
+        for (s, sl) in &src_colors {
+            for (d, dl) in &dst_colors {
+                for (sa, sal) in &src_alphas {
+                    for (da, dal) in &dst_alphas {
+                        let lanes = merged(*sl, *dl)
+                            .and_then(|l| merged(l, *sal))
+                            .and_then(|l| merged(l, *dal));
+                        if let Some(lanes) = lanes.filter(fits) {
+                            fitting.push(([*s, *d, *sa, *da], lanes));
+                        }
                     }
                 }
             }
         }
+        fitting
+    };
+    // The blend color in Metal's order where that gives the blend, as every other attachment reads
+    // it.
+    let mut found = (fitting(false), false);
+    if found.0.is_empty() {
+        found = (fitting(true), true);
     }
+    let (fitting, turned) = found;
     // The first in order, preferring factors the image answers alone.
     let alone =
         |(_, lanes): &&([vk::BlendFactor; 4], [Option<Lane>; 4])| lanes.iter().all(Option::is_none);
@@ -369,7 +407,7 @@ pub(crate) fn rotated_blend(
         alpha_op: op,
     };
     if own_second || lanes.iter().all(Option::is_none) {
-        return Ok(Some(RotatedBlend::Direct(state)));
+        return Ok(Some((RotatedBlend::Direct(state), turned)));
     }
     if !p.fields().fragment.dual_src_blend {
         return Err(Unsupported::needs(
@@ -383,7 +421,7 @@ pub(crate) fn rotated_blend(
         Some(Lane::Output(m)) => FactorLane::Output(m),
         _ => FactorLane::Zero,
     });
-    Ok(Some(RotatedBlend::Synthesized(state, lanes)))
+    Ok(Some((RotatedBlend::Synthesized(state, lanes), turned)))
 }
 
 /// Vulkan's blend of attachment `a` on an `R8_UNORM` image holding Metal's alpha in red

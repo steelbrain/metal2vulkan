@@ -268,11 +268,20 @@ fn argb8_attachments_take_the_output_mask_and_blend_rotated() {
                 Err(e) => panic!("{stem}: {c:?} beside color 2: {e}"),
             }
         }
+        // The blend color's own channels: the constants rotated, for the whole pipeline.
+        let color = blended(F::BlendColor, F::OneMinusBlendColor, O::Add, O::Add);
+        let mut d = descriptor(&bc, color, true);
+        let made = (dev.compile_render_pipeline(&d, &Budget::standard()))
+            .unwrap_or_else(|e| panic!("{stem}: {e}"));
+        assert!(made.graphics.rotated_blend_color, "{stem}");
+        d.color_attachments[0] = Some(blended(F::BlendAlpha, F::Zero, O::Add, O::Add));
+        let made = (dev.compile_render_pipeline(&d, &Budget::standard()))
+            .unwrap_or_else(|e| panic!("{stem}: {e}"));
+        assert!(!made.graphics.rotated_blend_color, "{stem}");
         // Blends no Vulkan factor gives on the image: the function's own blend over an ordered read
         // of the texel is not built, refused on every device.
         for c in [
             blended(F::DestinationAlpha, F::Zero, O::Add, O::Add),
-            blended(F::BlendColor, F::Zero, O::Add, O::Add),
             blended(F::One, F::One, O::Add, O::Subtract),
             blended(F::One, F::One, O::Min, O::Max),
         ] {

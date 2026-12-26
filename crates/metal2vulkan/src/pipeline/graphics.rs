@@ -48,6 +48,12 @@ pub struct GraphicsState {
     /// reads. The pipeline's requirements name `alphaToOne`. False where the fragment function
     /// writes color 0's alpha as one itself (`StageIo::opaque_color`).
     pub alpha_to_one: bool,
+    /// The consumer sets the blend constants (`vkCmdSetBlendConstants`) for this pipeline's draws as
+    /// Metal's blend color with its channels rotated: its alpha, red, green and blue. An attachment
+    /// whose image holds Metal's channels so (`ARGB8Unorm`) blends by the blend color's own
+    /// channels. `false` where they are Metal's red, green, blue and alpha.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub rotated_blend_color: bool,
     /// `rasterizationEnabled = NO`: the pipeline has no fragment stage and discards primitives.
     pub rasterizer_discard: bool,
     /// State the consumer must make dynamic (or turn into its own pipeline variants).
@@ -267,6 +273,7 @@ impl GraphicsState {
             rasterization_samples,
             alpha_to_coverage: false,
             alpha_to_one: false,
+            rotated_blend_color: false,
             rasterizer_discard: false,
             dynamic_states: Vec::new(),
             max_vertex_amplification_count: 1,
@@ -531,6 +538,27 @@ pub struct BlendState {
 }
 
 impl BlendState {
+    /// Whether a factor reads the blend constants.
+    pub(crate) fn reads_constants(&self) -> bool {
+        use vk::BlendFactor as B;
+        [
+            self.src_color,
+            self.dst_color,
+            self.src_alpha,
+            self.dst_alpha,
+        ]
+        .into_iter()
+        .any(|f| {
+            matches!(
+                f,
+                B::CONSTANT_COLOR
+                    | B::ONE_MINUS_CONSTANT_COLOR
+                    | B::CONSTANT_ALPHA
+                    | B::ONE_MINUS_CONSTANT_ALPHA
+            )
+        })
+    }
+
     /// Whether a factor reads the fragment's second output (`[[color(n), index(1)]]`): dual-source
     /// blending.
     pub fn reads_second_output(&self) -> bool {

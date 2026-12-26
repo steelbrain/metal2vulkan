@@ -2551,7 +2551,14 @@ impl RenderCommandEncoder {
     fn set_base(&mut self, state: Lent<RenderPipelineState>) {
         let extended = state.extended();
         self.unsized_memory = state.inner.compiled.object_memory.is_some();
+        let rotates = |of: &Option<Lent<RenderPipelineState>>| {
+            (of.as_ref()).is_some_and(|of| of.inner.compiled.draws.rotated_blend_color)
+        };
+        let before = rotates(&self.pipeline);
         self.pipeline = Some(state.clone());
+        if rotates(&self.pipeline) != before {
+            self.dirty |= BLEND;
+        }
         self.building().last_draw.pipeline = None;
         self.base = Some(state);
         self.words = 0;
@@ -7477,6 +7484,7 @@ impl RenderCommandEncoder {
             }
             (None, Some(_)) => {
                 (self.pipeline, self.base) = (None, None);
+                self.dirty |= BLEND;
                 self.renders_into = renders_into;
                 self.route_draws();
                 self.changed();
@@ -8834,8 +8842,16 @@ impl RenderCommandEncoder {
             if dirty & REFERENCE != 0 && needed(&mut held.reference, self.stencil_reference) {
                 record_reference(device, command, self.stencil_reference);
             }
-            if dirty & BLEND != 0 && needed(&mut held.blend, self.blend_color.map(f32::to_bits)) {
-                device.cmd_set_blend_constants(command, &self.blend_color);
+            if dirty & BLEND != 0 {
+                let mut color = self.blend_color;
+                let rotated =
+                    |of: &Lent<RenderPipelineState>| of.inner.compiled.draws.rotated_blend_color;
+                if self.pipeline.as_ref().is_some_and(rotated) {
+                    color.rotate_right(1);
+                }
+                if needed(&mut held.blend, color.map(f32::to_bits)) {
+                    device.cmd_set_blend_constants(command, &color);
+                }
             }
             // Metal biases triangles alone, where the bias or the slope scale is not zero, and
             // Vulkan may bias lines and points too ("Depth bias may also be applied to line and

@@ -378,6 +378,7 @@ mod serde_round_trips {
             rasterization_samples: vk::SampleCountFlags::COUNT_4,
             alpha_to_coverage: true,
             alpha_to_one: false,
+            rotated_blend_color: true,
             rasterizer_discard: false,
             dynamic_states: vec![vk::DynamicState::VIEWPORT],
             max_vertex_amplification_count: 2,
