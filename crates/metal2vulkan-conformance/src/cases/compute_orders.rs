@@ -8,6 +8,7 @@
 //! | [`EMPTY_GRIDS`] | a grid with an axis of 0, direct and indirect: nothing runs, and the dispatch after it does |
 //! | [`GRID_JUST_WRITTEN`] | an indirect dispatch whose counts the dispatch before it wrote, in a serial encoder, four times over |
 //! | [`GRID_BEHIND_A_BARRIER`] | the same in a concurrent encoder, where `memoryBarrierWithScope:` stands between them and a direct dispatch comes first after it |
+//! | [`MANY_INDIRECT`] | 3,000 indirect dispatches in one serial encoder, and 3,000 more behind a direct one: each adds its threads to a counter |
 //! | [`READ_THROUGH_AN_ADDRESS`] | a serial encoder's dispatch that reads a buffer through an argument buffer's pointer, before the next dispatch writes that buffer |
 //! | [`OVERLAPPING_BUFFERS`] | two buffers of a tracked placement heap that share half their bytes, written and read in turn in a serial encoder |
 //! | [`LONG_INLINE_BYTES`] | `setBytes:length:atIndex:` of 16 KiB, past the 4 KB it is documented for, twice |
@@ -403,6 +404,37 @@ static BEHIND_A_BARRIER: Row = Row {
     },
 };
 
+/// More indirect dispatches in an encoder than Intel's Vulkan driver for Windows holds in a command
+/// buffer (2,723, and 1,360 beside a direct dispatch): the 3,000 alone, then as many behind a direct
+/// one, each stretch with a counter of its own.
+pub const MANY_INDIRECT: &str = "compute-many-indirect-dispatches";
+
+/// The indirect dispatches of each of [`MANY_INDIRECT`]'s stretches.
+const MANY: u32 = 3_000;
+
+static MANY_INDIRECT_ROW: Row = Row {
+    name: MANY_INDIRECT,
+    entries: &["count_threads"],
+    buffers: || vec![grid_buffer(), zeroed(8)],
+    pass: |made| {
+        let indirect = || ComputeStep::DispatchThreadgroupsIndirect {
+            buffer: made.buffers[0],
+            offset: GRID_AT,
+            threads: [2, 1, 1],
+        };
+        let mut steps = vec![made.pipeline(0), made.buffer(1, 0, 0)];
+        steps.extend((0..MANY).map(|_| indirect()));
+        steps.push(made.buffer(1, 4, 0));
+        steps.push(ComputeStep::DispatchThreadgroups {
+            groups: [1, 1, 1],
+            threads: [3, 1, 1],
+        });
+        steps.extend((0..MANY).map(|_| indirect()));
+        (Dispatching::Serial, steps)
+    },
+    reads: || vec![Read::new("threads that ran", 1, 0, 8)],
+};
+
 /// The sites of the copies an order row makes, one a round, out of buffer `buffer`.
 fn copies(buffer: usize) -> Vec<Read> {
     (0..ROUNDS)
@@ -535,16 +567,21 @@ static LONG_BYTES: Row = Row {
 const FOLD_BYTES: u64 = FOLDS as u64 * 4;
 
 /// Every row, in the order the report lists them.
-static ROWS: [&Row; 8] = [
+static ROWS: [&Row; 9] = [
     &RAGGED,
     &LONG_ROW,
     &EMPTY_ROW,
     &JUST_WRITTEN,
     &BEHIND_A_BARRIER,
+    &MANY_INDIRECT_ROW,
     &THROUGH_AN_ADDRESS,
     &OVERLAPPING,
     &LONG_BYTES,
 ];
+
+/// The first steps of a pass whose answers a recording lists. A refusal of any step past them ends
+/// the case all the same.
+const LISTED: usize = 100;
 
 /// A case of the family.
 pub struct ComputeOrders {
@@ -629,7 +666,7 @@ impl Case for ComputeOrders {
             steps: &steps,
         };
         let outcome = made(sites, "pass", side.compute_pass(&pass))?;
-        sites.push(outcome.work("outcome", &steps));
+        sites.push(outcome.work("outcome", &steps[..steps.len().min(LISTED)]));
         if let Some((at, failure)) = outcome.first_refusal() {
             return Err(Abort {
                 at: format!("outcome/step/{at}/{}", steps[at].call()),
@@ -737,6 +774,7 @@ mod tests {
                     .flat_map(|round| [3, counted(round)])
                     .collect()]
             }
+            MANY_INDIRECT => vec![vec![MANY * counted(0), MANY * counted(0) + 3]],
             READ_THROUGH_AN_ADDRESS => {
                 let first = words(COPIED);
                 (0..ROUNDS).map(|round| raised(&first, round)).collect()
