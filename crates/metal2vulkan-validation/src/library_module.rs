@@ -1779,6 +1779,14 @@ mod tests {
                     ]
                 ),
                 (
+                    "public/linked/exported_unread_functions.ll",
+                    vec![
+                        "unread_between".to_string(),
+                        "unread_level".to_string(),
+                        "unread_all".to_string()
+                    ]
+                ),
+                (
                     "public/linked/mps_postfix_primary_4xf_to_last_buffer.ll",
                     vec!["postfixPrimary_4xf".to_string()]
                 ),
@@ -1835,7 +1843,10 @@ mod tests {
         // A retained module is never public, whatever it holds.
         assert!(!row("define void @f() { ret void }", &"11".repeat(32)).is_public());
 
-        let secondary = &modules[2];
+        let secondary = modules
+            .iter()
+            .find(|module| module.label.contains("/mps_prefix_secondary_"))
+            .unwrap();
         let mut resolved_modules = HashMap::new();
         let mut names = HashMap::new();
         let mut errors = Vec::new();

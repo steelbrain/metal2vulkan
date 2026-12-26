@@ -168,7 +168,7 @@ pub fn all() -> [LinkedFunctions; 15] {
         LinkedFunctions {
             name: UNREAD_ARGUMENTS,
             caller: "exported_unread_caller",
-            functions: "exported_unread_functions",
+            functions: "linked/exported_unread_functions",
             another: None,
             runs: unread_arguments,
         },

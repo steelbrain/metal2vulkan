@@ -34,13 +34,13 @@
       "source_sha256": "99ae8b8c22ac572e7701cef99efbeec0170e5eaf6d1f0bfa18ef8e63d7496f0c"
     },
     {
-      "fixture": "exported_unread_functions.ll",
-      "entry": "exported_unread_functions",
+      "fixture": "linked/exported_unread_functions.ll",
+      "entry": "linked/exported_unread_functions",
       "source_sha256": "7bf4c87ca7afd849492dd5ff2c6335fb1e18e8698781e41c21ac310631400bdb"
     },
     {
-      "fixture": "exported_unread_functions.air.ll",
-      "entry": "exported_unread_functions",
+      "fixture": "linked/exported_unread_functions.air.ll",
+      "entry": "linked/exported_unread_functions",
       "source_sha256": "ab4738b5bea422d480385e0bcdb30b06571e9d8e27630de1b5a95c80992e7ad3"
     }
   ],
