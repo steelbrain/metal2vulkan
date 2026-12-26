@@ -50,6 +50,13 @@ use ash::vk;
 use metal2vulkan::metal::state::DepthStencilDescriptor;
 use metal2vulkan::metal::{CompareFunction, StencilOperation};
 
+/// An encoder begins with the tests of Metal's default state, written out (`Tests::DEFAULT`): they
+/// are the translator's mapping of the default descriptor.
+#[test]
+fn the_default_tests_are_the_default_descriptor_s() {
+    assert!(Tests::DEFAULT == Tests::of(&DepthStencilDescriptor::default()));
+}
+
 /// Both faces of `d` replace on a pass.
 fn replacing(mut d: DepthStencilDescriptor) -> DepthStencilDescriptor {
     for face in [&mut d.front_face_stencil, &mut d.back_face_stencil] {

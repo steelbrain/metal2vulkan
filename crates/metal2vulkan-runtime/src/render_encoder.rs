@@ -122,7 +122,7 @@ use crate::visibility::Results;
 use ash::vk;
 use metal2vulkan::bind::{alpha_test_code, tessellation_factor_scale};
 use metal2vulkan::metal::format::FormatEmulation;
-use metal2vulkan::metal::state::{self, input_assembly, DepthStencilDescriptor};
+use metal2vulkan::metal::state::{self, input_assembly};
 use metal2vulkan::metal::{
     CullMode, DepthClipMode, IndexType, PrimitiveType, TessellationControlPointIndexType,
     TriangleFillMode, Winding,
@@ -1720,7 +1720,7 @@ impl CommandBuffer {
             mapped: 0,
             refused: Some(DrawKind::AttachmentFormats),
             fold: Fold::default(),
-            tests: Tests::of(&DepthStencilDescriptor::default()),
+            tests: Tests::DEFAULT,
             viewports: Several::One(Viewport {
                 origin_x: 0.0,
                 origin_y: 0.0,
@@ -3892,7 +3892,7 @@ impl RenderCommandEncoder {
                 }
                 state.tests()
             }
-            None => Tests::of(&DepthStencilDescriptor::default()),
+            None => Tests::DEFAULT,
         };
         if tests.depth() != self.tests.depth() {
             self.dirty |= DEPTH;

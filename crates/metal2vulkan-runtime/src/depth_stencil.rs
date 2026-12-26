@@ -50,6 +50,26 @@ pub(crate) struct Face {
 }
 
 impl Tests {
+    /// Those of Metal's default state ([`Tests::of`] of a default descriptor), under which nothing
+    /// is tested.
+    pub(crate) const DEFAULT: Tests = {
+        let face = Face {
+            fail: vk::StencilOp::KEEP,
+            pass: vk::StencilOp::KEEP,
+            depth_fail: vk::StencilOp::KEEP,
+            compare: vk::CompareOp::ALWAYS,
+            compare_mask: u32::MAX,
+            write_mask: u32::MAX,
+        };
+        Tests {
+            depth_test: false,
+            depth_write: false,
+            depth_compare: vk::CompareOp::ALWAYS,
+            stencil: false,
+            faces: [face, face],
+        }
+    };
+
     /// The depth test's part: whether it runs, whether it writes, and its compare operation.
     pub(crate) fn depth(&self) -> (bool, bool, vk::CompareOp) {
         (self.depth_test, self.depth_write, self.depth_compare)
