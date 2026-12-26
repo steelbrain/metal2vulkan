@@ -10708,12 +10708,17 @@ of the record's address, on every device: no extension, and no kernel beside the
   indirect execution set of graphics pipelines, which of the drivers here NVIDIA's alone offers
   (`supportedIndirectCommandsShaderStagesPipelineBinding`), so the runtime has this one form.
 - An execution of N commands that may each be of T primitive types is N times T executions of one
-  command, where Metal runs one for the range: T is the types that the functions which may write
-  the buffer name, and the one the CPU gave the command, at most 5, and all 5 where a function finds
-  the type as it runs. Of a buffer of plain and indexed draws each under a list type is two, one a
-  kind. Over a range a buffer holds, N is the commands of the buffer, whatever the range. A program
-  that keeps the commands of each type in a buffer of its own pays none of it, nor does one whose
-  functions name one type.
+  command, where Metal runs one for the range: T is the types that the functions which may write the
+  buffer name, and the one the CPU gave the command, at most 5, and all 5 where a function finds the
+  type as it runs. Of a buffer of plain and indexed draws each under a list type is two, one a kind.
+  Over a range a buffer holds, N is the commands of the buffer, whatever the range. On an RTX 2080
+  each of the N times T takes 12,900 to 13,400 user-space CPU instructions with generated commands
+  and 7,900 to 9,000 as a draw over the records: some 27 and 18 million for 1,000 commands of 2
+  types, where 1,000 of one type take one execution's, 28,000 and 6,200. The GPU's part of 1,024
+  commands is 24.3 ms with generated commands for 2 types and 49.0 for 5, where one type takes 0.06,
+  and over the records 0.70 and 1.27 ms, where one type takes 0.02 (release build, medians of 3 runs
+  of `every_device_measures_commands_of_several_types`). A program that keeps the commands of each
+  type in a buffer of its own pays none of it, nor does one whose functions name one type.
 - The states, primitive types, index types and index blocks of strips and barriers an
   execution draws with are the ones its commands have as it is encoded. Metal's rule is another: a
   command changed after the call that executes it, and before the commit, runs as it is when the GPU
