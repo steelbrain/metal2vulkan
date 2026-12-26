@@ -53,8 +53,9 @@
 //! constexpr sampler or of an argument buffer's sampler writes that ID ([`data_store`]).
 //!
 //! Not implemented (`Unsupported{Lowering(Access), NotImplemented}`), where a load reads the slot:
-//! a constant pointer that is neither null, a threadgroup global's address nor a constant table's
-//! (a constexpr sampler among them); a store whose slot group's loads read two encodings; a store of an argument buffer's texture beside data; and atomic cell accesses.
+//! a constant pointer that is neither null, a constexpr sampler's address, a threadgroup global's nor
+//! a constant table's; a store whose slot group's loads read two encodings; a store of an argument
+//! buffer's texture beside data; and atomic cell accesses.
 
 use std::collections::BTreeMap;
 
@@ -93,8 +94,8 @@ pub enum Encoding {
 pub enum CellValue {
     /// A pointer value, in its lowered representation.
     Value(ValueId),
-    /// A threadgroup global's address (its arena offset) or a blob-form constant global's (its
-    /// blob offset).
+    /// A threadgroup global's address (its arena offset), a blob-form constant global's (its
+    /// blob offset) or a constexpr sampler's (its handle index).
     Offset(u32),
     /// A pointer into the constant blob stored where static fat pointers read it:
     /// `(BLOB_ROOT, offset)`.
@@ -308,13 +309,20 @@ fn pooled(cx: &SelectCx<'_>, ptr: Value) -> bool {
 }
 
 /// A constant pointer stored into a cell: the null or an undefined pointer (zeros, whatever the
-/// slot's encoding), a threadgroup global's address, or a blob-form constant global's address or
-/// a constant `getelementptr` or cast of one (its blob offset, `blob::blob_ptr`).
+/// slot's encoding), a constexpr sampler (its handle index), a threadgroup global's address, or a
+/// blob-form constant global's address or a constant `getelementptr` or cast of one (its blob
+/// offset, `blob::blob_ptr`).
 fn constant(cx: &SelectCx<'_>, v: Value) -> Result<(Encoding, CellValue), Error> {
     let Value::Const(c) = v else {
         return Err(cx.invariant("a cell constant that is not a constant"));
     };
-    match cx.entry.module.consts().get(c).map(|k| &k.value) {
+    let value = cx.entry.module.consts().get(c).map(|k| &k.value);
+    if let Some(Const::GlobalAddr(g)) = value {
+        if let Some(sampler) = handles::constexpr_candidate(cx.entry, *g) {
+            return Ok((Encoding::Word, CellValue::Offset(sampler.handle())));
+        }
+    }
+    match value {
         Some(Const::Null | Const::Undef | Const::Poison) => Ok((Encoding::Pair, CellValue::Zero)),
         _ if local::home_of(cx, v) == Some(Home::Arena(Arena::Threadgroup)) => {
             match local::local_ptr(cx, v, Home::Arena(Arena::Threadgroup))? {

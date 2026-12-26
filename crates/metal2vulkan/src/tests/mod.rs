@@ -174,6 +174,7 @@ mod engine_sample_coordinates;
 mod engine_sampler;
 mod engine_sampler_anisotropy;
 mod engine_sampler_completion;
+mod engine_sampler_tables;
 mod engine_sampler_tail;
 mod engine_sampler_unk;
 mod engine_seq_cst;

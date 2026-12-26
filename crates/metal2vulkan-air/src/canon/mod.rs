@@ -711,37 +711,49 @@ pub fn specialize_dynamic(
     };
 
     // SCCP. The body it read is freed as soon as it has run.
-    let body = solve(body, &mut parts, (&fcs, &name), &mut undefined_reads, m)?;
-    // Thread-memory fields that one store wrote, read as its value, and the objects no read is
-    // left of removed: a closure's captured addresses are the captured objects' own (`forward`).
-    // It runs over the body SCCP specialized to the constants, whose size is the variant's, not
-    // the whole function's; SCCP runs again over a body it changed, to fold what the values it
-    // read decide.
+    let mut body = solve(body, &mut parts, (&fcs, &name), &mut undefined_reads, m)?;
+    // The constant tables that hold samplers, whose addresses have no bytes.
+    let samplers = (abi.static_samplers.iter())
+        .chain(linked_samplers.groups.iter().flat_map(|(group, _)| group))
+        .map(|sampler| sampler.global)
+        .collect();
+    let tables = const_tables::of_samplers(&parts, &samplers, m)?;
     let params = entry_params(&parts, func)?.to_vec();
-    // The fields several stores write are read as values too, with a PHI where different ones meet
-    // (`promote`), and the choices among constant loads that leaves, each as one load (`choices`).
-    let (forwarded, read) = forward::forward(body, &mut parts, &params, m)?;
-    let forwarded = match read.values {
-        true => one_load(forwarded, &mut parts, &params, m)?,
-        false => forwarded,
-    };
-    let body = if read.changed {
-        solve(
-            forwarded,
-            &mut parts,
-            (&fcs, &name),
-            &mut undefined_reads,
-            m,
-        )?
-    } else {
-        forwarded
-    };
+    loop {
+        // Thread-memory fields that one store wrote, read as its value, and the objects no read is
+        // left of removed: a closure's captured addresses are the captured objects' own (`forward`).
+        // It runs over the body SCCP specialized to the constants, whose size is the variant's, not
+        // the whole function's; SCCP runs again over a body it changed, to fold what the values it
+        // read decide.
+        // The fields several stores write are read as values too, with a PHI where different ones
+        // meet (`promote`), and the choices among constant loads that leaves, each as one load
+        // (`choices`).
+        let (forwarded, read) = forward::forward(body, &mut parts, &params, m)?;
+        let forwarded = match read.values {
+            true => one_load(forwarded, &mut parts, &params, m)?,
+            false => forwarded,
+        };
+        body = match read.changed {
+            true => {
+                let reads = &mut undefined_reads;
+                solve(forwarded, &mut parts, (&fcs, &name), reads, m)?
+            }
+            false => forwarded,
+        };
+        // A copy of an element of a table of samplers, whose address may be one just read, is its
+        // members' loads and stores, whose values are read as the others are.
+        let (split, changed) = const_tables::copied(body, &mut parts, &tables, m)?;
+        body = split;
+        if !changed {
+            break;
+        }
+    }
     // A pointer loaded from a constant table at an index only the run knows is the `select` chain
     // over the table's elements: a `constexpr` sampler table read at a dynamic index, through the
     // table's own address or one `forward` read back from thread memory. SCCP runs again over a
     // body that changed, to fold what the elements decide.
-    let (tabled, changed) = const_tables::fold(body, &mut parts, func, m)?;
-    let mut body = if changed {
+    let (tabled, changed) = const_tables::fold(body, &mut parts, func, &tables, m)?;
+    body = if changed {
         solve(tabled, &mut parts, (&fcs, &name), &mut undefined_reads, m)?
     } else {
         tabled

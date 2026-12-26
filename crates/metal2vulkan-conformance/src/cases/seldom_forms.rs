@@ -7,6 +7,9 @@
 //! - `generic-pointers-kept-in-an-array`: generic pointers, of a buffer and of threadgroup memory.
 //! - `generic-pointers-of-two-spaces-left-for-another`: generic pointers of a buffer or of threadgroup
 //!   memory, as the thread's place picks, that threads leave one another in threadgroup memory.
+//! - `samplers-of-tables-in-the-source`: a sampler of a table of them, alone or beside numbers, picked by
+//!   one index or two, through a reference, as a copy of its element, handed to a function, and from a
+//!   table the function keeps; from a library built with optimization and from one built without.
 //! - `seldom-forms-that-run`: a `switch` over a 64-bit word, a dozen steps of the same long code each
 //!   behind a gate read before all of them, and generic pointers threads leave one another in
 //!   threadgroup memory.
@@ -33,7 +36,7 @@ use crate::render::{
 };
 use crate::replay::notice_allowance;
 use crate::scene::{draw, Bench, Scene};
-use crate::shader_programs::{answer, given, Buffer, Linked, Row, ShaderPrograms};
+use crate::shader_programs::{answer, given, Buffer, Image, Linked, Row, ShaderPrograms};
 use crate::texture_views::{ViewCall, ViewRequest};
 use crate::transcript::Element::{F32, U32};
 use crate::transcript::Value;
@@ -49,6 +52,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
             rows,
             allowances: match name {
                 "generic-pointers-kept-in-an-array" => thread_pointers,
+                "samplers-of-tables-in-the-source" => kept_samplers,
                 _ => Vec::new,
             },
         }));
@@ -69,10 +73,18 @@ fn thread_pointers() -> Vec<Allowance> {
     vec![notice_allowance(Degradation::ThreadPointerBits.code())]
 }
 
+/// The notice of a table of samplers a function keeps in thread memory: the sample goes by the word of the
+/// one picked, which could state pixel coordinates.
+fn kept_samplers() -> Vec<Allowance> {
+    vec![notice_allowance(
+        Degradation::ArgumentPixelSamplerScaling.code(),
+    )]
+}
+
 /// A case's name and its rows.
 type Program = (&'static str, fn() -> Vec<Row>);
 
-const PROGRAMS: [Program; 6] = [
+const PROGRAMS: [Program; 7] = [
     ("functions-kept-in-an-array", || {
         let kept = calling("kept", CALLEES, &["rk_kept"], &["rk_twice", "rk_square"]);
         vec![kept.buffers([given(0, [0, 1, 1, 0, 2, 0, 3, 1]), answer(1, 8, U32)])]
@@ -104,6 +116,30 @@ const PROGRAMS: [Program; 6] = [
             given(1, [0, 1, 1, 0, 1, 0, 0, 1]),
             answer(2, 8, U32),
         ])]
+    }),
+    ("samplers-of-tables-in-the-source", || {
+        const ENTRIES: [&[&str]; 6] = [
+            &["st_two_indices"],
+            &["st_handed_on"],
+            &["st_weighed"],
+            &["st_referred"],
+            &["st_copied"],
+            &["st_kept"],
+        ];
+        let mut rows = Vec::new();
+        for (library, fixture) in [
+            ("optimized", "shader_programs/sampler_tables"),
+            ("unoptimized", "shader_programs/unoptimized_sampler_tables"),
+        ] {
+            for entries in ENTRIES {
+                rows.push(
+                    Row::new(format!("{}/{library}", entries[0]), fixture, entries, 12)
+                        .buffers([answer(0, 4 * 12, F32)])
+                        .textures([(0, Image::Colour(0))]),
+                );
+            }
+        }
+        rows
     }),
     ("seldom-forms-that-run", || {
         let words = |words: &[u64]| {

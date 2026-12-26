@@ -36,7 +36,7 @@ use super::fold::Folder;
 /// The global constant address `c` points into, and the member indices of the field it names:
 /// `@g`, a no-op pointer cast of such an address, or a `getelementptr` constant expression over
 /// one ([`stepped`]). `None` for any other constant.
-pub(super) fn const_field(
+fn const_field(
     types: &TypeTable,
     consts: &ConstTable,
     globals: &Arena<GlobalId, Global>,
@@ -87,13 +87,13 @@ fn stepped(
 
 /// The value of the constant `getelementptr` index `k`. A negative index (its sign bit set)
 /// addresses no field.
-pub(super) fn index(types: &TypeTable, consts: &ConstTable, k: ConstId) -> Option<u64> {
+fn index(types: &TypeTable, consts: &ConstTable, k: ConstId) -> Option<u64> {
     let x = consts.signed_int(types, Value::Const(k))?;
     u64::try_from(x).ok()
 }
 
 /// The type of the member at indices `path` below type `t`: a struct's field, an array's element.
-pub(super) fn member_type(types: &TypeTable, mut t: TypeId, path: &[u64]) -> Option<TypeId> {
+fn member_type(types: &TypeTable, mut t: TypeId, path: &[u64]) -> Option<TypeId> {
     for &i in path {
         t = match types.get(t)? {
             Type::Struct { fields, .. } => usize::try_from(i).ok().and_then(|i| fields.get(i))?,
@@ -255,7 +255,7 @@ fn every_scalar(types: &TypeTable, ty: TypeId, scalar: impl Fn(&Type) -> bool) -
 /// that may be written or is initialized from outside (a function constant left unsupplied), an
 /// index past its aggregate, a part the initializer leaves `undef` or `poison`, and a member of
 /// another type.
-pub(super) fn field_value(
+fn field_value(
     (types, consts, globals): (&TypeTable, &mut ConstTable, &Arena<GlobalId, Global>),
     g: GlobalId,
     path: &[u64],

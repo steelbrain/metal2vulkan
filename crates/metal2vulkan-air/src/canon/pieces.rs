@@ -1,9 +1,9 @@
 //! A body rebuilt with some memory copies replaced by the typed moves they are.
 //!
-//! A `memcpy` of a texture table's handles ([`super::table_copy`]) moves bytes that lowering
-//! reads as pointers. Each such call is replaced, in its place, by [`Piece`]s: a typed load from
-//! the source and a store of it into the destination, each at a constant byte distance from the
-//! call's own pointer operands.
+//! A `memcpy` of a texture table's handles ([`super::table_copy`]), or of a constant table's
+//! samplers ([`super::const_tables`]), moves bytes that lowering reads as pointers. Each such call is
+//! replaced, in its place, by [`Piece`]s: a typed load from the source and a store of it into the
+//! destination, each at a constant byte distance from the call's own pointer operands.
 
 use crate::budget::Meter;
 use crate::error::Error;
@@ -78,8 +78,7 @@ impl Bytes {
 }
 
 /// Replace each of `replaced` (sorted by instruction), a call that returns nothing, in the body of
-/// entry `func` by its pieces, in its place. Their accesses assume no alignment: the copy's operands
-/// promise none.
+/// entry `func` by its pieces, in its place ([`split`]), its source a thread pointer.
 pub(super) fn replace(
     parts: &mut ModuleParts,
     func: FuncId,
@@ -89,22 +88,59 @@ pub(super) fn replace(
     if replaced.is_empty() {
         return Ok(());
     }
-    let bytes = Bytes::new(&mut parts.types, m)?;
-    let space = AddrSpace::Thread;
-    let thread = parts.types.intern(Type::Ptr { space }, m)?;
+    let types = Copied::new(&mut parts.types, AddrSpace::Thread, m)?;
     let body = parts
         .funcs
         .get(func)
         .and_then(|f| f.body.as_ref())
         .ok_or_else(|| invariant("the entry has no body"))?;
+    let rebuilt = split(body, &mut parts.consts, types, replaced, m)?;
+    let f = parts
+        .funcs
+        .get_mut(func)
+        .ok_or_else(|| invariant("entry out of range"))?;
+    f.set_body(rebuilt, m);
+    Ok(())
+}
+
+/// The types a copy's pieces are addressed by: a byte's, and those of its source and destination
+/// pointers.
+#[derive(Clone, Copy)]
+pub(super) struct Copied {
+    bytes: Bytes,
+    from: TypeId,
+    to: TypeId,
+}
+
+impl Copied {
+    /// Those of copies from memory of `space` into thread memory.
+    pub fn new(types: &mut TypeTable, space: AddrSpace, m: &mut Meter) -> Result<Copied, Error> {
+        let to = AddrSpace::Thread;
+        Ok(Copied {
+            bytes: Bytes::new(types, m)?,
+            from: types.intern(Type::Ptr { space }, m)?,
+            to: types.intern(Type::Ptr { space: to }, m)?,
+        })
+    }
+}
+
+/// `body` with each of `replaced` (sorted by instruction), a call that returns nothing, replaced by its
+/// pieces, in its place. Their accesses assume no alignment: the copy's operands promise none.
+pub(super) fn split(
+    body: &Body,
+    consts: &mut ConstTable,
+    types: Copied,
+    replaced: &[(InstId, Replacement)],
+    m: &mut Meter,
+) -> Result<Body, Error> {
     let replacement = |i: InstId| {
         let k = replaced.binary_search_by_key(&i, |(c, _)| *c).ok()?;
         replaced.get(k).map(|(_, r)| r)
     };
     let byte = Align::from_bytes(1);
-    let rebuilt = expand(
+    expand(
         body,
-        &mut parts.consts,
+        consts,
         |consts, out, (i, inst), renamed, m| {
             let Some(r) = replacement(i) else {
                 return Ok(Becomes::Itself);
@@ -115,23 +151,17 @@ pub(super) fn replace(
             let (src, dst) = (renamed.value(r.src), renamed.value(r.dst));
             for p in &r.pieces {
                 m.tick(1)?;
-                let from = bytes.past(out, consts, (thread, src), p.at, m)?;
+                let from = types.bytes.past(out, consts, (types.from, src), p.at, m)?;
                 let kind = InstKind::load(from, byte);
                 let value = Value::Inst(out.push_inst(Inst { ty: p.ty, kind }, m)?);
-                let to = bytes.past(out, consts, (thread, dst), p.at, m)?;
+                let to = types.bytes.past(out, consts, (types.to, dst), p.at, m)?;
                 let kind = InstKind::store(value, to, byte);
                 out.push_inst(Inst { ty: inst.ty, kind }, m)?;
             }
             Ok(Becomes::Nothing)
         },
         m,
-    )?;
-    let f = parts
-        .funcs
-        .get_mut(func)
-        .ok_or_else(|| invariant("entry out of range"))?;
-    f.set_body(rebuilt, m);
-    Ok(())
+    )
 }
 
 /// The base `v` addresses and its byte offset from it: through `getelementptr`s at constant,

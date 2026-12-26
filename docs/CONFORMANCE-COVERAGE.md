@@ -41,7 +41,7 @@ Its limits, measured rather than asserted:
 | of those exercised, no case reaching it loosens anything | 399 |
 | of those exercised, a case reaching it loosens some site | 350 |
 | case modules | 429 |
-| committed recordings | 3088 |
+| committed recordings | 3089 |
 | of those, our side answers nothing of the case on any venue | 167 |
 | distinct SDK items the Metal leg reaches, of any status | 1020 |
 | of those, reached only where this cannot name the family | 3 |
@@ -387,12 +387,12 @@ An implemented container no case's Metal leg touches. These are the families of 
 | | |
 |---|---|
 | case modules | 429 |
-| committed recordings | 3088 |
+| committed recordings | 3089 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
 | cases whose recording holds more than one outcome | 0 |
-| cases running a committed shader fixture | 2501 |
-| cases whose Metal answer is `metal_run` | 2974 |
+| cases running a committed shader fixture | 2502 |
+| cases whose Metal answer is `metal_run` | 2975 |
 | cases whose Metal answer is `carried` | 110 |
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 31 |
@@ -408,7 +408,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 | Metal call sites in the leg | 3900 |
 | distinct selectors the leg sends | 903 |
 | of those, resolved to an item of the coverage map | 815 |
-| oracles the recordings name | `apple-m3-max` ×3088 |
+| oracles the recordings name | `apple-m3-max` ×3089 |
 
 ## By family
 
@@ -721,7 +721,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `screen_memory` | 5 | 5 | 0 | every field | 0 |
 | `screen_sized` | 5 | 5 | 0 | every field | 0 |
 | `screen_video` | 2 | 2 | 0 | every field | 0 |
-| `seldom_forms` | 8 | 8 | 1 | every field | 0 |
+| `seldom_forms` | 9 | 9 | 1 | every field | 0 |
 | `seldom_loads` | 3 | 3 | 0 | every field | 0 |
 | `seldom_words` | 3 | 3 | 0 | every field | 0 |
 | `self_pointing_structs` | 9 | 9 | 0 | every field | 106 |
