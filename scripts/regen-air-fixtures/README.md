@@ -13,7 +13,9 @@ runtime's device tests draw over and over, `layer_reads/` the draws into one lay
 read another, `mesh_memory/` the mesh function whose outputs fill the device's output memory,
 `rows/` the textures that may be rows
 of their buffers and the uses that keep a texture its image, `forms/` the forms of shader text only
-the conformance suite and the runtime's device tests run, and `debug_info/` one source compiled
+the conformance suite and the runtime's device tests run, `metadata/` the forms an argument's
+metadata takes, each source compiled for the deployment targets that write it differently, and
+`debug_info/` one source compiled
 with and without full debug info, which the translator's fixture sweeps do not read.
 
 | Output | Produced by | Committed |
@@ -64,6 +66,10 @@ script). Both compiles get `-mmacosx-version-min=<version>`, which outranks
 `MACOSX_DEPLOYMENT_TARGET`. Without it the compiler's default follows the host: on macOS 27 it is
 27.0, which moves the triple from `air64_v28-apple-macosx26.0.0` to `air64_v29-apple-macosx27.0.0`
 along with the AIR and language versions the module records.
+
+A source that includes a header by a name in quotes finds it in its own directory (`-I`), so one
+text compiles for several deployment targets: `<name>.h` holds it, and a source of two lines for each
+target states the target and includes it.
 
 A line `// air-rename: <declared> <intrinsic>` (any number of them) names a function the source
 declares and never defines (its mangled name, such as `_Z9rfs_yieldt` for `void rfs_yield(ushort)`)

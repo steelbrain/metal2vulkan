@@ -57,7 +57,7 @@ case "$(basename "$0")" in
         -o) out="$2"; shift ;;
         -S) typed=1 ;;
         -mmacosx-version-min=*) flags="$flags $1"; target="${1#*=}" ;;
-        -std=*|-fno-fast-math|-O0|-Xclang|-disable-O0-optnone|-g|-fdebug-compilation-dir=*|-fdebug-prefix-map=*) flags="$flags $1" ;;
+        -std=*|-fno-fast-math|-O0|-Xclang|-disable-O0-optnone|-g|-fdebug-compilation-dir=*|-fdebug-prefix-map=*|-I*) flags="$flags $1" ;;
         -*) ;;
         *) input="$1" ;;
       esac
@@ -190,6 +190,9 @@ class RegenAirFixturesTests(unittest.TestCase):
             "// metal-std: metal4.0\n// metal-macos-min: 26.2\nkernel\n")
         (self.fixtures / "plain.metal").write_text("// metal-optimize: off\nkernel\n")
         (self.fixtures / "debug.metal").write_text("kernel\n// metal-debug-info: full\n")
+        (self.fixtures / "shared.h").write_text("kernel\n")
+        (self.fixtures / "included.metal").write_text(
+            "// metal-macos-min: 12.0\n#include \"shared.h\"\n")
         result = self.run_script([self.pinned])
         self.assertEqual(result.returncode, 0, result.stderr)
         files = self.committed()
@@ -201,6 +204,8 @@ class RegenAirFixturesTests(unittest.TestCase):
                             ("both", " -std=macos-metal2.2 -fno-fast-math" + pinned),
                             ("targeted", " -std=metal4.0 -mmacosx-version-min=26.2"),
                             ("plain", " -O0 -Xclang -disable-O0-optnone" + pinned),
+                            ("included", " -mmacosx-version-min=12.0"
+                             f" -I{self.fixtures.resolve()}"),
                             ("debug", " -g -fdebug-compilation-dir=. -fdebug-prefix-map="
                              f"{self.metal_toolchain.resolve()}=/metal-toolchain "
                              "-fdebug-prefix-map=/fake/sdk=/macosx-sdk" + pinned)):

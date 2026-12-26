@@ -277,6 +277,9 @@ directive_flags() {
     macos_min_from="the pinned default"
   fi
   flags+=("-mmacosx-version-min=$macos_min")
+  # A source that includes a header of its own directory, by a name in quotes, finds it there: the
+  # fixtures of one source for several deployment targets are each a file of two lines.
+  if grep -q '^#include "' "$source"; then flags+=("-I$dir"); fi
 }
 
 # Every source's directives are checked before anything is compiled, whichever fixtures a run
