@@ -40,7 +40,9 @@
 //! cargo nextest run -p metal2vulkan --all-features --run-ignored ignored-only -E 'test(bless_golden_hashes)'
 //! ```
 //!
-//! Rows of a fixture whose assembler is not installed (`metal-as` off macOS) are skipped visibly.
+//! Rows of a fixture whose assembler is not installed (`metal-as` off macOS) are skipped visibly. A
+//! library of visible functions alone has no row: no pipeline is made of one, and the case that
+//! links it compiles its functions.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -350,7 +352,7 @@ struct Fixture {
     source: String,
     /// `None` when the assembler is not installed (the reason is printed).
     library: Option<Library>,
-    /// (subject name, subject); empty when skipped.
+    /// (subject name, subject); empty when skipped, and for a library of visible functions alone.
     subjects: Vec<(String, Subject)>,
 }
 
@@ -392,8 +394,10 @@ fn load(name: String, path: &Path) -> Fixture {
         }
     };
     let mut subjects = Vec::new();
+    let mut visible = false;
     for (index, info) in (0u32..).zip(library.functions()) {
         if info.stage == FunctionStage::Visible {
+            visible = true;
             continue;
         }
         subjects.push((
@@ -404,7 +408,7 @@ fn load(name: String, path: &Path) -> Fixture {
             },
         ));
     }
-    assert!(!subjects.is_empty(), "{name}: no entry points");
+    assert!(!subjects.is_empty() || visible, "{name}: no function");
     subjects.extend(pipelines(&name));
     let names: BTreeSet<&str> = subjects.iter().map(|(s, _)| s.as_str()).collect();
     assert_eq!(
@@ -723,7 +727,7 @@ fn observe(devices: &[(String, Device)]) -> Observed {
     let fixtures = parallel(paths.len(), |i| load(paths[i].0.clone(), &paths[i].1));
     let skipped = fixtures
         .iter()
-        .filter(|f| f.subjects.is_empty())
+        .filter(|f| f.library.is_none() && f.subjects.is_empty())
         .map(|f| f.name.clone())
         .collect();
     let firsts = first_of_each_compile(devices.iter().map(|(_, dev)| dev.profile()));

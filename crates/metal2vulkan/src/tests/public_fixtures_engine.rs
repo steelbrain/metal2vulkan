@@ -94,11 +94,13 @@ fn compiles(bitcode: &[u8], fixture: &str, entry: &str, stem: &str, p: &DevicePr
     }
 }
 
-/// The entry points of `bitcode`; none where its ABI does not decode, a typed refusal.
+/// The entry points of `bitcode`; none where its ABI does not decode, a typed refusal, and in a
+/// library of visible functions alone.
 fn entries(name: &str, bitcode: &[u8]) -> Vec<String> {
     match crate::air::decode(bitcode, &mut meter()).map_err(Error::from) {
         Ok(d) => {
-            assert!(!d.abi.entries.is_empty(), "{name}: no entry points");
+            let functions = d.abi.entries.len() + d.abi.visible_functions.len();
+            assert!(functions > 0, "{name}: no function");
             d.abi.entries.iter().map(|e| e.name.to_string()).collect()
         }
         Err(e) => {
