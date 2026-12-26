@@ -7366,10 +7366,11 @@ cache is answered compile-required on both.
   Iris Xe of RPL-P (Mesa 26.1.8, 26.2.1, 26.2.6 and 26.3.2, Linux 7.3.1) two kernels written to
   keep many values through a loop with five ways out gave wrong words in 1 to 7 of 262,144 threads
   in most of their runs. The runtime makes such a kernel and runs it: the driver chooses what it
-  keeps in scratch memory and where it writes it, so no text of the kernel is known to avoid the
-  loss, and no Vulkan query tells of it. The compiler's own waits are at fault: with the wait it
-  leaves out put in before the loop's way out, a build of the driver from its source gave the
-  right words in each of 15 runs.
+  keeps in scratch memory and where it writes it, and no Vulkan query tells of the loss. In a build
+  of the driver from its source, one more wait for the registers the write reads, before the loop's
+  way out or behind the loop, gave the right words in each of 28 runs, and plain `nop`s in either
+  place did not. The waits the compiler puts in by itself are complete in such a kernel's machine
+  code, so whether the driver or the hardware is at fault is open.
 - A state of a kernel whose function was specialized with a required function constant left
   without a value is refused (`Error::Translation`) where the translator's reading of that
   constant leaves a structure it cannot lower, and Metal makes and runs the state: a kernel whose
