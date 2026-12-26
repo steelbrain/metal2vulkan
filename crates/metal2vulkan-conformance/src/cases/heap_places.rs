@@ -29,7 +29,7 @@ use super::frame_steps::{at_depth, depth_state, filled, over_words, plain, CORNE
 use super::frame_targets::{depth_alone, drawing, pass};
 use super::surface_composites::{read, shows, window, FORMAT, LENGTH, ROW, SIZE, WHOLE};
 use crate::case::{Abort, Handle};
-use crate::compute_pass::{ComputeStep, Dispatching, PassResource, SCOPE_BUFFERS};
+use crate::compute_pass::{ComputeStep, Dispatching, PassResource, SCOPE_BUFFERS, SCOPE_TEXTURES};
 use crate::heap_query::HeapSpec;
 use crate::render::{
     ColorState, Dispatch, Fenced, PassColor, PassDepth, Queued, RenderStep, RenderWork, ScissorBox,
@@ -366,8 +366,6 @@ fn drawn(b: &mut Bench<'_>) {
 
 fn barriers(b: &mut Bench<'_>) {
     const TURNS: u32 = 6;
-    /// `MTLBarrierScopeTextures`.
-    const SCOPE_TEXTURES: u64 = 1 << 1;
     for (kind, dispatching) in [
         ("serial", Dispatching::Serial),
         ("concurrent", Dispatching::Concurrent),

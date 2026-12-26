@@ -176,8 +176,9 @@ pub mod handler_waits;
 pub mod heap_facts;
 pub mod heap_first_uses;
 pub mod heap_metal_sizes;
-        boxed(heap_places::all()),
+pub mod heap_places;
 pub mod heap_plane_targets;
+pub mod heap_pointers;
 pub mod host_detach;
 pub mod host_page_writes;
 pub mod host_rings;
@@ -874,6 +875,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(buffer_texture_turns::all()),
         boxed(asked_more::all()),
         boxed(one_pass_limits::all()),
+        boxed(heap_pointers::all()),
         boxed(counted_limits::all()),
         boxed(device_counts::all()),
         boxed(nil_layers::all()),
