@@ -281,6 +281,7 @@ pub mod pass_sequence_actions;
 pub mod pass_start_reads;
 pub mod pass_unattached_between;
 pub mod pass_unattached_colors;
+pub mod passes_by_lot;
 pub mod patch_frames;
 pub mod pipeline_descriptors;
 pub mod pipeline_facts;
@@ -937,6 +938,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         quiet_words::all(),
         drawn_by_lot::all(),
         boxed(encoders_by_lot::all()),
+        boxed(passes_by_lot::all()),
         boxed(viewport_ends::all()),
         boxed(left_out_samples::all()),
         boxed(seldom_loads::all()),

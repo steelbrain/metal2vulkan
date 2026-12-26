@@ -21,6 +21,10 @@ impl Lot {
     pub(super) fn one_in(&mut self, times: u32) -> bool {
         self.below(times) == 0
     }
+
+    pub(super) fn of<T: Copy>(&mut self, all: &[T]) -> T {
+        all[self.below(all.len() as u32) as usize]
+    }
 }
 
 /// A draw of a row and what comes before it.
