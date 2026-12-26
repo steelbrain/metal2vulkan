@@ -34,6 +34,10 @@ pub(super) const NOTICES: &[(Degradation, &[&str])] = &[
         &["draws-tail-argument-samplers"],
     ),
     (
+        Degradation::CappedLodBias,
+        &["draws-a2-fragment-bias-clamp"],
+    ),
+    (
         Degradation::ClippedCoverageSplit,
         &[
             "draws-coverage-loop",

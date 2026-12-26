@@ -102,9 +102,11 @@ pub fn all() -> Vec<Box<dyn Case>> {
     let stages = Scene::new("words-stages-hand-on", stages);
     cases.push(Box::new(stages.announcing(STAGES)));
     let samples = Scene::new("samples-a-word-nudges", samples);
-    cases.push(Box::new(
-        samples.announcing(&[Degradation::BicubicFilterArithmetic]),
-    ));
+    const NUDGES: &[Degradation] = &[
+        Degradation::BicubicFilterArithmetic,
+        Degradation::CappedLodBias,
+    ];
+    cases.push(Box::new(samples.announcing(NUDGES)));
     let quads = Scene::new("what-a-quadgroup-shares", quads);
     cases.push(Box::new(
         quads.announcing(&[Degradation::QuadsSplitByClipping]),

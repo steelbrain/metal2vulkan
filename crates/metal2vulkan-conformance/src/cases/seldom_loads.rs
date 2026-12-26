@@ -31,7 +31,8 @@ use metal2vulkan::metal::{PixelFormat, PrimitiveType};
 pub fn all() -> Vec<Scene> {
     vec![
         Scene::new("fields-of-an-element-behind-a-pointer", fields),
-        Scene::new("biases-beside-a-samplers-own", biases).announcing(&[Degradation::GradFromBias]),
+        Scene::new("biases-beside-a-samplers-own", biases)
+            .announcing(&[Degradation::GradFromBias, Degradation::CappedLodBias]),
         Scene::new("a-store-an-arm-repeats", repeated)
             .announcing(&[Degradation::UnmeasuredGroupSpeculation]),
     ]
