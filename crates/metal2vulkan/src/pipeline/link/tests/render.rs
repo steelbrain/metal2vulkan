@@ -742,16 +742,15 @@ fn a_constant_step_links_to_a_vertex_binding_of_zero_stride() {
 /// the class the shader declares (`float` for float, normalized, and packed formats, `uint` for
 /// unsigned-integer ones), and so is an unnormalized 8- or 16-bit integer format read into a
 /// `float` attribute, in its scaled form; a signed-integer format into `uint` is fetched in fixed
-/// function into an `int` variable. A 32-bit integer format into `float` is an invalid descriptor,
-/// as on Metal, and a float-class format into `uint` is refused by the projection.
+/// function into an `int` variable. A 32-bit integer format into `float`, which no Vulkan format
+/// converts, is pulled, and a float-class format into `uint` is an invalid descriptor, as on Metal.
 #[test]
 fn the_format_class_must_match_the_declared_type() {
-    use crate::error::{Feature, LowerFamily, Needs};
     #[derive(Debug)]
     enum Want {
         Fixed,
         Signed,
-        Refused,
+        Pulled,
         Invalid,
     }
     let p = profile("moltenvk-m3").expect("profile");
@@ -773,13 +772,13 @@ fn the_format_class_must_match_the_declared_type() {
         (VertexFormat::Short4, IoNumeric::Float, Want::Fixed),
         (VertexFormat::Char4, IoNumeric::Uint, Want::Signed),
         (VertexFormat::Int, IoNumeric::Uint, Want::Signed),
-        (VertexFormat::UInt, IoNumeric::Float, Want::Invalid),
-        (VertexFormat::Int3, IoNumeric::Float, Want::Invalid),
-        (VertexFormat::Float2, IoNumeric::Uint, Want::Refused),
+        (VertexFormat::UInt, IoNumeric::Float, Want::Pulled),
+        (VertexFormat::Int3, IoNumeric::Float, Want::Pulled),
+        (VertexFormat::Float2, IoNumeric::Uint, Want::Invalid),
         (
             VertexFormat::Short2Normalized,
             IoNumeric::Uint,
-            Want::Refused,
+            Want::Invalid,
         ),
     ];
     for (i, (format, numeric, want)) in cases.into_iter().enumerate() {
@@ -801,17 +800,11 @@ fn the_format_class_must_match_the_declared_type() {
                 VertexFetch::SignedFixedFunction,
                 "{format:?} as {numeric:?}"
             ),
-            (Want::Refused, Err(Error::Unsupported(u))) => {
-                assert_eq!(u.feature, Feature::Lowering(LowerFamily::StageIo));
-                assert_eq!(u.needs, Needs::NotImplemented);
-                assert_eq!(
-                    u.cause,
-                    Some(crate::error::Cause::StageIo(
-                        crate::error::StageIoCause::AttributeClass
-                    )),
-                    "{format:?}"
-                );
-            }
+            (Want::Pulled, Ok(proj)) => assert_eq!(
+                proj.attributes[&i],
+                VertexFetch::pulled(&d.attributes[&i], &d.layouts[&0]),
+                "{format:?}"
+            ),
             (
                 Want::Invalid,
                 Err(Error::InvalidDescriptor(DescriptorError::VertexAttribute { attribute })),

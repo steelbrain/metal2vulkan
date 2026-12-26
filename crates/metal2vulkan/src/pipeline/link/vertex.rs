@@ -9,11 +9,10 @@
 //!    16-bit integer format read into a float attribute reads each component's integer value as a
 //!    float, as Metal does: fixed-function input fetches it in the format's `USCALED` or `SSCALED`
 //!    form (`metal::vertex::vk_scaled_vertex_format`), which converts exactly, and the pulled fetch
-//!    converts it in the shader. A 32-bit integer format read into a float attribute is
-//!    `InvalidDescriptor(VertexAttribute)`, as Metal refuses the pipeline. A float-class format
-//!    (float, half, normalized, packed) read into an integer attribute is refused
-//!    (`Unsupported{Lowering(StageIo), NotImplemented}`, `StageIoCause::AttributeClass`): Metal's
-//!    meaning for that conversion is not established, so neither fetch path guesses one. A
+//!    converts it in the shader. A 32-bit integer format read into a float attribute has no
+//!    such form, so it is **pulled** on every device and converted there. A float-class format
+//!    (float, half, normalized, packed) read into an integer attribute is
+//!    `InvalidDescriptor(VertexAttribute)`, as Metal refuses the pipeline. A
 //!    signed-integer format is fetched in fixed function into a variable declared `int`
 //!    (`VertexFetch::SignedFixedFunction`), the device's `SINT` fetch sign-extending each
 //!    component as Metal's does;
@@ -98,10 +97,10 @@ use crate::pipeline::vertex::{
 use crate::vk;
 
 /// How attribute `attribute` of `format` meets a variable of class `declared` (item 1 of the
-/// module docs): the Vulkan format fixed-function input would deliver it in, and whether that
-/// format is an unnormalized signed-integer one, which Vulkan's numeric-type match lets feed only
-/// a variable declared `int`, or the class refusals
-/// of `fetch::class_match`.
+/// module docs): the Vulkan format fixed-function input would deliver it in (`None`: no format
+/// delivers it, and the shader converts it), and whether that format is an unnormalized
+/// signed-integer one, which Vulkan's numeric-type match lets feed only a variable declared `int`,
+/// or the class refusal of `fetch::class_match`.
 ///
 /// A signed **normalized** format is not that case: it is a float-class format (`Encoding`'s
 /// `is_float`), so `fetch::class_match` admits it to a `float` variable alone and refuses it to
@@ -111,11 +110,11 @@ fn class_format(
     format: VertexFormat,
     declared: IoNumeric,
     attribute: u32,
-) -> Result<(vk::Format, bool), Error> {
+) -> Result<(Option<vk::Format>, bool), Error> {
     let e = encoding(format)?;
     match class_match(e, declared == IoNumeric::Float, attribute)? {
         ClassMatch::Same => Ok((
-            vk_vertex_format(format)?,
+            Some(vk_vertex_format(format)?),
             matches!(
                 e,
                 Encoding::Int {
@@ -125,13 +124,7 @@ fn class_format(
                 }
             ),
         )),
-        ClassMatch::IntToFloat => vk_scaled_vertex_format(format)
-            .map(|f| (f, false))
-            .ok_or_else(|| {
-                crate::error::invariant(format!(
-                    "{format:?} converts to float but has no scaled format"
-                ))
-            }),
+        ClassMatch::IntToFloat => Ok((vk_scaled_vertex_format(format), false)),
     }
 }
 
@@ -225,10 +218,11 @@ fn resolve<'a>(
     for (&a, &numeric) in attributes {
         let (attr, layout) = stated(desc, a)?;
         let (vk_format, signed) = class_format(attr.format, numeric, a)?;
-        // The pulled variant and a pipeline made for indirect command buffers (item 7).
-        let fetch = match pull_every {
-            true => pulled_as(layout.step_function, layout.step_rate)?,
-            false => fetch_as(vk_format, layout.step_function, layout.step_rate, p)?,
+        // The pulled variant and a pipeline made for indirect command buffers (item 7), and a
+        // conversion no Vulkan format makes (item 1).
+        let fetch = match vk_format {
+            Some(f) if !pull_every => fetch_as(f, layout.step_function, layout.step_rate, p)?,
+            _ => pulled_as(layout.step_function, layout.step_rate)?,
         };
         let emitted = binding_stride(fetch, layout);
         let beyond_stride = match (fetch, emitted) {

@@ -8098,6 +8098,8 @@ cache is answered compile-required on both.
   - where the device lacks the scaled vertex format, the shader reads the attribute's own
     bytes and converts each signed or unsigned component to `float` exactly, then narrows it
     for a `half` input;
+  - the shader reads a 32-bit integer format into a `float` or `half` attribute on every device, each
+    component by its value (docs/API.md section 10, Conversions);
   - the shader reads a `FloatRGB9E5` attribute on every device: each of its three components is a
     `float` exactly, and the fourth is 1. Vulkan requires no device to fetch the format, and
     lavapipe, the only one of those profiles that reports it, answers 0 for the fourth;

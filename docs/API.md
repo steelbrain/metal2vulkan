@@ -1192,8 +1192,8 @@ A `RenderPipeline` holds:
   binding of stride 0. Where an attribute's offset or static stride exceeds the device's limit
   or breaks the format's alignment or a portability rule, the shader reads it from the buffer's
   device address. It also reads an unnormalized 8- or 16-bit integer attribute consumed as a
-  float where the device lacks its `USCALED` or `SSCALED` vertex format, and a `FloatRGB9E5` one on
-  every device. A state made for indirect
+  float where the device lacks its `USCALED` or `SSCALED` vertex format, and a 32-bit one consumed as
+  a float and a `FloatRGB9E5` one on every device. A state made for indirect
   command buffers pulls every attribute, and is refused for none of the device's vertex formats, divisors or
   attribute limits. For the rest link can refuse
   `Unsupported{VertexStepRate}` (a per-instance rate above 1, naming the missing
@@ -4276,6 +4276,13 @@ named states the rule in full.
 
 **Conversions**
 
+- **A vertex attribute of a 32-bit integer format (`Int` to `Int4`, `UInt` to `UInt4`) read as
+  `float` or `half` is each component's integer value.** Apple's documentation takes the cast
+  ("Casting any `MTLVertexFormat` to a `float` or `half` is valid",
+  `MTLVertexAttributeDescriptor.format`) and does not say what it reads: the value is our reading of
+  a cast, and what Metal reads of the 8- and 16-bit formats. Metal on an Apple M3 Max (macOS
+  27.0.1) makes no pipeline state of it; the runtime makes one. The device rounds a value `float`
+  does not hold.
 - **`air.convert` with a rounding (`.rte`, `.rtz`, `.rtp`, `.rtn`) and `.sat` after its types is
   honored in a compute pipeline of OpenCL mode and is the conversion its types name elsewhere.**
   Apple's OpenCL compiler spells these on every `convert_<type>[_sat][_<mode>]`.

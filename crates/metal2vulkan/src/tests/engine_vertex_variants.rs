@@ -73,8 +73,8 @@ fn prof() -> DeviceProfile {
 }
 
 /// Every format of the SDK table a float-class attribute can read, as `cases::vertex_formats`
-/// selects them: all but `Invalid` and the eight 32-bit integer formats, which reach the shader as
-/// integers and need an integer-declared attribute.
+/// selects them: all but `Invalid` and the eight 32-bit integer formats, which Metal reads as
+/// integers alone and the translator converts in the shader on every device.
 fn float_readable() -> Vec<VertexFormat> {
     VertexFormat::ALL
         .iter()

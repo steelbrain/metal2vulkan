@@ -301,14 +301,25 @@ fn a_half_parameter_rounds_float_formats() {
 /// `half` parameter rounds it to nearest even, 65520 and above to infinity. The rows are Metal's
 /// measured ones on an M4 (row `r`'s component `c` the width's value `(r + 3 c) %
 /// 8`; 65519 read as 65504, 65520 and 65535 as infinity, 2051 as 2052), through a view, contained
-/// or not. A 32-bit integer format into a float parameter is an invalid descriptor, as Metal
-/// refuses its pipeline.
+/// or not. A 32-bit format's value converts the same way, which is our reading of a cast that
+/// Apple's documentation takes and Metal on an M3 Max refuses.
 #[test]
 fn integer_formats_read_into_float_parameters_take_their_values() {
     let u8s = [0i64, 1, 2, 127, 128, 200, 254, 255];
     let i8s = [0i64, 1, -1, 127, -128, -2, 100, -100];
     let u16s = [0i64, 1, 2049, 2051, 65504, 65519, 65520, 65535];
     let i16s = [0i64, -1, 32767, -32768, 2049, -2051, 1000, -1000];
+    let u32s = [0i64, 1, 65520, 1 << 24, 2051, 0x8000_0000, 0xffff_ff00, 255];
+    let i32s = [
+        0i64,
+        -1,
+        i64::from(i32::MIN),
+        65519,
+        -2051,
+        1 << 24,
+        -65536,
+        7,
+    ];
     let mut converted = 0;
     for &format in VertexFormat::ALL {
         let Ok(
@@ -323,16 +334,6 @@ fn integer_formats_read_into_float_parameters_take_their_values() {
             continue;
         };
         assert_eq!(class_match(e, false, 3), Ok(ClassMatch::Same), "{format:?}");
-        if bits == 32 {
-            assert_eq!(
-                class_match(e, true, 3),
-                Err(Error::InvalidDescriptor(DescriptorError::VertexAttribute {
-                    attribute: 3
-                })),
-                "{format:?}"
-            );
-            continue;
-        }
         assert_eq!(
             class_match(e, true, 3),
             Ok(ClassMatch::IntToFloat),
@@ -342,8 +343,10 @@ fn integer_formats_read_into_float_parameters_take_their_values() {
         let values = match (bits, signed) {
             (8, false) => u8s,
             (8, true) => i8s,
-            (_, false) => u16s,
-            (_, true) => i16s,
+            (16, false) => u16s,
+            (16, true) => i16s,
+            (_, false) => u32s,
+            (_, true) => i32s,
         };
         let width = usize::from(bits / 8);
         let stride = width * usize::from(count);
@@ -367,7 +370,7 @@ fn integer_formats_read_into_float_parameters_take_their_values() {
             }
         }
     }
-    assert_eq!(converted, 16);
+    assert_eq!(converted, 24);
     // Metal's half answers, exactly.
     let e = encoding(VertexFormat::UShort4).expect("encoding");
     let data: Vec<u8> = [65519u16, 65520, 2051, 2049]
@@ -844,12 +847,12 @@ fn a_narrow_floats_widening_carries_the_fields_nan_bits() {
     assert!(widens(&got, &want), "FloatRG11B10 into float4: {got:x?}");
 }
 
-/// A float-class format (float, half, normalized, packed) read into an integer attribute is not a
-/// conversion whose Metal meaning is established: refused naming its cause, `AttributeClass`, for
-/// every such format; into a float attribute it is the format's own class.
+/// A float-class format (float, half, normalized, packed) read into an integer attribute is an
+/// invalid descriptor naming the attribute, as Metal refuses its pipeline; into a float attribute it
+/// is the format's own class.
 #[test]
-fn a_float_class_format_into_an_integer_attribute_names_its_cause() {
-    let refused: Error = Unsupported::stage_io(StageIoCause::AttributeClass).into();
+fn a_float_class_format_into_an_integer_attribute_is_an_invalid_descriptor() {
+    let refused = Error::InvalidDescriptor(DescriptorError::VertexAttribute { attribute: 3 });
     let mut checked = 0;
     for &format in VertexFormat::ALL {
         let Ok(e) = encoding(format) else {

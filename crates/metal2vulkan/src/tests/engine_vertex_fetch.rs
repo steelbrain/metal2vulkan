@@ -228,48 +228,47 @@ fn pulled_attributes_compile_and_state_their_inputs() {
     }
 }
 
-/// A float format read into an integer attribute is not a conversion whose Metal meaning is
-/// established: refused, never guessed, by the one projection and again by the pulled fetch for a
-/// hand-built projection. A 32-bit integer format read into a float attribute is an invalid
-/// descriptor naming the attribute, as Metal refuses its pipeline, by both; a tessellation step is
-/// refused too.
+/// A float format read into an integer attribute is an invalid descriptor naming the attribute, as
+/// Metal refuses its pipeline, by the one projection and again by the pulled fetch for a hand-built
+/// projection; a tessellation step is refused too. A 32-bit integer format read into a float
+/// attribute is pulled, converted in the shader and passes L3.
 #[test]
-fn unestablished_conversions_are_refused() {
+fn a_float_format_into_an_integer_attribute_is_refused_and_a_wide_integer_one_converts() {
     let p = profile("moltenvk-m3").expect("profile");
     use VertexStepFunction as S;
-    let refused = Error::from(crate::error::Unsupported::stage_io(
-        crate::error::StageIoCause::AttributeClass,
-    ));
     let invalid = |attribute| {
         Error::InvalidDescriptor(crate::error::DescriptorError::VertexAttribute { attribute })
     };
-    for (attr, format, want) in [
-        (4, VertexFormat::Half2, refused.clone()),
-        (0, VertexFormat::UInt3, invalid(0)),
-        (1, VertexFormat::Int2, invalid(1)),
+    let bc = fixture();
+    for (attr, format) in [
+        (4, VertexFormat::Half2),
+        (0, VertexFormat::UInt3),
+        (1, VertexFormat::Int2),
     ] {
         let mut desc = VertexDescriptor::new();
         desc.layouts.insert(0, layout(S::PerVertex, 1));
         desc.attributes
             .insert(attr, VertexAttributeDescriptor::new(format, 0, 0));
         let classes = BTreeMap::from([(attr, classes()[&attr])]);
-        assert_eq!(
-            vertex_fetch_projection(Some(&desc), &classes, &p),
-            Err(want),
-            "{format:?}"
-        );
+        let got = vertex_fetch_projection(Some(&desc), &classes, &p);
+        if format == VertexFormat::Half2 {
+            assert_eq!(got, Err(invalid(attr)), "{format:?}");
+            continue;
+        }
+        let fetch = pulled(format, 0, 0, S::PerVertex, 1);
+        let mut want = VertexFetchProjection::new();
+        want.attributes.insert(attr, fetch);
+        assert_eq!(got, Ok(want), "{format:?}");
+        let mut every = all_pulled(1);
+        every.attributes.insert(attr, fetch);
+        let a = compile_with(&bc, &p, every).unwrap_or_else(|e| panic!("{format:?}: {e}"));
+        check_alone(&a, &p);
     }
-    let bc = fixture();
     for (attr, fetch, want) in [
         (
             4,
             pulled(VertexFormat::Half2, 0, 0, S::PerVertex, 1),
-            refused.clone(),
-        ),
-        (
-            0,
-            pulled(VertexFormat::UInt3, 0, 0, S::PerVertex, 1),
-            invalid(0),
+            invalid(4),
         ),
         (
             0,

@@ -1113,9 +1113,10 @@ pub enum PartialThreadgroupsCause {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum StageIoCause {
-    /// A vertex or kernel stage-input attribute read into a type its format does not convert to: a
-    /// float-class format (float, half, normalized, packed) into an integer attribute, whose
-    /// meaning Metal does not establish, or a signed-integer format fetched in fixed function
+    /// A stage-input attribute read into a type its format does not convert to: a kernel's
+    /// `[[stage_in]]` attribute of a float-class format (float, half, normalized, packed) read as an
+    /// integer or of a 32-bit integer format read as a float, or a vertex attribute of a
+    /// signed-integer format fetched in fixed function
     /// (`VertexFetch::SignedFixedFunction`) into a float attribute.
     AttributeClass,
     /// A builtin read under an interpolation qualifier it does not take: a fragment function's

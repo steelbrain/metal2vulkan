@@ -5,10 +5,9 @@
 //! or a control-point field) is pulled: a tessellation evaluation shader has no fixed-function
 //! vertex input. So the projection is each read attribute's descriptor entry as it stands
 //! (`VertexFetch::pulled`), after the numeric-class check a vertex function's projection makes
-//! (`fetch::class_match`): an unnormalized 8- or 16-bit integer format converts into a `float`
-//! attribute, as Metal's does (an Apple M3 Max reads a control point's and a patch input's `UChar4`
-//! as a plain vertex function's), a 32-bit one there is an invalid descriptor, and a float-class
-//! format read into an integer attribute is refused. Which step
+//! (`fetch::class_match`): an unnormalized integer format converts into a `float` attribute (an
+//! Apple M3 Max reads a control point's and a patch input's `UChar4` as a plain vertex function's),
+//! and a float-class format read into an integer attribute is an invalid descriptor. Which step
 //! functions the evaluation shader fetches is `lower::tessellation`'s. The pipeline's
 //! `VertexInputState` lists every attribute pulled and no fixed-function binding
 //! ([`vertex_input_state`]).

@@ -6,7 +6,7 @@
 //! does not fetch at, a draw goes through the content's pulled twin.
 //! A static layout outside the device's offset, stride or alignment limits reads the same
 //! attribute in the shader, even for direct draws. So does an integer input read as a float
-//! when its scaled format is unavailable.
+//! when its scaled format is unavailable, and one of a 32-bit format, which has none.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -91,6 +91,56 @@ mod on_device {
         state.inner.compiled.draws.bindings.is_empty()
     }
 
+    /// Two vertices of `bytes`, 8 bytes each, read in `format` by the fixture's `float4` and `half4`
+    /// attributes hold `want`, and the shader fetched them.
+    fn reads_as_floats(
+        name: &str,
+        device: &Device,
+        library: &crate::Library,
+        format: VertexFormat,
+        bytes: [u8; 16],
+        want: [f32; 8],
+    ) {
+        let mut buffers = Buffers::new(device);
+        let attributes = buffers.of(device, &bytes);
+        for entry in ["int_attribute_to_float4", "int_attribute_to_half4"] {
+            // 2049 is halfway between two half values. The half entry's conversion to
+            // 16 bit is the device's own answer (rule 1): rounding to even gives 2048,
+            // and a compiler that folds the float -> half -> float round trip returns
+            // the fetched 2049 (the conformance ledger's int_attribute_to_half4 rows).
+            // That one element takes either value; every other element is exact. This
+            // narrows to 2048 alone when the module's half conversion is made exact
+            // against such a fold.
+            let halfway = format == VertexFormat::Short3 && entry == "int_attribute_to_half4";
+            let label = format!("{name}, {format:?}, {entry}");
+            let mut d = descriptor(library, entry, false);
+            let v = d.vertex_descriptor.as_mut().expect("a descriptor");
+            v.attributes.get_mut(&0).expect("attribute").format = format;
+            v.layouts.get_mut(&ATTRIBUTES).expect("layout").stride = Some(8);
+            let out = buffers.of(device, &[0xee; 32]);
+            let pulled = drawn(&label, device, &d, |e| {
+                ok(&label, e.set_vertex_buffer(Some(&out), 0, 0));
+                ok(
+                    &label,
+                    e.set_vertex_buffer(Some(&attributes), 0, ATTRIBUTES),
+                );
+                ok(&label, e.draw_primitives(PrimitiveType::Point, 0, 2, 1, 0));
+            });
+            assert!(pulled, "{label}");
+            let got = first_words(&out, 8);
+            let mut want = want.map(f32::to_bits);
+            if halfway {
+                let read = f32::from_bits(got[6]);
+                assert!(
+                    read == 2048.0 || read == 2049.0,
+                    "{label}: the halfway element reads {read}, not 2048 or 2049"
+                );
+                want[6] = got[6];
+            }
+            assert_eq!(got, want, "{label}");
+        }
+    }
+
     /// Even with an aligned layout, a device missing the scaled vertex formats must fetch the
     /// integer components in the shader. The unused bytes differ from the missing lanes' 0 and 1.
     #[test]
@@ -120,45 +170,35 @@ mod on_device {
                     [-32768.0, 1024.0, -3.0, 1.0, 31.0, -511.0, 2049.0, 1.0],
                 ),
             ] {
-                let mut buffers = Buffers::new(&device);
-                let attributes = buffers.of(&device, &bytes);
-                for entry in ["int_attribute_to_float4", "int_attribute_to_half4"] {
-                    // 2049 is halfway between two half values. The half entry's conversion to
-                    // 16 bit is the device's own answer (rule 1): rounding to even gives 2048,
-                    // and a compiler that folds the float -> half -> float round trip returns
-                    // the fetched 2049 (the conformance ledger's int_attribute_to_half4 rows).
-                    // That one element takes either value; every other element is exact. This
-                    // narrows to 2048 alone when the module's half conversion is made exact
-                    // against such a fold.
-                    let halfway =
-                        format == VertexFormat::Short3 && entry == "int_attribute_to_half4";
-                    let label = format!("{name}, {format:?}, {entry}");
-                    let mut d = descriptor(&library, entry, false);
-                    let v = d.vertex_descriptor.as_mut().expect("a descriptor");
-                    v.attributes.get_mut(&0).expect("attribute").format = format;
-                    v.layouts.get_mut(&ATTRIBUTES).expect("layout").stride = Some(8);
-                    let out = buffers.of(&device, &[0xee; 32]);
-                    let pulled = drawn(&label, &device, &d, |e| {
-                        ok(&label, e.set_vertex_buffer(Some(&out), 0, 0));
-                        ok(
-                            &label,
-                            e.set_vertex_buffer(Some(&attributes), 0, ATTRIBUTES),
-                        );
-                        ok(&label, e.draw_primitives(PrimitiveType::Point, 0, 2, 1, 0));
-                    });
-                    assert!(pulled, "{label}");
-                    let got = first_words(&out, 8);
-                    let mut want = want.map(f32::to_bits);
-                    if halfway {
-                        let read = f32::from_bits(got[6]);
-                        assert!(
-                            read == 2048.0 || read == 2049.0,
-                            "{label}: the halfway element reads {read}, not 2048 or 2049"
-                        );
-                        want[6] = got[6];
-                    }
-                    assert_eq!(got, want, "{label}");
+                reads_as_floats(name, &device, &library, format, bytes, want);
+            }
+        });
+    }
+
+    /// No Vulkan vertex format hands a float attribute a 32-bit integer's value, so on every device
+    /// the shader fetches and converts it: each component's integer value, the missing ones 0, 0
+    /// and 1.
+    #[test]
+    fn wide_integer_formats_read_as_floats() {
+        let library = library(&engine_dir().join("dsx_int_attributes.ll"));
+        each_device(|name, _, device| {
+            for (format, words, want) in [
+                (
+                    VertexFormat::UInt,
+                    [2047, 9, 31, 9],
+                    [2047.0, 0.0, 0.0, 1.0, 31.0, 0.0, 0.0, 1.0],
+                ),
+                (
+                    VertexFormat::Int2,
+                    [-2048, 1024, -3, 65504],
+                    [-2048.0, 1024.0, 0.0, 1.0, -3.0, 65504.0, 0.0, 1.0],
+                ),
+            ] {
+                let mut bytes = [0; 16];
+                for (to, word) in bytes.chunks_exact_mut(4).zip::<[i32; 4]>(words) {
+                    to.copy_from_slice(&word.to_le_bytes());
                 }
+                reads_as_floats(name, &device, &library, format, bytes, want);
             }
         });
     }

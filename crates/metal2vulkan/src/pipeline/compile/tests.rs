@@ -2460,28 +2460,17 @@ fn a_vertex_key_projects_the_attributes_it_reads() {
         }))
     );
 
-    // A float format feeding the `uint` attribute 4 is a class mismatch the projection refuses
-    // with a typed StageIo refusal, not an invalid descriptor.
+    // A float format feeding the `uint` attribute 4 is an invalid descriptor, as on Metal.
     let mut mismatched = d.clone();
     let mut classes = read.to_vec();
     classes[2].1 = V::Float2;
     mismatched.vertex_descriptor = Some(vertex_descriptor(&classes));
-    match dev.render_pipeline_key(&mismatched, &Budget::standard()) {
-        Err(Error::Unsupported(u)) => {
-            assert_eq!(
-                u.feature,
-                Feature::Lowering(crate::error::LowerFamily::StageIo)
-            );
-            assert_eq!(u.needs, Needs::NotImplemented);
-            assert_eq!(
-                u.cause,
-                Some(crate::error::Cause::StageIo(
-                    crate::error::StageIoCause::AttributeClass
-                ))
-            );
-        }
-        other => panic!("{other:?}"),
-    }
+    assert_eq!(
+        dev.render_pipeline_key(&mismatched, &Budget::standard()),
+        Err(Error::InvalidDescriptor(DescriptorError::VertexAttribute {
+            attribute: 4
+        }))
+    );
 }
 
 /// A vertex function and a fragment function that each read a word-typed constant global through

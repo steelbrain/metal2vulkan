@@ -51,11 +51,11 @@
 //! float, and 9:9:9:5 shared-exponent formats by their layouts. Missing components read as `(0, 0,
 //! 0, 1)` and extra ones are dropped. A float format then rounds to a narrow float parameter; an
 //! integer format is masked to a narrow integer parameter. Across the classes ([`class_match`]): an
-//! unnormalized 8- or 16-bit integer format read into a float parameter converts each extended
-//! component to its value as a float (exact) and rounds it to a narrow one, as Metal does; a 32-bit
-//! one is an invalid descriptor, as Metal refuses the pipeline; and a float-class format read into
-//! an integer parameter is not a conversion whose Metal meaning is established, so the projection
-//! refuses it (`NotImplemented`) and the pulled read refuses it again for a hand-built projection.
+//! unnormalized integer format read into a float parameter converts each extended component to its
+//! value as a float (exact for 8 and 16 bits, the device's `float` conversion for 32) and rounds it
+//! to a narrow one; and a float-class format read into an integer parameter is an invalid
+//! descriptor, as Metal refuses the pipeline, which the projection answers and the pulled read
+//! again for a hand-built projection.
 //!
 //! **Kernel stage inputs**. A kernel's `[[stage_in]]` attribute is fetched the same way, once at
 //! entry, from the kernel buffer slot `ResourceSlot{Kernel, Buffer, buffer_index}` its stage-input
@@ -225,28 +225,29 @@ pub enum ClassMatch {
     /// as its integer value, zero- or sign-extended by the format's signedness, as a float, which
     /// is exact, and the missing ones as `(0, 0, 0, 1)`; a `half` attribute rounds that value to
     /// nearest even (65520 and above to infinity). Metal's answer, measured on an Apple M4.
+    ///
+    /// A 32-bit format's component is its integer value too, rounded to `float` by the device where
+    /// it has no exact one. Apple's documentation takes the conversion ("Casting any
+    /// MTLVertexFormat to a float or half is valid", `MTLVertexAttributeDescriptor.format`) without
+    /// saying what it reads: the value is our reading of a cast, and what the narrower formats read.
+    /// Metal on an Apple M3 Max (macOS 27.0.1) makes no state of it: an accepted difference
+    /// (docs/API.md section 10, Conversions).
     IntToFloat,
 }
 
-/// How `encoding`, the format of attribute `attribute`, meets an attribute of the float class
-/// (`float`) or the integer one ([`ClassMatch`]): a 32-bit integer format into a float attribute is
-/// `InvalidDescriptor(VertexAttribute)`, as Metal refuses the pipeline ("cannot be read using" the
-/// format); a float-class format into an integer attribute is not a conversion whose Metal meaning
-/// is established, `Unsupported{Lowering(StageIo), NotImplemented}` of cause `AttributeClass`.
+/// How `encoding`, the format of vertex attribute `attribute`, meets an attribute of the float class
+/// (`float`) or the integer one ([`ClassMatch`]). A float-class format into an integer attribute is
+/// `InvalidDescriptor(VertexAttribute)`: Metal refuses the pipeline (an Apple M3 Max), and Apple's
+/// documentation states a normalized format's cast to be "only valid to float or half".
 pub fn class_match(encoding: Encoding, float: bool, attribute: u32) -> Result<ClassMatch, Error> {
     match encoding {
         e if e.is_float() == float => Ok(ClassMatch::Same),
         Encoding::Int {
-            bits: 8 | 16,
-            normalized: false,
-            ..
-        } => Ok(ClassMatch::IntToFloat),
-        Encoding::Int {
             normalized: false, ..
-        } => Err(Error::InvalidDescriptor(DescriptorError::VertexAttribute {
+        } => Ok(ClassMatch::IntToFloat),
+        _ => Err(Error::InvalidDescriptor(DescriptorError::VertexAttribute {
             attribute,
         })),
-        _ => Err(super::refuse(StageIoCause::AttributeClass)),
     }
 }
 
@@ -835,7 +836,7 @@ pub fn decode(
 ) -> BResult<SValue> {
     let mut comps = components(fb, encoding, raw)?;
     // An integer format read into a float parameter (`ClassMatch::IntToFloat`): each extended
-    // component's value as an `f32`, exact for the 8- and 16-bit formats it admits.
+    // component's value as an `f32`, exact for the 8- and 16-bit formats.
     if let (Encoding::Int { signed, .. }, true) =
         (encoding, !encoding.is_float() && form.is_float())
     {

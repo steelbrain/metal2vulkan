@@ -346,8 +346,7 @@ fn a_patch_without_a_count_has_the_draw_s() {
 /// input's `float` attribute, as into a plain vertex function's (an Apple M3 Max answers `UChar4`
 /// 129, 130, 3, 132 as those four floats for each of the three): `tess_triangle_points` with its
 /// `float4` position and its `float4` tint of `UChar4` and `Short2` compiles, converts and passes
-/// L3 on every profile with `tessellationShader`. A 32-bit integer format there is an invalid
-/// descriptor, as Metal refuses it.
+/// L3 on every profile with `tessellationShader`. So does a 32-bit integer format, by its value.
 #[test]
 fn a_patch_input_of_a_narrow_integer_format_converts_into_a_float() {
     use crate::spv::Op;
@@ -371,6 +370,8 @@ fn a_patch_input_of_a_narrow_integer_format_converts_into_a_float() {
         for (format, op) in [
             (VertexFormat::UChar4, Op::ConvertUToF),
             (VertexFormat::Short2, Op::ConvertSToF),
+            (VertexFormat::UInt, Op::ConvertUToF),
+            (VertexFormat::Int4, Op::ConvertSToF),
         ] {
             let what = format!("attribute {attribute} of {format:?}");
             let projection = of(attribute, format).unwrap_or_else(|e| panic!("{what}: {e}"));
@@ -382,10 +383,6 @@ fn a_patch_input_of_a_narrow_integer_format_converts_into_a_float() {
                 assert!(!instructions(&words, op).is_empty(), "{stem}: {what}");
             }
         }
-        let refused = Err(Error::InvalidDescriptor(DescriptorError::VertexAttribute {
-            attribute,
-        }));
-        assert_eq!(of(attribute, VertexFormat::UInt), refused, "UInt");
     }
     // Through a linked pipeline, whose vertex input state projects the descriptor again.
     let fragments = llvm_assemble_text(FRAGMENTS);
@@ -943,7 +940,9 @@ fn the_patch_projection_pulls_every_attribute() {
     let float_as_uint = BTreeMap::from([(0, IoNumeric::Uint)]);
     assert_eq!(
         patch_fetch_projection(Some(&d), &float_as_uint),
-        Err(crate::error::Unsupported::stage_io(crate::error::StageIoCause::AttributeClass).into())
+        Err(Error::InvalidDescriptor(DescriptorError::VertexAttribute {
+            attribute: 0
+        }))
     );
     let missing = BTreeMap::from([(9, IoNumeric::Float)]);
     assert_eq!(

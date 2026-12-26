@@ -145,10 +145,11 @@ fn select(
     // The class crossing a stage-input attribute takes is a pulled vertex attribute's
     // (`fetch::class_match`): an unnormalized 8- or 16-bit integer format into a float attribute,
     // which `fetch::decode` converts, and which Metal's stage-in fetch answers the same bits for as
-    // its fixed-function vertex fetch. The crossings that function refuses are a *vertex*
-    // descriptor's refusals, which a compute layout's are not measured to be, so they stay
-    // `NotImplemented` here rather than becoming an invalid descriptor.
-    if fetch::class_match(encoding, form.is_float(), attribute).is_err() {
+    // its fixed-function vertex fetch. A vertex descriptor's other rules are not a compute
+    // layout's: the cast of a 32-bit integer format to a float is `MTLVertexAttributeDescriptor`'s
+    // alone, and a float-class format in an integer attribute stays `NotImplemented` here.
+    let wide = matches!(encoding, fetch::Encoding::Int { bits: 32, .. }) && form.is_float();
+    if wide || fetch::class_match(encoding, form.is_float(), attribute).is_err() {
         return Err(refuse(StageIoCause::AttributeClass));
     }
     fetch::decode_notes(cx, encoding, form);
