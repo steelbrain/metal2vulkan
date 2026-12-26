@@ -1,5 +1,5 @@
 // Owned MSL: kernels that call through function pointers a program-scope constant holds, at an
-// index only the run knows. The visible functions come from `fpc_pointer_functions.metal`, which
+// index only the run knows, or compare them. The visible functions come from `fpc_pointer_functions.metal`, which
 // the pipeline links; the `own_*` functions are this module's and not visible. Each kernel writes
 // word `tid` of buffer 0.
 #include <metal_stdlib>
@@ -61,4 +61,15 @@ kernel void fpc_own_constant_gaps(device uint *out [[buffer(0)]],
     op_t *f = gaps[tid & 3u];
     op_t *inc_p = own_inc;
     out[tid] = (f != nullptr ? f(tid) : 1000u) + (f == inc_p ? 2000u : 0u);
+}
+
+// Pointers of constants compared with one another, and none called. Only what the M3 Max answers by
+// the functions: `pairs[1].f[1]` and `own_table[0]`, both `own_inc`, are not equal to it, and a pointer
+// chosen between two constants is null to it.
+kernel void fpc_own_constant_matches(device uint *out [[buffer(0)]],
+                                     uint tid [[thread_position_in_grid]]) {
+    constant Pair &pair = pairs[(tid >> 1) & 1u];
+    op_t *f = own_table[tid % 3u];
+    op_t *g = gaps[(tid >> 1) & 3u];
+    out[tid] = (f == g ? 1u : 0u) + (pair.f[0] != pair.f[1] ? 2u : 0u);
 }

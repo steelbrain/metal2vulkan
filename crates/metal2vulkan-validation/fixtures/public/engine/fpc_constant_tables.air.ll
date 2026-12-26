@@ -18,11 +18,11 @@ define void @fpc_constant_table(i32 addrspace(1)* nocapture noundef writeonly "a
   %3 = urem i32 %1, 3
   %4 = zext i32 %3 to i64
   %5 = getelementptr inbounds [3 x i32 (i32)*], [3 x i32 (i32)*] addrspace(2)* @_ZL12linked_table, i64 0, i64 %4
-  %6 = load i32 (i32)*, i32 (i32)* addrspace(2)* %5, align 8, !tbaa !27
-  %7 = tail call i32 %6(i32 noundef %1) #2
+  %6 = load i32 (i32)*, i32 (i32)* addrspace(2)* %5, align 8, !tbaa !28
+  %7 = tail call i32 %6(i32 noundef %1) #3
   %8 = zext i32 %1 to i64
   %9 = getelementptr inbounds i32, i32 addrspace(1)* %0, i64 %8
-  store i32 %7, i32 addrspace(1)* %9, align 4, !tbaa !31, !alias.scope !33
+  store i32 %7, i32 addrspace(1)* %9, align 4, !tbaa !32, !alias.scope !34
   ret void
 }
 
@@ -31,11 +31,11 @@ define void @fpc_own_constant_table(i32 addrspace(1)* nocapture noundef writeonl
   %3 = urem i32 %1, 3
   %4 = zext i32 %3 to i64
   %5 = getelementptr inbounds [3 x i32 (i32)*], [3 x i32 (i32)*] addrspace(2)* @_ZL9own_table, i64 0, i64 %4
-  %6 = load i32 (i32)*, i32 (i32)* addrspace(2)* %5, align 8, !tbaa !27
-  %7 = tail call i32 %6(i32 noundef %1) #2
+  %6 = load i32 (i32)*, i32 (i32)* addrspace(2)* %5, align 8, !tbaa !28
+  %7 = tail call i32 %6(i32 noundef %1) #3
   %8 = zext i32 %1 to i64
   %9 = getelementptr inbounds i32, i32 addrspace(1)* %0, i64 %8
-  store i32 %7, i32 addrspace(1)* %9, align 4, !tbaa !31, !alias.scope !36
+  store i32 %7, i32 addrspace(1)* %9, align 4, !tbaa !32, !alias.scope !37
   ret void
 }
 
@@ -44,17 +44,17 @@ define void @fpc_constant_steps(i32 addrspace(1)* nocapture noundef writeonly "a
   %3 = urem i32 %1, 3
   %4 = zext i32 %3 to i64
   %5 = getelementptr inbounds [3 x %struct.Step], [3 x %struct.Step] addrspace(2)* @_ZL5steps, i64 0, i64 %4, i32 0
-  %6 = load i32 (i32)*, i32 (i32)* addrspace(2)* %5, align 8, !tbaa !39
-  %7 = tail call i32 %6(i32 noundef %1) #2
+  %6 = load i32 (i32)*, i32 (i32)* addrspace(2)* %5, align 8, !tbaa !40
+  %7 = tail call i32 %6(i32 noundef %1) #3
   %8 = lshr i32 %1, 1
   %9 = urem i32 %8, 3
   %10 = zext i32 %9 to i64
   %11 = getelementptr inbounds [3 x %struct.Step], [3 x %struct.Step] addrspace(2)* @_ZL5steps, i64 0, i64 %10, i32 1
-  %12 = load i32, i32 addrspace(2)* %11, align 8, !tbaa !41
+  %12 = load i32, i32 addrspace(2)* %11, align 8, !tbaa !42
   %13 = add i32 %12, %7
   %14 = zext i32 %1 to i64
   %15 = getelementptr inbounds i32, i32 addrspace(1)* %0, i64 %14
-  store i32 %13, i32 addrspace(1)* %15, align 4, !tbaa !31, !alias.scope !42
+  store i32 %13, i32 addrspace(1)* %15, align 4, !tbaa !32, !alias.scope !43
   ret void
 }
 
@@ -66,14 +66,14 @@ define void @fpc_own_constant_pairs(i32 addrspace(1)* nocapture noundef writeonl
   %6 = and i32 %1, 1
   %7 = zext i32 %6 to i64
   %8 = getelementptr inbounds [2 x %struct.Pair], [2 x %struct.Pair] addrspace(2)* @_ZL5pairs, i64 0, i64 %5, i32 1, i64 %7
-  %9 = load i32 (i32)*, i32 (i32)* addrspace(2)* %8, align 8, !tbaa !27
-  %10 = tail call i32 %9(i32 noundef %1) #2
+  %9 = load i32 (i32)*, i32 (i32)* addrspace(2)* %8, align 8, !tbaa !28
+  %10 = tail call i32 %9(i32 noundef %1) #3
   %11 = getelementptr inbounds [2 x %struct.Pair], [2 x %struct.Pair] addrspace(2)* @_ZL5pairs, i64 0, i64 %5, i32 0
-  %12 = load i32, i32 addrspace(2)* %11, align 8, !tbaa !45
+  %12 = load i32, i32 addrspace(2)* %11, align 8, !tbaa !46
   %13 = add i32 %12, %10
   %14 = zext i32 %1 to i64
   %15 = getelementptr inbounds i32, i32 addrspace(1)* %0, i64 %14
-  store i32 %13, i32 addrspace(1)* %15, align 4, !tbaa !31, !alias.scope !47
+  store i32 %13, i32 addrspace(1)* %15, align 4, !tbaa !32, !alias.scope !48
   ret void
 }
 
@@ -87,8 +87,8 @@ define void @fpc_own_constant_gaps(i32 addrspace(1)* nocapture noundef writeonly
 6:                                                ; preds = %2
   %7 = zext i32 %3 to i64
   %8 = getelementptr inbounds [4 x i32 (i32)*], [4 x i32 (i32)*] addrspace(2)* @_ZL4gaps, i64 0, i64 %7
-  %9 = load i32 (i32)*, i32 (i32)* addrspace(2)* %8, align 8, !tbaa !27
-  %10 = tail call i32 %9(i32 noundef %1) #2
+  %9 = load i32 (i32)*, i32 (i32)* addrspace(2)* %8, align 8, !tbaa !28
+  %10 = tail call i32 %9(i32 noundef %1) #3
   br label %11
 
 11:                                               ; preds = %2, %6
@@ -98,7 +98,7 @@ define void @fpc_own_constant_gaps(i32 addrspace(1)* nocapture noundef writeonly
   %15 = add i32 %12, %14
   %16 = zext i32 %1 to i64
   %17 = getelementptr inbounds i32, i32 addrspace(1)* %0, i64 %16
-  store i32 %15, i32 addrspace(1)* %17, align 4, !tbaa !31, !alias.scope !50
+  store i32 %15, i32 addrspace(1)* %17, align 4, !tbaa !32, !alias.scope !51
   ret void
 }
 
@@ -106,6 +106,34 @@ define void @fpc_own_constant_gaps(i32 addrspace(1)* nocapture noundef writeonly
 define internal i32 @_ZL7own_incj(i32 noundef %0) #1 {
   %2 = add i32 %0, 1
   ret i32 %2
+}
+
+; Function Attrs: argmemonly mustprogress nofree norecurse nosync nounwind willreturn writeonly
+define void @fpc_own_constant_matches(i32 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i32 noundef %1) local_unnamed_addr #2 {
+  %3 = lshr i32 %1, 1
+  %4 = and i32 %3, 1
+  %5 = zext i32 %4 to i64
+  %6 = urem i32 %1, 3
+  %7 = zext i32 %6 to i64
+  %8 = getelementptr inbounds [3 x i32 (i32)*], [3 x i32 (i32)*] addrspace(2)* @_ZL9own_table, i64 0, i64 %7
+  %9 = load i32 (i32)*, i32 (i32)* addrspace(2)* %8, align 8, !tbaa !28
+  %10 = and i32 %3, 3
+  %11 = zext i32 %10 to i64
+  %12 = getelementptr inbounds [4 x i32 (i32)*], [4 x i32 (i32)*] addrspace(2)* @_ZL4gaps, i64 0, i64 %11
+  %13 = load i32 (i32)*, i32 (i32)* addrspace(2)* %12, align 8, !tbaa !28
+  %14 = icmp eq i32 (i32)* %9, %13
+  %15 = zext i1 %14 to i32
+  %16 = getelementptr inbounds [2 x %struct.Pair], [2 x %struct.Pair] addrspace(2)* @_ZL5pairs, i64 0, i64 %5, i32 1, i64 0
+  %17 = load i32 (i32)*, i32 (i32)* addrspace(2)* %16, align 8, !tbaa !28
+  %18 = getelementptr inbounds [2 x %struct.Pair], [2 x %struct.Pair] addrspace(2)* @_ZL5pairs, i64 0, i64 %5, i32 1, i64 1
+  %19 = load i32 (i32)*, i32 (i32)* addrspace(2)* %18, align 8, !tbaa !28
+  %20 = icmp eq i32 (i32)* %17, %19
+  %21 = select i1 %20, i32 0, i32 2
+  %22 = or i32 %21, %15
+  %23 = zext i32 %1 to i64
+  %24 = getelementptr inbounds i32, i32 addrspace(1)* %0, i64 %23
+  store i32 %22, i32 addrspace(1)* %24, align 4, !tbaa !32, !alias.scope !54
+  ret void
 }
 
 declare i32 @fpc_inc.MTL_VISIBLE_FN_REF(i32) section "air.externally_defined"
@@ -128,15 +156,16 @@ define internal i32 @_ZL6own_sqj(i32 noundef %0) #1 {
 
 attributes #0 = { convergent mustprogress nounwind "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
 attributes #1 = { mustprogress nofree norecurse nosync nounwind readnone willreturn "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
-attributes #2 = { convergent nobuiltin nounwind "no-builtins" }
+attributes #2 = { argmemonly mustprogress nofree norecurse nosync nounwind willreturn writeonly "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
+attributes #3 = { convergent nobuiltin nounwind "no-builtins" }
 
 !llvm.module.flags = !{!0, !1, !2, !3, !4, !5, !6, !7, !8}
-!air.kernel = !{!9, !14, !15, !16, !17}
-!air.compile_options = !{!18, !19, !20}
-!air.visible_function_references = !{!21, !22, !23}
-!llvm.ident = !{!24}
-!air.version = !{!25}
-!air.language_version = !{!26}
+!air.kernel = !{!9, !14, !15, !16, !17, !18}
+!air.compile_options = !{!19, !20, !21}
+!air.visible_function_references = !{!22, !23, !24}
+!llvm.ident = !{!25}
+!air.version = !{!26}
+!air.language_version = !{!27}
 
 !0 = !{i32 2, !"SDK Version", [2 x i32] [i32 27, i32 3]}
 !1 = !{i32 1, !"wchar_size", i32 4}
@@ -156,38 +185,42 @@ attributes #2 = { convergent nobuiltin nounwind "no-builtins" }
 !15 = !{void (i32 addrspace(1)*, i32)* @fpc_constant_steps, !10, !11}
 !16 = !{void (i32 addrspace(1)*, i32)* @fpc_own_constant_pairs, !10, !11}
 !17 = !{void (i32 addrspace(1)*, i32)* @fpc_own_constant_gaps, !10, !11}
-!18 = !{!"air.compile.denorms_disable"}
-!19 = !{!"air.compile.fast_math_enable"}
-!20 = !{!"air.compile.framebuffer_fetch_enable"}
-!21 = !{!"air.visible_function_reference", i32 (i32)* @fpc_inc.MTL_VISIBLE_FN_REF, !"fpc_inc"}
-!22 = !{!"air.visible_function_reference", i32 (i32)* @fpc_dbl.MTL_VISIBLE_FN_REF, !"fpc_dbl"}
-!23 = !{!"air.visible_function_reference", i32 (i32)* @fpc_sq.MTL_VISIBLE_FN_REF, !"fpc_sq"}
-!24 = !{!"Apple metal version 32023.928 (metalfe-32023.928.1)"}
-!25 = !{i32 2, i32 8, i32 0}
-!26 = !{!"Metal", i32 4, i32 0, i32 0}
-!27 = !{!28, !28, i64 0}
-!28 = !{!"any pointer", !29, i64 0}
-!29 = !{!"omnipotent char", !30, i64 0}
-!30 = !{!"Simple C++ TBAA"}
-!31 = !{!32, !32, i64 0}
-!32 = !{!"int", !29, i64 0}
-!33 = !{!34}
-!34 = distinct !{!34, !35, !"air-alias-scope-arg(0)"}
-!35 = distinct !{!35, !"air-alias-scopes(fpc_constant_table)"}
-!36 = !{!37}
-!37 = distinct !{!37, !38, !"air-alias-scope-arg(0)"}
-!38 = distinct !{!38, !"air-alias-scopes(fpc_own_constant_table)"}
-!39 = !{!40, !28, i64 0}
-!40 = !{!"_ZTS4Step", !28, i64 0, !32, i64 8}
-!41 = !{!40, !32, i64 8}
-!42 = !{!43}
-!43 = distinct !{!43, !44, !"air-alias-scope-arg(0)"}
-!44 = distinct !{!44, !"air-alias-scopes(fpc_constant_steps)"}
-!45 = !{!46, !32, i64 0}
-!46 = !{!"_ZTS4Pair", !32, i64 0, !29, i64 8}
-!47 = !{!48}
-!48 = distinct !{!48, !49, !"air-alias-scope-arg(0)"}
-!49 = distinct !{!49, !"air-alias-scopes(fpc_own_constant_pairs)"}
-!50 = !{!51}
-!51 = distinct !{!51, !52, !"air-alias-scope-arg(0)"}
-!52 = distinct !{!52, !"air-alias-scopes(fpc_own_constant_gaps)"}
+!18 = !{void (i32 addrspace(1)*, i32)* @fpc_own_constant_matches, !10, !11}
+!19 = !{!"air.compile.denorms_disable"}
+!20 = !{!"air.compile.fast_math_enable"}
+!21 = !{!"air.compile.framebuffer_fetch_enable"}
+!22 = !{!"air.visible_function_reference", i32 (i32)* @fpc_inc.MTL_VISIBLE_FN_REF, !"fpc_inc"}
+!23 = !{!"air.visible_function_reference", i32 (i32)* @fpc_dbl.MTL_VISIBLE_FN_REF, !"fpc_dbl"}
+!24 = !{!"air.visible_function_reference", i32 (i32)* @fpc_sq.MTL_VISIBLE_FN_REF, !"fpc_sq"}
+!25 = !{!"Apple metal version 32023.928 (metalfe-32023.928.1)"}
+!26 = !{i32 2, i32 8, i32 0}
+!27 = !{!"Metal", i32 4, i32 0, i32 0}
+!28 = !{!29, !29, i64 0}
+!29 = !{!"any pointer", !30, i64 0}
+!30 = !{!"omnipotent char", !31, i64 0}
+!31 = !{!"Simple C++ TBAA"}
+!32 = !{!33, !33, i64 0}
+!33 = !{!"int", !30, i64 0}
+!34 = !{!35}
+!35 = distinct !{!35, !36, !"air-alias-scope-arg(0)"}
+!36 = distinct !{!36, !"air-alias-scopes(fpc_constant_table)"}
+!37 = !{!38}
+!38 = distinct !{!38, !39, !"air-alias-scope-arg(0)"}
+!39 = distinct !{!39, !"air-alias-scopes(fpc_own_constant_table)"}
+!40 = !{!41, !29, i64 0}
+!41 = !{!"_ZTS4Step", !29, i64 0, !33, i64 8}
+!42 = !{!41, !33, i64 8}
+!43 = !{!44}
+!44 = distinct !{!44, !45, !"air-alias-scope-arg(0)"}
+!45 = distinct !{!45, !"air-alias-scopes(fpc_constant_steps)"}
+!46 = !{!47, !33, i64 0}
+!47 = !{!"_ZTS4Pair", !33, i64 0, !30, i64 8}
+!48 = !{!49}
+!49 = distinct !{!49, !50, !"air-alias-scope-arg(0)"}
+!50 = distinct !{!50, !"air-alias-scopes(fpc_own_constant_pairs)"}
+!51 = !{!52}
+!52 = distinct !{!52, !53, !"air-alias-scope-arg(0)"}
+!53 = distinct !{!53, !"air-alias-scopes(fpc_own_constant_gaps)"}
+!54 = !{!55}
+!55 = distinct !{!55, !56, !"air-alias-scope-arg(0)"}
+!56 = distinct !{!56, !"air-alias-scopes(fpc_own_constant_matches)"}

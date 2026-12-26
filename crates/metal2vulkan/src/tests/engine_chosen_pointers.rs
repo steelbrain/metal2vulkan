@@ -238,7 +238,7 @@ const SHAPES: [Shape; 9] = [
 ];
 
 /// Each kernel of [`TABLES`].
-const HELD: [Shape; 5] = [
+const HELD: [Shape; 6] = [
     ("fpc_constant_table", |t| OPS[(t % 3) as usize](t)),
     ("fpc_own_constant_table", |t| OPS[(t % 3) as usize](t)),
     ("fpc_constant_steps", |t| {
@@ -253,7 +253,16 @@ const HELD: [Shape; 5] = [
         2 => sq(t),
         _ => 1000,
     }),
+    ("fpc_own_constant_matches", matched),
 ];
+
+/// The word of `fpc_own_constant_matches`: its pointers by the function each is, or none.
+fn matched(tid: u32) -> u32 {
+    let gaps = [Some(0), None, Some(2), None];
+    let pair = [[0, 1], [2, 0]][(tid >> 1 & 1) as usize];
+    let same = Some(tid % 3) == gaps[(tid >> 1 & 3) as usize];
+    u32::from(same) | (u32::from(pair[0] != pair[1]) << 1)
+}
 
 /// Every other kernel.
 const OTHERS: [&str; 5] = [
@@ -312,7 +321,8 @@ fn pointers_chosen_at_run_time_call_the_functions_they_hold() {
 /// A pointer loaded from a program-scope constant calls the function whose address the constant
 /// holds, and a null one is null: an array of functions, linked ones' and the caller's own, one of
 /// structs with a function beside a number, whose number reads as written, and arrays nested in
-/// structs. Each kernel validates on every committed profile.
+/// structs. Two such pointers compare as their functions, where none is called. Each kernel
+/// validates on every committed profile.
 #[test]
 fn pointers_a_program_scope_constant_holds_call_their_functions() {
     let fx = (engine_fixture(TABLES), engine_fixture(FUNCTIONS));

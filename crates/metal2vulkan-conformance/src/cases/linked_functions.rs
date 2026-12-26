@@ -767,6 +767,7 @@ fn held_in_constants() -> Vec<(String, LinkedRun)> {
         LinkedRun::new("fpc_own_constant_table", THREADS),
         LinkedRun::new("fpc_own_constant_pairs", THREADS),
         LinkedRun::new("fpc_own_constant_gaps", THREADS),
+        LinkedRun::new("fpc_own_constant_matches", THREADS),
     ]
     .map(|run| (run.entry.to_owned(), run))
     .to_vec()
@@ -1119,6 +1120,10 @@ mod tests {
                 2 => op(2, x),
                 _ => 1000,
             },
+            // The table's function and the one the gaps hold, and two functions that differ.
+            "fpc_own_constant_matches" => {
+                u32::from(matches!((x % 3, x >> 1 & 3), (0, 0) | (2, 2))) + 2
+            }
             _ => op(x % 3, x),
         }
     }

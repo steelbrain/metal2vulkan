@@ -6,52 +6,62 @@
     {
       "fixture": "fpc_constant_tables.ll",
       "entry": "fpc_constant_table",
-      "source_sha256": "42c9e68067562192d9b3a2c54554adead7ab257c93924f5bd29cc9fcc088f5a4"
+      "source_sha256": "4b2a5959f11063665ff6ee7875ba5ad56ca72e8658734a7f5b5e60b8a1d2d084"
     },
     {
       "fixture": "fpc_constant_tables.air.ll",
       "entry": "fpc_constant_table",
-      "source_sha256": "b53ccf0d59ec1758ab4b321183f7886c24078024ccd7878a757622d3291f5583"
+      "source_sha256": "16e5e93dad85764a829658c60e5e2294081f713a0c233d4870546abe1d97323e"
     },
     {
       "fixture": "fpc_constant_tables.ll",
       "entry": "fpc_constant_steps",
-      "source_sha256": "42c9e68067562192d9b3a2c54554adead7ab257c93924f5bd29cc9fcc088f5a4"
+      "source_sha256": "4b2a5959f11063665ff6ee7875ba5ad56ca72e8658734a7f5b5e60b8a1d2d084"
     },
     {
       "fixture": "fpc_constant_tables.air.ll",
       "entry": "fpc_constant_steps",
-      "source_sha256": "b53ccf0d59ec1758ab4b321183f7886c24078024ccd7878a757622d3291f5583"
+      "source_sha256": "16e5e93dad85764a829658c60e5e2294081f713a0c233d4870546abe1d97323e"
     },
     {
       "fixture": "fpc_constant_tables.ll",
       "entry": "fpc_own_constant_table",
-      "source_sha256": "42c9e68067562192d9b3a2c54554adead7ab257c93924f5bd29cc9fcc088f5a4"
+      "source_sha256": "4b2a5959f11063665ff6ee7875ba5ad56ca72e8658734a7f5b5e60b8a1d2d084"
     },
     {
       "fixture": "fpc_constant_tables.air.ll",
       "entry": "fpc_own_constant_table",
-      "source_sha256": "b53ccf0d59ec1758ab4b321183f7886c24078024ccd7878a757622d3291f5583"
+      "source_sha256": "16e5e93dad85764a829658c60e5e2294081f713a0c233d4870546abe1d97323e"
     },
     {
       "fixture": "fpc_constant_tables.ll",
       "entry": "fpc_own_constant_pairs",
-      "source_sha256": "42c9e68067562192d9b3a2c54554adead7ab257c93924f5bd29cc9fcc088f5a4"
+      "source_sha256": "4b2a5959f11063665ff6ee7875ba5ad56ca72e8658734a7f5b5e60b8a1d2d084"
     },
     {
       "fixture": "fpc_constant_tables.air.ll",
       "entry": "fpc_own_constant_pairs",
-      "source_sha256": "b53ccf0d59ec1758ab4b321183f7886c24078024ccd7878a757622d3291f5583"
+      "source_sha256": "16e5e93dad85764a829658c60e5e2294081f713a0c233d4870546abe1d97323e"
     },
     {
       "fixture": "fpc_constant_tables.ll",
       "entry": "fpc_own_constant_gaps",
-      "source_sha256": "42c9e68067562192d9b3a2c54554adead7ab257c93924f5bd29cc9fcc088f5a4"
+      "source_sha256": "4b2a5959f11063665ff6ee7875ba5ad56ca72e8658734a7f5b5e60b8a1d2d084"
     },
     {
       "fixture": "fpc_constant_tables.air.ll",
       "entry": "fpc_own_constant_gaps",
-      "source_sha256": "b53ccf0d59ec1758ab4b321183f7886c24078024ccd7878a757622d3291f5583"
+      "source_sha256": "16e5e93dad85764a829658c60e5e2294081f713a0c233d4870546abe1d97323e"
+    },
+    {
+      "fixture": "fpc_constant_tables.ll",
+      "entry": "fpc_own_constant_matches",
+      "source_sha256": "4b2a5959f11063665ff6ee7875ba5ad56ca72e8658734a7f5b5e60b8a1d2d084"
+    },
+    {
+      "fixture": "fpc_constant_tables.air.ll",
+      "entry": "fpc_own_constant_matches",
+      "source_sha256": "16e5e93dad85764a829658c60e5e2294081f713a0c233d4870546abe1d97323e"
     },
     {
       "fixture": "fpc_pointer_functions.ll",
@@ -97,7 +107,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "42c9e68067562192d9b3a2c54554adead7ab257c93924f5bd29cc9fcc088f5a4"
+                          "hex": "4b2a5959f11063665ff6ee7875ba5ad56ca72e8658734a7f5b5e60b8a1d2d084"
                         }
                       }
                     },
@@ -107,7 +117,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "b53ccf0d59ec1758ab4b321183f7886c24078024ccd7878a757622d3291f5583"
+                          "hex": "16e5e93dad85764a829658c60e5e2294081f713a0c233d4870546abe1d97323e"
                         }
                       }
                     },
@@ -178,6 +188,16 @@
                         "digest": {
                           "kind": "sha256",
                           "hex": "711ed37748c5a86863104c16a24d95576a55964f6d93a8976c5977ef098a3a10"
+                        }
+                      }
+                    },
+                    {
+                      "name": "run:fpc_own_constant_matches",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "07e46881f2b8747daa5c27e03fd84d0f8300c30d54c10dd9eb054ecd39df3a00"
                         }
                       }
                     }
@@ -502,6 +522,70 @@
                       "observed": {
                         "value": {
                           "bytes": "0QcAAOgDAAAEAAAA6AMAANUHAADoAwAAJAAAAOgDAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "fpc_own_constant_matches/run",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "fpc_own_constant_matches",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "creation-refused",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "words",
+                      "observed": {
+                        "value": {
+                          "bytes": "AwAAAAIAAAACAAAAAgAAAAIAAAADAAAAAgAAAAIAAAA="
                         },
                         "shape": {
                           "bytes": {

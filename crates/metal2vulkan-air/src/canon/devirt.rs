@@ -13,7 +13,8 @@
 //!   buffers of `u32` words (`pipeline::table`): `size()` loads word 1,
 //!   `is_null_visible_function_table` compares word 0 with 0, and entry `i` is word `2 + i`, the
 //!   function pointer's value. So is a function pointer loaded from a program-scope constant, whose
-//!   functions' addresses become their words (`super::function_words`). A function pointer so made (through `phi`, `select`, `freeze`, and
+//!   functions' addresses become their words (`super::function_words`), whether it is called or
+//!   only compared. A function pointer so made (through `phi`, `select`, `freeze`, and
 //!   no-op casts whose other operands are words too) is carried as that word: an equality
 //!   comparison of two words (or a word and null, 0) compares words, a `ptrtoint` is the word,
 //!   and a call through it is a **switch at the call** over
@@ -881,6 +882,18 @@ fn made_of_word((body, parts, cx): (&Body, &ModuleParts, &Cx<'_>), v: Value) -> 
     (parts.types.int_bits(ty) == Some(32)).then_some(i)
 }
 
+/// The instruction `v` is where it is a function pointer loaded from a program-scope constant,
+/// which holds the function's word.
+fn constants_word((body, parts, cx): (&Body, &ModuleParts, &Cx<'_>), v: Value) -> Option<InstId> {
+    let Value::Inst(i) = v else {
+        return None;
+    };
+    let inst = body.insts.get(i).filter(|n| is_fn_ptr(parts, n.ty))?;
+    let loaded = matches!(inst.kind, InstKind::Load { ptr, volatile: false, atomic: None, .. }
+        if constant_address(body, parts, cx, ptr));
+    loaded.then_some(i)
+}
+
 /// Push to `out` the operands `kind` carries when it is a carrier of a function pointer: a
 /// `phi`, a `select` (its condition aside), a `freeze`, or a no-op cast. Whether it is one.
 pub(super) fn carried(kind: &InstKind, out: &mut Vec<Value>) -> bool {
@@ -984,7 +997,7 @@ fn analyze(
     let mut id_ops: Vec<IdOp> = Vec::new();
     // The values a use needs as words: a call's callee that is no constant, a carrier of a
     // function's address, what a function's address is compared with, and a pointer made of a word
-    // where it is compared, carried, or stored.
+    // or loaded from a program-scope constant where it is compared, carried, or stored.
     let mut demand: Vec<InstId> = Vec::new();
     // The calls through a pointer that is no constant: each call, its callee, and its type.
     let mut indirect: Vec<(InstId, InstId, TypeId)> = Vec::new();
@@ -1116,7 +1129,9 @@ fn analyze(
             _ => &[],
         };
         for &v in as_words {
-            if let Some(y) = made_of_word((body, parts, cx), v) {
+            let word =
+                made_of_word((body, parts, cx), v).or_else(|| constants_word((body, parts, cx), v));
+            if let Some(y) = word {
                 hold(m, held, std::mem::size_of::<InstId>())?;
                 demand.push(y);
             }
