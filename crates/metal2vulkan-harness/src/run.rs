@@ -1408,7 +1408,7 @@ fn since(before: Waits, after: Waits) -> Waits {
 
 /// The counter of the runtime's own work on `device`: the harness's thread and the threads the
 /// runtime started ([`Device::threads`]), a thread that may end before the last read among them
-/// (the runtime's cache directory's removal thread); none where the kernel refuses the counter. Its events are pinned, so no flexible event, the thread's or a
+/// (one the runtime starts for a handler that stays); none where the kernel refuses the counter. Its events are pinned, so no flexible event, the thread's or a
 /// CPU's, takes their counters, and each thread's count is held to its task clock, so one
 /// that ended cannot hide a short count (`ThreadInstructions`).
 fn own_threads<D: Device>(device: &D) -> Option<ThreadInstructions> {

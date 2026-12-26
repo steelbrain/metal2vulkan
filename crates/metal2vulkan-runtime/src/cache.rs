@@ -8,28 +8,28 @@
 //! and the full ones ([`Part`]), at [`PART_BYTES`] of data. A part lists the keys ([`Key`]) of the
 //! pipelines made through it, and a pipeline is made through the part that lists its key. So a run
 //! writes the part it adds to and no more, holds in memory the parts it needs, and past
-//! [`PIPELINE_CACHE_BOUND`] loses the parts used longest ago and not everything. The reaper makes an
-//! empty open part first, which a creation that comes before it waits for, then reads the keys of
-//! the parts in the directory and takes the latest one that is not full up again as the open one.
-//! The empty cache it replaces, and one a removed part held, are destroyed once no creation holds
-//! them. The parts a directory keeps are those of [`DEVICES_KEPT`] devices, and a temporary file
-//! left beside one goes once it is older than [`STALE_TEMP`]. The reaper looks at the open part
-//! [`QUIET_NANOS`] after creation went quiet. Its end, at a quiesce or at the device's teardown,
-//! writes it once more where its size changed at all: where a creation still runs, it waits for it
-//! until the quiesce's deadline, past which the write is skipped and counted
+//! [`PIPELINE_CACHE_BOUND`] loses the parts used longest ago and not everything. The cache thread
+//! makes an empty open part first, which a creation that comes before it waits for, then reads the
+//! keys of the parts in the directory and takes the latest one that is not full up again as the
+//! open one. The empty cache it replaces, and one a removed part held, are destroyed once no
+//! creation holds them. The parts a directory keeps are those of [`DEVICES_KEPT`] devices, and a
+//! temporary file left beside one goes once it is older than [`STALE_TEMP`]. The cache thread looks
+//! at the open part [`QUIET_NANOS`] after creation went quiet. Its end, at a quiesce or at the
+//! device's teardown, writes it once more where its size changed at all: where a creation still
+//! runs, it waits for it until the quiesce's deadline, past which the write is skipped and counted
 //! (`Metrics::pipeline_cache_writes_skipped`). A write skipped for its size keeps that size as the
 //! last written, so the drop after it neither reads the same data again nor counts another skip.
 //! Where the open part's file lacks [`LATE_COMPILED`] of compile time or more, the creation calls'
-//! time the cache did not answer, the reaper looks once more after [`LATE_NANOS`] with no creation,
-//! and writes what grew at all: a late write, of one part.
+//! time the cache did not answer, the cache thread looks once more after [`LATE_NANOS`] with no
+//! creation, and writes what grew at all: a late write, of one part.
 //!
 //! **Reads exclude creations.** Every creation holds a lock shared ([`Caches::creations`]) from
-//! before it takes a cache until it ends, and the reaper's look holds it exclusive around its reads
-//! of the cache's size and data, taken by a try. So the reaper never waits for a creation, and a
-//! creation that begins during a look waits for that look alone. Vulkan lets a thread read an
-//! internally synchronized cache's data while another creates through it, but Intel's Windows
-//! driver (101.2145) for the UHD Graphics 630 has faulted inside `vkGetPipelineCacheData` so.
-//! A full part's data is read once, as it fills, and never again.
+//! before it takes a cache until it ends, and the cache thread's look holds it exclusive around its
+//! reads of the cache's size and data, taken by a try. So the cache thread never waits for a
+//! creation, and a creation that begins during a look waits for that look alone. Vulkan lets a
+//! thread read an internally synchronized cache's data while another creates through it, but
+//! Intel's Windows driver (101.2145) for the UHD Graphics 630 has faulted inside
+//! `vkGetPipelineCacheData` so. A full part's data is read once, as it fills, and never again.
 //!
 //! **The files of the store.** A lowering's bytes are the translator's self-checking encoding
 //! (`CompiledFunction::to_bytes`), and bytes that do not decode for the key are a miss. A
@@ -47,27 +47,27 @@
 //! wrote the `state` file, so a move another store made is seen at this store's next write, and
 //! until then its lookups try the generations it knew, a miss at worst. That holds too for a store
 //! still open under an older translator when a newer one ([`Versions`]) retires its generations. A
-//! state hands its lowering to the reaper ([`keep_translation`]) and returns; one that would take
-//! those waiting past [`PENDING_BYTES`] is dropped and counted. A thread of the store's own removes
-//! the dead generation and ends, so no thread that submits, waits for or completes work removes
-//! files. A write is counted in young before it is made and given back where it fails, so the count
-//! is never below what young holds.
+//! state hands its lowering to the cache thread ([`keep_translation`]) and returns; one that would
+//! take those waiting past [`PENDING_BYTES`] is dropped and counted. It removes
+//! a dead generation too, a few files at a time, so a write waits behind few removals and no thread
+//! that submits, waits for or completes work removes files. A write is counted in young before it is made and given back where it fails, so
+//! the count is never below what young holds.
 //!
 //! **The names.** A lookup of a file that is not there still takes the directory's lock in the
-//! kernel, which the reaper's own writes there hold while the filesystem makes them wait. So the
-//! store keeps the names of young's and old's files in memory, at most [`NAMES_KEPT`] a generation,
-//! read once by the reaper ([`Store::list`]) and added to by each write and move of the store's
-//! own, and a lookup asks the disk for no file they lack. The names only spare the disk: a name
-//! whose file is gone is a miss once the disk is asked.
+//! kernel, which the cache thread's own writes there hold while the filesystem makes them wait. So
+//! the store keeps the names of young's and old's files in memory, at most [`NAMES_KEPT`] a
+//! generation, read once by the cache thread ([`Store::list`]) and added to by each write and move
+//! of the store's own, and a lookup asks the disk for no file they lack. The names only spare the
+//! disk: a name whose file is gone is a miss once the disk is asked.
 //!
 //! **No creation changes the directory.** A lookup only reads: a file it finds in old, to be moved
-//! into young, and a torn one, to be removed, it leaves to the reaper ([`Store::tidy`]), at most
-//! [`LEFT_KEPT`] at a time. So no creation waits for the state file's lock, nor for a directory's
-//! to change it. The reaper does what lookups left before its next write; and where a write or a
-//! move makes the next generation young, the files still left go there with it, under the state
-//! file's lock, which a removal takes before it lists the dead: so a file a lookup used is not
-//! removed with old. Where they do not all fit in half the cap, the rest are, and a file of a
-//! generation that another store's move left dead may be.
+//! into young, and a torn one, to be removed, it leaves to the cache thread ([`Store::tidy`]), at
+//! most [`LEFT_KEPT`] at a time. So no creation waits for the state file's lock, nor for a
+//! directory's to change it. The cache thread does what lookups left before its next write; and
+//! where a write or a move makes the next generation young, the files still left go there with it,
+//! under the state file's lock, which a removal takes before it lists the dead: so a file a lookup
+//! used is not removed with old. Where they do not all fit in half the cap, the rest are, and a
+//! file of a generation that another store's move left dead may be.
 //!
 //! **The temporaries** of the store are made in a directory of their own under the generation
 //! ([`NEW`]), which no lookup opens a file in: making a file holds its directory's lock in the
@@ -115,10 +115,10 @@ const PART_KEYS: usize = 1 << 14;
 /// devices that ran at once leave.
 pub(crate) const PARTS_KEPT: usize = 32;
 /// How long pipeline creation stays quiet, no creation running and none ending, before the
-/// reaper looks at the cache: 20 ms, in nanoseconds of [`host_time`].
+/// cache thread looks at the cache: 20 ms, in nanoseconds of [`host_time`].
 const QUIET_NANOS: u64 = 20_000_000;
 
-/// How long no creation has ended when the reaper looks for a late write, in nanoseconds.
+/// How long no creation has ended when the cache thread looks for a late write, in nanoseconds.
 const LATE_NANOS: u64 = 10_000_000_000;
 
 /// The compile time the open part's file lacks that is worth a late write, in nanoseconds.
@@ -131,8 +131,8 @@ pub(crate) const LATE_COMPILED: u64 = 1_000_000_000;
 /// write still holds, that write fails, a miss.
 const STALE_TEMP: Duration = Duration::from_secs(60);
 
-/// How often the reaper's last write of the open part ([`Caches::last_write`]) tries again for
-/// [`Caches::creations`] while a creation holds it.
+/// How often the cache thread's last write of the open part ([`Caches::last_write`]) tries again
+/// for [`Caches::creations`] while a creation holds it.
 const LAST_WRITE_STEP: Duration = Duration::from_millis(10);
 
 /// The first bytes of a stage entry's data, before its length and checksum ([`frame`]).
@@ -146,7 +146,7 @@ const PARTS: &str = "pipelines";
 const RECENT: &str = "recent";
 /// The most devices whose parts a cache directory keeps: four kinds of device or driver versions.
 pub(crate) const DEVICES_KEPT: usize = 4;
-/// The most bytes of lowerings waiting for the reaper to write them: about the 9.16 MB a long
+/// The most bytes of lowerings waiting for the cache thread to write them: about the 9.16 MB a long
 /// recorded session's 282 lowerings fill. A lowering larger than this alone is queued where none
 /// waits, so the heaviest kernels, the costliest to lower again, are kept too.
 pub(crate) const PENDING_BYTES: u64 = 8 << 20;
@@ -154,10 +154,13 @@ pub(crate) const PENDING_BYTES: u64 = 8 << 20;
 /// times those half of [`DEFAULT_CAP`] holds at the mean size of a long recorded session's
 /// lowerings (32 KB). A lookup in a generation that holds more asks the disk.
 pub(crate) const NAMES_KEPT: usize = 1 << 16;
-/// The most files a store's lookups leave to the reaper ([`Store::tidy`]): 4,096, about what a
-/// store of [`DEFAULT_CAP`] holds at 32 KB a file. Past it a file stays as it is until a later
+/// The most files a store's lookups leave to the cache thread ([`Store::tidy`]): 4,096, about what
+/// a store of [`DEFAULT_CAP`] holds at 32 KB a file. Past it a file stays as it is until a later
 /// lookup of it.
 pub(crate) const LEFT_KEPT: usize = 1 << 12;
+/// The most files of a dead generation removed before the cache thread looks for a lowering to
+/// write: each write waits behind that many removals at most.
+const REMOVED_AT_ONCE: usize = 16;
 /// What a translation file holds where the translator refused the lowering, but for a structure of
 /// the kernel's ([`REFUSALS`]): bytes no lowering encodes to, and that a file cut short is not.
 const REFUSED: &[u8] = b"m2v-refused";
@@ -281,7 +284,7 @@ impl Names {
     }
 }
 
-/// What a lookup leaves the reaper to do with the file it opened.
+/// What a lookup leaves the cache thread to do with the file it opened.
 #[derive(Clone, Copy)]
 enum Left {
     /// Move it, of this many bytes, into young: a hit in old.
@@ -305,22 +308,19 @@ pub(crate) struct Store {
     writable: bool,
     /// Held around the state file's lock, which threads sharing the file share.
     writer: Mutex<()>,
-    /// Set while the store's removal thread runs.
-    removing: AtomicBool,
     /// Young's number as this store last read or wrote the state file, 0 before it has: what a
     /// lookup tries, without reading the file. It only grows.
     young: AtomicU64,
-    /// The file names of young and old, each from the reaper's read of it ([`Store::list`]) or
-    /// from its start where this store began it.
+    /// The file names of young and old, each from the cache thread's read of it ([`Store::list`])
+    /// or from its start where this store began it.
     names: Mutex<Vec<Names>>,
-    /// The files lookups left to the reaper, at most [`LEFT_KEPT`], each under the generation the
-    /// lookup found it in.
+    /// The files lookups left to the cache thread, at most [`LEFT_KEPT`], each under the generation
+    /// the lookup found it in.
     left: Mutex<BTreeMap<String, (u64, Left)>>,
-    /// The device's counters, which hold the lookups' time, and whose thread gauge holds the
-    /// removal thread while it runs.
+    /// The device's counters, which hold the lookups' time.
     counters: Counters,
-    /// The removal thread last started, joined by the next start or at the device's teardown.
-    removal: Mutex<Option<std::thread::JoinHandle<()>>>,
+    /// The removal of the dead generations while one is left to try ([`Store::remove_some`]).
+    removal: Mutex<Option<Removal>>,
     /// The times the store listed the cache directory.
     #[cfg(test)]
     pub(crate) listings: AtomicUsize,
@@ -365,7 +365,6 @@ impl Store {
             state,
             writable,
             writer: Mutex::new(()),
-            removing: AtomicBool::new(false),
             young: AtomicU64::new(0),
             names: Mutex::new(Vec::new()),
             left: Mutex::new(BTreeMap::new()),
@@ -439,8 +438,8 @@ impl Store {
     }
 
     /// What `decode` makes of the bytes of `file`, a path under a generation, where the
-    /// directory holds it and they decode. The reaper removes bytes that do not, and moves a hit in
-    /// old into young.
+    /// directory holds it and they decode. The cache thread removes bytes that do not, and moves a
+    /// hit in old into young.
     pub(crate) fn get<T>(
         self: &Arc<Self>,
         file: &str,
@@ -520,11 +519,10 @@ impl Store {
         self.root.join(format!("g{number}"))
     }
 
-    /// Waits for the removal thread to end: its last look for a dead generation too, which reads
-    /// the state and rebuilds one that does not check.
+    /// Removes every dead generation the store found, on the calling thread.
     #[cfg(test)]
     pub(crate) fn settle(&self) {
-        self.join_removal();
+        while self.remove_some() {}
     }
 
     /// [`find`](Self::find) on the calling thread, a creating one, its time counted
@@ -544,7 +542,7 @@ impl Store {
 
     /// Looks `file` up in young, then old, each only where its names do not say it holds none
     /// ([`Store::lacks`]): `decode`'s answer for its bytes where their length `fits`. A hit in old
-    /// is left to the reaper to move, and bytes that do not decode to remove where `torn`.
+    /// is left to the cache thread to move, and bytes that do not decode to remove where `torn`.
     fn find<T>(
         self: &Arc<Self>,
         file: &str,
@@ -580,7 +578,7 @@ impl Store {
         None
     }
 
-    /// Leaves `file`, of generation `number`, to the reaper ([`Store::tidy`]).
+    /// Leaves `file`, of generation `number`, to the cache thread ([`Store::tidy`]).
     fn leave(&self, file: &str, number: u64, what: Left) {
         if !self.writable {
             return;
@@ -591,12 +589,13 @@ impl Store {
         }
     }
 
-    /// Whether lookups left the reaper a file.
+    /// Whether lookups left the cache thread a file.
     fn is_untidy(&self) -> bool {
         !lock(&self.left).is_empty()
     }
 
-    /// On the reaper: moves into young, or removes, one file a lookup left; false where none is.
+    /// On the cache thread: moves into young, or removes, one file a lookup left; false where none
+    /// is.
     pub(crate) fn tidy(self: &Arc<Self>) -> bool {
         let first = lock(&self.left).pop_first();
         let Some((file, (number, what))) = first else {
@@ -655,9 +654,9 @@ impl Store {
         names.push(Names::new(number, true));
     }
 
-    /// On the reaper: reads the file names of young and old, each where this store does not have
-    /// them yet, and forgets those of the generations below old. No lock is held while it reads,
-    /// so no lookup waits for it.
+    /// On the cache thread: reads the file names of young and old, each where this store does not
+    /// have them yet, and forgets those of the generations below old. No lock is held while it
+    /// reads, so no lookup waits for it.
     pub(crate) fn list(&self) {
         let Some(young) = self.young() else {
             return;
@@ -850,60 +849,45 @@ impl Store {
         op(&path)
     }
 
-    /// Starts the removal thread, where none runs: it removes every generation below old, and an
-    /// earlier version's pipeline data.
-    fn remove_dead(self: &Arc<Self>) {
-        if !self.writable || self.removing.swap(true, SeqCst) {
-            return;
-        }
-        let store = Arc::clone(self);
-        let builder = std::thread::Builder::new().name("m2v-store-remove".to_string());
-        match crate::device::start(builder, &self.counters, move || store.remove()) {
-            // The thread before it has ended its pass, since `removing` was clear: joined here,
-            // where it at most finishes looking for a dead generation.
-            Ok(started) => {
-                let ended = lock(&self.removal).replace(started);
-                if let Some(ended) = ended {
-                    let _ = ended.join();
-                }
-            }
-            Err(_) => self.removing.store(false, SeqCst),
+    /// Leaves the generations below old, and an earlier version's pipeline data, to
+    /// [`Store::remove_some`], where the store may write.
+    fn remove_dead(&self) {
+        if self.writable {
+            *lock(&self.removal) = Some(Removal::default());
         }
     }
 
-    /// At the device's teardown: waits for the removal thread, which removes a finite set of
-    /// directories, so no thread of the device outlives it.
-    pub(crate) fn join_removal(&self) {
-        let removal = lock(&self.removal).take();
-        if let Some(removal) = removal {
-            let _ = removal.join();
-        }
+    /// Whether dead generations wait for [`Store::remove_some`].
+    pub(crate) fn is_removing(&self) -> bool {
+        lock(&self.removal).is_some()
     }
 
-    /// The removal thread: makes the state durable, then removes the dead generations and an
-    /// earlier version's pipeline data, until a pass finds none it did not try.
-    fn remove(&self) {
-        loop {
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            std::thread::sleep(Duration::from_millis(REMOVAL_PAUSE.load(Relaxed)));
+    /// On the cache thread: removes at most [`REMOVED_AT_ONCE`] files of the first dead generation,
+    /// and its directory once it is empty, the state made durable before the first; false where
+    /// nothing is left to remove. So a write waits behind that many removals at most. A generation
+    /// that could not be removed whole, as one another device still writes into, waits for the next
+    /// move to a new generation or the next open.
+    pub(crate) fn remove_some(&self) -> bool {
+        let mut removal = lock(&self.removal);
+        let Some(removing) = removal.as_mut() else {
+            return false;
+        };
+        if !removing.durable {
+            removing.durable = true;
             if let Some(file) = &self.state {
                 let _ = file.sync_all();
             }
-            let tried = self.dead();
-            for dir in &tried {
-                let _ = fs::remove_dir_all(dir);
-            }
-            self.removing.store(false, SeqCst);
-            #[cfg(test)]
-            std::thread::sleep(Duration::from_millis(LAST_LOOK_PAUSE.load(Relaxed)));
-            // A move to the next generation during the pass found the thread running and started
-            // none: its dead generation is taken here. One the pass could not remove waits for
-            // the next move or open.
-            let new = self.dead().iter().any(|dir| !tried.contains(dir));
-            if !new || self.removing.swap(true, SeqCst) {
-                return;
-            }
         }
+        let mut dead = self.dead().into_iter();
+        let Some(dir) = dead.find(|dir| !removing.kept.contains(dir)) else {
+            *removal = None;
+            return false;
+        };
+        let mut left = REMOVED_AT_ONCE;
+        if remove_within(&dir, &mut left).is_err() {
+            removing.kept.push(dir);
+        }
+        true
     }
 
     /// The generations below old, lowest first, so a removal cut short leaves the one just below
@@ -926,15 +910,43 @@ impl Store {
     }
 }
 
-/// A pause at the start of each removal pass, in milliseconds, for a test that tears a device
-/// down during one.
-#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-pub(crate) static REMOVAL_PAUSE: AtomicU64 = AtomicU64::new(0);
+/// A removal of dead generations under way.
+#[derive(Default)]
+struct Removal {
+    /// Whether the state that leaves them dead was made durable.
+    durable: bool,
+    /// Those that could not be removed whole, which this removal tries no more.
+    kept: Vec<PathBuf>,
+}
 
-/// A pause before the removal thread's last look for a dead generation, in milliseconds, for a
-/// test that tears the state once a store is settled.
-#[cfg(test)]
-pub(crate) static LAST_LOOK_PAUSE: AtomicU64 = AtomicU64::new(0);
+/// Removes files under `dir` until `left`, which counts them down, is zero, and each directory left
+/// empty, `dir` too. One that is gone already, removed by another device, is no error.
+fn remove_within(dir: &Path, left: &mut usize) -> io::Result<()> {
+    let gone = |error: io::Error| match error.kind() {
+        ErrorKind::NotFound => Ok(()),
+        _ => Err(error),
+    };
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) => return gone(error),
+    };
+    for entry in entries {
+        if *left == 0 {
+            return Ok(());
+        }
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            remove_within(&entry.path(), left)?;
+        } else {
+            fs::remove_file(entry.path()).or_else(gone)?;
+            *left -= 1;
+        }
+    }
+    match *left {
+        0 => Ok(()),
+        _ => fs::remove_dir(dir).or_else(gone),
+    }
+}
 
 #[cfg(test)]
 thread_local! {
@@ -1452,40 +1464,42 @@ pub(crate) struct Caches {
     /// The cache directory, where there is one.
     dir: Option<PathBuf>,
     /// The pipeline cache header the device's driver writes ([`usable_header`]), set before the
-    /// reaper makes the cache; unset where the driver writes none.
+    /// cache thread makes the cache; unset where the driver writes none.
     header: OnceLock<[u8; 32]>,
     pipelines: Mutex<Pipelines>,
-    /// Signalled once the reaper made the cache.
+    /// Signalled once the cache thread made the cache.
     made: Condvar,
     /// Held shared by each creation from before it takes a cache until it ends, and exclusive by
-    /// the reaper's look around its reads of the cache's size and data, which it takes by a try
-    /// (the module's doc). Taken before [`Caches::pipelines`].
+    /// the cache thread's look around its reads of the cache's size and data, which it takes by a
+    /// try (the module's doc). Taken before [`Caches::pipelines`].
     creations: RwLock<()>,
     /// Creations through the cache that have not ended, those waiting for [`Caches::creations`]
     /// among them.
     creating: AtomicUsize,
     /// When the last creation ended, in nanoseconds of [`host_time`].
     created: AtomicU64,
-    /// Set by a creation's end, cleared by the reaper's look at the cache.
+    /// Set by a creation's end, cleared by the cache thread's look at the cache.
     grown: AtomicBool,
-    /// The time of the creation calls the cache did not answer since the reaper last wrote the
-    /// open part, in nanoseconds: what a late write would keep.
+    /// The time of the creation calls the cache did not answer since the cache thread last wrote
+    /// the open part, in nanoseconds: what a late write would keep.
     unwritten: AtomicU64,
     /// [`PART_BYTES`], lower in a test.
     part_bytes: AtomicU64,
     /// [`PIPELINE_CACHE_BOUND`], lower in a test.
     bound: AtomicU64,
-    /// The lowerings, refusals and records waiting for the reaper to write them.
+    /// The lowerings, refusals and records waiting for the cache thread to write them.
     pending: Mutex<Pending>,
-    /// The stage entries makes used, for the reaper to mark (`crate::stage`).
+    /// Set where the device's end ran out of time for writes ([`Caches::give_up`]).
+    given_up: AtomicBool,
+    /// The stage entries makes used, for the cache thread to mark (`crate::stage`).
     pub(crate) stages_used: stage::Used,
-    /// Whether the reaper's writes wait, for a test.
+    /// Whether the cache thread's writes wait, for a test.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     writes_stalled: AtomicBool,
-    /// Whether the reaper has seeded the cache from the parts the directory held.
+    /// Whether the cache thread has seeded the cache from the parts the directory held.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     seeded: AtomicBool,
-    /// The reaper's looks at the cache.
+    /// The cache thread's looks at the cache.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     looks: AtomicUsize,
     /// The parts' writes.
@@ -1527,8 +1541,9 @@ thread_local! {
     static DELAY_NEXT_SEED: std::cell::Cell<Duration> = const { std::cell::Cell::new(Duration::ZERO) };
 }
 
-/// A point the reaper waits at while a test holds it.
+/// A point the cache thread waits at while a test holds it.
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+#[derive(Default)]
 pub(crate) struct Hold {
     held: AtomicBool,
     waiting: AtomicBool,
@@ -1544,23 +1559,23 @@ impl Hold {
         }
     }
 
-    /// Makes the reaper wait at the point when it next comes to it, until [`Hold::release`].
+    /// Makes the cache thread wait at the point when it next comes to it, until [`Hold::release`].
     pub(crate) fn hold(&self) {
         self.held.store(true, std::sync::atomic::Ordering::Release);
     }
 
-    /// Whether the reaper is waiting at the point.
+    /// Whether the cache thread is waiting at the point.
     pub(crate) fn waiting(&self) -> bool {
         self.waiting.load(std::sync::atomic::Ordering::Acquire)
     }
 
-    /// Lets the reaper go on.
+    /// Lets the cache thread go on.
     pub(crate) fn release(&self) {
         self.held.store(false, std::sync::atomic::Ordering::Release);
     }
 
-    /// On the reaper, at the point: waits while it is held.
-    fn pass(&self) {
+    /// On the cache thread, at the point: waits while it is held.
+    pub(crate) fn pass(&self) {
         use std::sync::atomic::Ordering::{Acquire, Release};
         if !self.held.load(Acquire) {
             return;
@@ -1576,10 +1591,10 @@ impl Hold {
 /// The device's pipeline cache: the open part, which a pipeline no part lists is made through, and
 /// the full ones.
 struct Pipelines {
-    /// Whether the reaper made the open part, or found the driver makes none.
+    /// Whether the cache thread made the open part, or found the driver makes none.
     made: bool,
-    /// Whether the reaper is taking up the parts in the cache directory, creations going through
-    /// the empty open one meanwhile, unlisted.
+    /// Whether the cache thread is taking up the parts in the cache directory, creations going
+    /// through the empty open one meanwhile, unlisted.
     seeding: bool,
     /// The open part; none where the driver made none.
     current: Option<Arc<PipelineCache>>,
@@ -1621,7 +1636,7 @@ enum Slot {
 }
 
 /// A full part of the pipeline cache: read into a `VkPipelineCache` by the first creation that needs
-/// it, or by the reaper as the device starts, and never written again.
+/// it, or by the cache thread as the device starts, and never written again.
 struct Part {
     id: u64,
     /// The bytes of its data.
@@ -1680,9 +1695,9 @@ unsafe fn read_part(
 }
 
 impl Pipelines {
-    /// The open part for a creation of `key`, which it lists from then on; while the reaper takes
-    /// up the parts, the empty one, which lists nothing: what it compiles is not in this run's
-    /// parts.
+    /// The open part for a creation of `key`, which it lists from then on; while the cache thread
+    /// takes up the parts, the empty one, which lists nothing: what it compiles is not in this
+    /// run's parts.
     fn open(&mut self, key: Option<u64>, counters: &Counters) -> Option<Arc<PipelineCache>> {
         if self.seeding {
             counters.count(Metric::CreationsBeforeSeed);
@@ -1804,17 +1819,17 @@ struct Looked {
 /// A `VkPipelineCache` of the device's, held by each creation through it.
 pub(crate) struct PipelineCache(vk::PipelineCache);
 
-/// Hands the bytes of a lowered function of key digest `key` to the reaper, which writes them to
-/// the store, off every guest thread. Where it would take the lowerings waiting for it past
+/// Hands the bytes of a lowered function of key digest `key` to the cache thread, which writes them
+/// to the store, off every guest thread. Where it would take the lowerings waiting for it past
 /// [`PENDING_BYTES`], it is dropped and counted (`Metrics::cache_writes_dropped`), never waited
-/// for: a lowering is only a cache, and a later state lowers it again. One larger than the bound
-/// by itself is queued where none waits.
+/// for: a lowering is only a cache, and a later state lowers it again. One larger than the bound by
+/// itself is queued where none waits.
 pub(crate) fn keep_translation(core: &Core, key: &[u8], bytes: Vec<u8>) {
     keep(core, Caches::translation_file(key), bytes);
 }
 
 /// Hands the record of the render content of descriptor key digest `content` and form `extended`
-/// ([`Caches::record_file`]), the keys of its functions' lowerings, to the reaper, as
+/// ([`Caches::record_file`]), the keys of its functions' lowerings, to the cache thread, as
 /// [`keep_translation`] does a lowering.
 pub(crate) fn keep_record(
     core: &Core,
@@ -1828,19 +1843,19 @@ pub(crate) fn keep_record(
     );
 }
 
-/// Hands `bytes` to the reaper, to write as `file` in the store ([`keep_translation`]).
+/// Hands `bytes` to the cache thread, to write as `file` in the store ([`keep_translation`]).
 fn keep(core: &Core, file: String, bytes: Vec<u8>) {
     if core.caches.store.is_none() {
         return;
     }
     match core.caches.queue(file, bytes) {
-        true => core.reaper.poke(),
+        true => core.cache_thread.poke(),
         false => core.counters.count(Metric::CacheWritesDropped),
     }
 }
 
-/// Hands the translator's refusal of the lowering of key digest `key`, and `why`, to the reaper,
-/// as [`keep_translation`] does a lowering.
+/// Hands the translator's refusal of the lowering of key digest `key`, and `why`, to the cache
+/// thread, as [`keep_translation`] does a lowering.
 pub(crate) fn keep_refusal(core: &Core, key: &[u8], why: VariantRefusal) {
     keep_translation(core, key, refusal_marker(why).to_vec());
 }
@@ -1851,14 +1866,14 @@ pub(crate) fn refusal_marker(why: VariantRefusal) -> &'static [u8] {
     kept.map_or(REFUSED, |&(_, marker)| marker)
 }
 
-/// Hands the translator's answer that a kernel observes its threadgroup partition to the reaper,
-/// under the key digest `key` of its partial-threadgroups variant, as [`keep_translation`] does a
-/// lowering.
+/// Hands the translator's answer that a kernel observes its threadgroup partition to the cache
+/// thread, under the key digest `key` of its partial-threadgroups variant, as [`keep_translation`]
+/// does a lowering.
 pub(crate) fn keep_observer(core: &Core, key: &[u8]) {
     keep_translation(core, key, OBSERVES.to_vec());
 }
 
-/// What the reaper does next in the cache directory ([`Caches::next_change`]).
+/// What the cache thread does next in the cache directory ([`Caches::next_change`]).
 pub(crate) enum Change {
     /// Move or remove a file a lookup left ([`Store::tidy`]).
     Tidy,
@@ -1868,8 +1883,8 @@ pub(crate) enum Change {
     Used([u8; 32]),
 }
 
-/// The files waiting for the reaper to write them, in order: at most `bound` bytes of them, or one
-/// file larger than that alone.
+/// The files waiting for the cache thread to write them, in order: at most `bound` bytes of them,
+/// or one file larger than that alone.
 pub(crate) struct Pending {
     files: VecDeque<(String, Vec<u8>)>,
     bytes: u64,
@@ -1956,19 +1971,19 @@ impl Drop for Creation<'_> {
         }
         caches.created.fetch_max(host_time(), Relaxed);
         caches.creating.fetch_sub(1, SeqCst);
-        // The first creation since the reaper's last look tells it to look again once creation
-        // is quiet.
+        // The first creation since the cache thread's last look tells it to look again once
+        // creation is quiet.
         if !caches.grown.swap(true, SeqCst) {
-            self.core.reaper.poke();
+            self.core.cache_thread.poke();
         }
     }
 }
 
 /// A creation through the part of `core`'s pipeline cache that lists `key`, or through the open one,
-/// which then lists it: one of no key goes through the open part unlisted. Where the reaper has
-/// not made the open part yet, which it does first when it starts, the calling thread waits for it;
-/// where the reaper's look holds [`Caches::creations`], for that look; and it reads a full part no
-/// creation needed before.
+/// which then lists it: one of no key goes through the open part unlisted. Where the cache thread
+/// has not made the open part yet, which it does first when it starts, the calling thread waits for
+/// it; where the cache thread's look holds [`Caches::creations`], for that look; and it reads a
+/// full part no creation needed before.
 pub(crate) fn creation(core: &Core, key: Option<Key>) -> Creation<'_> {
     let caches = &core.caches;
     caches.creating.fetch_add(1, SeqCst);
@@ -2056,8 +2071,7 @@ unsafe fn data_size(device: &ash::Device, cache: vk::PipelineCache) -> u64 {
 }
 
 impl Caches {
-    /// A device's caches, in `dir` where there is one, the lowerings at most `cap` bytes; its
-    /// removal thread counts in `counters`' thread gauge.
+    /// A device's caches, in `dir` where there is one, the lowerings at most `cap` bytes.
     pub(crate) fn new(dir: Option<&Path>, cap: u64, counters: &Counters) -> Caches {
         let bounds = (PART_BYTES, PIPELINE_CACHE_BOUND);
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -2090,6 +2104,7 @@ impl Caches {
             part_bytes: AtomicU64::new(bounds.0),
             bound: AtomicU64::new(bounds.1),
             pending: Mutex::new(Pending::new(PENDING_BYTES)),
+            given_up: AtomicBool::new(false),
             stages_used: stage::Used::default(),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             writes_stalled: AtomicBool::new(false),
@@ -2174,7 +2189,7 @@ impl Caches {
     }
 
     /// The open part's file, there or not, where the device has a cache directory and its driver
-    /// writes a header, once the reaper has seeded the cache.
+    /// writes a header, once the cache thread has seeded the cache.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn open_file(&self) -> Option<PathBuf> {
         let home = self.home().filter(|_| self.is_seeded())?;
@@ -2191,9 +2206,9 @@ impl Caches {
             .collect()
     }
 
-    /// Keeps the lowerings waiting to be written in their queue, or lets the reaper take them, for
-    /// a test: the reaper takes none while they are stalled, so the queue holds every one handed
-    /// over. A test that lets them go pokes the reaper.
+    /// Keeps the lowerings waiting to be written in their queue, or lets the cache thread take
+    /// them, for a test: the cache thread takes none while they are stalled, so the queue holds
+    /// every one handed over. A test that lets them go pokes the cache thread.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn stall_writes(&self, stalled: bool) {
         (self.writes_stalled).store(stalled, std::sync::atomic::Ordering::Release);
@@ -2235,13 +2250,14 @@ impl Caches {
         self.unwritten.load(Relaxed)
     }
 
-    /// The caches a seed replaced or a removed part held that the reaper has not destroyed yet.
+    /// The caches a seed replaced or a removed part held that the cache thread has not destroyed
+    /// yet.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn retired(&self) -> usize {
         lock(&self.pipelines).retired.len()
     }
 
-    /// Whether the reaper has seeded the cache from the parts the directory held.
+    /// Whether the cache thread has seeded the cache from the parts the directory held.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn is_seeded(&self) -> bool {
         self.seeded.load(std::sync::atomic::Ordering::Acquire)
@@ -2265,7 +2281,7 @@ impl Caches {
         unsafe { device.get_pipeline_cache_data(current.0) }.ok()
     }
 
-    /// The reaper's looks at the cache, and the writes of parts by its looks and by the drop.
+    /// The cache thread's looks at the cache, and the writes of parts by its looks and by the drop.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn looks_and_writes(&self) -> (usize, usize) {
         (
@@ -2279,9 +2295,9 @@ impl Caches {
         self.dir.as_deref()
     }
 
-    /// The pipeline cache header the device's driver writes ([`usable_header`]), once the reaper
-    /// made the device's cache, which the calling thread waits for (microseconds, at the device's
-    /// start); none where the driver writes none.
+    /// The pipeline cache header the device's driver writes ([`usable_header`]), once the cache
+    /// thread made the device's cache, which the calling thread waits for (microseconds, at the
+    /// device's start); none where the driver writes none.
     pub(crate) fn header(&self) -> Option<[u8; 32]> {
         let mut pipelines = lock(&self.pipelines);
         while !pipelines.made {
@@ -2330,14 +2346,26 @@ impl Caches {
         kept.flatten()
     }
 
-    /// Queues `bytes` for the reaper to write as `file`; false where the queue has no room
+    /// On the cache thread, told to end and out of time: drops the writes waiting for it, each
+    /// counted (`Metrics::cache_writes_dropped`), and has the pipeline cache's open part written no
+    /// more.
+    pub(crate) fn give_up(&self, counters: &Counters) {
+        let mut pending = lock(&self.pending);
+        while pending.pop().is_some() {
+            counters.count(Metric::CacheWritesDropped);
+        }
+        self.given_up.store(true, SeqCst);
+    }
+
+    /// Queues `bytes` for the cache thread to write as `file`; false where the queue has no room
     /// ([`Pending::push`]).
     pub(crate) fn queue(&self, file: String, bytes: Vec<u8>) -> bool {
         lock(&self.pending).push(file, bytes)
     }
 
-    /// What the reaper does next in the cache directory: the files lookups left, then a stage entry
-    /// to mark used, then a lowering, refusal or record. None while a test stalls the writes, which then stay in the queue.
+    /// What the cache thread does next in the cache directory: the files lookups left, then a stage
+    /// entry to mark used, then a lowering, refusal or record. None while a test stalls the writes,
+    /// which then stay in the queue.
     pub(crate) fn next_change(&self) -> Option<Change> {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         if self
@@ -2356,7 +2384,7 @@ impl Caches {
         Some(Change::Write(file, bytes))
     }
 
-    /// On the reaper: makes `change`, then lists the names of a generation another store made
+    /// On the cache thread: makes `change`, then lists the names of a generation another store made
     /// young, where it found one.
     pub(crate) fn change(&self, change: Change, counters: &Counters) {
         let (Some(store), Some(dir)) = (&self.store, &self.dir) else {
@@ -2372,6 +2400,8 @@ impl Caches {
                 if store.put(&file, &bytes) {
                     counters.count_by(Metric::CacheBytesWritten, bytes.len() as u64);
                 }
+                // So a removal keeps up with writes that never pause.
+                store.remove_some();
             }
         }
         store.list();
@@ -2399,11 +2429,11 @@ impl Caches {
             .is_some_and(|store| store.holds(&Caches::translation_file(key), OBSERVES))
     }
 
-    /// On the reaper, first: makes the open part empty, which creations waiting for a cache take at
-    /// once, and reads the store's file names ([`Store::list`]); then takes up the parts the
-    /// directory holds for the device ([`Caches::take_up`]). So no creation waits for a part it does
-    /// not need: a creation meanwhile goes through the empty cache, and what it compiles there is
-    /// not in this run's parts.
+    /// On the cache thread, first: makes the open part empty, which creations waiting for a cache
+    /// take at once, and reads the store's file names ([`Store::list`]); then takes up the parts
+    /// the directory holds for the device ([`Caches::take_up`]). So no creation waits for a part it
+    /// does not need: a creation meanwhile goes through the empty cache, and what it compiles there
+    /// is not in this run's parts.
     ///
     /// The parts are named by the whole header in hex ([`part_name`]); before they are read, those
     /// of the devices past the [`DEVICES_KEPT`] written last are removed. A device whose cache data
@@ -2412,7 +2442,8 @@ impl Caches {
     /// # Safety
     ///
     /// `device` is the device of the caches.
-    pub(crate) unsafe fn seed(&self, device: &ash::Device, counters: &Counters) {
+    pub(crate) unsafe fn seed(&self, core: &Core) {
+        let (device, counters) = (&core.device, &core.counters);
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         std::thread::sleep(self.seed_delay);
         // SAFETY: no data.
@@ -2441,7 +2472,7 @@ impl Caches {
         }
         if let (Some(dir), Some(header)) = (&self.dir, header) {
             // SAFETY: the caller's contract, and the header is the driver's.
-            unsafe { self.take_up(device, dir, &header, counters) };
+            unsafe { self.take_up(core, dir, &header) };
         }
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         self.seeded
@@ -2457,13 +2488,8 @@ impl Caches {
     /// # Safety
     ///
     /// `device` is the device of the caches, and its driver writes `header`.
-    unsafe fn take_up(
-        &self,
-        device: &ash::Device,
-        dir: &Path,
-        header: &[u8; 32],
-        counters: &Counters,
-    ) {
+    unsafe fn take_up(&self, core: &Core, dir: &Path, header: &[u8; 32]) {
+        let (device, counters) = (&core.device, &core.counters);
         prune_parts(dir, header);
         let mut found: Vec<_> = (fs::read_dir(dir).into_iter().flatten().flatten())
             .filter_map(|entry| {
@@ -2532,6 +2558,9 @@ impl Caches {
         // Where no part was taken up again, the empty cache stays the open one.
         lock(&self.pipelines).seeding = false;
         for part in last {
+            if core.cache_thread.stopping() {
+                break;
+            }
             // SAFETY: the caller's contract.
             unsafe { part.cache(device, Some(header)) };
         }
@@ -2566,7 +2595,7 @@ impl Caches {
         pipelines.seeding = false;
     }
 
-    /// When the reaper is to look at the cache ([`Caches::look`]), at `now` in nanoseconds of
+    /// When the cache thread is to look at the cache ([`Caches::look`]), at `now` in nanoseconds of
     /// [`host_time`]: where a creation ended since its last look, once creation has been quiet, no
     /// creation running and none ending, for [`QUIET_NANOS`], zero once it has; else where a late
     /// write is due ([`Caches::late_in`]), and none where it is not.
@@ -2587,7 +2616,8 @@ impl Caches {
     }
 
     /// When a late write is due: once no creation has ended for [`LATE_NANOS`], where the open
-    /// part's file lacks [`LATE_COMPILED`]. None while a creation runs, whose end wakes the reaper.
+    /// part's file lacks [`LATE_COMPILED`]. None while a creation runs, whose end wakes the cache
+    /// thread.
     fn late_in(&self, now: u64) -> Option<Duration> {
         let worth = self.unwritten.load(Relaxed) >= LATE_COMPILED
             && self.creating.load(SeqCst) == 0
@@ -2608,7 +2638,7 @@ impl Caches {
     }
 
     /// [`Caches::creations`] held exclusive, for a look, where no creation holds it: taken by a
-    /// try, so the reaper never waits for a creation.
+    /// try, so the cache thread never waits for a creation.
     fn alone(&self) -> Option<RwLockWriteGuard<'_, ()>> {
         match self.creations.try_write() {
             Ok(alone) => Some(alone),
@@ -2617,14 +2647,14 @@ impl Caches {
         }
     }
 
-    /// On the reaper, creation quiet: where no creation began since, holds [`Caches::creations`]
-    /// exclusive while it reads the open part's size, and its data where the part is full
-    /// ([`PART_BYTES`]), where it at least doubled since the last write or where a late write is due
-    /// ([`Caches::late_in`]), and makes a new open part of a full one's place; then lets creations go
-    /// on, writes the part, removes the files of those past the bounds, and destroys each cache let
-    /// go that no creation holds. Where a creation began since creation was quiet, the look is
-    /// skipped and counted (`Metrics::pipeline_cache_looks_skipped`), and the reaper looks again
-    /// once creation is quiet again.
+    /// On the cache thread, creation quiet: where no creation began since, holds
+    /// [`Caches::creations`] exclusive while it reads the open part's size, and its data where the
+    /// part is full ([`PART_BYTES`]), where it at least doubled since the last write or where a
+    /// late write is due ([`Caches::late_in`]), and makes a new open part of a full one's place;
+    /// then lets creations go on, writes the part, removes the files of those past the bounds, and
+    /// destroys each cache let go that no creation holds. Where a creation began since creation was
+    /// quiet, the look is skipped and counted (`Metrics::pipeline_cache_looks_skipped`), and the
+    /// cache thread looks again once creation is quiet again.
     ///
     /// # Safety
     ///
@@ -2671,7 +2701,7 @@ impl Caches {
         self.alone_hold.pass();
         let late = self.late_in(host_time()) == Some(Duration::ZERO);
         if late {
-            // Whatever the look finds, so the reaper wakes for it once.
+            // Whatever the look finds, so the cache thread wakes for it once.
             self.unwritten.store(0, Relaxed);
         }
         let Some(current) = lock(&self.pipelines).current.clone() else {
@@ -2747,8 +2777,8 @@ impl Caches {
 
     /// Writes a part over its file, where its data is within the bound; past it, the write is
     /// skipped and counted. Either way its size is kept as the open part's last written, so a later
-    /// write of the same data (the drop's after the reaper's last write) is neither read nor counted
-    /// again.
+    /// write of the same data (the drop's after the cache thread's last write) is neither read nor
+    /// counted again.
     fn write(&self, write: PartWrite, counters: &Counters) {
         let len = write.data.len() as u64;
         if len > self.bound.load(Relaxed) {
@@ -2806,22 +2836,28 @@ impl Caches {
         }
     }
 
-    /// At the device's teardown, once nothing writes to the store: waits for its removal thread.
-    pub(crate) fn join_removal(&self) {
+    /// Whether the store holds dead generations the cache thread is to remove.
+    pub(crate) fn is_removing(&self) -> bool {
+        self.store.as_ref().is_some_and(|store| store.is_removing())
+    }
+
+    /// On the cache thread, nothing else to do: removes a few files of a dead generation.
+    pub(crate) fn remove_some(&self) {
         if let Some(store) = &self.store {
-            store.join_removal();
+            store.remove_some();
         }
     }
 
-    /// At the reaper's end, a quiesce's or the device's teardown: writes the open part where its
-    /// size changed since the last write, and the list of the full ones where it changed, so a
-    /// process that ends after a quiesce, with no drop, keeps what it made. A creation still running
-    /// holds it: it tries for [`Caches::creations`] each [`LAST_WRITE_STEP`] until `until`, and with
-    /// no `until` until the creation ends. It begins no write past `until`: where `until` has passed
-    /// before it takes the lock, or before it reads the part's data, the write is skipped and
-    /// counted (`Metrics::pipeline_cache_writes_skipped`), the part's size unread before the lock; a
-    /// write begun runs to its end. It waits for no GPU work: a creation compiles on the CPU, and
-    /// reading a cache's data waits for nothing the GPU does.
+    /// At the cache thread's end, a quiesce's or the device's teardown: writes the open part where
+    /// its size changed since the last write, and the list of the full ones where it changed, so a
+    /// process that ends after a quiesce, with no drop, keeps what it made. A creation still
+    /// running holds it: it tries for [`Caches::creations`] each [`LAST_WRITE_STEP`] until `until`,
+    /// and with no `until` until the creation ends. It begins no write past `until`: where `until`
+    /// has passed before it takes the lock, or before it reads the part's data, the write is
+    /// skipped and counted (`Metrics::pipeline_cache_writes_skipped`), the part's size unread
+    /// before the lock; a write begun runs to its end. Where the end ran out of time for writes
+    /// ([`Caches::give_up`]) it is skipped and counted too. It waits for no GPU work: a creation
+    /// compiles on the CPU, and reading a cache's data waits for nothing the GPU does.
     ///
     /// # Safety
     ///
@@ -2833,6 +2869,10 @@ impl Caches {
         until: Option<Instant>,
     ) {
         if self.home().is_none() {
+            return;
+        }
+        if self.given_up.load(SeqCst) {
+            counters.count(Metric::PipelineCacheWritesSkipped);
             return;
         }
         let past = || until.is_some_and(|until| Instant::now() >= until);
@@ -2884,17 +2924,20 @@ impl Caches {
     }
 
     /// At the device's drop, no creation running: writes the open part and the list of the full ones
-    /// where they changed since the last write; then destroys every cache.
+    /// where they changed since the last write, but for a device whose end ran out of time for writes
+    /// ([`Caches::give_up`]); then destroys every cache.
     ///
     /// # Safety
     ///
     /// `device` is the device of the caches, and no creation runs.
     pub(crate) unsafe fn close(&self, device: &ash::Device, counters: &Counters) {
-        // SAFETY: the caller's contract.
-        if let Some(write) = unsafe { self.changed(device, counters, || false) } {
-            self.write(write, counters);
+        if !self.given_up.load(SeqCst) {
+            // SAFETY: the caller's contract.
+            if let Some(write) = unsafe { self.changed(device, counters, || false) } {
+                self.write(write, counters);
+            }
+            self.write_recent(counters);
         }
-        self.write_recent(counters);
         let mut pipelines = lock(&self.pipelines);
         let read = |part: Arc<Part>| part.cache.get().cloned().flatten();
         pipelines.slots.clear();

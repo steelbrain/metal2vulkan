@@ -453,9 +453,9 @@ pub(crate) fn no_constexpr_samplers(
     }
 }
 
-/// Whether `device` keeps the parts of its pipeline cache in files, once the reaper has seeded it: none where its
-/// driver's data of an empty cache begins with no header (`cache::usable_header`), as lavapipe's
-/// does, which is printed.
+/// Whether `device` keeps the parts of its pipeline cache in files, once the cache thread has
+/// seeded it: none where its driver's data of an empty cache begins with no header
+/// (`cache::usable_header`), as lavapipe's does, which is printed.
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) fn keeps_parts(name: &str, device: &crate::Device) -> bool {
     let caches = &device.core().caches;

@@ -474,17 +474,13 @@ fn every_device_hands_out_no_block_at_an_address_off_16() {
     });
 }
 
-/// A device torn down while its cache directory's removal thread runs waits for it: opened on a
-/// directory with two dead generations, its removal paused 200 ms (the test seam
-/// `cache::REMOVAL_PAUSE`), and dropped at once, the device's every gauge reads zero,
-/// `Gauges::threads` among them, and the dead generations are gone.
+/// A device on a directory that holds dead generations, as a run cut short in their removal leaves
+/// them, removes them while the program does nothing else with it.
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 #[test]
-fn every_device_joins_its_cache_directory_s_removal_at_teardown() {
-    use crate::cache::{Store, Versions, REMOVAL_PAUSE};
-    use std::sync::atomic::Ordering::Relaxed;
-
-    REMOVAL_PAUSE.store(200, Relaxed);
+fn every_device_removes_the_dead_generations_of_its_cache_directory() {
+    use crate::cache::{Store, Versions};
+    use crate::tests::command::on_device::within;
     use crate::tests::devices_of_the_cfgs_kind;
 
     let instance = crate::tests::validation::instance(&[]);
@@ -493,8 +489,7 @@ fn every_device_joins_its_cache_directory_s_removal_at_teardown() {
     for (name, physical) in &devices {
         let dir = std::env::temp_dir().join(format!("m2v-rt-removal-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        // Generations 1 to 4 made through a store of its own, 4 young; then 1 and 2, dead, refilled
-        // as a run cut short in their removal leaves them.
+        // Generations 1 to 4 made through a store of its own, 4 young; then 1 and 2, dead, refilled.
         let store = Store::open(dir.clone(), 1000, Counters::new(), Versions::BUILT);
         for n in 0..16_u32 {
             assert!(store.put(&format!("translations/{n:064x}"), &[1; 100]));
@@ -514,16 +509,16 @@ fn every_device_joins_its_cache_directory_s_removal_at_teardown() {
         };
         let device =
             Device::new(physical, options).unwrap_or_else(|error| panic!("{name}: {error}"));
+        within("the dead generations' removal", || {
+            !dir.join("g1").exists() && !dir.join("g2").exists()
+        });
+        assert!(dir.join("g3").exists() && dir.join("g4").exists(), "{name}");
         let counters = device.counters();
         drop(device);
         assert_eq!(
             counters.gauges(),
             Gauges::default(),
             "{name}: gauges after teardown"
-        );
-        assert!(
-            !dir.join("g1").exists() && !dir.join("g2").exists(),
-            "{name}: the dead generations removed by the teardown's end"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

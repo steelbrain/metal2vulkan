@@ -3506,7 +3506,7 @@ pub(crate) mod on_device {
 
     /// Returns once the block-maker thread has nothing to make (it makes an allocation of a
     /// class that holds no wholly free unit, which a count of a test's own work must not take
-    /// in), and the reaper has made the pipeline cache, which sets its gauge.
+    /// in), and the cache thread has made the pipeline cache, which sets its gauge.
     pub(crate) fn settled(device: &Device) {
         drop(stocked(device.core()));
         within("the pipeline cache", || device.core().caches.is_seeded());

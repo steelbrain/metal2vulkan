@@ -19,8 +19,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// The slots of [`Gauges::threads`]: as many as a device runs threads while no handler stays, its
-/// reaper, block-maker, submit, completion and host threads, and its cache directory's removal
-/// thread while one runs.
+/// reaper, cache, block-maker, submit, completion and host threads.
 const THREADS: usize = 6;
 
 /// The upper bounds, in milliseconds, of [`Metrics::idle_frees_by_age`]'s buckets but the last.
@@ -1157,8 +1156,8 @@ impl Counters {
         (self.atomics.longest_unsubmitted).call(nanos, || (committed, cause()));
     }
 
-    /// A creation through the pipeline cache that waited `nanos` nanoseconds for the reaper's look
-    /// at it or for the process's first compile ([`Metrics::pipeline_cache_lock_waits`]).
+    /// A creation through the pipeline cache that waited `nanos` nanoseconds for the cache thread's
+    /// look at it or for the process's first compile ([`Metrics::pipeline_cache_lock_waits`]).
     pub(crate) fn pipeline_cache_lock_wait(&self, nanos: u64) {
         self.took(
             Metric::PipelineCacheLockWaits,
@@ -2940,27 +2939,27 @@ counted! {
     /// One that folds the viewport too counts there as well.
     pulled_twins: u64 = PulledTwins,
     /// `VkPipeline` creations that went through the device's empty pipeline cache while the
-    /// reaper took up the parts the cache directory keeps ([`DeviceOptions::pipeline_cache_dir`]):
-    /// each compiled without their data, and is in no part this run writes, so a later run
-    /// compiles it again, once. Zero with no directory, or where the device's first
-    /// creation came after the seed.
+    /// cache thread took up the parts the cache directory keeps
+    /// ([`DeviceOptions::pipeline_cache_dir`]): each compiled without their data, and is in no part
+    /// this run writes, so a later run compiles it again, once. Zero with no directory, or where
+    /// the device's first creation came after the seed.
     ///
     /// [`DeviceOptions::pipeline_cache_dir`]: crate::DeviceOptions::pipeline_cache_dir
     creations_before_seed: u64 = CreationsBeforeSeed,
-    /// The reaper's looks at the pipeline cache skipped because a creation began after creation
-    /// was quiet: a look reads the cache's size and data only while no creation runs, and never
-    /// waits for one, so it looks again once creation is quiet again.
+    /// The cache thread's looks at the pipeline cache skipped because a creation began after
+    /// creation was quiet: a look reads the cache's size and data only while no creation runs, and
+    /// never waits for one, so it looks again once creation is quiet again.
     pipeline_cache_looks_skipped: u64 = PipelineCacheLooksSkipped,
-    /// Creations through the pipeline cache that waited for a look of the reaper's at it, or for
-    /// the process's first compile, a small kernel of the runtime's own that runs alone before the
-    /// first pipeline of the process that takes a shader is made: the creation that makes it counts
-    /// as one that waited. A creation that begins during a look waits for that look's reads alone.
-    /// Their time is in
+    /// Creations through the pipeline cache that waited for a look of the cache thread's at it, or
+    /// for the process's first compile, a small kernel of the runtime's own that runs alone before
+    /// the first pipeline of the process that takes a shader is made: the creation that makes it
+    /// counts as one that waited. A creation that begins during a look waits for that look's reads
+    /// alone. Their time is in
     /// [`pipeline_cache_lock_wait_nanos`](Self::pipeline_cache_lock_wait_nanos), the longest in
     /// [`pipeline_cache_lock_wait_max_nanos`](Self::pipeline_cache_lock_wait_max_nanos).
     pipeline_cache_lock_waits: u64 = PipelineCacheLockWaits,
     /// The nanoseconds of [`host_time`](crate::host_time) creations through the pipeline cache
-    /// waited for the reaper's looks at it or for the process's first compile, in total
+    /// waited for the cache thread's looks at it or for the process's first compile, in total
     /// ([`pipeline_cache_lock_waits`](Self::pipeline_cache_lock_waits) counts the waits).
     pipeline_cache_lock_wait_nanos: u64 = PipelineCacheLockWaitNanos,
     /// The longest such wait, in nanoseconds; a maximum since the device was made, so the
@@ -2983,27 +2982,29 @@ counted! {
     /// difference of two reads does not apply to it.
     cache_lookup_max_nanos: u64 = CacheLookupMaxNanos,
     /// Lowerings, refusals and render contents' records not kept in the cache directory: each was
-    /// handed to the reaper, which writes them off every guest thread, where it would have taken
-    /// the ones waiting for it past 8 MiB, and was dropped rather than waited for (one larger than
-    /// 8 MiB alone is kept where none waits). A later device lowers it again. Metal has no
-    /// counterpart: Metal's compiler service keeps its own cache.
+    /// handed to the cache thread, which writes them off every guest thread, where it would have
+    /// taken the ones waiting for it past 8 MiB, and was dropped rather than waited for (one larger
+    /// than 8 MiB alone is kept where none waits); or it still waited 5 s after the device's end
+    /// began, as where the disk holds each write back. A later device lowers it again. Metal has
+    /// no counterpart: Metal's compiler service keeps its own cache.
     cache_writes_dropped: u64 = CacheWritesDropped,
-    /// The parts of the device's pipeline cache removed at a look of the reaper's that found the
-    /// cache past its bound of 256 MiB, those used longest ago first, each about 16 MiB of data:
-    /// the pipelines they held compile again where made again. Metal has no counterpart: Metal's
-    /// compiler service keeps its own cache.
+    /// The parts of the device's pipeline cache removed at a look of the cache thread's that found
+    /// the cache past its bound of 256 MiB, those used longest ago first, each about 16 MiB of
+    /// data: the pipelines they held compile again where made again. Metal has no counterpart:
+    /// Metal's compiler service keeps its own cache.
     pipeline_caches_replaced: u64 = PipelineCachesReplaced,
     /// Compiled contents, compute or render, a state's make dropped because an equal one landed
     /// in the device's map of contents first; the state takes the map's. No Metal counterpart.
     kernel_makes_dropped: u64 = KernelMakesDropped,
     /// Writes of a part of the pipeline cache skipped: because its data was past the cache's bound
-    /// of 256 MiB, as where that much was compiled with no quiet for a look of the reaper's, or
-    /// because a quiesce's deadline passed before the reaper's last
-    /// write began: a creation still ran, which that write waits for until the deadline, or the
-    /// quiesce's earlier waits took the time ([`Device::quiesce`](crate::Device::quiesce)). Past
-    /// the deadline before it takes the pipeline cache's lock, the write is counted without the
-    /// cache's size read, so whether or not the cache changed. The part's file keeps what it held,
-    /// and a later device takes that. Metal has no counterpart.
+    /// of 256 MiB, as where that much was compiled with no quiet for a look of the cache thread's,
+    /// or because a quiesce's deadline passed before the cache thread's last write began: a
+    /// creation still ran, which that write waits for until the deadline, or the quiesce's earlier
+    /// waits took the time ([`Device::quiesce`](crate::Device::quiesce)); or because the writes
+    /// before it had not ended 5 s after the device's end began. Past the deadline before
+    /// it takes the pipeline cache's lock, the write is counted without the cache's size read, so
+    /// whether or not the cache changed. The part's file keeps what it held, and a later device
+    /// takes that. Metal has no counterpart.
     pipeline_cache_writes_skipped: u64 = PipelineCacheWritesSkipped,
     /// Bytes written to the cache directory ([`DeviceOptions::pipeline_cache_dir`]): lowered
     /// kernels, and the pipeline cache's open part each time it is written: once creation is
@@ -4138,11 +4139,11 @@ counted! {
     /// device is torn down.
     Gauges, Gauge, GAUGES;
 
-    /// The OS id of each thread the device runs (its reaper, block-maker, submit, completion and
-    /// host threads, its cache directory's removal thread while one runs, and as many of the threads
-    /// started for handlers that stay as there are slots left, one without a slot taking that of the
-    /// next to end), in no order, 0 in a slot no thread holds; all 0 on an OS whose thread ids the runtime does not read. The
-    /// harness tells the runtime's own threads from the driver's by them.
+    /// The OS id of each thread the device runs (its reaper, cache, block-maker, submit, completion
+    /// and host threads, and as many of the threads started for handlers that stay as there are
+    /// slots left, one without a slot taking that of the next to end), in no order, 0 in a slot no
+    /// thread holds; all 0 on an OS whose thread ids the runtime does not read. The harness tells
+    /// the runtime's own threads from the driver's by them.
     threads: [u64; THREADS],
     /// 1 while a handle of the device is out, the consumer's or one a handler or a listener
     /// holds; 0 from the moment the last one drops, which starts the teardown. After
@@ -4334,10 +4335,10 @@ counted! {
     /// The bytes those entries and decodes hold, each counted as the ledger bytes making it held:
     /// at most 64 MiB of entries and 32 MiB of decodes.
     stage_entry_bytes: u64 = StageEntryBytes,
-    /// The size of the data of the device's pipeline cache in memory when the reaper last looked,
-    /// once creation was quiet: of the open part, as `vkGetPipelineCacheData` gave it, and of each
-    /// full part this device read or filled. At most 256 MiB at a look, past which the reaper
-    /// removes the parts used longest ago.
+    /// The size of the data of the device's pipeline cache in memory when the cache thread last
+    /// looked, once creation was quiet: of the open part, as `vkGetPipelineCacheData` gave it, and
+    /// of each full part this device read or filled. At most 256 MiB at a look, past which the
+    /// cache thread removes the parts used longest ago.
     pipeline_cache_bytes: u64 = PipelineCacheBytes,
     /// Shadows, on a device without the attachment feedback loop, and on every device for a
     /// surface plane or a texture in place over a buffer whose linear image took no feedback

@@ -54,7 +54,7 @@
 //! An event in error gains no time, and when its thread ends, the kernel puts it in the exit state
 //! in the error state's place (`__event_disable` keeps the lower of the two): a read then gives the
 //! count and the times as they stood at the error, short, but consistent. A thread
-//! [`ThreadInstructions`] counts may end (the runtime's cache directory's removal thread ends while
+//! [`ThreadInstructions`] counts may end (one the runtime starts for a handler that stays ends while
 //! its device lives), so it opens each thread's task clock after the thread's events and reads it
 //! before them: a software event, which always goes on (`group_can_go_on`), so it is enabled and
 //! running for all the time its thread runs, on the same context clock, and its window is the

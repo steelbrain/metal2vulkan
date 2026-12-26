@@ -258,7 +258,7 @@ fn as_many_handlers_stay_as_there_are_threads_but_one() {
         // of those there were.
         let listed = || device.counters().gauges().threads;
         within("the slots of those left", || {
-            listed().iter().filter(|&&id| id != 0).count() == 5
+            listed().iter().filter(|&&id| id != 0).count() == 6
         });
         let ids = std::fs::read_dir("/proc/self/task").map_or(Vec::new(), |tasks| {
             let id = |task: std::io::Result<std::fs::DirEntry>| {

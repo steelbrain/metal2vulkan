@@ -2927,7 +2927,7 @@ attributes #1 = { convergent nounwind willreturn }
                 }
                 drop(states);
                 drop(device);
-                // The teardown ends once the reaper wrote what it was given.
+                // The teardown ends once the cache thread wrote what it was given.
                 within("the teardown", || counters.gauges() == Gauges::default());
                 let written = counters.metrics().cache_bytes_written;
                 let files = files(&dir);
@@ -2951,8 +2951,8 @@ attributes #1 = { convergent nounwind willreturn }
     }
 
     /// A state's creation asks the disk for no lowering that is not there: on a new cache directory
-    /// it opens no file under a generation, and on one a device before it filled, once the reaper
-    /// has read the names, none but the lowerings it finds.
+    /// it opens no file under a generation, and on one a device before it filled, once the cache
+    /// thread has read the names, none but the lowerings it finds.
     #[test]
     fn every_device_makes_a_new_state_without_asking_the_disk_for_its_lowering() {
         let (tiled, observing) = (
@@ -3332,7 +3332,7 @@ attributes #1 = { convergent nounwind willreturn }
             assert!(made > states.len(), "{name}: no variant made");
             drop(states);
             drop(first);
-            // The teardown ends once the reaper wrote what it was given.
+            // The teardown ends once the cache thread wrote what it was given.
             within("the teardown", || counters.gauges() == Gauges::default());
             let second = on_directory(name, physical, &dir);
             let translator = second.translator();
@@ -3520,7 +3520,7 @@ attributes #1 = { convergent nounwind willreturn }
     }
 
     /// Makes the state of `descriptor`, a kernel whose state makes its `VkPipeline`, on `device`
-    /// and waits for the reaper's look at the pipeline cache once creation is quiet after it.
+    /// and waits for the cache thread's look at the pipeline cache once creation is quiet after it.
     fn state_and_look(
         name: &str,
         device: &Device,
@@ -3534,7 +3534,9 @@ attributes #1 = { convergent nounwind willreturn }
             device.counters().metrics().pipelines_created > pipelines,
             "{name}: the state made its VkPipeline"
         );
-        within("the reaper's look", || caches.looks_and_writes().0 > looks);
+        within("the cache thread's look", || {
+            caches.looks_and_writes().0 > looks
+        });
         made
     }
 
@@ -3792,7 +3794,7 @@ attributes #1 = { convergent nounwind willreturn }
         }
     }
 
-    /// The cache grown and no look at it written: the reaper's look waits until a creation is
+    /// The cache grown and no look at it written: the cache thread's look waits until a creation is
     /// held open, and is then skipped. Returns the kernel's state, and the creation held open.
     fn grown_unwritten<'a>(
         name: &str,
@@ -3821,12 +3823,12 @@ attributes #1 = { convergent nounwind willreturn }
     }
 
     /// A quiesce writes the part where the cache grew since the last write, with no drop, once a
-    /// creation still running ends: the reaper's look at the grown cache is skipped while a
+    /// creation still running ends: the cache thread's look at the grown cache is skipped while a
     /// creation is held open, so no look wrote it; the quiesce, on another thread, stops the
-    /// reaper, whose last write waits for that creation, which ends once the stop is asked. Once
-    /// the quiesce returns, the part holds the cache. The device's drop after it writes nothing
-    /// more; a device after it, seeded from that part, makes the same kernel, and its quiesce,
-    /// with no growth, writes nothing.
+    /// cache thread, whose last write waits for that creation, which ends once the stop is asked.
+    /// Once the quiesce returns, the part holds the cache. The device's drop after it writes
+    /// nothing more; a device after it, seeded from that part, makes the same kernel, and its
+    /// quiesce, with no growth, writes nothing.
     #[test]
     fn every_device_writes_its_grown_part_at_a_quiesce_with_no_drop() {
         let kernel = descriptor("a1_bool_from_float");
@@ -3852,7 +3854,7 @@ attributes #1 = { convergent nounwind willreturn }
             assert!(!part.exists(), "{name}: no part before the quiesce");
             let quiesced = std::thread::scope(|scope| {
                 let quiesce = scope.spawn(|| device.quiesce(std::time::Duration::from_secs(8)));
-                within("the reaper's stop", || core.reaper.stopping());
+                within("the cache thread's stop", || core.cache_thread.stopping());
                 drop(open);
                 quiesce.join().expect("the quiesce")
             });
@@ -3900,9 +3902,9 @@ attributes #1 = { convergent nounwind willreturn }
         }
     }
 
-    /// A creation still running at a quiesce's deadline: the reaper's last write is skipped and
-    /// counted once (`Metrics::pipeline_cache_writes_skipped`), and nothing is written; the drop
-    /// then writes the grown cache.
+    /// A creation still running at a quiesce's deadline: the cache thread's last write is skipped
+    /// and counted once (`Metrics::pipeline_cache_writes_skipped`), and nothing is written; the
+    /// drop then writes the grown cache.
     #[test]
     fn every_device_skips_its_last_part_write_under_a_creation_past_the_quiesce_s_deadline() {
         let kernel = descriptor("a1_sign_and_division");
@@ -3927,8 +3929,9 @@ attributes #1 = { convergent nounwind willreturn }
             let (made, open) = grown_unwritten(name, &device, &core, &kernel);
             let skipped = counters.metrics().pipeline_cache_writes_skipped;
             let _ = device.quiesce(std::time::Duration::from_millis(300));
-            // The reaper tries until the deadline, so it counts the skip as it ends alone at or
-            // past it, while the quiesce, bounded by the same deadline, may already have returned.
+            // The cache thread tries until the deadline, so it counts the skip as it ends alone at
+            // or past it, while the quiesce, bounded by the same deadline, may already have
+            // returned.
             within("the skip", || {
                 counters.metrics().pipeline_cache_writes_skipped > skipped
             });
@@ -3948,10 +3951,10 @@ attributes #1 = { convergent nounwind willreturn }
         }
     }
 
-    /// A quiesce whose deadline passed before the reaper's last write began, no creation running:
-    /// the reaper, held at a job of the test's past a quiesce of no time, comes to its end once the
-    /// creation is over, and begins no write; the skip is counted, nothing is written, and the
-    /// drop then writes the grown cache.
+    /// A quiesce whose deadline passed before the cache thread's last write began, no creation
+    /// running: the cache thread, held at a job of the test's past a quiesce of no time, comes to
+    /// its end once the creation is over, and begins no write; the skip is counted, nothing is
+    /// written, and the drop then writes the grown cache.
     #[test]
     fn every_device_begins_no_last_part_write_past_the_quiesce_s_deadline() {
         let kernel = descriptor("a1_pack_rounding");
@@ -3974,23 +3977,22 @@ attributes #1 = { convergent nounwind willreturn }
             let counters = device.counters();
             let part = core.caches.open_file().expect("a cache directory");
             let (made, open) = grown_unwritten(name, &device, &core, &kernel);
-            // The reaper holds at this job until `resume` drops, so it looks no more.
-            let (resume, parked) = std::sync::mpsc::channel::<()>();
-            let (arrived, at) = std::sync::mpsc::channel::<()>();
-            (core.reaper).give(crate::reaper::Job::Teardown(Box::new(
-                move |_: &std::sync::Arc<crate::device::Core>| {
-                    let _ = arrived.send(());
-                    let _ = parked.recv();
-                },
-            )));
-            let patience = crate::tests::command::on_device::PATIENCE;
-            at.recv_timeout(patience)
-                .expect("the reaper at the test's job");
+            // The cache thread waits before what it does next until the release, so it looks no
+            // more: the mark it is handed names no entry.
+            core.cache_thread.hold.hold();
+            assert!(core.caches.stages_used.used(&[0; 32]), "{name}: a mark");
+            core.cache_thread.poke();
+            within("the cache thread's wait", || {
+                core.cache_thread.hold.waiting()
+            });
             drop(open);
             let skipped = counters.metrics().pipeline_cache_writes_skipped;
             let quiesced = device.quiesce(std::time::Duration::ZERO);
-            assert!(!quiesced, "{name}: the reaper ended past the deadline");
-            drop(resume);
+            assert!(
+                !quiesced,
+                "{name}: the cache thread ended past the deadline"
+            );
+            core.cache_thread.hold.release();
             within("the skip", || {
                 counters.metrics().pipeline_cache_writes_skipped > skipped
             });
@@ -4014,7 +4016,7 @@ attributes #1 = { convergent nounwind willreturn }
     }
 
     /// The part's writes over a device's life come to at most three times the part it leaves: ten
-    /// kernels made one after another on a new cache directory, each followed by the reaper's
+    /// kernels made one after another on a new cache directory, each followed by the cache thread's
     /// look, grow the cache, and the look writes the part only where the cache's size at least
     /// doubled since the last write; the drop writes it once more where the size changed since.
     /// Every write's bytes, summed, stay within three times the length of the part left.
@@ -4087,13 +4089,13 @@ attributes #1 = { convergent nounwind willreturn }
 
     /// What a process killed on a long wait keeps: a kernel that grows the cache by less than half
     /// leaves it out of the part, and once the part lacks a second of compile time (set here, as
-    /// no kernel compiles that long on every device), the reaper writes the cache 10 s after the
-    /// last creation (all but [`LEFT`] of them passed here), with the device open and no thread
+    /// no kernel compiles that long on every device), the cache thread writes the cache 10 s after
+    /// the last creation (all but [`LEFT`] of them passed here), with the device open and no thread
     /// asking. The file is then the cache's data whole, and a device on a copy of it compiles
-    /// nothing. The reaper is not woken for less, nor again after the write.
+    /// nothing. The cache thread is not woken for less, nor again after the write.
     #[test]
     fn every_device_writes_a_grown_cache_once_creation_stays_quiet() {
-        /// Of a late write's wait, what the reaper has to sleep.
+        /// Of a late write's wait, what the cache thread has to sleep.
         const LEFT: std::time::Duration = std::time::Duration::from_millis(200);
         const KERNELS: [&str; 6] = [
             "a1_bool_from_float",
@@ -4154,7 +4156,7 @@ attributes #1 = { convergent nounwind willreturn }
             assert_eq!(due(), None, "{name}: less than a second waits for no write");
             let set = std::time::Instant::now();
             caches.set_unwritten(LATE_COMPILED, LEFT);
-            core.reaper.poke();
+            core.cache_thread.poke();
             within("the late write", || writes() > before);
             println!(
                 "late write: {name}: {:?} bytes, {:?} after its wait was set, {compiled} ns compiled",
@@ -4189,7 +4191,7 @@ attributes #1 = { convergent nounwind willreturn }
             for write in 1..=3 {
                 caches.grow_by_a_byte();
                 caches.set_unwritten(LATE_COMPILED, std::time::Duration::ZERO);
-                core.reaper.poke();
+                core.cache_thread.poke();
                 within("a write", || writes() == before + 1 + write);
             }
             drop(states);
@@ -4200,10 +4202,144 @@ attributes #1 = { convergent nounwind willreturn }
         }
     }
 
-    /// A state's lowerings go to the store on the reaper: with the reaper's writes held, the
-    /// creation returns and nothing is written. Once the queue is full, the next state's lowerings
-    /// are dropped and counted, never waited for. Let go, the reaper writes what was queued: a
-    /// device after it reads the first kernel's lowering and lowers the second again.
+    /// A point the cache thread is held at until this drops, so a failed assertion lets it go on.
+    struct Held<'a>(&'a crate::cache::Hold);
+
+    impl Drop for Held<'_> {
+        fn drop(&mut self) {
+            self.0.release();
+        }
+    }
+
+    /// A cache directory whose disk holds the cache thread holds nothing else of the device: with
+    /// the thread held at its look at the pipeline cache, a dropped texture's image is freed, a
+    /// pipeline made before dispatches and its command buffer completes, and two more states are
+    /// made, the second's lowerings dropped and counted where they do not fit the ones waiting. Let
+    /// go, the thread writes what waited.
+    #[test]
+    fn every_device_frees_makes_and_commits_while_its_cache_directory_s_disk_is_held() {
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let dir = std::env::temp_dir().join(format!("m2v-rt-disk-held-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let device = on_directory(name, physical, &dir);
+            let (caches, counters) = (&device.core().caches, device.counters());
+            let mut arena = crate::tests::command::on_device::Arena::new(&device);
+            let buffers = [arena.buffer(), arena.buffer(), arena.buffer()];
+            let _grant = (device.grant_indices(crate::IndexClass::Texture, 1, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut texture = crate::TextureDescriptor::new(
+                crate::TextureType::Type2D,
+                crate::PixelFormat::RGBA8Unorm,
+                64,
+                64,
+            );
+            texture.storage_mode = crate::StorageMode::Private;
+            let texture = (device.new_texture(&texture, Some(1)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+
+            caches.look_hold.hold();
+            let held = Held(&caches.look_hold);
+            let made = state(name, &device, &descriptor("a1_bool_from_float"));
+            within("the look", || caches.look_hold.waiting());
+
+            let textures = counters.gauges().textures;
+            drop(texture);
+            dispatched(name, &device, &made, |encoder| {
+                for (slot, buffer) in (0..).zip(&buffers) {
+                    encoder.set_buffer(Some(buffer), 0, slot)?;
+                }
+                encoder.dispatch_threadgroups([1, 1, 1], [GROUP, 1, 1])
+            });
+            within("the image's free", || {
+                counters.gauges().textures + 1 == textures
+            });
+            let written = counters.metrics().cache_bytes_written;
+            let first = state(name, &device, &descriptor("a1_sign_and_division"));
+            // Full: the bound is what waits now.
+            let waiting = caches.set_pending_bound(0);
+            assert!(waiting > 0, "{name}: the lowerings wait");
+            caches.set_pending_bound(waiting);
+            let dropped = counters.metrics().cache_writes_dropped;
+            let second = state(name, &device, &descriptor("a1_pack_rounding"));
+            let metrics = counters.metrics();
+            assert!(
+                metrics.cache_writes_dropped > dropped,
+                "{name}: a lowering past the bound is dropped and counted"
+            );
+            assert_eq!(
+                metrics.cache_bytes_written, written,
+                "{name}: nothing written"
+            );
+            assert!(caches.look_hold.waiting(), "{name}: held all the while");
+            caches.set_pending_bound(crate::cache::PENDING_BYTES);
+            drop(held);
+            within("the writes", || {
+                counters.metrics().cache_bytes_written >= written + waiting
+            });
+            println!("disk held: {name}: freed, dispatched and made; {waiting} bytes then written");
+            drop((made, first, second, buffers, arena));
+            drop(device);
+            within("the teardown", || counters.gauges() == Gauges::default());
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    /// A device's end waits for the write the disk holds, and past its time for writes for no other:
+    /// with the cache thread held at its look, a state's lowerings waiting and the device dropped on
+    /// another thread, its time for writes over (`CacheThread::hurry`) and the look let go, the drop
+    /// returns; the lowerings that waited are dropped and counted, and so is the last write of the
+    /// open part.
+    #[test]
+    fn every_device_s_end_begins_no_cache_write_past_its_time() {
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let dir = std::env::temp_dir().join(format!("m2v-rt-end-held-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let device = on_directory(name, physical, &dir);
+            let keeps = keeps_parts(name, &device);
+            let (core, counters) = (std::sync::Arc::clone(device.core()), device.counters());
+            core.caches.look_hold.hold();
+            let held = Held(&core.caches.look_hold);
+            let first = state(name, &device, &descriptor("a1_bool_from_float"));
+            within("the look", || core.caches.look_hold.waiting());
+            let second = state(name, &device, &descriptor("a1_sign_and_division"));
+            let before = counters.metrics();
+            std::thread::scope(|scope| {
+                let end = scope.spawn(move || drop((first, second, device)));
+                within("the cache thread's stop", || core.cache_thread.stopping());
+                core.cache_thread.hurry();
+                drop(held);
+                end.join().expect("the drop");
+            });
+            let after = counters.metrics();
+            assert!(
+                after.cache_writes_dropped > before.cache_writes_dropped,
+                "{name}: the lowerings that waited are dropped and counted"
+            );
+            if keeps {
+                let skipped = after.pipeline_cache_writes_skipped;
+                assert_eq!(
+                    skipped - before.pipeline_cache_writes_skipped,
+                    1,
+                    "{name}: the last write of the open part skipped"
+                );
+            }
+            drop(core);
+            within("the teardown", || counters.gauges() == Gauges::default());
+            let _ = std::fs::remove_dir_all(&dir);
+            println!("end held: {name}: ended with its writes given up");
+        }
+    }
+
+    /// A state's lowerings go to the store on the cache thread: with the cache thread's writes
+    /// held, the creation returns and nothing is written. Once the queue is full, the next state's
+    /// lowerings are dropped and counted, never waited for. Let go, the cache thread writes what
+    /// was queued: a device after it reads the first kernel's lowering and lowers the second again.
     #[test]
     fn every_device_writes_its_lowerings_off_the_creating_thread_and_drops_them_past_its_queue() {
         let (first, second) = (
@@ -4237,7 +4373,7 @@ attributes #1 = { convergent nounwind willreturn }
             );
             caches.set_pending_bound(crate::cache::PENDING_BYTES);
             caches.stall_writes(false);
-            device.core().reaper.poke();
+            device.core().cache_thread.poke();
             within("the writes", || counters.metrics().cache_bytes_written > 0);
             drop((a, b));
             drop(device);
@@ -4263,9 +4399,9 @@ attributes #1 = { convergent nounwind willreturn }
     }
 
     /// A part the device cannot take, cut short or of another device's header, is removed when
-    /// the reaper makes the cache, which starts empty: creations go on, and the drop writes the
-    /// part a next device takes. That device's look finds the cache no larger, so neither it nor
-    /// the drop writes.
+    /// the cache thread makes the cache, which starts empty: creations go on, and the drop writes
+    /// the part a next device takes. That device's look finds the cache no larger, so neither it
+    /// nor the drop writes.
     #[test]
     fn every_device_removes_a_part_it_cannot_take() {
         let tiled = descriptor("a1_bool_from_float");
@@ -4442,13 +4578,13 @@ attributes #1 = { convergent nounwind willreturn }
         }
     }
 
-    /// The reaper's look at the pipeline cache holds the lock creations take exclusive around its
-    /// reads of the cache's size and data, and takes it by a try. A creation that
-    /// begins once the reaper chose to look, before its try, makes the look skip, counted
-    /// (`Metrics::pipeline_cache_looks_skipped`), and the reaper looks again once creation is
-    /// quiet again. A creation that begins while a look holds the lock waits for that look, and
-    /// its wait is counted (`Metrics::pipeline_cache_lock_wait_max_nanos`). No creation holds the
-    /// lock while a look does.
+    /// The cache thread's look at the pipeline cache holds the lock creations take exclusive around
+    /// its reads of the cache's size and data, and takes it by a try. A creation that begins once
+    /// the cache thread chose to look, before its try, makes the look skip, counted
+    /// (`Metrics::pipeline_cache_looks_skipped`), and the cache thread looks again once creation is
+    /// quiet again. A creation that begins while a look holds the lock waits for that look, and its
+    /// wait is counted (`Metrics::pipeline_cache_lock_wait_max_nanos`). No creation holds the lock
+    /// while a look does.
     #[test]
     fn every_device_reads_its_pipeline_cache_only_while_no_creation_runs() {
         /// How long the look holds the lock while a creation waits.
@@ -4468,7 +4604,7 @@ attributes #1 = { convergent nounwind willreturn }
             let caches = &device.core().caches;
             let counters = device.counters();
             let a = state_and_look(name, &device, &first);
-            // A creation that begins once the reaper chose to look, before it tries the lock.
+            // A creation that begins once the cache thread chose to look, before it tries the lock.
             let looks = caches.looks_and_writes().0;
             let skipped = counters.metrics().pipeline_cache_looks_skipped;
             caches.look_hold.hold();
@@ -4483,7 +4619,7 @@ attributes #1 = { convergent nounwind willreturn }
             assert_eq!(
                 caches.looks_and_writes().0,
                 looks,
-                "{name}: the reaper looked while a creation ran"
+                "{name}: the cache thread looked while a creation ran"
             );
             assert_eq!(
                 counters.metrics().pipeline_cache_looks_skipped,

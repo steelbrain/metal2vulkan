@@ -6,7 +6,7 @@
 //! command buffer retires; a block whose last handle drops freed once its last command buffer
 //! retires; a block's clones, one dropped giving nothing back, and a handle outliving its
 //! device; a queue keeping the emptied records of at most 64 retired command buffers, whatever its
-//! maximum; the thread gauge holding the device's five threads as it is made; a command buffer
+//! maximum; the thread gauge holding the device's six threads as it is made; a command buffer
 //! joining a held group only within the group's expected GPU run; the uploads of two commits
 //! whose command buffers join one submission taking the submit thread's barriers once; each
 //! member of a group sent member by member signalling its own progress value, and its writes to
@@ -413,8 +413,8 @@ pub(crate) mod on_device {
     }
 
     /// Opens each device of the cfg's kind, under the validation layer, waits for the block-maker
-    /// thread's first work and the reaper's (the pipeline cache's seed), runs `body`, which drops
-    /// the device, and checks that every gauge reaches zero.
+    /// thread's first work and the cache thread's (the pipeline cache's seed), runs `body`, which
+    /// drops the device, and checks that every gauge reaches zero.
     pub(crate) fn each_device(body: impl FnMut(&str, &Instance, Device)) {
         let instance = crate::tests::validation::instance(&[]);
         on_each_device(&instance, body);
@@ -743,7 +743,7 @@ pub(crate) mod on_device {
         // The block-maker thread's first work done, so a body's counts start from a device that
         // holds its fixed-size internals.
         device.core().pool.await_internals();
-        // And the reaper's first work: the seed makes the pipeline cache and sets
+        // And the cache thread's first work: the seed makes the pipeline cache and sets
         // `pipeline_cache_bytes` (`Caches::seed`), after `Device::new` returns, so a body that
         // compares the gauges across its work starts from settled ones.
         within("the seed", || device.core().caches.is_seeded());
@@ -926,9 +926,9 @@ pub(crate) mod on_device {
         }
     }
 
-    /// A body of [`each_device`] starts once the reaper has seeded the device's pipeline cache,
-    /// which sets `pipeline_cache_bytes` after `Device::new` returns: with the seed made to wait
-    /// 200 ms at its start, the body still finds it done, so the gauges it reads first are the
+    /// A body of [`each_device`] starts once the cache thread has seeded the device's pipeline
+    /// cache, which sets `pipeline_cache_bytes` after `Device::new` returns: with the seed made to
+    /// wait 200 ms at its start, the body still finds it done, so the gauges it reads first are the
     /// ones its work starts from (an import refused under AMD's open driver read 0, then 52).
     #[test]
     fn every_device_body_starts_once_the_pipeline_cache_is_seeded() {
@@ -6719,15 +6719,15 @@ pub(crate) mod on_device {
         });
     }
 
-    /// `Gauges::threads` holds the device's five threads (its reaper, block-maker, submit,
-    /// completion and host threads) as `Device::new` returns, with no wait: each thread holds its slot
-    /// before its start returns.
+    /// `Gauges::threads` holds the device's six threads (its reaper, cache, block-maker,
+    /// submit, completion and host threads) as `Device::new` returns, with no wait: each thread
+    /// holds its slot before its start returns.
     #[test]
-    fn every_device_counts_its_five_threads_as_it_is_made() {
+    fn every_device_counts_its_six_threads_as_it_is_made() {
         each_device(|name, _, device| {
             let threads = device.counters().gauges().threads;
             let held = threads.iter().filter(|&&id| id != 0).count();
-            assert_eq!(held, 5, "{name}: {threads:?}");
+            assert_eq!(held, 6, "{name}: {threads:?}");
         });
     }
 

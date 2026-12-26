@@ -2,9 +2,8 @@
 //! records alike, a record read only as its own content's, a hit in old moved into young after the
 //! lookup, or with the write that makes the next generation young, a lookup that reads no state, a
 //! lookup that asks the disk for no file the store's names lack, the names read once and bounded,
-//! the state file read at open with no listing and rebuilt where it is torn or missing, a settled
-//! store's removal thread ended with its last look, a removal cut short (a process's exit in it
-//! included) finished by the next open, the dead generations removed lowest first, a newer
+//! the state file read at open with no listing and rebuilt where it is torn or missing, a
+//! removal cut short (a process's exit in it included) finished by the next open, the dead generations removed lowest first, a newer
 //! translator's open retiring both generations once and an older one's retiring nothing, a state
 //! with no versions read as older once, an earlier version's pipeline data removed at open, torn
 //! files removed, a blob that does not check refused, a blob named by its device's whole pipeline
@@ -48,9 +47,9 @@ impl Drop for Scratch {
     }
 }
 
-/// The bytes of every file under `dir`; none where it is missing. A file or directory the store's
-/// removal thread takes while the walk lists it counts nothing: what the walk finds is never more
-/// than the directory held when it started.
+/// The bytes of every file under `dir`; none where it is missing. A file or directory another
+/// store removes while the walk lists it counts nothing: what the walk finds is never more than the
+/// directory held when it started.
 fn bytes_under(dir: &Path) -> u64 {
     let Ok(entries) = fs::read_dir(dir) else {
         return 0;
@@ -589,7 +588,7 @@ const EXIT_CAP: u64 = 2 * EXIT_FILES as u64 * 10;
 const EXIT_DIR: &str = "M2V_RT_STORE_EXIT_DIR";
 
 /// A child of the exit test: fills generations 1 and 2, makes 3 young with its last write, so 1
-/// is dead and its removal thread starts, and exits at once. Does nothing when run alone.
+/// is dead, begins its removal, and exits at once. Does nothing when run alone.
 #[test]
 #[ignore = "a child of the exit-in-a-removal test"]
 fn store_exit_child() {
@@ -605,6 +604,7 @@ fn store_exit_child() {
     for n in 0..=2 * EXIT_FILES {
         assert!(store.put(&name(n), &[1; 10]));
     }
+    assert!(store.remove_some());
     std::process::exit(0);
 }
 
@@ -631,7 +631,12 @@ fn a_process_that_exits_in_a_removal_leaves_it_to_the_next_open() {
     };
     assert!(status.success(), "the child wrote every file");
     let dead = scratch.0.join("g1");
-    assert!(dead.exists(), "the child exited before its removal ended");
+    let left = bytes_under(&dead);
+    let whole_generation = u64::from(EXIT_FILES) * 10;
+    assert!(
+        0 < left && left < whole_generation,
+        "the child exited in its removal: {left} bytes left"
+    );
     let reopened = Store::open(
         scratch.0.clone(),
         EXIT_CAP,
@@ -653,40 +658,6 @@ fn a_process_that_exits_in_a_removal_leaves_it_to_the_next_open() {
         assert_eq!(reopened.get(&name(n), whole), Some(vec![1; 10]), "file {n}");
     }
     assert!(scratch.bytes() <= EXIT_CAP);
-}
-
-/// A settled store's removal thread has ended, its last look for a dead generation included:
-/// that look reads the state and rebuilds one that does not check, so a look still to come once
-/// `settle` returned would rebuild a state the test tears after it. Here that look waits 200 ms.
-#[test]
-fn a_settled_stores_removal_reads_the_state_no_more() {
-    use crate::cache::LAST_LOOK_PAUSE;
-    let scratch = Scratch::new("store-settled");
-    LAST_LOOK_PAUSE.store(200, Relaxed);
-    let store = Store::open(scratch.0.clone(), 1000, Counters::new(), Versions::BUILT);
-    // The move to generation 3 leaves generation 1 dead, and starts the removal.
-    for n in 0..13 {
-        assert!(store.put(&name(n), &[n as u8; 100]));
-    }
-    store.settle();
-    assert!(
-        !store.generation(1).exists(),
-        "the removal took generation 1"
-    );
-    // The open of the empty directory listed it once.
-    let listed = store.listings.load(Relaxed);
-    fs::write(scratch.0.join("state"), b"cut short").expect("the state torn");
-    std::thread::sleep(Duration::from_millis(400));
-    assert_eq!(
-        store.listings.load(Relaxed),
-        listed,
-        "nothing rebuilt the state"
-    );
-    assert_eq!(
-        fs::read(scratch.0.join("state")).expect("the state"),
-        b"cut short",
-        "nothing wrote the state"
-    );
 }
 
 #[test]
@@ -1111,7 +1082,7 @@ fn the_checksum_changes_with_any_one_bit() {
 }
 
 /// The `pipelines/` directories an earlier version kept pipeline data in under young and old are
-/// removed by the store's removal thread at open, and the lowerings stay.
+/// removed by the cache thread after the open, and the lowerings stay.
 /// A pipeline cache header of version one: its length, version, vendor and device words, and the
 /// `pipelineCacheUUID`.
 fn header(vendor: u32, device: u32, uuid: [u8; 16]) -> [u8; 32] {
@@ -1316,9 +1287,10 @@ fn a_part_s_number_is_later_than_those_before_it() {
     assert_eq!(all.len(), 4000);
 }
 
-/// The lowerings waiting for the reaper: a file that would take a queue holding files past its
-/// bound is refused and nothing is queued; the rest come out in order, and each taken makes room.
-/// An empty queue takes a file larger than the bound, alone, and refuses the next until it is taken.
+/// The lowerings waiting for the cache thread: a file that would take a queue holding files past
+/// its bound is refused and nothing is queued; the rest come out in order, and each taken makes
+/// room. An empty queue takes a file larger than the bound, alone, and refuses the next until it is
+/// taken.
 #[test]
 fn the_write_queue_refuses_a_file_past_its_bound() {
     let mut pending = Pending::new(10);
@@ -1351,9 +1323,6 @@ fn an_earlier_versions_pipeline_data_is_removed_at_open() {
         assert!(store.put(&name(n), &[n as u8; 100]));
     }
     assert_eq!(state(&store).young, 2);
-    // Its removal thread's last look would also take the earlier version's directories made
-    // below, so it ends before they are made.
-    store.settle();
     drop(store);
     let earlier: Vec<PathBuf> = [1, 2]
         .iter()
@@ -1405,9 +1374,10 @@ fn stress(store: &Arc<Store>, seed: u64, rounds: usize) -> usize {
             }
             Some(())
         });
-        // What the reaper does between a device's lookups, but not after each.
+        // What the cache thread does between a device's lookups, but not after each.
         if x & 0x300 == 0 {
             while store.tidy() {}
+            store.remove_some();
         }
         if found.is_none() {
             store.put(&name(k), &want);

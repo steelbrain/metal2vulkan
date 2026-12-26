@@ -141,8 +141,8 @@ fn the_stage_directory_keeps_its_bounds_oldest_use_out_first() {
     assert_eq!(read_entry(dir, &key(6), &HEADER, 0, LIFE), Some(breach));
 }
 
-/// A device's makes hand the reaper each entry they use once, in order; of more entries than the
-/// directory holds, the first is forgotten, handed over or not.
+/// A device's makes hand the cache thread each entry they use once, in order; of more entries than
+/// the directory holds, the first is forgotten, handed over or not.
 #[test]
 fn a_used_entry_is_marked_once() {
     let used = Used::default();
@@ -1208,8 +1208,9 @@ pub(crate) mod on_device {
     }
 
     /// A guessed fill makes the pipeline as an asked one does: its entry is dated years back until
-    /// the make from it, which has the reaper date it now, once: with the reaper's writes held, the
-    /// make returns with the entry's date as it was, and a later make of the device dates it no more.
+    /// the make from it, which has the cache thread date it now, once: with the cache thread's
+    /// writes held, the make returns with the entry's date as it was, and a later make of the
+    /// device dates it no more.
     #[test]
     fn a_guessed_fill_makes_its_pipeline_and_is_a_used_entry_from_then_on() {
         let descriptor = tiled();
@@ -1264,7 +1265,7 @@ pub(crate) mod on_device {
             let looked = device.counters().metrics().cache_lookup_nanos;
             assert!(looked > 0, "{name}: the time the make read its entry");
             caches.stall_writes(false);
-            device.core().reaper.poke();
+            device.core().cache_thread.poke();
             within("the entry's date", || days_old() == 0);
             let old = SystemTime::now() - Duration::from_secs(60 * 24 * 60 * 60);
             let entry = std::fs::read_dir(&stages)

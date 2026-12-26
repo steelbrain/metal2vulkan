@@ -20,6 +20,7 @@ mod block;
 mod bound;
 mod buffer;
 mod cache;
+mod cache_thread;
 mod capture;
 mod coherence;
 mod command;

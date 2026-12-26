@@ -428,8 +428,7 @@ impl crate::Device for Device {
         named(self.device.counters().gauges())
     }
 
-    /// `Gauges::threads`: its reaper, block-maker, submit and completion threads, and its cache
-    /// directory's removal thread while one runs.
+    /// `Gauges::threads`: its reaper, cache, block-maker, submit and completion threads.
     fn threads(&self) -> Vec<u64> {
         let threads = self.device.counters().gauges().threads;
         threads.into_iter().filter(|&id| id != 0).collect()

@@ -178,25 +178,31 @@ them over this crate's items:
 
 ### Teardown
 
-The runtime runs five threads per device, and more only while handlers that stay hold some: the
+The runtime runs six threads per device, and more only while handlers that stay hold some: the
 block-maker, which makes the pool's allocations ahead of need and the runtime's fixed-size internals
 off every caller's thread (Memory blocks and buffers) and frees device memory, the submit thread,
 the completion thread, the host thread, which runs the completion thread's rounds for what the host
 makes due while that thread waits on the GPU or is inside a handler that stays (Queues, command
-buffers and events), and the reaper, which frees the command pools the others give up, one at a time
-in the order given, so no driver free runs on the completion thread. On macOS the submit thread and
+buffers and events), the reaper, which frees the command pools the others give up, one at a time
+in the order given, so no driver free runs on the completion thread, and the cache thread, which
+does the cache directory's work (The cache directory). On macOS the submit thread and
 the completion side's threads run at the user-initiated quality-of-service class; elsewhere, and for
-the other two, a thread runs as the system starts it. A job given wakes the reaper only while it
+the others, a thread runs as the system starts it. A job given wakes the reaper only while it
 waits, and woken it takes every job
 queued. The device memory of a texture's allocation of its own and a surface plane's import goes
 from the reaper to the block-maker, so every free of device memory but a call's
 undo of what it made and did not use, and the teardown's, is the block-maker's, and a submission
-waits behind at most one. The reaper
-also makes the device's pipeline cache when it starts, writes it to the cache directory once
-pipeline creation is quiet, and writes the lowerings handed to it there. While an old
-generation of the cache directory is removed, a thread of the store's own does it, and ends with
-the removal; the teardown waits for it. `Gauges::threads` holds the OS id of each of these threads while it runs, so a tool
-can tell the runtime's own work from the threads a driver starts for itself.
+waits behind at most one. The cache thread
+makes the device's pipeline cache when it starts, writes it to the cache directory once
+pipeline creation is quiet, writes the lowerings handed to it there, and removes an old generation
+of the directory, a few files at a time between its writes. The reaper touches no file, so a disk
+that holds a read or a write back holds back no memory the program dropped, and no command buffer.
+The teardown waits for the writes handed over, but begins none later than 5 s after it stopped the
+thread (one dropped then is counted, `Metrics::cache_writes_dropped`), so a disk that holds each
+write back holds the teardown for that long and the one write under way; the rest of a removal is
+the next device's on the directory. `Gauges::threads` holds the OS id of each of these threads
+while it runs, so a tool can tell the runtime's own work from the threads a driver starts for
+itself.
 A device is torn down when its last handle, and the last handle of every object made from
 it, is dropped; a committed command buffer and the blocks the consumer holds do not keep it alive.
 Nothing the runtime keeps for itself counts as a handle of the device: what a command buffer keeps
@@ -5376,9 +5382,9 @@ same colour with the larger mantissas.
 `Device::quiesce(timeout)` is for a process that must end while a handle of the device is still
 out. With every wait bounded by the timeout, it stops the submit thread (ready work is submitted,
 held work ends `NotRun`) and the block-maker, waits for the GPU to complete what was submitted, lets the
-completion thread retire it and end, lets the reaper write the pipeline cache's open part where it
+completion thread retire it and end, lets the cache thread write the pipeline cache's open part where it
 changed since its last write and end, and then runs `BlockMappings::unmap` on the calling
-thread for every allocation still mapped. The reaper's write waits for a pipeline creation still
+thread for every allocation still mapped. The cache thread's write waits for a pipeline creation still
 running until the same deadline, and no write begins past it, whether a creation or quiesce's
 earlier waits took the time: it is skipped (`Metrics::pipeline_cache_writes_skipped`). A write
 begun before the deadline runs to its end, and where it ends past it quiesce answers false. The
@@ -5394,7 +5400,7 @@ down in that drop: every gauge reads zero as it returns. After a false answer a 
 still be in the driver (the completion
 thread in its `vkWaitSemaphores` for the GPU where that did not go idle, which on NVIDIA's
 driver lasts until a later submission, the thread's own each 5 s among them, or in its
-retirement calls once a handler that held it returns, and the reaper or the block-maker in a
+retirement calls once a handler that held it returns, and the cache thread or the block-maker in a
 pipeline creation or a memory call that outlasted the timeout). Quiesce leaves such a thread
 running and keeps its handle: the device's last handle joins it, with no deadline, before it
 destroys anything the thread can reach, so a drop after a false answer waits for that thread.
@@ -6956,7 +6962,7 @@ again for a new pipeline that shares it, where the driver keeps no cache of its 
 and the words of each shader are hashed for the key, a render function's once, as its module is made,
 and a kernel's at each `VkPipeline` it makes.
 
-The reaper makes the open part empty first when it starts, which a creation that comes before it
+The cache thread makes the open part empty first when it starts, which a creation that comes before it
 waits for (microseconds). Then, off every guest thread, it reads the keys of the parts the directory
 holds, takes the latest one that is not full up again as the open part, and reads the full parts the
 last device to end made pipelines through. A creation meanwhile goes through the part that lists it,
@@ -6970,12 +6976,12 @@ so one that a part lost costs a compile in at most two runs. A pipeline library 
 stage stays where it is listed: ANV answers for one each time that the cache did not hold it.
 
 Once pipeline creation has been quiet for 20 ms (no creation running and none ending) after a
-creation, the reaper looks at the open part: it reads its size (`vkGetPipelineCacheData` with no
+creation, the cache thread looks at the open part: it reads its size (`vkGetPipelineCacheData` with no
 buffer), and where the size at least doubled since the last write, writes the part: a temporary file
 renamed over it, never appended to. Where the part is full it is written, is closed, and a new empty
 part is open from then on. Where the part's file lacks a second of compile time or more (the time of
-the creation calls the cache did not answer since the last write), the reaper wakes once more after
-10 s with no creation and writes the part where it grew at all: a late write. So the reaper writes at
+the creation calls the cache did not answer since the last write), the cache thread wakes once more after
+10 s with no creation and writes the part where it grew at all: a late write. So the cache thread writes at
 most twice a quiet period, each time one part, and a run that makes no new pipeline writes nothing. A
 process killed loses the pipelines made since the last write, which a later run compiles again: less
 than a second of compile time and what was made since creation was last quiet for 10 s. The look's
@@ -7000,7 +7006,7 @@ The device's drop writes the open part once more where its size changed at all, 
 before it, so a process that ends with `_exit` after a quiesce keeps what it made (Quiesce and
 exit). No creation waits for a write.
 
-The parts hold at most 256 MiB of data when the reaper looks, in memory and on disk, and at most 32
+The parts hold at most 256 MiB of data when the cache thread looks, in memory and on disk, and at most 32
 are full, about one and a half times the largest set measured: one boot of a compute benchmark makes
 1022 pipelines, whose data is 177.1 MB on ANV (Mesa's Intel driver, on an Iris Xe), 22.8 MB on
 NVIDIA's driver and 5.5 MB on RADV; one long recorded session's 448 pipelines write 62.6 MB of data on
@@ -7011,21 +7017,21 @@ quiet for 20 ms can take a part past 16 MiB; one past 256 MiB is not written, wh
 `Metrics::pipeline_cache_writes_skipped` counts, once for that data. A directory keeps the parts of
 at most four kinds of device or driver version, so they take at most 1 GiB of disk. A part in memory
 costs host memory: on KosmicKrisp, 59.6 MiB of data raised the process's footprint by 119.3 MiB, about
-twice the data. `Gauges::pipeline_cache_bytes` is the size of the parts in memory at the reaper's last
+twice the data. `Gauges::pipeline_cache_bytes` is the size of the parts in memory at the cache thread's last
 look, and is zero once the device is torn down. With no directory the cache is the same, made empty,
 its full parts in memory alone, and nothing is written.
 
 **The lowerings** live in two generations, `g<N>/` (young) and `g<N-1>/` (old), each holding at most
 half of `DeviceOptions::pipeline_cache_cap` (128 MiB where it is `None`: half of it is about seven
 times the 9.16 MB a long recorded session's 282 lowerings fill). A lookup tries young, then old, and
-a hit in old has the reaper move the file into young by a rename, before its next write, and with
+a hit in old has the cache thread move the file into young by a rename, before its next write, and with
 young where that moves on first. No thread that makes a state changes the directory. A new file goes
-into young, written by the reaper off every guest thread: a state hands its lowering over and
-returns, and where it would take the lowerings waiting for the reaper past 8 MiB it is dropped and
+into young, written by the cache thread off every guest thread: a state hands its lowering over and
+returns, and where it would take the lowerings waiting for the cache thread past 8 MiB it is dropped and
 counted (`Metrics::cache_writes_dropped`), never waited for, and lowered again by a later device. A
 lowering larger than 8 MiB by itself is queued where none waits, so the heaviest kernels are kept
 too. The write that takes young past half the cap starts the next generation: young becomes old, and
-the old one is removed whole, by a thread the store starts for it. So a file stays for at least half
+the old one is removed whole, by the cache thread, 16 files at a time. So a file stays for at least half
 the cap, and at most the whole cap, of files written or moved after its last use, until a device of
 a newer translator opens the directory (below). Half the cap is what the store is sure to keep: a
 set of functions used over and over that is larger than half the cap is partly removed at each new
@@ -7042,7 +7048,7 @@ device opened the directory under. Every file's name holds the semantics version
 decodes under its own format version alone, so a device under a newer translator reads no file
 an older one wrote. So a device whose translator is newer than the recorded one, in either
 version, retires both generations at its open: young moves two generations on, counted empty, the
-store's thread removes the two it found, and `state` records the higher of each version. A device
+cache thread removes the two it found, and `state` records the higher of each version. A device
 at the recorded versions or older ones retires nothing and records nothing. So two builds of
 different versions on one directory, at once or in turn, keep each other's files after the newer
 one's first open. A `state` of 24 bytes, as an earlier version of the runtime wrote it, reads as
@@ -7050,11 +7056,11 @@ older than every translator: its first open retires both generations once. An ea
 writes only those 24 bytes and leaves the recorded versions as they are.
 Opening the directory reads `state` and checks for a generation a removal left unfinished, and for
 the `pipelines/` directories under young and old in which an earlier version kept one file of
-pipeline data per `VkPipeline`, which the store's thread then removes; it lists no directory.
-The reaper then reads the names of the files under young and old once, off every guest thread, and
+pipeline data per `VkPipeline`, which the cache thread then removes; it lists no directory.
+The cache thread then reads the names of the files under young and old once, off every guest thread, and
 the device keeps them in memory: eight bytes a file and the room of a hash set, for at most 65,536
 files a generation. So a state of a kernel no device lowered before learns that without a system
-call, where a lookup of an absent file could wait in the kernel for the reaper's writes to the same
+call, where a lookup of an absent file could wait in the kernel for the cache thread's writes to the same
 directory. A generation the device itself starts, as both are in a new directory and at a newer
 translator's first open, begins empty and is not read. Until the names are there, and in a
 generation of more files, a lookup asks the disk. A file another device on the directory writes
@@ -7065,7 +7071,7 @@ The costs a guest thread meets do not grow with the number of files. Measured wi
 bytes (release build, btrfs on Linux / NTFS on Windows): opening the directory 10-11 µs / 106-129
 µs, with no resident growth on Linux; a hit in young 1.8-2.0 µs / 49-50 µs; a miss 3.6-4.4 µs /
 30-35 µs; a hit in old and its move into young, 15-21 µs / 244-249 µs; a write 15-17
-µs / 253-330 µs. The store's own thread removes a dead generation of 49,800 / 499,800 files in
+µs / 253-330 µs. Removing a dead generation of 49,800 / 499,800 files in one pass took
 0.42 / 4.6 s on btrfs and 4.0 / 43 s on NTFS.
 
 Each write is a temporary file renamed over its name, a lowering's made in a directory of its own
@@ -7263,7 +7269,7 @@ heaviest such stage's weight.
   asks the helper again. `Metrics::stage_fills_unwritten` counts them. Each entry holds its key again under a magic, its length and its
   checksum; one that does not check, names another key or holds data that does not begin with the
   device's header is a miss and is removed. The first hit of a device has its
-  reaper mark the file used, so the make opens no file to write. `stages/` holds at most
+  cache thread mark the file used, so the make opens no file to write. `stages/` holds at most
   256 MiB and 256 entries (35 of the largest entry measured, 7,594,869 bytes of data, meet the
   bytes first); each write removes the entries past that, the least recently used first,
   and the temporary files over a minute old that writes cut short left.

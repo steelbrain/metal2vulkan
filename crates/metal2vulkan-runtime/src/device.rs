@@ -4,6 +4,7 @@
 use crate::arrays::Arrays;
 use crate::block::{Block, Claim};
 use crate::cache::{self, Caches};
+use crate::cache_thread::{self, CacheThread};
 use crate::command::DeviceLoss;
 use crate::complete::{self, Done};
 use crate::counters::{Counters, Gauge, Site};
@@ -52,17 +53,19 @@ use std::time::{Duration, Instant};
 /// itself counts as a handle of the device: what a command buffer keeps of a buffer, a texture or
 /// a sampler state it used is the object alone.
 ///
-/// The runtime runs five threads: the block-maker, which makes the pool's allocations ahead of need
+/// The runtime runs six threads: the block-maker, which makes the pool's allocations ahead of need
 /// and the runtime's fixed-size internals (the zero source and the parameter ring's blocks) off
 /// every caller's thread, and frees device memory; the submit thread, which
 /// runs every scheduled handler; the completion thread, which runs every completed handler and
 /// listener; the host thread, which runs them in its place, one round at a time with it, where a
 /// change the host makes comes while the completion thread waits on the GPU
-/// (`crate::complete`); and the reaper, which frees the command pools the others give up, one at a
-/// time, so no driver free runs on the completion thread. A make of a render state's
-/// pipelines on a device without the attachment feedback loop starts one more, which lives only for
-/// that make ([`RenderPipelineState::finish_pipeline`](crate::RenderPipelineState::finish_pipeline)). The device is torn down when the
-/// last handle is dropped: the submit thread submits what is ready and ends what it holds with
+/// (`crate::complete`); the reaper, which frees the command pools the others give up, one at a
+/// time, so no driver free runs on the completion thread; and the cache thread, which does the
+/// reads and writes of [`DeviceOptions::pipeline_cache_dir`] that no pipeline's make waits for. A
+/// make of a render state's pipelines on a device without the attachment feedback loop starts one
+/// more, which lives only for that make
+/// ([`RenderPipelineState::finish_pipeline`](crate::RenderPipelineState::finish_pipeline)). The
+/// device is torn down when the last handle is dropped: the submit thread submits what is ready and ends what it holds with
 /// [`CommandBufferError::NotRun`](crate::CommandBufferError::NotRun); the completion thread
 /// retires the rest as the GPU completes it; the threads are joined; then every allocation is
 /// freed, after [`BlockMappings::unmap`] for each the consumer mapped, and the
@@ -98,6 +101,7 @@ struct Threads {
     complete: Option<Runner>,
     host: Option<Runner>,
     reaper: Option<Runner>,
+    cache: Option<Runner>,
 }
 
 struct Runner {
@@ -122,6 +126,7 @@ enum Role {
     /// A thread started for a handler that may stay ([`stand_by`]).
     Standby,
     Reaper,
+    Cache,
 }
 
 /// Set as a runtime thread ends, so a stop can wait for it with a deadline.
@@ -388,6 +393,7 @@ pub(crate) struct Core {
     pub(crate) work: Work,
     pub(crate) done: Done,
     pub(crate) reaper: Reaper,
+    pub(crate) cache_thread: CacheThread,
     /// The timestamp pools every command buffer takes its pair of queries from.
     pub(crate) stamps: StampPools,
     /// The occlusion query pools command buffers take their visibility results' queries from.
@@ -1110,6 +1116,7 @@ impl Device {
             work,
             done,
             reaper,
+            cache_thread: CacheThread::default(),
             stamps: StampPools::new(),
             occlusion: OcclusionPools::new(),
             buffer_sets: crate::bound::SetPools::new(crate::bound::Kind::Buffers),
@@ -1158,6 +1165,8 @@ impl Device {
         memory::stock(core);
         let reaper = spawn("m2v-reaper", core, Role::Reaper, reaper::run)?;
         lock(&device.shared.threads).reaper = Some(reaper);
+        let cache = spawn("m2v-cache", core, Role::Cache, cache_thread::run)?;
+        lock(&device.shared.threads).cache = Some(cache);
         let blocks = spawn("m2v-blocks", core, Role::Blocks, memory::run)?;
         lock(&device.shared.threads).blocks = Some(blocks);
         let submit = spawn("m2v-submit", core, Role::Submit, submit::run)?;
@@ -1702,7 +1711,7 @@ impl Device {
     /// every command buffer it holds or has not yet submitted with
     /// [`CommandBufferError::NotRun`](crate::CommandBufferError::NotRun), and ends; the
     /// block-maker thread ends; the GPU completes everything submitted; the completion thread
-    /// retires it, runs the completed handlers, and ends; the reaper thread writes the pipeline
+    /// retires it, runs the completed handlers, and ends; the cache thread writes the pipeline
     /// cache's open part ([`DeviceOptions::pipeline_cache_dir`]) where it changed since its last
     /// write, waiting for a pipeline creation still running until the same deadline, and ends; it
     /// begins no write past the deadline, which it skips (`Metrics::pipeline_cache_writes_skipped`)
@@ -1916,6 +1925,7 @@ impl Shared {
             complete: threads.complete.take(),
             host: threads.host.take(),
             reaper: threads.reaper.take(),
+            cache: threads.cache.take(),
         }
     }
 
@@ -1929,6 +1939,7 @@ impl Shared {
             complete,
             host,
             reaper,
+            cache,
         } = left;
         for (slot, runner) in [
             (&mut threads.blocks, blocks),
@@ -1936,6 +1947,7 @@ impl Shared {
             (&mut threads.complete, complete),
             (&mut threads.host, host),
             (&mut threads.reaper, reaper),
+            (&mut threads.cache, cache),
         ] {
             if runner.is_some() {
                 *slot = runner;
@@ -1975,6 +1987,7 @@ fn halt(
         complete,
         host,
         reaper,
+        cache,
     } = threads;
     let mut left = Threads::default();
     // Submission stops: what is ready goes, and what is held ends.
@@ -1998,8 +2011,10 @@ fn halt(
     idle &= finish(complete, core, deadline, &mut left.complete);
     idle &= finish(host, core, deadline, &mut left.host);
     idle &= finish_standbys(core, deadline);
-    core.reaper.stop(deadline);
+    core.reaper.stop();
+    core.cache_thread.stop(deadline);
     idle &= finish(reaper, core, deadline, &mut left.reaper);
+    idle &= finish(cache, core, deadline, &mut left.cache);
     // What the block-maker thread had not freed as it stopped goes here, an import's release with
     // it: a consumer may wait for its pages while it still holds the device.
     if quiesce && idle {
@@ -2067,8 +2082,9 @@ fn join(core: &Arc<Core>, threads: Threads) {
         complete,
         host,
         reaper,
+        cache,
     } = threads;
-    for runner in [submit, blocks, complete, host, reaper] {
+    for runner in [submit, blocks, complete, host, reaper, cache] {
         let mut own = None;
         finish(runner, core, None, &mut own);
         if let Some(own) = own {
@@ -2705,9 +2721,6 @@ impl Drop for Core {
         self.reaper.drain(self);
         // SAFETY: the caches are the device's, and no creation runs: every handle is gone.
         unsafe { self.caches.close(&self.device, &self.counters) };
-        // The store's removal thread, the one thread no stop ends, is waited for here, so every
-        // gauge, `Gauges::threads` among them, reads zero once the core is gone.
-        self.caches.join_removal();
         for region in self.work.take_regions() {
             // SAFETY: every upload that copied through it retired, and no call reads it.
             unsafe { memory::free_loose(self, region.into_loose()) };

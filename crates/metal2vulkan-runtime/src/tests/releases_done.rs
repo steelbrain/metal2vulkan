@@ -3,14 +3,16 @@
 //! given counts until the reaper has freed it, and a host import given back counts until the
 //! block-maker thread has freed it and run its release; and a texture's image that an upload holds
 //! past the texture's release counts until the upload retired and the image is freed. Each thread is
-//! held while the test reads: the reaper in its look at the pipeline cache, the block-maker parked
+//! held while the test reads: the reaper at a job of the test's, the block-maker parked
 //! before its first work, the completion side with its rounds held. So
 //! a read of no release waiting with no command buffer live, which the harness's churn rows and
 //! the replay player's settled reads take for every release done, comes after the frees.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::device::Core;
     use crate::memory::MakerTest;
+    use crate::reaper::Job;
     use crate::tests::command::on_device::{within, Release as Unpark};
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::import::on_device::{free, host_memory, releasing};
@@ -19,20 +21,10 @@ mod on_device {
         Device, DeviceOptions, IndexClass, PixelFormat, StorageMode, TextureDescriptor, TextureType,
     };
     use std::sync::atomic::Ordering;
-    use std::sync::{Arc, Barrier};
-
-    /// The reaper held in its look at the pipeline cache until this drops, so a failed assertion
-    /// lets it go on and the device's teardown does not wait for it.
-    struct LookHeld<'a>(&'a crate::cache::Hold);
-
-    impl Drop for LookHeld<'_> {
-        fn drop(&mut self) {
-            self.0.release();
-        }
-    }
+    use std::sync::{mpsc, Arc, Barrier};
 
     /// A texture view dropped with nothing in flight and no release waiting goes to the reaper
-    /// thread at once. Held in its look at the pipeline cache, the reaper has not freed it: the
+    /// thread at once. Held at a job of the test's, the reaper has not freed it: the
     /// textures gauge still counts the view, and its release counts as waiting. Let go, the
     /// reaper frees it, and the view and its release leave the gauges together.
     #[test]
@@ -70,12 +62,11 @@ mod on_device {
                 let gauges = counters.gauges();
                 gauges.command_buffers == 0 && gauges.releases_waiting == 0
             });
-            let caches = &device.core().caches;
-            caches.look_hold.hold();
-            let held = LookHeld(&caches.look_hold);
-            // A creation's end has the reaper look at the cache once creation is quiet.
-            drop(crate::cache::creation(device.core(), None));
-            within("the reaper's look", || caches.look_hold.waiting());
+            // The reaper holds at this job until `held` drops, at the test's word or in its panic.
+            let (held, parked) = mpsc::channel::<()>();
+            (device.core().reaper).give(Job::Teardown(Box::new(move |_: &Arc<Core>| {
+                let _ = parked.recv();
+            })));
             let before = counters.gauges();
             drop(view);
             let after = counters.gauges();
