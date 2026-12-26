@@ -29,6 +29,9 @@
 //!   values, in a kernel and over the whole quads of a draw.
 //! - `points-of-a-rate-map`: points a kernel maps from the screen to a rate map's pixels and back,
 //!   in each layer of the map of [`super::rate_map_decoders`].
+//! - `places-in-a-quadgroup`: the quadgroup each thread of a threadgroup lies in and its place there,
+//!   counted so that the order a GPU numbers them in is not compared, and how many quadgroups a
+//!   whole threadgroup and a shorter last one have.
 //! - `ten-bit-codes-unpacked`: words of signed and unsigned ten-bit codes.
 //!
 //! # Why this family is safe
@@ -60,11 +63,12 @@ type Program = (&'static str, fn() -> Vec<Row>);
 
 /// Every case of the family.
 pub fn all() -> Vec<Box<dyn Case>> {
-    let programs: [Program; 5] = [
+    let programs: [Program; 6] = [
         ("constants-gathered-before-a-run", gathered),
         ("fields-at-odd-places", placed),
         ("words-moved-and-held", moved),
         ("points-of-a-rate-map", mapped),
+        ("places-in-a-quadgroup", quad_places),
         ("ten-bit-codes-unpacked", codes),
     ];
     let mut cases: Vec<Box<dyn Case>> = Vec::new();
@@ -102,6 +106,23 @@ pub fn all() -> Vec<Box<dyn Case>> {
         quads.announcing(&[Degradation::QuadsSplitByClipping]),
     ));
     cases
+}
+
+/// `qp_places` over `groups` threadgroups' counts of 32 places each.
+fn quad_places() -> Vec<Row> {
+    let of = |name: &str, groups: usize, grid: [u32; 3], threads: [u32; 3]| {
+        let each = grid.iter().product::<u32>();
+        (Row::new(name, "shader_programs/quad_places", &["qp_places"], each).over(grid, threads))
+            .buffers([
+                answer(0, 32 * groups, U32),
+                answer(1, 4 * each as usize, U32),
+            ])
+    };
+    vec![
+        of("a-line", 1, [32, 1, 1], [32, 1, 1]),
+        of("rows", 4, [16, 8, 1], [8, 4, 1]),
+        of("a-short-last-one", 2, [24, 1, 1], [16, 1, 1]),
+    ]
 }
 
 fn gathered() -> Vec<Row> {
