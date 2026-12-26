@@ -114,6 +114,8 @@ pub fn relocate(r: &RelocatableModule, link: &impl SymbolTable) -> BResult<Vec<u
 /// control: NVIDIA's driver ran a kernel of many plain routines 8.1 times as long with it on the
 /// RTX 3090.
 pub fn serialize(m: TypedModule) -> BResult<RelocatableModule> {
+    let storage = non_writable::decorated(&m)?;
+    let m = non_writable::own_blocks(m, &storage.read_only)?;
     let ids = Ids::assign(&m)?;
     let mut w = Writer::default();
     // Header; the bound is patched below.
@@ -130,6 +132,7 @@ pub fn serialize(m: TypedModule) -> BResult<RelocatableModule> {
         m: &m,
         ids: &ids,
         controls,
+        storage,
     };
     s.preamble(&mut w)?;
     s.annotations(&mut w)?;
@@ -893,6 +896,10 @@ struct Ser<'a> {
     /// The headers of the loops whose `OpLoopMerge` asks something of the driver's unrolling,
     /// with what they ask, sorted ([`crate::spirv::ir::LoopMeta::unrolling`]).
     controls: Vec<(BlockId, Unrolling)>,
+    /// The storage resources decorated `NonWritable` and `Aliased`: read-only ones of a graphics
+    /// stage, unwritten buffers of a compute stage; and the storage image arrays that may hold one
+    /// texture the module writes.
+    storage: non_writable::Decorated,
 }
 
 impl Ser<'_> {
@@ -1063,9 +1070,7 @@ impl Ser<'_> {
         // Explicitly laid-out `Workgroup` blocks share one allocation; when an entry declares
         // more than one, each must say it aliases the others.
         let mut workgroup_blocks = 0usize;
-        // Read-only storage resources of a graphics stage, unwritten buffers of a compute stage; and
-        // the storage image arrays that may hold one texture the module writes.
-        let storage = non_writable::decorated(m)?;
+        let storage = &self.storage;
         for g in &m.interface {
             let gv = m
                 .globals

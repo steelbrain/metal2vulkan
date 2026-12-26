@@ -16,6 +16,10 @@
 //! the two features it also requires the other direction, which the VUIDs make a validity rule
 //! there: every storage resource of a compiled graphics module is decorated.
 //!
+//! A decorated resource's block or image type is no undecorated one's either: NVIDIA's compiler
+//! (615.71.09) takes the decoration for the buffers of the type declared after it too, and a load of
+//! a written one then reads the word from before the module's own store.
+//!
 //! The same walk also holds the access a compiled function reports for each slot to what its module
 //! does. A consumer reads the reported access to decide what to stage, what to read back and which
 //! barriers to place, so an access narrower than the module's is a missing barrier, or a write to
@@ -133,6 +137,8 @@ struct Walk {
     decorated: BTreeSet<u32>,
     /// Each variable's `(set, binding)`.
     binding: BTreeMap<u32, (u32, u32)>,
+    /// The type of each one's block or image.
+    held: BTreeMap<u32, u32>,
     /// The variables a write may land on.
     written: BTreeSet<u32>,
     /// The buffer variables a load, an atomic or a copy's source may read.
@@ -287,6 +293,7 @@ fn walk(words: &[u32]) -> Walk {
         };
         if storage {
             out.storage.insert(var, class);
+            out.held.insert(var, innermost(pointee));
         }
     }
     // The buffer variables (storage and uniform), by storage class: what an unrooted load may
@@ -393,6 +400,18 @@ fn check(label: &str, words: &[u32], stores: bool) -> Counts {
             "{label}: %{var} is decorated NonWritable, but a write may land on it or on another \
              variable of its binding {:?}",
             w.binding.get(&var)
+        );
+    }
+    let read_only: BTreeSet<u32> = (w.held.iter())
+        .filter(|(var, _)| w.decorated.contains(var))
+        .map(|(_, ty)| *ty)
+        .collect();
+    for (var, ty) in &w.held {
+        assert!(
+            w.decorated.contains(var) || !read_only.contains(ty),
+            "{label}: the storage resource %{var} (binding {:?}) is not decorated NonWritable, and \
+             its block or image type %{ty} is that of one that is",
+            w.binding.get(var)
         );
     }
     if w.graphics && !stores {

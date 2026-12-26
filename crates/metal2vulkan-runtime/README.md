@@ -11353,6 +11353,10 @@ storage-buffer limits of set 0 at 31 or more, and `maxStorageBufferRange` at lea
   alignment). Its compute pipeline is made with `VkPipelineRobustnessCreateInfo` naming robust
   buffer access 2 for storage buffers, under which a load outside a descriptor's range reads
   zero and a store does nothing, so its accesses carry no check in the shader but an atomic's;
+- a buffer the kernel only reads is a variable of a block type no written buffer has, its members
+  `NonWritable` too: with one type for both, NVIDIA 615.71.09 (seen on an RTX 5080) took the
+  read-only one's decoration for a written one declared after it, and a load answered the word from
+  before the kernel's own store;
 - a dispatch describes each bound slot's buffer by its block's `VkBuffer`, from the buffer's
   first byte rounded down to the buffer base alignment through its last (no `VkBuffer` of its
   own, and no copy), and pushes the slot's bytes from there to its bind address

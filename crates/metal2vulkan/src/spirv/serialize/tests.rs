@@ -893,6 +893,58 @@ fn read_only_storage_buffers_of_graphics_stages_are_non_writable() {
     }
 }
 
+/// The type of the variable at each storage buffer binding of `r`, in relocation order.
+fn buffer_types(r: &RelocatableModule) -> Vec<u32> {
+    let variable = (4 << 16) | crate::spv::Op::Variable as u32;
+    let class = crate::spv::StorageClass::StorageBuffer as u32;
+    let types: std::collections::BTreeMap<u32, u32> = (r.words.windows(4))
+        .filter(|w| w[0] == variable && w[3] == class)
+        .map(|w| (w[2], w[1]))
+        .collect();
+    r.relocs
+        .iter()
+        .filter(|(s, _)| matches!(s, Symbol::Binding(_)))
+        .filter_map(|(_, at)| r.words.get((*at as usize).checked_sub(2)?))
+        .filter_map(|id| types.get(id).copied())
+        .collect()
+}
+
+/// A read-only storage buffer that shares its block type with a written one is given the type's
+/// read-only twin, one for all of them; a module that writes no buffer keeps its one type.
+#[test]
+fn read_only_buffers_have_no_block_type_of_a_written_one() {
+    for written in [true, false] {
+        let build = || {
+            let mut b = ModuleBuilder::new();
+            let u32_ = int(&mut b, 32, false);
+            let buffers = [0, 1, 2].map(|i| ssbo(&mut b, i, u32_, 4));
+            for i in 0..if written { 2 } else { 3 } {
+                b.unwritten_buffer(slot(ResourceKind::Buffer, i));
+            }
+            let main = compute(&mut b, |f| {
+                let zero = cval(f, u32_, 0);
+                for g in buffers {
+                    let place = elem_ptr(f, g, zero);
+                    let x = f.load(place, MemAccess::default()).expect("load");
+                    if written && g == buffers[2] {
+                        f.store(place, x, MemAccess::default()).expect("store");
+                    }
+                }
+            });
+            b.entry(ExecModel::GLCompute, main, modes_for(ExecModel::GLCompute))
+                .expect("entry");
+            b.finalize().expect("finalize")
+        };
+        assert_spirv_valid(build());
+        let r = serialize(build()).expect("serialize");
+        let [first, second, third] = buffer_types(&r)[..] else {
+            panic!("three buffers");
+        };
+        assert_eq!(first, second, "one twin for both read-only buffers");
+        assert_eq!(first != third, written, "written: {written}");
+    }
+}
+
 /// The entry modes `model` needs in these tests.
 fn modes_for(model: ExecModel) -> Vec<ExecMode> {
     match model {

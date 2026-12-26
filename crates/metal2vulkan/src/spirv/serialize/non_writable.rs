@@ -25,6 +25,12 @@
 //! parameter, a phi, a selected value) counts as a write to every variable of its kind, so a
 //! variable is never marked `NonWritable` while something may write it.
 //!
+//! A read-only buffer's block is a type no written buffer's variable has ([`own_blocks`]), with its
+//! members `NonWritable`, as a front end that declares one type a block writes it. The decoration is
+//! the variable's, and two variables may share a block type, but NVIDIA's compiler (615.71.09, on an
+//! RTX 5080) takes it for the variables of the type declared after it too: a load of a written buffer
+//! then reads the word from before the module's own store.
+//!
 //! Two variables that reach one memory must both be `Aliased` where the module writes it: without
 //! it a consumer may assume the write reaches nothing the other variable reads (SPIR-V 2.18.2), and
 //! take a read after a texture atomic for an equal one before it. A Metal buffer's views are
@@ -44,11 +50,11 @@ use crate::pipeline::sym::{
     HandleClass, ImageAccess, ImageDim, ImageHandleClass, ResourceKind, ResourceSlot, SampledType,
     StorageFormatClass,
 };
-use crate::spirv::error::BResult;
+use crate::spirv::error::{BResult, BuildError, Dangling};
 use crate::spirv::ids::{GlobalId, TypeId, Value};
 use crate::spirv::ir::{
-    ExecModel, GlobalKind, ImageUsage, Inst, MemoryWrite, StorageClass, Type, TypedModule,
-    ValueOrigin,
+    Decl, ExecModel, GlobalKind, ImageUsage, Inst, MemoryWrite, StorageClass, StructLayout, Type,
+    TypedModule, ValueOrigin,
 };
 
 /// Which kind of storage resource a variable is.
@@ -172,6 +178,71 @@ pub(super) fn decorated(m: &TypedModule) -> BResult<Decorated> {
         }
     }
     Ok(out)
+}
+
+/// `m` with each storage buffer variable of `read_only` that shares its block type with one that is
+/// not given the read-only twin of the type: the same members and layout, each member `NonWritable`.
+/// Every read-only variable of one type gets the same twin.
+pub(super) fn own_blocks(
+    mut m: TypedModule,
+    read_only: &BTreeSet<GlobalId>,
+) -> BResult<TypedModule> {
+    let mut others: BTreeSet<TypeId> = BTreeSet::new();
+    for (i, g) in m.globals.iter().enumerate() {
+        let i = u32::try_from(i).map_err(|_| BuildError::IdSpaceExhausted)?;
+        if g.class == StorageClass::StorageBuffer && !read_only.contains(&GlobalId::new(i)) {
+            others.insert(g.pointee);
+        }
+    }
+    for &g in read_only {
+        let dangling = BuildError::Dangling(Dangling::Global(g));
+        let var = m.globals.get_mut(g.index()).ok_or(dangling)?;
+        if !others.contains(&var.pointee) {
+            continue;
+        }
+        let Type::Struct {
+            members,
+            layout: Some(layout),
+        } = m.types.get(var.pointee)?
+        else {
+            continue;
+        };
+        let twin = Type::Struct {
+            members: members.clone(),
+            layout: Some(StructLayout {
+                non_writable: true,
+                ..layout.clone()
+            }),
+        };
+        let (block, _) = m.types.intern(twin, &m.consts)?;
+        let pointer = Type::Pointer {
+            class: var.class,
+            pointee: block,
+        };
+        let (pointer, _) = m.types.intern(pointer, &m.consts)?;
+        (var.pointee, var.ptr_ty) = (block, pointer);
+        let dangling = BuildError::Dangling(Dangling::Value(var.value));
+        m.values.get_mut(var.value.index()).ok_or(dangling)?.ty = pointer;
+        declare_before(&mut m.decls, g, &[block, pointer]);
+    }
+    Ok(m)
+}
+
+/// Have `types`, in this order, declared before variable `g`, the ones declared after it moved.
+fn declare_before(decls: &mut Vec<Decl>, g: GlobalId, types: &[TypeId]) {
+    for &t in types {
+        let var = decls.iter().position(|d| *d == Decl::Global(g));
+        let held = decls.iter().position(|d| *d == Decl::Type(t));
+        let Some(var) = var else { return };
+        match held {
+            Some(at) if at < var => {}
+            Some(at) => {
+                decls.remove(at);
+                decls.insert(var, Decl::Type(t));
+            }
+            None => decls.insert(var, Decl::Type(t)),
+        }
+    }
 }
 
 /// The resource variables a module's writes may reach.
