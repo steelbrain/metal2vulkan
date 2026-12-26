@@ -852,6 +852,7 @@ done:
 
 declare ptr addrspace(4) @air.imageblock_data(<2 x i16>, i32, i16)
 declare void @air.wg.barrier(i32, i32)
+declare i1 @air.all.v2i1(<2 x i1>)
 declare void @air.write_imageblock_slice_to_texture_2d.i16.v4f32(ptr addrspace(1), ptr addrspace(4), i1, <2 x i16>, <2 x i16>, <2 x i16>, i16, i1, i32)
 
 !air.kernel = !{{!0}}
@@ -906,11 +907,15 @@ fn run_shared_slice(name: &str, between: &str, guard: &str) -> Vec<bool> {
 /// A slice write right after the imageblock barrier, under a guard that holds at local id 0, with
 /// operands every invocation holds alike (the threadgroup's position), is written by every
 /// invocation, a strided share each (`texture::cooperative`): the guard's branch is taken by all,
-/// and the texture holds every cell exactly as the one writing invocation leaves it.
+/// and the texture holds every cell exactly as the one writing invocation leaves it. The guard is
+/// `(lid.x | lid.y) == 0`, as `lid.x == 0 && lid.y == 0` compiles, and `all(lid == 0)`.
 #[test]
 fn a_slice_written_by_local_id_zero_after_the_barrier_is_shared() {
-    let shared = run_shared_slice("shared", "", ORIGIN_GUARD);
-    assert!(shared.iter().all(|s| *s), "{shared:?}");
+    let all = "  %e = icmp eq <2 x i16> %lid, zeroinitializer\n  %g = call i1 @air.all.v2i1(<2 x i1> %e)\n";
+    for (name, guard) in [("shared", ORIGIN_GUARD), ("shared_by_all", all)] {
+        let shared = run_shared_slice(name, "", guard);
+        assert!(shared.iter().all(|s| *s), "{name}: {shared:?}");
+    }
 }
 
 /// Fallbacks to the writing invocation's own loop, the same texels: a guard that selects another

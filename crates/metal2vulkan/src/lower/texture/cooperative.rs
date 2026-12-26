@@ -206,8 +206,18 @@ fn after_barrier(body: &Body, p: BlockId, m: &mut Meter) -> Result<bool, Error> 
                 }
             }
         }
-        // Arithmetic and lane operations alone.
-        if !pure(&inst.kind) || matches!(inst.kind, InstKind::Gep { .. }) {
+        // Arithmetic, lane operations and reductions of a comparison's lanes alone.
+        let reduced = matches!(
+            &inst.kind,
+            InstKind::Call(call) if matches!(
+                call.callee,
+                Callee::Air {
+                    op: AirIntrinsic::BoolReduce(_),
+                    ..
+                }
+            )
+        );
+        if !(pure(&inst.kind) || reduced) || matches!(inst.kind, InstKind::Gep { .. }) {
             return Ok(false);
         }
     }
