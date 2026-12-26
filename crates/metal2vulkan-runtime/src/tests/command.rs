@@ -5888,6 +5888,55 @@ pub(crate) mod on_device {
         }
     }
 
+    /// Command buffers of one queue, each made of the record of the one retired before it, keep a
+    /// buffer, a texture and a sampler state anew: one reference of each while one records and
+    /// runs, however often it uses them, and none once it has retired.
+    #[test]
+    fn every_device_keeps_an_object_again_in_a_command_buffer_of_a_used_record() {
+        use crate::kept::Handle;
+        use crate::{
+            IndexClass, PixelFormat, SamplerDescriptor, TextureDescriptor, TextureType,
+            TextureUsage,
+        };
+        each_device(|name, _, device| {
+            let mut arena = Arena::new(&device);
+            let a = arena.buffer();
+            let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 4, 4);
+            d.usage = TextureUsage::RENDER_TARGET;
+            let texture = device.new_texture_for_views(&d).expect("a texture");
+            let _grant = (device.grant_indices(IndexClass::Sampler, 1, 1)).expect("an index");
+            let state =
+                (device.new_sampler_state(&SamplerDescriptor::new(), 1)).expect("a sampler state");
+            let counts = || {
+                [
+                    Arc::strong_count(Handle::object(&a)),
+                    Arc::strong_count(Handle::object(&texture)),
+                    Arc::strong_count(Handle::object(&state)),
+                ]
+            };
+            let idle = counts();
+            let kept = idle.map(|count| count + 1);
+            let queue = queue(&device);
+            for turn in 0..3 {
+                let records = queue.live_for_test().1;
+                assert_eq!(records, usize::from(turn > 0), "{name}: the used record");
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                for uses in 1..=3 {
+                    // No command: the test's raw fills of one buffer would lie in no order.
+                    (command_buffer.record_for_test(&[&a], |_, _| ())).expect("kept");
+                    (command_buffer.keep_for_test(&[&texture], &[&state])).expect("kept");
+                    assert_eq!(counts(), kept, "{name}, turn {turn}: {uses} uses");
+                }
+                ran(name, &command_buffer);
+                drop(command_buffer);
+                let what = format!("{name}, turn {turn}: the objects given back");
+                within(&what, || {
+                    counts() == idle && queue.live_for_test() == (0, 1)
+                });
+            }
+        });
+    }
+
     /// An event's last holder may be the completion thread, whose drop of it drops the closures of
     /// the listeners its value never reached, and what they own: a value here that sets another
     /// shared event as it drops, which takes the completion side's lock. The thread holds no lock

@@ -247,6 +247,8 @@ pub struct Texture {
 
 /// The texture itself: what a handle, a command buffer that uses it and a view of it hold.
 pub(crate) struct TextureInner {
+    /// The list that keeps it (`crate::kept`).
+    kept_by: crate::kept::KeptBy,
     core: Arc<Core>,
     descriptor: TextureDescriptor,
     /// What holds its texels: its image, or a texture buffer's view of its buffer's bytes.
@@ -1034,6 +1036,8 @@ impl PartFetches {
 /// resolve image ([`Resolved`]), which lives as long as that does. A framebuffer the device keeps
 /// knows each of its views by its allocation here (`crate::render_pass`).
 pub(crate) struct AttachmentView {
+    /// The list that keeps it (`crate::kept`).
+    kept_by: crate::kept::KeptBy,
     level: u32,
     /// Its first layer: a slice, or a 3D image's depth plane.
     layer: u32,
@@ -1053,10 +1057,17 @@ enum AttachmentOf {
     Units,
 }
 
+impl crate::kept::Noting for AttachmentView {
+    fn kept_by(&self) -> Option<&crate::kept::KeptBy> {
+        Some(&self.kept_by)
+    }
+}
+
 impl AttachmentView {
     /// `view`, of an image of one level and `layers` layers.
     fn whole(view: vk::ImageView, layers: u32) -> Arc<AttachmentView> {
         Arc::new(AttachmentView {
+            kept_by: crate::kept::KeptBy::default(),
             level: 0,
             layer: 0,
             layers,
@@ -3446,6 +3457,7 @@ impl Device {
         }
         let clear_converted = formats::clear_converted(d.pixel_format);
         let inner = TextureInner {
+            kept_by: crate::kept::KeptBy::default(),
             core: Arc::clone(core),
             descriptor: d,
             body: Body::Image(image),
@@ -4035,6 +4047,7 @@ impl Device {
         };
         let clear_converted = formats::clear_converted(descriptor.pixel_format);
         let mut inner = TextureInner {
+            kept_by: crate::kept::KeptBy::default(),
             core: Arc::clone(core),
             descriptor,
             body: Body::Image(image),
@@ -9011,6 +9024,7 @@ impl TextureInner {
         let view = unsafe { image_view(core, image.image, kind, format, identity, range, usage) }?;
         core.counters.rise(Gauge::AttachmentViews);
         let held = Arc::new(AttachmentView {
+            kept_by: crate::kept::KeptBy::default(),
             level,
             layer,
             layers,
@@ -9918,6 +9932,7 @@ impl Texture {
                 core.counters.rise(Gauge::TwoPlaneTextures);
             }
             let mut view = TextureInner {
+                kept_by: crate::kept::KeptBy::default(),
                 core,
                 descriptor: TextureDescriptor { swizzle, ..d },
                 body: Body::Image(image),
@@ -10054,6 +10069,7 @@ impl Texture {
             luma: None,
         };
         let mut made = TextureInner {
+            kept_by: crate::kept::KeptBy::default(),
             descriptor: TextureDescriptor { pixel_format, ..d },
             body: Body::Image(Arc::clone(image)),
             format: inner.format,
@@ -14005,6 +14021,7 @@ impl Device {
         };
         let clear_converted = formats::clear_converted(d.pixel_format);
         let inner = TextureInner {
+            kept_by: crate::kept::KeptBy::default(),
             core: Arc::clone(core),
             descriptor: d,
             body: Body::Texels(Texels {
@@ -14113,6 +14130,10 @@ impl crate::kept::Handle for Texture {
 
     fn address_of(object: &Arc<TextureInner>) -> usize {
         Arc::as_ptr(object) as *const () as usize
+    }
+
+    fn kept_by(object: &Arc<TextureInner>) -> Option<&crate::kept::KeptBy> {
+        Some(&object.kept_by)
     }
 }
 
@@ -14316,6 +14337,7 @@ impl Device {
         }
         let clear_converted = formats::clear_converted(d.pixel_format);
         let mut inner = TextureInner {
+            kept_by: crate::kept::KeptBy::default(),
             core: Arc::clone(core),
             descriptor: d,
             body: Body::Image(image),

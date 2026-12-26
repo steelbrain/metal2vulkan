@@ -3,8 +3,8 @@
 //! count; clearing releases every object, and frees a list grown past the bound, and the set of
 //! blocks a recording writes too. The address hasher spreads integer keys over a set's buckets.
 
-use crate::kept::{empty, Handle, Kept, KEPT_BOUND};
-use std::sync::Arc;
+use crate::kept::{empty, Handle, Kept, KeptBy, Noting, KEPT_BOUND};
+use std::sync::{Arc, Barrier};
 
 /// A handle of an object and of its device, as the runtime's buffers, textures and sampler
 /// states are.
@@ -86,6 +86,101 @@ fn a_recording_keeps_an_object_once_and_its_borrows_change_no_count() {
     assert!(kept.iter().next().is_none());
     assert!(kept.hold(&a), "a cleared list keeps the object again");
     assert_eq!(Arc::strong_count(&a.inner), 2);
+}
+
+/// An object of a kind that notes the list keeping it.
+struct Noted(KeptBy);
+
+impl Noting for Noted {
+    fn kept_by(&self) -> Option<&KeptBy> {
+        Some(&self.0)
+    }
+}
+
+/// An object that notes the list that keeps it is kept once by each of two lists that hold it in
+/// turn, whichever it notes, and again by each after its clear, a list freed at its clear for
+/// growing past the bound among them.
+#[test]
+fn an_object_that_notes_its_list_is_kept_once_by_each() {
+    let object = Arc::new(Noted(KeptBy::default()));
+    let mut lists = [Kept::default(), Kept::default()];
+    for recording in 0..3 {
+        for kept in &mut lists {
+            assert!(kept.hold(&object), "recording {recording}: the first use");
+        }
+        for kept in &mut lists {
+            assert!(!kept.hold(&object), "recording {recording}: a later use");
+        }
+        assert_eq!(Arc::strong_count(&object), 3, "one reference a list");
+        let [first, _] = &mut lists;
+        if recording == 1 {
+            for _ in 0..KEPT_BOUND {
+                assert!(first.hold(&Arc::new(Noted(KeptBy::default()))), "another");
+            }
+        }
+        lists.iter_mut().for_each(Kept::clear);
+        assert_eq!(Arc::strong_count(&object), 1, "none after the clear");
+    }
+}
+
+/// An object two lists keep recording after recording is kept once by each recording of each, where
+/// the numbers a list took for its recordings end and it takes more too: a recording never finds
+/// the number of one before it noted.
+#[test]
+fn a_list_keeps_an_object_again_past_the_end_of_its_numbers() {
+    let object = Arc::new(Noted(KeptBy::default()));
+    let mut lists = [Kept::default(), Kept::default()];
+    for round in 0..3 {
+        // One list alone takes more numbers in round 1, both in round 2.
+        for kept in lists.iter_mut().take(round) {
+            kept.last_number();
+        }
+        for recording in 0..3 {
+            for kept in &mut lists {
+                assert!(kept.hold(&object), "{round}, {recording}: the first use");
+                assert!(!kept.hold(&object), "{round}, {recording}: a later use");
+                assert_eq!(kept.iter().count(), 1);
+            }
+            assert_eq!(Arc::strong_count(&object), 3, "one reference a list");
+            lists.iter_mut().for_each(Kept::clear);
+            assert_eq!(Arc::strong_count(&object), 1, "none after the clear");
+        }
+    }
+}
+
+/// Four threads, each with a list of its own, hold the same objects at the same moment, so that each
+/// writes the notes the others read: every recording of every list keeps each object once, whoever
+/// noted it last, and no clear of another list's takes its reference.
+#[test]
+fn lists_of_several_threads_keep_the_same_objects_once_each() {
+    const THREADS: usize = 4;
+    let objects: Vec<_> = (0..3).map(|_| Arc::new(Noted(KeptBy::default()))).collect();
+    let start = Barrier::new(THREADS);
+    std::thread::scope(|scope| {
+        for thread in 0..THREADS {
+            let (objects, start) = (&objects, &start);
+            scope.spawn(move || {
+                let mut kept = Kept::default();
+                start.wait();
+                for recording in 0..20_000 {
+                    // Each thread in an order of its own, so that they meet at other objects.
+                    for at in 0..objects.len() {
+                        let object = &objects[(at + thread) % objects.len()];
+                        assert!(kept.hold(object), "{thread}, {recording}: the first use");
+                    }
+                    for object in objects {
+                        assert!(!kept.hold(object), "{thread}, {recording}: a later use");
+                        assert!(Arc::strong_count(object) >= 2, "{thread}: a reference held");
+                    }
+                    assert_eq!(kept.len(), objects.len());
+                    kept.clear();
+                }
+            });
+        }
+    });
+    for object in &objects {
+        assert_eq!(Arc::strong_count(object), 1, "none after the last clear");
+    }
 }
 
 /// A recording of the bound's objects keeps its list's room for the next; one of a single object

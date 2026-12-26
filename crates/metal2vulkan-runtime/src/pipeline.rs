@@ -189,6 +189,8 @@ pub(crate) const VOTE_BYTES: u32 = 4;
 pub(crate) static CONTENTS: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) struct PipelineInner {
+    /// The list that keeps it (`crate::kept`).
+    kept_by: crate::kept::KeptBy,
     /// What the state's content compiles to, shared with every state of that content.
     pub(crate) compiled: Arc<Compiled>,
     /// Its tag ([`ComputePipelineState::set_tag`]), read as an encoder sets the state.
@@ -1532,6 +1534,7 @@ fn state_of(
         matches!(descriptor.kernel, StageSource::Function(_)).then(|| (descriptor.clone(), key));
     let state = ComputePipelineState {
         inner: Arc::new(PipelineInner {
+            kept_by: crate::kept::KeptBy::default(),
             compiled,
             tag: AtomicU64::new(0),
             numbered,
@@ -3159,6 +3162,7 @@ impl ComputePipelineState {
         let compiled = Compiled::new(core, whole, Form::Sized, (Vec::new(), answers));
         Ok(ComputePipelineState {
             inner: Arc::new(PipelineInner {
+                kept_by: crate::kept::KeptBy::default(),
                 compiled: Arc::new(compiled),
                 tag: AtomicU64::new(0),
                 numbered: Numbered::default(),
@@ -3967,5 +3971,9 @@ impl crate::kept::Handle for ComputePipelineState {
 
     fn address_of(object: &ComputePipelineState) -> usize {
         Arc::as_ptr(&object.inner) as *const () as usize
+    }
+
+    fn kept_by(object: &ComputePipelineState) -> Option<&crate::kept::KeptBy> {
+        Some(&object.inner.kept_by)
     }
 }

@@ -147,6 +147,8 @@ impl RenderPipelineState {
 }
 
 pub(crate) struct RenderInner {
+    /// The list that keeps it (`crate::kept`).
+    kept_by: crate::kept::KeptBy,
     /// What the state's content compiles to, shared with every state of that content.
     pub(crate) compiled: Arc<RenderCompiled>,
     /// Its tag ([`RenderPipelineState::set_tag`]), read as an encoder sets the state.
@@ -2148,6 +2150,7 @@ fn state_of(
     )?;
     Ok(RenderPipelineState {
         inner: Arc::new(RenderInner {
+            kept_by: crate::kept::KeptBy::default(),
             compiled,
             tag: AtomicU64::new(0),
             numbered,
@@ -5420,5 +5423,9 @@ impl crate::kept::Handle for RenderPipelineState {
 
     fn address_of(object: &RenderPipelineState) -> usize {
         Arc::as_ptr(&object.inner) as *const () as usize
+    }
+
+    fn kept_by(object: &RenderPipelineState) -> Option<&crate::kept::KeptBy> {
+        Some(&object.inner.kept_by)
     }
 }

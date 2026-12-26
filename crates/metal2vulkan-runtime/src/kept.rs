@@ -34,7 +34,7 @@ use crate::texture::{AttachmentView, Texture};
 use std::hash::Hasher;
 use std::mem::ManuallyDrop;
 use std::ops::{Deref, DerefMut};
-use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
 
 /// A handle to a shared object: its `Arc`, and, where the object is one that holds its device
@@ -51,14 +51,53 @@ pub(crate) trait Handle {
     /// object's while it lives.
     fn address_of(object: &Self::Kept) -> usize;
 
+    /// Where `object` notes the list that keeps it; `None` for a kind that notes none.
+    fn kept_by(_object: &Self::Kept) -> Option<&KeptBy> {
+        None
+    }
+
     /// The object's address ([`address_of`](Self::address_of)).
     fn address(&self) -> usize {
         Self::address_of(self.object())
     }
 }
 
+/// The recording of the list that kept an object last ([`Kept`]), as the object notes it: a list
+/// that finds its own there keeps the object, and looks it up nowhere. Any other number says
+/// nothing: another recording may have kept the object since. An object of a kind that notes its
+/// list is kept by one list a recording.
+#[derive(Default)]
+pub(crate) struct KeptBy(AtomicU64);
+
+/// The number a list numbers its next [`RECORDINGS`] recordings from. Never one a list had before,
+/// as an object may note it still: a program that takes a million of these a second reaches the
+/// last after 570 years.
+static NEXT_RECORDING: AtomicU64 = AtomicU64::new(RECORDINGS);
+
+/// The recordings a list numbers before it takes more: it takes the first of them with the one
+/// atomic add of all of them.
+const RECORDINGS: u64 = 1 << 10;
+
+/// The number of a list's first recording, past every list's so far.
+fn first_recording() -> u64 {
+    NEXT_RECORDING.fetch_add(RECORDINGS, Relaxed)
+}
+
+/// What a thing of the runtime's own notes of the list that keeps it.
+pub(crate) trait Noting {
+    fn kept_by(&self) -> Option<&KeptBy> {
+        None
+    }
+}
+
+impl Noting for Listed {}
+impl Noting for Compiled {}
+impl Noting for BegunHeld {}
+/// Two lists of a recording may keep one.
+impl Noting for Block {}
+
 /// A thing of the runtime's own that is no object of the consumer's: its `Arc` alone.
-impl<T> Handle for Arc<T> {
+impl<T: Noting> Handle for Arc<T> {
     type Kept = Arc<T>;
 
     fn object(&self) -> &Arc<T> {
@@ -67,6 +106,10 @@ impl<T> Handle for Arc<T> {
 
     fn address_of(object: &Arc<T>) -> usize {
         Arc::as_ptr(object) as usize
+    }
+
+    fn kept_by(object: &Arc<T>) -> Option<&KeptBy> {
+        object.kept_by()
     }
 }
 
@@ -267,6 +310,8 @@ pub(crate) fn empty<T>(list: &mut Vec<T>, bound: usize) {
 pub(crate) struct Kept<T: Handle> {
     list: Vec<T::Kept>,
     addresses: Numbers,
+    /// The number of this recording, which the objects kept in it note ([`KeptBy`]).
+    recording: u64,
 }
 
 impl<T: Handle> Default for Kept<T> {
@@ -274,6 +319,7 @@ impl<T: Handle> Default for Kept<T> {
         Kept {
             list: Vec::new(),
             addresses: Numbers::default(),
+            recording: first_recording(),
         }
     }
 }
@@ -298,9 +344,7 @@ impl<T: Handle> Kept<T> {
     /// As [`keep`](Self::keep).
     #[inline(always)]
     pub(crate) unsafe fn keep_object(&mut self, object: &T::Kept) -> Lent<T> {
-        if self.addresses.insert(T::address_of(object) as u64) {
-            self.list.push(object.clone());
-        }
+        self.hold_object(object);
         // SAFETY: the list keeps the object now, until it is cleared, past which the caller uses
         // no borrow.
         unsafe { Lent::of(object) }
@@ -326,9 +370,26 @@ impl<T: Handle> Kept<T> {
     /// [`hold`](Self::hold) of an object itself.
     #[inline(always)]
     pub(crate) fn hold_object(&mut self, object: &T::Kept) -> bool {
+        // Relaxed: this list alone writes the number of its recording, behind keeping the object,
+        // so whoever reads that number here reads what this recording did, on this thread or on one
+        // that handed the recording over. Another list's write, at any moment and in any order,
+        // leaves another number, which asks the set.
+        match T::kept_by(object) {
+            Some(by) if by.0.load(Relaxed) == self.recording => false,
+            _ => self.hold_unnoted(object),
+        }
+    }
+
+    /// [`hold_object`](Self::hold_object) of an object that does not note this recording: one it
+    /// does not keep, or one another recording kept since.
+    #[inline(never)]
+    fn hold_unnoted(&mut self, object: &T::Kept) -> bool {
         let first = self.addresses.insert(T::address_of(object) as u64);
         if first {
             self.list.push(object.clone());
+            if let Some(by) = T::kept_by(object) {
+                by.0.store(self.recording, Relaxed);
+            }
         }
         first
     }
@@ -341,6 +402,12 @@ impl<T: Handle> Kept<T> {
     /// How many objects are kept.
     pub(crate) fn len(&self) -> usize {
         self.list.len()
+    }
+
+    /// Makes the recording the last of those the list has numbers for: its clear takes more.
+    #[cfg(test)]
+    pub(crate) fn last_number(&mut self) {
+        self.recording |= RECORDINGS - 1;
     }
 
     /// The objects the list has room for.
@@ -356,6 +423,10 @@ impl<T: Handle> Kept<T> {
         } else {
             self.list.clear();
             self.addresses.clear();
+            self.recording += 1;
+            if self.recording.is_multiple_of(RECORDINGS) {
+                self.recording = first_recording();
+            }
         }
     }
 }

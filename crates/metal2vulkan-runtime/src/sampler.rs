@@ -166,6 +166,8 @@ pub struct SamplerState {
 
 /// The state itself, or a variant of it: what a handle and a command buffer that uses it hold.
 pub(crate) struct SamplerInner {
+    /// The list that keeps it (`crate::kept`).
+    kept_by: crate::kept::KeptBy,
     core: Arc<Core>,
     descriptor: SamplerDescriptor,
     index: u32,
@@ -243,6 +245,7 @@ impl SamplerInner {
         };
         core.counters.rise(Gauge::LodClampVariants);
         Ok(SamplerInner {
+            kept_by: crate::kept::KeptBy::default(),
             core: Arc::clone(core),
             descriptor: *descriptor,
             index,
@@ -494,6 +497,7 @@ impl Device {
         core.counters.rise(Gauge::Samplers);
         Ok(SamplerState {
             inner: Arc::new(SamplerInner {
+                kept_by: crate::kept::KeptBy::default(),
                 core: Arc::clone(core),
                 descriptor: *descriptor,
                 index,
@@ -606,5 +610,9 @@ impl crate::kept::Handle for SamplerState {
 
     fn address_of(object: &Arc<SamplerInner>) -> usize {
         Arc::as_ptr(object) as *const () as usize
+    }
+
+    fn kept_by(object: &Arc<SamplerInner>) -> Option<&crate::kept::KeptBy> {
+        Some(&object.kept_by)
     }
 }

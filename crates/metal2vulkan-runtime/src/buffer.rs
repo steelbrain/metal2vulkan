@@ -70,6 +70,8 @@ pub struct Buffer {
 
 /// The buffer itself: what a handle, a command buffer that uses it and a texture over it hold.
 pub(crate) struct BufferInner {
+    /// The list that keeps it (`crate::kept`).
+    kept_by: crate::kept::KeptBy,
     core: Arc<Core>,
     /// Its resource id, for the hazard sets.
     id: u32,
@@ -787,6 +789,7 @@ impl BufferInner {
         let place = (heap.as_ref())
             .map(|heap| Placement::new(heap, offset, offset.saturating_add(length), None));
         Arc::new(BufferInner {
+            kept_by: crate::kept::KeptBy::default(),
             core: Arc::clone(core),
             id: core.ids.take(),
             alone: AtomicBool::new(false),
@@ -839,6 +842,10 @@ impl crate::kept::Handle for Buffer {
 
     fn address_of(object: &Arc<BufferInner>) -> usize {
         Arc::as_ptr(object) as *const () as usize
+    }
+
+    fn kept_by(object: &Arc<BufferInner>) -> Option<&crate::kept::KeptBy> {
+        Some(&object.kept_by)
     }
 }
 
