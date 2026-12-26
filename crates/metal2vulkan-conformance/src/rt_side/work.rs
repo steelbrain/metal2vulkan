@@ -248,6 +248,28 @@ pub(super) fn buffer_of(
     }
 }
 
+/// `newTextureWithDescriptor:` as a consumer answers it: the device's own texture, and for a
+/// texture buffer, which the runtime makes over a buffer alone, one over a buffer of its texels'
+/// bytes, in blocks of its own.
+pub(super) fn texture_of(
+    on: &RtDevice,
+    descriptor: &rt::TextureDescriptor,
+    index: Option<u32>,
+) -> Answer<rt::Texture> {
+    if descriptor.texture_type != rt::TextureType::TextureBuffer {
+        return (on.device.new_texture(descriptor, index)).map_err(of_rt);
+    }
+    let texels = (on.device.heap_texture_size_and_align(descriptor)).map_err(of_rt)?;
+    let storage = match descriptor.storage_mode {
+        rt::StorageMode::Shared => Storage::Shared,
+        rt::StorageMode::Managed => Storage::Managed,
+        rt::StorageMode::Private => Storage::Private,
+        rt::StorageMode::Memoryless => Storage::Memoryless,
+    };
+    let (buffer, _blocks) = buffer_of(on, texels.size, storage)?;
+    (buffer.new_texture(descriptor, index, 0, texels.size)).map_err(of_rt)
+}
+
 /// A placement heap of `size` bytes in `storage`.
 fn heap(on: &RtDevice, size: u64, storage: Storage) -> Answer<Made> {
     let (block, range) = heap_of(on, size, storage)?;

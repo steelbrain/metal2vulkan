@@ -1,11 +1,12 @@
 //! The translator's pipeline descriptors as a side states and reads them for the descriptor
 //! families ([`crate::render_descriptors`], [`crate::compute_descriptors`],
-//! [`crate::mesh_descriptors`]), and the stage lists and buffer mutability every pipeline
-//! descriptor family reads.
+//! [`crate::mesh_descriptors`], [`crate::tile_descriptors`]), and the stage lists and buffer
+//! mutability every pipeline descriptor family reads.
 //!
 //! The runtime takes Metal's pipeline descriptors as the translator's
-//! ([`RenderPipelineDescriptor`], [`ComputePipelineDescriptor`], [`MeshPipelineDescriptor`]), so
-//! the stating and the reading are one walk. What neither descriptor holds, its `label` and its
+//! ([`RenderPipelineDescriptor`], [`ComputePipelineDescriptor`], [`MeshPipelineDescriptor`]), and
+//! a tile one is the translator's alone ([`TileRenderPipelineDescriptor`]), so the stating and the
+//! reading are one walk. What neither descriptor holds, its `label` and its
 //! `binaryArchives`, the side answers itself as a [`Field`].
 
 use crate::case::Field;
@@ -21,11 +22,14 @@ use crate::render_descriptors::{
     RenderDescriptorFacts, SuppliedLists, VertexDescriptorFacts, AWAY, READ_BUFFERS, READ_COLORS,
     READ_VERTEX_SLOTS,
 };
+use crate::tile_descriptors::{
+    SuppliedLists as TileSuppliedLists, TileDescriptorFacts, AWAY as TILE_AWAY,
+};
 use metal2vulkan::metal::{Mutability, PixelFormat};
 use metal2vulkan::pipeline::{
     ColorAttachmentDescriptor, ComputePipelineDescriptor, MeshPipelineDescriptor,
-    RenderPipelineDescriptor, StageSource, TessellationDescriptor, VertexAttributeDescriptor,
-    VertexBufferLayoutDescriptor, VertexDescriptor,
+    RenderPipelineDescriptor, StageSource, TessellationDescriptor, TileRenderPipelineDescriptor,
+    VertexAttributeDescriptor, VertexBufferLayoutDescriptor, VertexDescriptor,
 };
 
 /// Set every field of the translator's descriptor that [`AWAY`] states, each away from Metal's
@@ -291,6 +295,76 @@ pub(crate) fn read_mesh(
             mesh_linked_functions: stage_lists(Some(&descriptor.mesh)).1,
             fragment_linked_functions: stage_lists(descriptor.fragment.as_ref()).1,
         }),
+    }
+}
+
+/// Set every field of the translator's tile descriptor that [`TILE_AWAY`] states, each away from
+/// Metal's own default.
+///
+/// The label is no field of the translator's descriptor, as [`state_render`] says.
+pub(crate) fn state_tile(descriptor: &mut TileRenderPipelineDescriptor) {
+    descriptor.raster_sample_count = TILE_AWAY.raster_sample_count;
+    descriptor.threadgroup_size_matches_tile_size = TILE_AWAY.threadgroup_size_matches_tile_size;
+    descriptor.max_total_threads_per_threadgroup =
+        Some(TILE_AWAY.max_total_threads_per_threadgroup);
+    descriptor.support_adding_binary_functions = TILE_AWAY.support_adding_binary_functions;
+    descriptor.max_call_stack_depth = TILE_AWAY.max_call_stack_depth;
+    descriptor.required_threads_per_threadgroup = Some(TILE_AWAY.required_threads_per_threadgroup);
+    descriptor.buffers = TILE_AWAY.buffers.iter().copied().collect();
+    state_tile_colors(descriptor);
+}
+
+/// Set each colour format [`TILE_AWAY`] states, at its index. The translator's descriptor holds
+/// formats and no attachment object, so one assigned as an object is its format.
+pub(crate) fn state_tile_colors(descriptor: &mut TileRenderPipelineDescriptor) {
+    for (index, format) in TILE_AWAY.colors {
+        if let Some(slot) = descriptor.color_attachment_formats.get_mut(*index as usize) {
+            *slot = Some(*format);
+        }
+    }
+}
+
+/// What the translator's tile `descriptor` answers of itself, beside the `label` and
+/// `binary_archives` the side answers, as [`read_mesh`] reads a mesh one. `supplied` is false for
+/// a reset descriptor, of which Metal's side reads neither the lists nor the buffers.
+pub(crate) fn read_tile(
+    descriptor: &TileRenderPipelineDescriptor,
+    label: Field<Option<String>>,
+    binary_archives: Field<u64>,
+    supplied: bool,
+) -> TileDescriptorFacts {
+    TileDescriptorFacts {
+        label,
+        tile_function: stage_entry(&descriptor.tile),
+        raster_sample_count: u64::from(descriptor.raster_sample_count),
+        colors: (0..READ_COLORS)
+            .map(|index| {
+                (descriptor.color_attachment_formats.get(index as usize))
+                    .copied()
+                    .flatten()
+                    .unwrap_or(PixelFormat::Invalid)
+                    .as_raw()
+            })
+            .collect(),
+        threadgroup_size_matches_tile_size: descriptor.threadgroup_size_matches_tile_size,
+        buffers: supplied.then(|| read_mutability(&descriptor.buffers)),
+        max_total_threads_per_threadgroup: u64::from(
+            descriptor.max_total_threads_per_threadgroup.unwrap_or(0),
+        ),
+        binary_archives,
+        supplied: supplied.then(|| {
+            let (preloaded_libraries, linked_functions) = stage_lists(Some(&descriptor.tile));
+            TileSuppliedLists {
+                preloaded_libraries,
+                linked_functions,
+            }
+        }),
+        support_adding_binary_functions: descriptor.support_adding_binary_functions,
+        max_call_stack_depth: u64::from(descriptor.max_call_stack_depth),
+        required_threads_per_threadgroup: descriptor
+            .required_threads_per_threadgroup
+            .unwrap_or([0; 3])
+            .map(u64::from),
     }
 }
 

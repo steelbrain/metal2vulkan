@@ -388,7 +388,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 36 |
 | tolerances in all | 41 |
-| modules declaring a notice (loosening no value) | 96 |
+| modules declaring a notice (loosening no value) | 97 |
 | loosenings used | `AnyOf`, `Unchecked`, `Absolute`, `Nonzero`, `Ulps`, `Between` |
 | justifications named | `AcceptedDifference`, `Degradation`, `WithoutCompression` |
 | modules credited with no item, as no answer of theirs is a run of the suite's | `handler_waits`, `indirect_private_types`, `managed_naming`, `sample_fills`, `surface_fills`, `texture_buffer_fills`, `tiled_textures` |
@@ -2443,6 +2443,7 @@ A facts call answers many getters at once, and a side answers or refuses each of
 
 | type | fields | refusable | refusable field: its leaf, the runtime's refusal rows (every venue), cases |
 |---|---|---|---|
+| `EncoderFacts` | 4 | 2 | `label`: `label`, 1 (1), 9; `device_is_the_cases`: `device`, 1 (1), 9 |
 | `ComputeDescriptorFacts` | 11 | 2 | `label`: `label`, 1 (1), 3; `binary_archives`: `binary_archives`, 3 (3), 3 |
 | `FunctionFacts` | 9 | 2 | `options`: `options`, 24 (24), 24; `device_is_the_cases`: `device`, 1 (1), 86 |
 | `LibraryFacts` | 4 | 1 | `device_is_the_cases`: `device`, 1 (1), 9 |
@@ -2453,6 +2454,7 @@ A facts call answers many getters at once, and a side answers or refuses each of
 | `OptionOutcome` | 2 | 1 | `reflected`: `reflected`, 0 (0), 0 |
 | `RenderDescriptorFacts` | 30 | 2 | `label`: `label`, 1 (1), 3; `binary_archives`: `binary_archives`, 3 (3), 3 |
 | `EventRise` | 7 | 1 | `label`: `label`, 1 (1), 2 |
+| `TileDescriptorFacts` | 12 | 2 | `label`: `label`, 1 (1), 4; `binary_archives`: `binary_archives`, 4 (4), 4 |
 | `HandleFacts` | 2 | 2 | `name`: `name`, 0 (0), 0; `device_is_the_cases`: `device_is_the_cases`, 1 (1), 0 |
 | `TableFacts` | 3 | 1 | `device_is_the_cases`: `device_is_the_cases`, 1 (1), 0 |
 

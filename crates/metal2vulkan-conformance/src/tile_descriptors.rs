@@ -51,6 +51,7 @@
 //! panic on a descriptor with no tile function — every shape of this family therefore sets the tile
 //! function before reading, and the reset shape sets it again after the reset.
 
+use crate::case::{field, Field};
 use crate::render_descriptors::{optional, ordinal, LinkedCounts, Shape};
 use crate::transcript::{Node, NodeName, Observed, Value};
 use metal2vulkan::metal;
@@ -201,11 +202,12 @@ pub struct SuppliedLists {
 }
 
 /// What a tile render pipeline descriptor answers of itself. Each field is one Metal getter's
-/// answer, an enumeration by its raw ordinal so an ordinal neither side names still compares.
+/// answer, an enumeration by its raw ordinal so an ordinal neither side names still compares, and
+/// a [`Field`] one a side may refuse alone, the descriptor's other getters still compared.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TileDescriptorFacts {
     /// `label`; `None` is Metal's nil.
-    pub label: Option<String>,
+    pub label: Field<Option<String>>,
     /// `tileFunction`'s own `name`. Never `None`: every shape sets one, because Metal's nil is a
     /// value `objc2-metal`'s accessor cannot answer.
     pub tile_function: String,
@@ -243,7 +245,7 @@ pub struct TileDescriptorFacts {
     pub buffers: Option<Vec<u32>>,
     pub max_total_threads_per_threadgroup: u64,
     /// `binaryArchives`' length; a nil list is 0.
-    pub binary_archives: u64,
+    pub binary_archives: Field<u64>,
     /// The two lists of supplied objects, which [`Shape::Reset`] does not read.
     pub supplied: Option<SuppliedLists>,
     pub support_adding_binary_functions: bool,
@@ -257,7 +259,7 @@ impl TileDescriptorFacts {
     pub fn node(&self, name: impl Into<NodeName>) -> Node {
         let value = Observed::value;
         let mut node = Node::branch(name, Vec::new())
-            .with(Node::leaf("label", value(optional(&self.label))))
+            .with(Node::leaf("label", field(&self.label, optional)))
             .with(Node::leaf(
                 "tile_function",
                 value(Value::Lines(vec![self.tile_function.clone()])),
@@ -285,7 +287,7 @@ impl TileDescriptorFacts {
             ))
             .with(Node::leaf(
                 "binary_archives",
-                value(Value::Uint(self.binary_archives)),
+                field(&self.binary_archives, |held| Value::Uint(*held)),
             ))
             .with(Node::leaf(
                 "support_adding_binary_functions",

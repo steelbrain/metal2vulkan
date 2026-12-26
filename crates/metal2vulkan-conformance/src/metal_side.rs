@@ -2177,7 +2177,7 @@ fn read_tile_descriptor(
     let tile: Retained<ProtocolObject<dyn MTLFunction>> = descriptor.tileFunction();
     let required = descriptor.requiredThreadsPerThreadgroup();
     TileDescriptorFacts {
-        label: descriptor.label().map(|label| label.to_string()),
+        label: Ok(descriptor.label().map(|label| label.to_string())),
         tile_function: tile.name().to_string(),
         raster_sample_count: descriptor.rasterSampleCount() as u64,
         colors: formats,
@@ -2190,7 +2190,7 @@ fn read_tile_descriptor(
             read_mutability(&buffers)
         }),
         max_total_threads_per_threadgroup: descriptor.maxTotalThreadsPerThreadgroup() as u64,
-        binary_archives: archives.map_or(0, |held| held.len() as u64),
+        binary_archives: Ok(archives.map_or(0, |held| held.len() as u64)),
         supplied: supplied.then(|| read_tile_supplied(descriptor)),
         support_adding_binary_functions: descriptor.supportAddingBinaryFunctions(),
         max_call_stack_depth: descriptor.maxCallStackDepth() as u64,
@@ -4424,11 +4424,11 @@ impl Side for MetalSide {
         Ok(EncoderFacts {
             encoded_length: held.encodedLength() as u64,
             alignment: held.alignment() as u64,
-            label: held.label().map(|label| label.to_string()),
+            label: Ok(held.label().map(|label| label.to_string())),
             // The registry ID is each host's own number, so only the **comparison** is portable:
             // the two sides agree that the encoder came from the case's device, never on the
             // number that says so.
-            device_is_the_cases: held.device().registryID() == registry,
+            device_is_the_cases: Ok(held.device().registryID() == registry),
         })
     }
 

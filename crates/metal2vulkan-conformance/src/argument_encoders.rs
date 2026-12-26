@@ -37,7 +37,7 @@
 //!
 //! [`Side::constant_data_offset`]: crate::case::Side::constant_data_offset
 
-use crate::case::Handle;
+use crate::case::{field, Field, Handle};
 use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Region, Shape, Value};
 use metal2vulkan::metal::{BindingAccess, DataType, TextureType};
 
@@ -294,19 +294,19 @@ pub struct EncoderFacts {
     /// `alignment`.
     pub alignment: u64,
     /// `label`, read back after `setLabel:`.
-    pub label: Option<String>,
+    pub label: Field<Option<String>>,
     /// Whether `device` is the device the case's other objects were made on.
     ///
     /// The device object itself is not comparable — its name and its identity are the host's — so
     /// what the case asks is the one portable question the getter answers: did the encoder come
     /// from the case's own device.
-    pub device_is_the_cases: bool,
+    pub device_is_the_cases: Field<bool>,
 }
 
 impl EncoderFacts {
     /// The facts as the sites a case emits under one node, so both sides emit one shape.
     pub fn node(&self, name: impl Into<crate::transcript::NodeName>) -> Node {
-        let label = match &self.label {
+        let label = |label: &Option<String>| match label {
             Some(label) => Value::Variant {
                 name: "Some".to_owned(),
                 payload: Box::new(Value::Lines(vec![label.clone()])),
@@ -322,10 +322,10 @@ impl EncoderFacts {
                 "alignment",
                 Observed::value(Value::Uint(self.alignment)),
             ))
-            .with(Node::leaf("label", Observed::value(label)))
+            .with(Node::leaf("label", field(&self.label, label)))
             .with(Node::leaf(
                 "device",
-                Observed::value(Value::Bool(self.device_is_the_cases)),
+                field(&self.device_is_the_cases, |held| Value::Bool(*held)),
             ))
     }
 }

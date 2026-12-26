@@ -594,6 +594,14 @@ impl Failure {
         )
     }
 
+    /// Whether the failure says what the side cannot do, and nothing of what Metal would answer: a
+    /// call it lacks, a form the runtime has not built, or a feature the device lacks.
+    pub fn is_a_gap(&self) -> bool {
+        self.lacks.is_some()
+            || matches!(&self.error, Value::Variant { name, .. }
+                if name == "Unavailable" || name == "Error::Unsupported")
+    }
+
     /// A failure of `variant` with `detail`, for a side whose call failed outside the runtime's
     /// typed errors.
     pub fn named(variant: &str, detail: impl Into<String>) -> Self {

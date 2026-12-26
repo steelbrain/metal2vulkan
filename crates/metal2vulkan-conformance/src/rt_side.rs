@@ -46,8 +46,10 @@ use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 mod api_probes;
+mod argument_encoders;
 mod chain_probes;
 mod compute;
+mod creation;
 mod descriptors;
 mod events;
 mod fences;
@@ -547,6 +549,8 @@ pub struct RtSide<'a> {
     /// Each argument buffer the case made ([`Side::argument_buffer`]), with the textures its
     /// resource IDs name, which a dispatch that binds it makes resident.
     argument_residents: Vec<(Handle, Vec<Handle>)>,
+    /// The argument encoders the case made ([`Side::argument_encoder`]).
+    argument_encoders: Vec<argument_encoders::ArgumentEncoder>,
     /// What the case's argument buffers name, which each pass must declare.
     residency: Residency,
     /// Each surface a texture of the case lies over ([`Side::surface_texture`]).
@@ -593,6 +597,7 @@ impl<'a> RtSide<'a> {
             drawn: BTreeSet::new(),
             encoder_notes: BTreeSet::new(),
             argument_residents: Vec::new(),
+            argument_encoders: Vec::new(),
             residency: Residency::default(),
             surfaces: Vec::new(),
             plane_buffers: Vec::new(),
@@ -1078,12 +1083,65 @@ impl Side for RtSide<'_> {
         entry: &str,
         buffer_index: u32,
     ) -> Answer<u64> {
-        let function = (self.held_library(library)?.function(entry))
-            .map_err(|error| self.on.translation_failure(&error))?;
-        let (constants, budget) = (Default::default(), metal2vulkan::Budget::standard());
-        let layout = function.argument_buffer_layout(buffer_index, &constants, &budget);
-        (layout.map(|layout| layout.encoded_length))
-            .map_err(|error| Failure::named("ArgumentLayout", format!("{error:?}")))
+        Ok((self.argument_layout(library, entry, buffer_index)?).encoded_length)
+    }
+
+    fn argument_encoder(
+        &mut self,
+        library: Handle,
+        entry: &str,
+        buffer_index: u32,
+    ) -> Answer<Handle> {
+        self.encoder_of_a_function(library, entry, buffer_index)
+    }
+
+    fn argument_encoder_with_arguments(
+        &mut self,
+        arguments: &[crate::argument_encoders::ArgumentDescriptorSpec],
+    ) -> Answer<Handle> {
+        self.encoder_of_descriptors(arguments)
+    }
+
+    fn argument_encoder_facts(
+        &mut self,
+        encoder: Handle,
+        _label: &str,
+    ) -> Answer<crate::argument_encoders::EncoderFacts> {
+        self.encoder_facts(encoder)
+    }
+
+    fn set_argument_buffer(
+        &mut self,
+        encoder: Handle,
+        buffer: Handle,
+        offset: u64,
+        element: Option<u64>,
+    ) -> Answer<()> {
+        self.aim_encoder(encoder, buffer, offset, element)
+    }
+
+    fn nested_argument_encoder(&mut self, encoder: Handle, index: u32) -> Answer<Option<Handle>> {
+        self.nested_encoder(encoder, index)
+    }
+
+    fn constant_data_offset(&mut self, encoder: Handle, index: u32) -> Answer<u64> {
+        self.constant_offset(encoder, index)
+    }
+
+    fn encode_argument(
+        &mut self,
+        encoder: Handle,
+        write: &crate::argument_encoders::ArgumentWrite,
+    ) -> Answer<()> {
+        self.encode_write(encoder, write)
+    }
+
+    fn pipeline_both_paths(
+        &mut self,
+        library: Handle,
+        form: &crate::pipeline_handlers::Form<'_>,
+    ) -> Answer<crate::pipeline_handlers::BothPaths> {
+        self.both_paths(library, form)
     }
 
     fn compute_pipeline_linking(
@@ -1329,8 +1387,7 @@ impl Side for RtSide<'_> {
     ) -> Answer<Option<crate::buffer_texture::BufferTextureFacts>> {
         let descriptor = queried(query);
         let index = (self.on).texture_index(descriptor.pixel_format, descriptor.usage);
-        let texture = (self.on.device.new_texture(&descriptor, index))
-            .map_err(|error| Failure::of_rt(&error))?;
+        let texture = work::texture_of(self.on, &descriptor, index)?;
         let facts = texture_facts(&texture);
         self.keep_texture(texture);
         Ok(Some(facts))
@@ -1397,8 +1454,7 @@ impl Side for RtSide<'_> {
     fn makes_texture(&mut self, query: &crate::texture_query::HeapTextureQuery) -> Answer<bool> {
         let descriptor = queried(query);
         let index = (self.on).texture_index(descriptor.pixel_format, descriptor.usage);
-        let texture = (self.on.device.new_texture(&descriptor, index))
-            .map_err(|error| Failure::of_rt(&error))?;
+        let texture = work::texture_of(self.on, &descriptor, index)?;
         self.encoder_notes.extend(texture.precision_note());
         Ok(true)
     }
@@ -1695,8 +1751,7 @@ impl Side for RtSide<'_> {
         }
         let descriptor = queried(query);
         let index = (self.on).texture_index(descriptor.pixel_format, descriptor.usage);
-        let texture = (self.on.device.new_texture(&descriptor, index))
-            .map_err(|error| Failure::of_rt(&error))?;
+        let texture = work::texture_of(self.on, &descriptor, index)?;
         Ok(self.keep_texture(texture))
     }
 
@@ -2282,6 +2337,22 @@ impl Side for RtSide<'_> {
         spec: &crate::compute_descriptors::DescriptorSpec<'_>,
     ) -> Answer<crate::compute_descriptors::ComputeDescriptorFacts> {
         self.compute_descriptor(library, spec)
+    }
+
+    fn tile_descriptor_facts(
+        &mut self,
+        library: Handle,
+        spec: &crate::tile_descriptors::DescriptorSpec<'_>,
+    ) -> Answer<crate::tile_descriptors::TileDescriptorFacts> {
+        self.tile_descriptor(library, spec)
+    }
+
+    fn render_pipeline_functions_descriptor_facts(
+        &mut self,
+        library: Handle,
+        spec: &crate::pipeline_functions::FunctionsDescriptorSpec<'_>,
+    ) -> Answer<crate::pipeline_functions::FunctionsDescriptorFacts> {
+        self.functions_descriptor(library, spec)
     }
 
     fn function_facts(

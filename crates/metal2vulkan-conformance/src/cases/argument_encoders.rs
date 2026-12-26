@@ -62,6 +62,7 @@
 //! tolerance. An intermediate byte would have put the 8-bit-to-float conversion in the answer,
 //! which is a different question and one `pixel_samplers` already asks with the notice it needs.
 
+use crate::allowance::Allowance;
 use crate::argument_encoders::{
     changed_node, changed_words, ArgumentDescriptorSpec, ArgumentWrite, ARGUMENT_WORD, BLANK,
 };
@@ -69,8 +70,10 @@ use crate::case::{
     call, made, Abort, Bindings, Case, Handle, Input, MetalSource, SamplerSpec, Side, TextureRole,
     TextureSpec,
 };
+use crate::degradation::Degradation;
 use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
+use crate::replay::notice_allowance;
 use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{DataType, PixelFormat, SamplerAddressMode, SamplerMinMagFilter};
 
@@ -434,6 +437,15 @@ impl Case for ArgumentEncoderCase {
 
     fn metal_source(&self) -> MetalSource {
         MetalSource::Run
+    }
+
+    /// The note of a dispatched function that samples through a sampler it reads from the argument
+    /// buffer, whose state it does not know where it is made.
+    fn allowances(&self) -> Vec<Allowance> {
+        let sampled = Degradation::ArgumentPixelSamplerScaling.code();
+        (self.dispatches.then(|| notice_allowance(sampled)))
+            .into_iter()
+            .collect()
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
