@@ -214,6 +214,7 @@ pub mod kernel_words;
 pub mod late_aspect_stores;
 pub mod layered_attachment_reads;
 pub mod layered_targets;
+pub mod left_out_samples;
 pub mod less_used_forms;
 pub mod level_sizes;
 pub mod library_facts;
@@ -342,6 +343,7 @@ pub mod sample_interpolants;
 pub mod sample_position_reads;
 pub mod sample_positions;
 pub mod sample_turns;
+mod sample_words;
 pub mod sampled_shapes;
 pub mod sampler_bind_clamps;
 pub mod sampler_crossings;
@@ -455,6 +457,7 @@ pub mod vertex_unread_attributes;
 pub mod video_frames;
 pub mod view_pairs;
 pub mod viewport_cuts;
+pub mod viewport_ends;
 pub mod viewport_maps;
 pub mod visibility;
 pub mod visibility_counts;
@@ -934,6 +937,8 @@ pub fn all() -> Vec<Box<dyn Case>> {
         quiet_words::all(),
         drawn_by_lot::all(),
         boxed(encoders_by_lot::all()),
+        boxed(viewport_ends::all()),
+        boxed(left_out_samples::all()),
         boxed(seldom_loads::all()),
         boxed(seldom_words::all()),
         boxed(stencils_and_reads::all()),

@@ -4104,6 +4104,24 @@ named states the rule in full.
   (`LoweringInputs::widened_varyings`). Metal makes that pipeline and leaves those lanes
   undefined: measured on an Apple M3 Max under macOS 27.0.1 (26A434), 150 such lanes
   read 147 distinct values, none of them written by the function.
+- **`MTLDepthClipModeClamp` clamps every depth to the viewport's**, as Metal's header states it. An
+  M3 Max under macOS 27.0.1 clamps the depth a plain fragment function leaves to the rasterizer and the
+  one a function writes. Where the fragment function has a `discard_fragment()` or writes a
+  `[[sample_mask]]`, or the pipeline enables alpha to coverage, it tests and stores the depth of a
+  primitive outside the viewport's `znear` and `zfar` as it is, cut to 0 and 1 alone. Over a viewport
+  from 0 to 1 the two are the same. Held by the conformance case
+  `depths-past-both-ends-of-a-viewport`.
+- **A sample a fragment leaves out touches neither depth nor stencil**, also where the fragment writes
+  a depth. A fragment function leaves samples out by the `[[sample_mask]]` it writes, or by its alpha
+  where the pipeline enables alpha to coverage. Such a sample keeps its colour, depth and stencil here,
+  as Vulkan states it. Measured on an M3 Max, a function that also writes a `[[depth(any)]]` runs a
+  stencil operation for such a sample: the stencil test's failure operation where that test fails, and
+  the depth test's failure operation otherwise, also where the depth would pass. Colour and depth stay
+  there too, and so does everything where the function writes no depth. With
+  `[[early_fragment_tests]]` and a `discard_fragment()` in the function, the M3 Max also writes the
+  samples that an alpha of 0 leaves out; here they stay. Neither Apple's page for
+  `alphaToCoverageEnabled` nor the shading language's text says which it should be. Held by the
+  conformance case `tests-of-samples-left-out`.
 
 **Resource IDs and identifiers**
 
