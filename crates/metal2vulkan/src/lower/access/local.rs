@@ -113,7 +113,7 @@
 //! Not lowered here (`Unsupported{Lowering(Access), NotImplemented}`): pointers into these homes
 //! stored anywhere else, threadgroup pointers converted to or from integers, a compare of pointers into different homes or
 //! of a typed pointer that may be null, a signed compare with null, a phi with a constant pointer
-//! operand other than an arena pointer's null or a place in a threadgroup arena global,
+//! operand other than an arena pointer's null or a place in a global,
 //! a `select` on a constant condition, and aggregate accesses.
 //!
 //! **An integer threadgroup address** (`inttoptr` of an integer literal) names a byte of Metal's
@@ -1195,8 +1195,8 @@ pub(crate) fn arena_null(cx: &SelectCx<'_>, arena: Arena) -> bool {
     }
 }
 
-/// Whether a pointer phi's incoming constant names a place in the threadgroup arena or one in the
-/// constant blob. Keep each such place's value for the incoming edge's copy, which runs after
+/// Whether a pointer phi's incoming constant names a place in the threadgroup arena, in a typed
+/// object or in the constant blob. Keep each such place's value for the incoming edge's copy, which runs after
 /// selection.
 pub(super) fn plan_phi_offset(
     cx: &mut SelectCx<'_>,
@@ -1206,17 +1206,7 @@ pub(super) fn plan_phi_offset(
     if cx.families.access.local.phi_offsets.contains_key(&c) {
         return Ok(true);
     }
-    let shared = addressed_global(cx, c)
-        .is_some_and(|g| cx.memory.tg_arena.entry(ArenaObject::Global(g)).is_some());
-    let offset = if shared {
-        match local_ptr(cx, Value::Const(c), Home::Arena(Arena::Threadgroup))? {
-            LocalPtr::Offset(at) => Some(at),
-            LocalPtr::Value(_) => return Err(cx.invariant("a constant pointer with a value")),
-        }
-    } else {
-        super::blob::constant_offset(cx, c)
-    };
-    let Some(offset) = offset else {
+    let Some(offset) = constant_place(cx, c)? else {
         return Ok(false);
     };
     m.charge(tree_bytes(1, std::mem::size_of::<(ConstId, u32)>()))?;
@@ -1238,7 +1228,8 @@ pub fn lowered_pointer(cx: &SelectCx<'_>, v: Value) -> Result<Option<DemoteTy>, 
             }
             Home::Arena(Arena::Threadgroup) => i.placed_only,
             Home::Arena(arena) => arena_null(cx, arena) && !i.not_null,
-            _ => false,
+            Home::Constant(_) | Home::Shared(_) => i.placed_only,
+            Home::Alloca(_) => false,
         };
         if i.constant && !accepted {
             return Err(refuse(AccessCause::ConstantOperand));

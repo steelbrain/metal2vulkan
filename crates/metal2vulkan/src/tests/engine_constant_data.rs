@@ -753,3 +753,22 @@ fn a_function_kept_in_a_variable_is_compared_and_called() {
         }
     }
 }
+
+/// A pointer that marks a place in one table of the program, or in one threadgroup object, and is only
+/// compared, is made on each profile, optimized or not: the table keeps its typed form, and a `phi`
+/// takes its places. The kernels' answers are Metal's by the conformance case
+/// `places-of-one-table-compared`.
+#[test]
+fn a_place_in_one_table_is_compared_where_a_branch_moves_it() {
+    for library in ["places_marked", "places_marked_unoptimized"] {
+        let bc = llvm_assemble(&engine_dir().join(format!("../shader_programs/{library}.ll")));
+        for (stem, p) in committed_profiles().expect("profiles") {
+            for name in ["pm_moved", "pm_branched", "pm_found", "pm_shared"] {
+                let what = format!("{stem} {library} {name}");
+                let (a, _, _) =
+                    compile_kept(&bc, name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+                link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            }
+        }
+    }
+}

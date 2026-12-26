@@ -39,6 +39,8 @@
 //! - `threadgroup-pointers-that-may-be-null`: a search that finds nothing, one of several arrays or
 //!   none, a list through threadgroup memory, an optional argument, and structs of two such pointers,
 //!   each compared with null and with another, optimized and not. None is read where it is null.
+//! - `places-of-one-table-compared`: a pointer that marks a place in a program's table, or in
+//!   memory its threads share, moved by loops and branches and only compared, optimized and not.
 //!
 //! # Why this family is safe
 //!
@@ -72,6 +74,7 @@ pub fn all() -> Vec<Scene> {
             .announcing(&[Degradation::ThreadPointerBits]),
         Scene::new("threadgroup-pointers-that-may-be-null", nulls)
             .announcing(&[Degradation::ThreadPointerBits]),
+        Scene::new("places-of-one-table-compared", places),
     ]
 }
 
@@ -171,6 +174,21 @@ fn nulls(b: &mut Bench<'_>) {
                     .map(|(index, &length)| ComputeStep::ThreadgroupMemory { length, index })
                     .collect::<Vec<_>>();
                 words_beside(b, (pipeline, 1), &[word], &given, Element::U32)
+            });
+        }
+    }
+}
+
+fn places(b: &mut Bench<'_>) {
+    for (library, fixture) in [
+        ("optimized", "shader_programs/places_marked"),
+        ("unoptimized", "shader_programs/places_marked_unoptimized"),
+    ] {
+        for entry in ["moved", "branched", "found", "shared"] {
+            b.row(&format!("{library}-{entry}"), |b| {
+                let word = b.words(&[1])?;
+                let pipeline = b.kernel(fixture, &format!("pm_{entry}"))?;
+                words(b, (pipeline, 2), &[word], Element::U32)
             });
         }
     }
