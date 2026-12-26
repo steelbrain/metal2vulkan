@@ -14,8 +14,8 @@
 //! - **A handler's signal.** A command buffer whose completed handler sets the value a later
 //!   command buffer of its queue waits for completes, its handler runs, and the later one, held
 //!   on the host until then, completes.
-//! - **A handler beside later work.** A command buffer's completed handler runs while a later one
-//!   of another queue, submitted behind it, still runs on the GPU.
+//! - **A handler beside later work.** A command buffer's completed handler runs, and reads its GPU
+//!   times, while a later one of another queue, submitted behind it, waits on the GPU.
 //! - **Handlers before recycling.** A command buffer's completed handlers begin before its command
 //!   pool is reset, and a later command buffer's of its round after the earlier ones' were.
 //! - **A wait before a later command buffer's handlers.** A wait for one of a round's command
@@ -29,17 +29,19 @@
 //! - **As the device stops, and at a loss.** What a stop never ran completes after its queue's
 //!   work still on the GPU, and behind a fence's update there where it waits on the fence; and what
 //!   is committed to a lost device after its queue's submissions that were in flight at the loss.
-//! - **The commit.** Metal's `commit` returns at once, and so does the runtime's while other queues
-//!   are in use: no commit of a run's 1,800, less the committing thread's wait for a CPU where the
-//!   kernel counts it, takes [`STALL`] or more.
+//! - **The commit.** Metal's `commit` returns at once, and so does the runtime's while another
+//!   queue's handler stays, another's work waits on the GPU, and the submit thread waits for the
+//!   device's queue.
 
 use crate::submit::UNSEEN_JOINS;
 use crate::tests::command::on_device::{
     each_device, fill, finished, shared_event, stocked, within, Arena, Busy, BODY_RUN, PATIENCE,
 };
+#[cfg(m2v_gpu)]
+use crate::{submit::HoldAt, tests::command::on_device::Latch};
 use crate::{
-    host_time, Block, Buffer, CommandBuffer, CommandBufferError, CommandBufferStatus, CommandQueue,
-    Device, DeviceLoss, DispatchType, Event, MemoryClass,
+    Block, Buffer, CommandBuffer, CommandBufferError, CommandBufferStatus, CommandQueue, Device,
+    DeviceLoss, DispatchType, Event, MemoryClass,
 };
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
@@ -472,305 +474,153 @@ fn a_completed_handler_sets_the_value_a_later_command_buffer_of_its_queue_waits_
     });
 }
 
-/// The fills of the short command buffer of [`a_handler_runs_while_later_work_does`]'s rounds:
-/// enough that it still runs as the long one behind it is submitted.
-#[cfg(m2v_gpu)]
-const SHORT_FILLS: u32 = 64;
-
-/// The fills of the long one, which begins as the short one ends.
-#[cfg(m2v_gpu)]
-const LONG_FILLS: u32 = 16 * SHORT_FILLS;
-
-/// The rounds [`a_handler_runs_while_later_work_does`] goes on to see, and the most it runs.
-#[cfg(m2v_gpu)]
-const LATER_SEEN: usize = 3;
-#[cfg(m2v_gpu)]
-const LATER_ROUNDS: u32 = 100;
-
-/// A command buffer's completed handler runs once its own work ended, while a later command buffer
-/// of another queue, submitted behind it, still runs on the GPU: Metal reports a command buffer at
-/// its own end, whatever the device does after it. The completion thread reads a command buffer's
-/// timestamps before its handlers, so a driver whose read of query results waits for the device to
-/// idle would hold the handler for the later work's length (lavapipe's does, a known gap of the
-/// runtime's README, so this runs on GPUs alone).
+/// A command buffer's completed handler runs once its own work ended, and reads its GPU times there,
+/// while a later command buffer of another queue, submitted behind it, has not: Metal reports a
+/// command buffer at its own end, whatever the device does after it. The completion side reads a
+/// command buffer's timestamps before its handlers, so a driver whose read of query results waits
+/// for the device to idle would hold the handler for the later work (lavapipe's does, a known gap of
+/// the runtime's README, so this runs on GPUs alone).
 ///
-/// Each round commits a short command buffer on one queue and one of 16 times its fills on another,
-/// each with a render pass ahead of its fills, so its GPU start time is theirs on every driver.
-/// The short one's handler waits a quarter of the time the round before measured the long one's
-/// fills to take, as the GPU may begin them a little after it reports the short one, and reads the
-/// host's time and how the long one stands. A round shows the order where the long one had begun by
-/// then, by its GPU start time, and is not completed; one whose long one had not begun, on a GPU
-/// other work shares, shows nothing, nor does one whose handler the host ran late. The rounds go on
-/// until [`LATER_SEEN`] of them show it, at most [`LATER_ROUNDS`]: a handler held for the later work
-/// reads it completed in every one. How many it took is printed.
+/// The two go behind a batch that waits for the host ([`Busy`]), so both are submitted before either
+/// runs, and the later one waits on the GPU until the earlier one's handler has run ([`Latch`]): a
+/// handler held for the later work never runs. Both are a render pass, a fill and a dispatch.
 #[cfg(m2v_gpu)]
 #[test]
 fn a_handler_runs_while_later_work_does() {
+    use crate::tests::compute::on_device::step;
     use crate::tests::draw::on_device::{starts_with_a_pass, target};
     use crate::{PixelFormat, TextureUsage};
     each_device(|name, _, device| {
-        let (block, buffer) = private(&device, FILL);
+        let (block, buffer) = private(&device, 4096);
         let color = target(
             &device,
             PixelFormat::RGBA8Unorm,
             TextureUsage::RENDER_TARGET,
         );
-        let (first, second) = (queue(&device), queue(&device));
-        // What the short one's handler waits, and the rounds by what they show: the long one
-        // running, not begun, completed.
-        let mut wait = 0;
-        let (mut running, mut unbegun, mut completed) = (0, 0, 0);
-        for round in 0..LATER_ROUNDS {
-            let short = first.command_buffer().expect("a command buffer");
-            let long = second.command_buffer().expect("a command buffer");
-            for (command_buffer, fills) in [(&short, SHORT_FILLS), (&long, LONG_FILLS)] {
-                starts_with_a_pass(command_buffer, &color);
-                for fill in 0..fills {
-                    blit_fill(command_buffer, &buffer, (round + fill) as u8);
-                }
-            }
-            let (ended, ends) = mpsc::channel();
-            let (seen, of) = (ended.clone(), long.clone());
-            short
-                .add_completed_handler(move |_| {
-                    let ran = host_time();
-                    std::thread::sleep(Duration::from_nanos(wait));
-                    let _ = seen.send(('a', of.status(), ran, host_time()));
-                })
-                .expect("a completed handler");
-            long.add_completed_handler(move |cb| {
-                let _ = ended.send(('b', cb.status(), host_time(), host_time()));
-            })
+        let state = step(&device);
+        let queues = [queue(&device), queue(&device)];
+        let (ended, ends) = mpsc::channel();
+        let [earlier, later] = [0, 1].map(|at| {
+            let command_buffer = queues[at].command_buffer().expect("a command buffer");
+            starts_with_a_pass(&command_buffer, &color);
+            blit_fill(&command_buffer, &buffer, at as u8);
+            let mut encoder =
+                (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+            encoder.set_compute_pipeline_state(&state).expect("a state");
+            encoder.set_buffer(Some(&buffer), 0, 0).expect("a buffer");
+            (encoder.dispatch_threads([64, 1, 1], [64, 1, 1])).expect("a dispatch");
+            encoder.end_encoding();
+            let ended = ended.clone();
+            (command_buffer.add_completed_handler(move |done| {
+                let _ = ended.send((at, done.gpu_start_time(), done.gpu_end_time()));
+            }))
             .expect("a completed handler");
-            let committed = host_time();
-            short.commit().expect("a commit");
-            long.commit().expect("a commit");
-            let next = || ends.recv_timeout(PATIENCE).expect("a completed handler");
-            let ((who, status, short_ran, looked), (_, _, long_ran, _)) = (next(), next());
-            finished(name, &short);
-            finished(name, &long);
-            assert_eq!(
-                who, 'a',
-                "{name}: round {round}: the long one's handler ran first"
-            );
-            let ms = |from: u64, to: u64| to.saturating_sub(from) as f64 / 1e6;
-            let run = |cb: &CommandBuffer| ms(cb.gpu_start_time(), cb.gpu_end_time());
-            println!(
-                "{name}: HANDLER-LATE round {round}: the short one ran {:.2} ms and the long one \
-                 {:.2} ms on the GPU; their handlers ran {:.2} and {:.2} ms after the first commit, \
-                 the long one {status:?} {:.2} ms into the short one's",
-                run(&short),
-                run(&long),
-                ms(committed, short_ran),
-                ms(committed, long_ran),
-                ms(short_ran, looked),
-            );
-            match (long.gpu_start_time() < looked, status) {
-                (true, CommandBufferStatus::Scheduled) => running += 1,
-                (true, CommandBufferStatus::Completed) => completed += 1,
-                (true, status) => panic!("{name}: round {round}: the long one, begun, {status:?}"),
-                (false, _) => unbegun += 1,
-            }
-            if running == LATER_SEEN {
-                break;
-            }
-            wait = long.gpu_end_time().saturating_sub(long.gpu_start_time()) / 4;
-        }
-        println!(
-            "{name}: HANDLER-LATE {running} rounds had the long one running, {unbegun} not begun, \
-             {completed} completed"
-        );
+            command_buffer
+        });
+        let scheduled = |command_buffer: &CommandBuffer| {
+            command_buffer.commit().expect("a commit");
+            within(name, || {
+                command_buffer.status() == CommandBufferStatus::Scheduled
+            });
+        };
+        let busy = Busy::new(&device);
+        let submissions = || device.counters().metrics().submissions;
+        let before = submissions();
+        scheduled(&earlier);
+        within(name, || submissions() == before + 1);
+        let latch = Latch::on_the_next(&device, HoldAt::First);
+        scheduled(&later);
+        within(name, || submissions() == before + 2);
+        busy.open();
+        let (at, start, end) = (ends.recv_timeout(PATIENCE))
+            .unwrap_or_else(|_| panic!("{name}: no handler ran while the later work had not"));
+        assert_eq!(at, 0, "{name}: the earlier one's handler first");
+        assert!(0 < start && start <= end, "{name}: GPU {start}..{end}");
+        finished(name, &earlier);
         assert_eq!(
-            running, LATER_SEEN,
-            "{name}: rounds whose long command buffer ran as the short one's handler did, beside \
-             {unbegun} where it had not begun and {completed} where it had completed"
+            later.status(),
+            CommandBufferStatus::Scheduled,
+            "{name}: the later one waits on the GPU"
         );
-        drop((buffer, block, color, first, second, device));
+        drop(latch);
+        finished(name, &later);
+        assert_eq!(ends.recv_timeout(PATIENCE).expect("its handler").0, 1);
+        drop((
+            buffer, block, color, state, earlier, later, queues, busy, device,
+        ));
     });
 }
 
-/// How many rounds the busy queue runs in [`a_commit_returns_while_other_queues_are_waited_for`].
-const COMMIT_ROUNDS: usize = 600;
+/// The command buffers each queue commits in [`a_commit_returns_while_other_queues_are_waited_for`].
+const COMMITS: usize = 3;
 
-/// The command buffers of a round, committed back to back.
-const IN_FLIGHT: usize = 3;
-
-/// The fills' sizes, in turn over the rounds: their GPU times move each signal's moment.
-const SIZES: [u64; 7] = [
-    4 << 10,
-    16 << 10,
-    64 << 10,
-    256 << 10,
-    1 << 20,
-    4 << 20,
-    8 << 20,
-];
-
-/// The longest a commit may take, less the committing thread's wait for a CPU.
-const STALL: Duration = Duration::from_millis(50);
-
-/// Four queues, three of them idle and in use, the fourth the one each round commits on, and the
-/// buffer the rounds fill: [`CommitRounds::round`] runs one round.
-struct CommitRounds {
-    queues: Vec<CommandQueue>,
-    buffer: Buffer,
-    _block: Block,
-}
-
-impl CommitRounds {
-    fn new(name: &str, device: &Device) -> CommitRounds {
-        let (block, buffer) = private(device, SIZES[SIZES.len() - 1]);
-        let queues: Vec<CommandQueue> = (0..4).map(|_| queue(device)).collect();
-        let rounds = CommitRounds {
-            queues,
-            buffer,
-            _block: block,
-        };
-        // Each idle queue runs one first.
-        for (value, queue) in rounds.queues[1..].iter().enumerate() {
-            let command_buffer = rounds.fill(queue, SIZES[0], value as u8);
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.status(), CommandBufferStatus::Completed);
-        }
-        rounds
-    }
-
-    /// A short command buffer of `queue`: one fill of `size` bytes of `value`.
-    fn fill(&self, queue: &CommandQueue, size: u64, value: u8) -> CommandBuffer {
-        let command_buffer = queue.command_buffer().expect("a command buffer");
-        let mut blit = command_buffer
-            .blit_command_encoder()
-            .expect("a blit encoder");
-        (blit.fill_buffer(&self.buffer, 0..size, value)).expect("a fill");
-        blit.end_encoding();
-        command_buffer
-    }
-
-    /// Round `round`: [`IN_FLIGHT`] fills of its size committed back to back on the busy queue,
-    /// each with a completed handler that notes the time, then a wait for each; each commit's
-    /// time and the committing thread's wait for a CPU meanwhile ([`timed_commit`]).
-    fn round(&self, name: &str, round: usize) -> Vec<(Duration, Duration)> {
-        let size = SIZES[round % SIZES.len()];
-        let command_buffers: Vec<(CommandBuffer, Arc<Mutex<Option<u64>>>)> = (0..IN_FLIGHT)
-            .map(|_| {
-                let command_buffer = self.fill(&self.queues[0], size, round as u8);
-                let handled = Arc::new(Mutex::new(None));
-                let noted = Arc::clone(&handled);
-                command_buffer
-                    .add_completed_handler(move |_| {
-                        *crate::device::lock(&noted) = Some(host_time());
-                    })
-                    .expect("a completed handler");
-                (command_buffer, handled)
-            })
-            .collect();
-        let commits: Vec<(Duration, Duration)> = command_buffers
-            .iter()
-            .map(|(command_buffer, _)| timed_commit(command_buffer))
-            .collect();
-        for (command_buffer, handled) in &command_buffers {
-            finished(name, command_buffer);
-            assert_eq!(command_buffer.status(), CommandBufferStatus::Completed);
-            assert!(
-                crate::device::lock(handled).is_some(),
-                "{name}: its completed handler ran before its wait returned"
-            );
-        }
-        commits
-    }
-}
-
-/// The longest commit of a round's.
-fn longest(commits: &[(Duration, Duration)]) -> Duration {
-    (commits.iter().map(|&(commit, _)| commit).max()).expect("a round's commits")
-}
-
-/// `command_buffer`'s `commit`, timed: its wall time less the committing thread's wait for a CPU
-/// meanwhile, and that wait. Linux counts each thread's wait: the second field of
-/// `/proc/thread-self/schedstat`, "time spent waiting on a runqueue" in nanoseconds (the kernel's
-/// `Documentation/scheduler/sched-stats.rst`); where it is not counted, the time is the wall time.
-/// The instant is read before the count at the start and after it at the end, so a wait between
-/// the two reads stays in the time, which never reads less than the call's time on a CPU and
-/// blocked: a wait for a lock stays in it.
-fn timed_commit(command_buffer: &CommandBuffer) -> (Duration, Duration) {
-    let start = Instant::now();
-    let before = run_queue_wait();
-    command_buffer.commit().expect("a commit");
-    let after = run_queue_wait();
-    let wall = start.elapsed();
-    let queued = match (before, after) {
-        (Some(before), Some(after)) => after.saturating_sub(before),
-        _ => Duration::ZERO,
-    };
-    (wall.saturating_sub(queued), queued)
-}
-
-/// The calling thread's wait for a CPU so far, where the kernel counts it ([`timed_commit`]).
-fn run_queue_wait() -> Option<Duration> {
-    let stat = std::fs::read_to_string("/proc/thread-self/schedstat").ok()?;
-    let waited = stat.split_whitespace().nth(1)?.parse::<u64>().ok()?;
-    Some(Duration::from_nanos(waited))
-}
-
-/// Over [`COMMIT_ROUNDS`] rounds of [`IN_FLIGHT`] fills committed back to back on one of four
-/// queues, the other three idle and in use, no commit takes [`STALL`] or more, less the
-/// committing thread's wait for a CPU where the kernel counts it. Where it counts none (macOS: no
-/// `/proc`), a commit's time is its wall time, the host's preemption of the thread in it: there a
-/// round with a commit that slow runs again, timed afresh, and the test fails only where a commit
-/// of the round run again takes that long too. A summary of the commits' times and their waits
-/// for a CPU is printed (`ROUNDS`), and each round with a commit that long (`SLOW-ROUND`).
+/// A commit returns whatever the device's other work waits for: while a queue's completed handler
+/// stays, another queue's work waits on the GPU for the host ([`Busy`]), and the submit thread waits
+/// for the device's queue, which the test holds, [`COMMITS`] fills committed on each of four queues
+/// have all returned, and none is submitted. Then each is let go, and every one completes. A commit
+/// hands its command buffer to the submit thread: one that waited for any of the three would wait
+/// for ever.
 #[test]
 fn a_commit_returns_while_other_queues_are_waited_for() {
     each_device(|name, _, device| {
-        let runner = CommitRounds::new(name, &device);
-        let rounds: Vec<Vec<(Duration, Duration)>> = (0..COMMIT_ROUNDS)
-            .map(|round| runner.round(name, round))
-            .collect();
-        for (n, commits) in rounds.iter().enumerate() {
-            if longest(commits) >= STALL {
-                println!("{name}: SLOW-ROUND {n}: (commit, wait for a CPU) {commits:?}");
-            }
-        }
-        let summary = |mut sorted: Vec<Duration>| {
-            sorted.sort();
-            let at = |percent: usize| sorted[(sorted.len() - 1) * percent / 100];
-            format!(
-                "p50 {:?} p90 {:?} p99 {:?} max {:?}",
-                at(50),
-                at(90),
-                at(99),
-                sorted[sorted.len() - 1]
-            )
+        let (block, buffer) = private(&device, 4096);
+        let queues: Vec<CommandQueue> = (0..4).map(|_| queue(&device)).collect();
+        let filling = |queue: &CommandQueue, value: usize| {
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            blit_fill(&command_buffer, &buffer, value as u8);
+            command_buffer
         };
-        let all = || rounds.iter().flatten();
-        println!(
-            "{name}: ROUNDS {COMMIT_ROUNDS}: commit time less the wait for a CPU: {}, {} at or \
-             over {STALL:?}; the commits' waits for a CPU: {}",
-            summary(all().map(|&(commit, _)| commit).collect()),
-            all().filter(|&&(commit, _)| commit >= STALL).count(),
-            summary(all().map(|&(_, queued)| queued).collect()),
+        let ((entered, entering), (go, goes)) = (mpsc::channel(), mpsc::channel::<()>());
+        let stays = filling(&queues[0], 0);
+        (stays.add_completed_handler(move |_| {
+            let _ = entered.send(());
+            let _ = goes.recv_timeout(2 * PATIENCE);
+        }))
+        .expect("a completed handler");
+        stays.commit().expect("a commit");
+        (entering.recv_timeout(PATIENCE)).expect("the handler began");
+        let mut busy = Busy::new(&device);
+        busy.commit(name, &queues[1]);
+        let submissions = || device.counters().metrics().submissions;
+        let before = submissions();
+        let (returned, committed) = std::thread::scope(|scope| {
+            let ((taken, taking), (free, frees)) = (mpsc::channel(), mpsc::channel::<()>());
+            let device = &device;
+            scope.spawn(move || {
+                device.with_present_queue(|_| {
+                    let _ = taken.send(());
+                    let _ = frees.recv_timeout(2 * PATIENCE);
+                });
+            });
+            (taking.recv_timeout(PATIENCE)).expect("the device's queue");
+            let (sent, each) = mpsc::channel();
+            let (queues, filling) = (&queues, &filling);
+            scope.spawn(move || {
+                for value in 0..COMMITS {
+                    for queue in queues {
+                        let command_buffer = filling(queue, value);
+                        command_buffer.commit().expect("a commit");
+                        let _ = sent.send(command_buffer);
+                    }
+                }
+            });
+            let all: Vec<CommandBuffer> =
+                std::iter::from_fn(|| each.recv_timeout(PATIENCE).ok()).collect();
+            let returned = (all.len(), submissions() - before);
+            drop(free);
+            (returned, all)
+        });
+        busy.open();
+        drop(go);
+        assert_eq!(
+            returned,
+            (COMMITS * queues.len(), 0),
+            "{name}: commits that returned, and submissions, while the device's queue was held"
         );
-        // Where the kernel counts no wait for a CPU, a round with a commit that slow runs again,
-        // timed afresh: held only where a commit takes that long again.
-        let counted = run_queue_wait().is_some();
-        let held: Vec<(usize, Duration, Option<Duration>)> = (rounds.iter().enumerate())
-            .filter(|(_, commits)| longest(commits) >= STALL)
-            .map(|(n, commits)| {
-                let again = (!counted).then(|| longest(&runner.round(name, n)));
-                (n, longest(commits), again)
-            })
-            .filter(|&(_, _, again)| again.is_none_or(|again| again >= STALL))
-            .collect();
-        assert!(
-            held.is_empty(),
-            "{name}: commits that took {STALL:?} or more, less the committing thread's wait for \
-             a CPU where the kernel counts it, and again in the round run again where it does \
-             not, where Metal's returns at once (round, longest, longest again): {held:?}. A \
-             commit hands its command buffer to the submit thread: one this slow waited for a \
-             lock or worked that long, not for a submission"
-        );
-        drop((runner, device));
+        for command_buffer in committed.iter().chain([&stays]) {
+            finished(name, command_buffer);
+        }
+        drop((stays, committed, busy, buffer, block, queues, device));
     });
 }
 

@@ -530,16 +530,18 @@ fn two_queues_handlers_begin_in_the_order_they_came_due_wherever_a_thread_is_hel
 }
 
 /// A completed handler that commits a command buffer of another queue and waits for it is back
-/// before a standby would have led for it staying inside ([`STAYS`]), in the fastest of 20 rounds: it
-/// gives the lead up as its wait begins. One of its own queue it commits signals an event whose wait
-/// inside the handler ends too, though that command buffer completes only once the handler returned.
+/// though no standby would lead for it staying inside (`Done::stays`: ten minutes here in the place
+/// of [`STAYS`]): it gives the lead up as its wait begins. One of its own queue it commits signals an
+/// event whose wait inside the handler ends too, though that command buffer completes only once the
+/// handler returned.
 #[test]
 fn a_wait_inside_a_handler_gives_the_lead_up_at_once() {
     each_device(|name, _, device| {
         let mut arena = Arena::new(&device);
         let (target, beside) = (arena.buffer(), arena.buffer());
         let (work, other) = (queue(&device), queue(&device));
-        let mut fastest = Duration::MAX;
+        let never = 10 * 60 * 1000;
+        (device.core().done.stays).store(never, std::sync::atomic::Ordering::Relaxed);
         for at in 1..=20 {
             let command_buffer = work.command_buffer().expect("a command buffer");
             fill(&command_buffer, &target, at);
@@ -551,24 +553,20 @@ fn a_wait_inside_a_handler_gives_the_lead_up_at_once() {
             let (says, said) = mpsc::channel();
             let inside = next.clone();
             add(&command_buffer, Kind::Completed, move |_| {
-                let began = Instant::now();
                 waited.commit().expect("a commit in a handler");
                 (waited.wait_until_completed()).expect("a wait for another queue's");
-                let took = began.elapsed();
                 inside.commit().expect("a commit in a handler");
                 let signalled = event.wait_until_signaled_value(1, PATIENCE);
-                let _ = says.send((took, signalled, inside.status()));
+                let _ = says.send((signalled, inside.status()));
             });
             command_buffer.commit().expect("a commit");
-            let (took, signalled, status) =
+            let (signalled, status) =
                 (said.recv_timeout(PATIENCE)).expect("the handler's waits end");
             assert_eq!(signalled.ok(), Some(true), "{name}: its own queue's signal");
             assert_eq!(status, CommandBufferStatus::Committed, "{name}: behind it");
-            fastest = fastest.min(took);
             finished(name, &next);
         }
         assert_eq!((word(&target), word(&beside)), (20, 20), "{name}");
-        assert!(fastest < STAYS, "{name}: {fastest:?}");
     });
 }
 

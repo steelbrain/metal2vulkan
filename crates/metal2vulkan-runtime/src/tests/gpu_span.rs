@@ -89,7 +89,7 @@ pub(crate) mod on_device {
     pub(crate) const WORDS: u32 = 1 << 24;
 
     /// The most dispatches a long command buffer holds, on the fastest device.
-    pub(crate) const MOST: u64 = 20_000;
+    const MOST: u64 = 20_000;
 
     /// The dispatches whose time from commit to completion sizes a long command buffer: enough
     /// that the commit's and the completion's own latency are a small part of it.
@@ -138,7 +138,7 @@ pub(crate) mod on_device {
     /// named, so a command buffer's start and end may read as one instant, as KosmicKrisp's do for
     /// one compute encoder's work). A first command buffer of one dispatch runs before it, so
     /// nothing a first use waits for is timed.
-    pub(crate) fn probed(
+    fn probed(
         name: &str,
         queue: &CommandQueue,
         state: &ComputePipelineState,
@@ -164,7 +164,7 @@ pub(crate) mod on_device {
     }
 
     /// The dispatches that take about `nanos`, where [`PROBE`] of them take `took`.
-    pub(crate) fn dispatches_in(nanos: u64, took: Duration) -> u64 {
+    fn dispatches_in(nanos: u64, took: Duration) -> u64 {
         let took = u64::try_from(took.as_nanos()).unwrap_or(u64::MAX);
         (nanos * PROBE).div_ceil(took.max(1)).clamp(8, MOST)
     }

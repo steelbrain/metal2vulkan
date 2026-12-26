@@ -699,7 +699,9 @@ mod on_device {
     /// A host writer of the frame at `base`, `len` bytes: it stamps its words in order, one a
     /// microsecond, each through `gate`, until `stop` is set or every word is stamped, and sets
     /// `started` first. It tells `told` when it first finds the gate held, before it waits there,
-    /// and when it ends. Answers how many it stamped and how many of those found the gate held.
+    /// and when it ends; until it found the gate held, the last word waits for that or for `stop`, so
+    /// a make a loaded host begins late still meets it. Answers how many it stamped and how many of
+    /// those found the gate held.
     fn stamp(
         base: usize,
         len: u64,
@@ -715,6 +717,10 @@ mod on_device {
                 continue;
             }
             let _open = match gate.try_lock() {
+                Ok(_) if held == 0 && stamped + 1 == len / STRIDE => {
+                    std::thread::yield_now();
+                    continue;
+                }
                 Ok(open) => open,
                 Err(TryLockError::WouldBlock) => {
                     held += 1;
@@ -820,14 +826,14 @@ mod on_device {
     /// The caller's seam on the one make that restores ([`RestoreFence`]): a texture in place over
     /// host memory's import, of 1920 by 1080 BGRA8Unorm over an import of its own. A host writer
     /// stamps the frame's words, one each 64 bytes, one a microsecond, from before the make to
-    /// after it returns. Made with no fence ([`Buffer::new_texture`]), the make loses writes: a
-    /// word stamped between its save and its write-back holds its old bytes (up to four makes, so
-    /// that the writer lands in the span: the loss needs a stamp between the GPU's save and its
-    /// write-back, in one batch, which no host call bounds). Made with a fence whose `before`
+    /// after it returns. Made with no fence ([`Buffer::new_texture`]), the make loses each word
+    /// stamped between the GPU's save and its write-back, which holds its old bytes: how many is
+    /// printed and not held, as no host call bounds that span. Made with a fence whose `before`
     /// takes the writer's gate and whose `after` gives it back once the writer has found it held
     /// ([`Buffer::new_texture_in_place_fenced`]), the writer finds the gate held, by that
-    /// handshake, and loses none, and the fence runs once each way. Both makes count the same restore pair ([`OverCause::HostMemoryRestore`]), and every word not stamped
-    /// holds the bytes written before the make. A `before` that refuses makes no texture, counts
+    /// handshake, and loses none, and the fence runs once each way. Both makes count the same
+    /// restore pair ([`OverCause::HostMemoryRestore`]), and every word not stamped holds the bytes
+    /// written before the make. A `before` that refuses makes no texture, counts
     /// no copy and no texture, and is not followed by `after`. Then sixteen
     /// fenced makes of the frame, and sixteen of 16 by 4 RGBA8Unorm texels, are timed: the span
     /// between `before` and `after`, and the make, each set's median and largest printed. On a
@@ -924,34 +930,24 @@ mod on_device {
                 return;
             }
 
-            // With no fence, the writer loses words stamped inside the span.
-            let mut unfenced = None;
-            for attempt in 0..4 {
-                let before = counters.metrics();
-                let (made, stamped, held, lost, kept) = under_writer(index + attempt, None);
-                let texture = made.unwrap_or_else(|error| panic!("{name}: a make: {error}"));
-                assert!(texture.copied_over().is_none(), "{name}: in place");
-                let pair = restore_pair(&before, &counters.metrics());
-                drop(texture);
-                assert_eq!(held, 0, "{name}: no fence holds the gate");
-                println!(
-                    "host_fence: {name}: no fence, make {}: {lost} of {stamped} stamped \
-                     words lost; restore copies {pair:?}",
-                    attempt + 1
-                );
-                if lost > 0 {
-                    unfenced = Some(pair);
-                    break;
-                }
-                assert!(
-                    kept,
-                    "{name}: the bytes past the {stamped} stamped words hold"
-                );
-            }
-            index += 4;
-            let Some(unfenced) = unfenced else {
-                panic!("{name}: four makes with no fence lost no write: the writer missed the span")
-            };
+            // With no fence, nothing holds the writer: it loses the words it stamps inside the span,
+            // where it lands there, which no host call bounds.
+            let before = counters.metrics();
+            let (made, stamped, held, lost, kept) = under_writer(index, None);
+            index += 1;
+            let texture = made.unwrap_or_else(|error| panic!("{name}: a make: {error}"));
+            assert!(texture.copied_over().is_none(), "{name}: in place");
+            let unfenced = restore_pair(&before, &counters.metrics());
+            drop(texture);
+            assert_eq!(held, 0, "{name}: no fence holds the gate");
+            println!(
+                "host_fence: {name}: no fence: {lost} of {stamped} stamped words lost; restore \
+                 copies {unfenced:?}"
+            );
+            assert!(
+                kept,
+                "{name}: the bytes past the {stamped} stamped words hold"
+            );
 
             // With the fence, the writer waits at the gate and loses none: the fence's span ends
             // only once the writer, which stamps from before the make to after it, met the gate

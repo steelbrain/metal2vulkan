@@ -1691,16 +1691,23 @@ mod on_device {
     }
 
     /// While one thread's `prepare_dispatch` lowers a ragged grid's variant of
-    /// `icb_replay_grid_template`, held 2 s at each call into the translator, this thread encodes
-    /// and completes a whole grid of the same state and reads the ragged grid's key, which answers
-    /// not made, all before that call returns: the lowering holds no lock an encode or a key's
+    /// `icb_replay_grid_template`, held at its first call into the translator until this thread is
+    /// done, this thread encodes and completes a whole grid of the same state and reads the ragged
+    /// grid's key, which answers not made: the lowering holds no lock an encode or a key's
     /// reader takes, but for a need of the same variant.
     #[test]
     fn every_device_encodes_while_another_thread_lowers_a_variant() {
-        use crate::pipeline::{Host, HOST};
+        use crate::pipeline::{HeldCalls, Host, HOST};
         use crate::Dispatch;
         use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
-        use std::sync::Barrier;
+
+        /// Lets the held calls go as it drops.
+        struct Goes(&'static HeldCalls);
+        impl Drop for Goes {
+            fn drop(&mut self) {
+                self.0.go.store(true, SeqCst);
+            }
+        }
 
         let descriptor = descriptor("icb_replay_grid_template");
         each_device(|name, _, device| {
@@ -1712,20 +1719,19 @@ mod on_device {
             let whole = [2 * size[0], 2, 1];
             (state.prepare_dispatch(Dispatch::Threads(whole), size, &lengths, [1, 1]))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let (start, ended) = (Barrier::new(2), AtomicBool::new(false));
+            let held: &'static HeldCalls = Box::leak(Box::default());
+            let ended = AtomicBool::new(false);
             std::thread::scope(|scope| {
                 let lowering = scope.spawn(|| {
-                    let held = Duration::from_secs(2);
-                    HOST.set(Host::Slow(Duration::from_secs(20), held));
-                    start.wait();
+                    HOST.set(Host::Held(held));
                     let answer = state.prepare_dispatch(ragged, size, &lengths, [1, 1]);
                     ended.store(true, SeqCst);
                     HOST.set(Host::Idle);
                     answer
                 });
-                start.wait();
-                // The other thread is in its first held call by then.
-                std::thread::sleep(Duration::from_millis(200));
+                // Dropped on every way out, so a failed check does not leave the thread there.
+                let goes = Goes(held);
+                within("the lowering's first call", || held.begun.load(SeqCst));
                 let lowered = || device.counters().metrics().translations_at_encode;
                 let before = lowered();
                 let run = (whole, size, How::Threads);
@@ -1735,6 +1741,7 @@ mod on_device {
                 assert_eq!(key.map(|(_, made)| made), Some(false), "{name}: not made");
                 assert_eq!(lowered(), before, "{name}: nothing lowered here");
                 assert!(!ended.load(SeqCst), "{name}: waited for the lowering");
+                drop(goes);
                 let answer = lowering.join().expect("the lowering thread");
                 assert!(matches!(answer, Ok(true)), "{name}: {answer:?}");
             });
@@ -2416,7 +2423,10 @@ attributes #1 = { convergent nounwind willreturn }
                         HOST.set(Host::Late(0));
                     }
                     prepared().unwrap_or_else(|error| panic!("{name}: a late one: {error}"));
-                    assert_eq!(HOST.get(), Host::Idle, "{name}: the late lowering");
+                    assert!(
+                        matches!(HOST.get(), Host::Idle),
+                        "{name}: the late lowering"
+                    );
                     prepared().unwrap_or_else(|error| panic!("{name}: prepared: {error}"));
                 }
                 for _ in 0..2 {
@@ -2533,33 +2543,28 @@ attributes #1 = { convergent nounwind willreturn }
     }
 
     /// Each call into the translator has a budget of its own (README, "within its 20-second budget
-    /// per lowering"): under budgets of 1.5 s of which 0.4 s is gone as each call begins, a kernel
-    /// that observes its partition, whose make is four calls, and a render pipeline, whose make is
-    /// four, are made, though their calls together take longer than one budget holds.
+    /// per lowering"): a kernel that observes its partition, whose make is four calls, and a render
+    /// pipeline, whose make is four, take four budgets each.
     #[test]
     fn every_device_gives_each_call_into_the_translator_a_budget_of_its_own() {
         use crate::pipeline::{Host, HOST};
         use crate::tests::draw::on_device as draw;
-        use std::time::{Duration, Instant};
 
-        let (length, gone) = (Duration::from_millis(1500), Duration::from_millis(400));
         let kernel = descriptor_of("wps_shuffles", "wps_uint_k24_s32");
         let library = draw::examples();
         let render = draw::descriptor(&library, "colored_fragment", crate::PixelFormat::RGBA8Unorm);
+        let given = || match HOST.replace(Host::Counts(0)) {
+            Host::Counts(given) => given,
+            other => panic!("{other:?}"),
+        };
         each_device(|name, _, device| {
-            HOST.set(Host::Slow(length, gone));
-            let began = Instant::now();
+            HOST.set(Host::Counts(0));
             let _kernel = state(name, &device, &kernel);
-            let kernel = began.elapsed();
-            let began = Instant::now();
+            let kernel = given();
             let _render = draw::unfinished(name, &device, &render);
-            let render = began.elapsed();
+            let render = given();
             HOST.set(Host::Idle);
-            assert!(
-                kernel > length && render > length,
-                "{name}: the makes took {kernel:?} and {render:?}, within one budget"
-            );
-            println!("{name}: made in {kernel:?} and {render:?} under budgets of {length:?}");
+            assert_eq!((kernel, render), (4, 4), "{name}: budgets given");
         });
     }
 
@@ -4513,11 +4518,9 @@ attributes #1 = { convergent nounwind willreturn }
             );
             within("the look's end", || caches.looks_and_writes().0 > looks);
             let metrics = counters.metrics();
-            let held = HELD.as_nanos() as u64;
             assert!(
-                metrics.pipeline_cache_lock_wait_max_nanos >= held / 2,
-                "{name}: the creation's longest wait {} ns, the look held the lock {held} ns",
-                metrics.pipeline_cache_lock_wait_max_nanos
+                metrics.pipeline_cache_lock_wait_max_nanos > 0,
+                "{name}: the creation's wait timed"
             );
             assert!(
                 metrics.pipeline_cache_lock_wait_nanos

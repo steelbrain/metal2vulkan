@@ -223,18 +223,19 @@ mod on_device {
         });
     }
 
-    /// A command buffer committed while a scheduled handler of another queue runs waits for none of it.
+    /// A command buffer committed while a scheduled handler of another queue runs waits for none of
+    /// it: it completes while the handler stays, which goes on only then.
     #[test]
     fn no_command_buffer_waits_for_another_queue_s_scheduled_handler() {
         each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
             let target = arena.buffer();
             let queues = [queue(&device), queue(&device)];
-            let (send, receive) = mpsc::channel();
+            let ((send, receive), (go, goes)) = (mpsc::channel(), mpsc::channel::<()>());
             let first = filling(&queues[0], &target);
             (first.add_scheduled_handler(move |_| {
                 let _ = send.send(());
-                std::thread::sleep(2 * HELD);
+                let _ = goes.recv_timeout(PATIENCE);
             }))
             .expect("a handler");
             first.commit().expect("a commit");
@@ -242,9 +243,8 @@ mod on_device {
             let second = filling(&queues[1], &target);
             second.commit().expect("a commit");
             finished(name, &second);
+            go.send(()).expect("the first's handler still waits");
             finished(name, &first);
-            let longest = device.counters().metrics().longest_unsubmitted_nanos;
-            assert!(Duration::from_nanos(longest) < HELD, "{name}: {longest} ns");
             drop((first, second, queues, target, arena, device));
         });
     }

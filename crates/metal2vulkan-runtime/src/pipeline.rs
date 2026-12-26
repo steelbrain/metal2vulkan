@@ -505,7 +505,7 @@ pub(crate) fn passes(error: &TranslationError) -> bool {
 
 /// What a test makes of the host under a thread's calls into the translator ([`budget`]).
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) enum Host {
     /// As it is.
     Idle,
@@ -513,6 +513,18 @@ pub(crate) enum Host {
     Late(u32),
     /// Each call's budget is of the first length, of which the second is gone as the call begins.
     Slow(std::time::Duration, std::time::Duration),
+    /// It counts the budgets given, from this many.
+    Counts(u32),
+    /// Each call waits as it begins until the test lets it go.
+    Held(&'static HeldCalls),
+}
+
+/// The calls of [`Host::Held`]: whether one has begun, and whether they go on.
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+#[derive(Debug, Default)]
+pub(crate) struct HeldCalls {
+    pub(crate) begun: std::sync::atomic::AtomicBool,
+    pub(crate) go: std::sync::atomic::AtomicBool,
 }
 
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -536,6 +548,14 @@ fn budget() -> Budget {
             let budget = Budget::with_deadline(std::time::Instant::now().checked_add(length));
             std::thread::sleep(gone);
             return budget;
+        }
+        Host::Counts(given) => HOST.set(Host::Counts(given + 1)),
+        Host::Held(calls) => {
+            use std::sync::atomic::Ordering::SeqCst;
+            calls.begun.store(true, SeqCst);
+            while !calls.go.load(SeqCst) {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
         }
     }
     Budget::standard()

@@ -284,6 +284,7 @@ pub(crate) mod on_device {
     use crate::memory::{AheadHold, GateAt, IdleClockHold};
     use crate::submit::{HoldAt, GROUP_RUN, IN_FLIGHT, UNSEEN_JOINS};
     use crate::tests::devices_of_the_cfgs_kind;
+    use crate::tests::skips::skipped;
     use crate::tests::validation::test_name;
     use crate::{
         host_time, AllocationId, AllocationInfo, Block, BlockMappings, Buffer, CommandBuffer,
@@ -7294,19 +7295,21 @@ pub(crate) mod on_device {
     /// goes only once the busy work is seen complete, keeps the group and Y from running until
     /// X's hold has been asserted, so no completion past the busy work's comes before it, however
     /// fast the device or however loaded the host. The hold is staged where the completion thread
-    /// sees the whole busy work complete behind the gate. Where it does not within `SEEN`, the
-    /// gate opens at once, the test prints so with the completion side's state, and neither the
-    /// hold nor the poke is asserted: lavapipe's timestamp read of a busy command buffer, in the
-    /// round that retires it, does not return while its queue waits on the gate's semaphore, so
-    /// a busy command buffer seen in a round of its own holds the next round off. S's and L's
-    /// copies are sized to about 10 ms each, A is a fill.
+    /// sees the whole busy work complete behind the gate. Where it does not, the gate opens and the
+    /// hold and the poke are skipped, said with the completion side's state: lavapipe's timestamp
+    /// read of a busy command buffer, in the round that retires it, does not return while its queue
+    /// waits on the gate's semaphore, so under `m2v_cpu_icd` nothing waits for the stage. S's and
+    /// L's copies are sized to about 10 ms each, A is a fill.
     #[test]
     fn every_device_pokes_the_submit_thread_for_a_completion_that_leaves_room() {
         use std::sync::atomic::AtomicU64;
         // S's and L's GPU run aimed at.
         const RUN: u64 = 10_000_000;
         // How long the completion thread is given to see the busy work complete behind the gate.
-        const SEEN: Duration = Duration::from_secs(5);
+        const SEEN: Duration = match cfg!(m2v_cpu_icd) {
+            true => Duration::ZERO,
+            false => PATIENCE,
+        };
         each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
             let (first, second, third) = (arena.buffer(), arena.buffer(), arena.buffer());
@@ -7355,10 +7358,13 @@ pub(crate) mod on_device {
                 }
                 staged = core.done.completed() >= busy_last;
                 if !staged {
-                    println!(
-                        "{name}: the hold not staged: the busy work's last value {busy_last} not \
-                         seen complete behind the gate in {SEEN:?}; {}",
-                        core.done.stall(core)
+                    skipped(
+                        name,
+                        format_args!(
+                            "the hold not staged: the busy work's last value {busy_last} not seen \
+                             complete behind the gate in {SEEN:?}; {}",
+                            core.done.stall(core)
+                        ),
                     );
                     gate.open();
                 }

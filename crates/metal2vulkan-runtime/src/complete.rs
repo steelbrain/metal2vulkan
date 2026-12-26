@@ -202,6 +202,10 @@ pub(crate) struct Done {
     /// For the device tests: the timed waits a standby began to watch a handler ([`Done::watch`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     watches: AtomicU64,
+    /// For the device tests: the milliseconds a standby watches a handler for in [`STAYS`]' place; 0
+    /// for its own.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) stays: AtomicU64,
     /// For the device tests: the step of its round the completion thread last entered
     /// ([`Done::enter`], [`Done::stall`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -537,6 +541,8 @@ impl Done {
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             watches: AtomicU64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            stays: AtomicU64::new(0),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             step: Mutex::new("none yet".to_owned()),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             last_take: Mutex::new(None),
@@ -710,6 +716,16 @@ impl Done {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn enter(&self, step: String) {
         *lock(&self.step) = step;
+    }
+
+    /// How long a standby watches a handler before it leads in its place: [`STAYS`], or what a
+    /// device test set.
+    fn stays(&self) -> Duration {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if let set @ 1.. = self.stays.load(Ordering::Relaxed) {
+            return Duration::from_millis(set);
+        }
+        STAYS
     }
 
     /// For the device tests: how many times a standby watched a handler for [`STAYS`].
@@ -2284,7 +2300,7 @@ fn stand_by(core: &Arc<Core>) -> bool {
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             done.watches.fetch_add(1, Ordering::SeqCst);
             let (after, slept) = (done.asked)
-                .wait_timeout_while(state, STAYS, |state| {
+                .wait_timeout_while(state, done.stays(), |state| {
                     !state.over && !state.asked && !state.vacant
                 })
                 .unwrap_or_else(PoisonError::into_inner);

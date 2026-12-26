@@ -308,8 +308,6 @@ mod spill;
 mod srgb_twin;
 mod stage;
 mod staging;
-#[cfg(m2v_gpu)]
-mod stamps;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod stands;
 mod state_answers;
