@@ -10,7 +10,8 @@
 mod on_device {
     use crate::tests::command::on_device::{each_device, ran};
     use crate::tests::copy_over::on_device::{
-        blit, copied_at, fill_with, image, pitch, plain, texels, DECLARED, HEIGHT, LEN, WIDTH,
+        blit, copied_at, fill_with, image, over_at, own_pitch, pitch, plain, texels, DECLARED,
+        HEIGHT, LEN, WIDTH,
     };
     use crate::tests::draw::on_device as draw;
     use crate::tests::draw::on_device::{bytes_of, kernel_state, write};
@@ -116,7 +117,8 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
     /// command buffer, read by each reader in the same command buffer: the reader finds the last
     /// write's red, and the buffer holds each write's bytes once the command buffer completes, its
     /// bytes past the rows as they were. Over a Shared buffer, and over a Managed one where the
-    /// device keeps two copies of it.
+    /// device keeps two copies of it; of rows no linear image takes, and as a render target too at
+    /// the device's own rows, which one lays in place and another in an image of its own.
     #[test]
     fn every_device_reads_what_was_written_past_the_slots_last() {
         let library = |text: &str| Library::from_air(&llvm_assemble_text(text)).expect("a library");
@@ -147,24 +149,30 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
             );
             let by_slot = kernel(&slot, "slot_read");
             let drawn = draw::state(name, &device, &drawn);
-            (device.grant_indices(IndexClass::Texture, 4096, 4)).expect("a grant");
+            (device.grant_indices(IndexClass::Texture, 4096, 8)).expect("a grant");
             let queue = device.new_command_queue(4).expect("a queue");
-            let pitch = pitch(&device) as usize;
             let mut wrong = Vec::new();
-            for managed in [false, true] {
+            for (managed, target) in [(false, false), (false, true), (true, false), (true, true)] {
                 if managed && device.core().unified_memory() {
                     other_form(name, "unified memory: no copy of a Managed buffer");
                     continue;
                 }
                 let usage = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
-                let index = 4096 + u32::from(managed);
-                let (cpu, buffer, texture) = copied_at(name, &device, (usage, managed), index);
+                let index = 4096 + 2 * u32::from(managed) + u32::from(target);
+                let (pitch, (cpu, buffer, texture)) = if target {
+                    let (usage, pitch) = (usage | TextureUsage::RENDER_TARGET, own_pitch(&device));
+                    let made = over_at(name, &device, (usage, managed), index, pitch);
+                    (pitch as usize, made)
+                } else {
+                    let made = copied_at(name, &device, (usage, managed), index);
+                    (pitch(&device) as usize, made)
+                };
                 let view = (texture.new_texture_view(
                     PixelFormat::RGBA8Unorm,
                     crate::TextureType::Type2D,
                     0..1,
                     0..1,
-                    Some(index + 2),
+                    Some(index + 4),
                 ))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
                 let mut buffers = draw::Buffers::new(&device);
@@ -366,7 +374,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                         let held = [bytes[0], bytes[pitch], bytes[LEN as usize - 1]];
                         if (found, held) != (first, [first, second, OLD]) {
                             wrong.push(format!(
-                                "managed {managed}, filled {filled}, {list:?} {within:?} {read:?}: \
+                                "managed {managed}, target {target}, filled {filled}, {list:?} {within:?} {read:?}: \
                                  read {found} for {first}, holds {held:?} for \
                                  {:?}",
                                 [first, second, OLD]

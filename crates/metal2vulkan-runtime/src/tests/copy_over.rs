@@ -106,7 +106,14 @@ pub(crate) mod on_device {
     pub(crate) fn pitch(device: &Device) -> u64 {
         let align = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
             .expect("an alignment");
-        ROW.next_multiple_of(align) + align
+        own_pitch(device) + align
+    }
+
+    /// The least bytes the device lets the texture's rows lie apart.
+    pub(crate) fn own_pitch(device: &Device) -> u64 {
+        let align = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
+            .expect("an alignment");
+        ROW.next_multiple_of(align)
     }
 
     /// The texture's rows as they lie in `bytes`, `pitch` apart from `offset`, packed.
@@ -2439,6 +2446,24 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
         (usage, managed): (TextureUsage, bool),
         index: u32,
     ) -> (Block, Buffer, Texture) {
+        let (cpu, buffer, texture) = over_at(name, device, (usage, managed), index, pitch(device));
+        let held = match managed {
+            true => texture.managed_over().is_some(),
+            false => texture.copied_over().is_some(),
+        };
+        assert!(held, "{name}: an image of its own");
+        (cpu, buffer, texture)
+    }
+
+    /// A texture of `usage` at index `index` over the start of a buffer of [`LEN`] bytes, Managed
+    /// where `managed`, its rows `pitch` bytes apart, lying as the device has it.
+    pub(crate) fn over_at(
+        name: &str,
+        device: &Device,
+        (usage, managed): (TextureUsage, bool),
+        index: u32,
+        pitch: u64,
+    ) -> (Block, Buffer, Texture) {
         let cpu =
             (device.take_block(MemoryClass::Shared, 1)).unwrap_or_else(|e| panic!("{name}: {e}"));
         let buffer = match managed {
@@ -2448,13 +2473,8 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
         let buffer = buffer.unwrap_or_else(|e| panic!("{name}: {e}"));
         let mut d = descriptor();
         d.usage = usage;
-        let texture = (buffer.new_texture(&d, Some(index), 0, pitch(device)))
+        let texture = (buffer.new_texture(&d, Some(index), 0, pitch))
             .unwrap_or_else(|e| panic!("{name}: {e}"));
-        let held = match managed {
-            true => texture.managed_over().is_some(),
-            false => texture.copied_over().is_some(),
-        };
-        assert!(held, "{name}: an image of its own");
         (cpu, buffer, texture)
     }
 
