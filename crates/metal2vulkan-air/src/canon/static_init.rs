@@ -75,7 +75,7 @@
 //! ([`SVal::Part`]). An operation that has no evaluation over that zero (a division by it) is
 //! undefined whole.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::budget::Meter;
 use crate::error::{CanonError, DiagName, InputError, InputErrorKind, Location};
@@ -298,8 +298,11 @@ pub(super) fn evaluate(
 }
 
 /// The static initializers in the order Metal runs them, and whether that order is stated:
-/// `llvm.global_ctors` order (ascending priority, stable), which must list exactly the
-/// `air.static_init` functions. A lone initializer needs no list. Several initializers without a
+/// `llvm.global_ctors` order (ascending priority, stable), which must list `air.static_init`
+/// functions, each once. One it does not list runs where a listed one calls it: without
+/// optimization Apple's compiler writes a function for each constant and lists one that calls them
+/// all. One that nothing listed reaches has no stated run, and refuses the module. A lone
+/// initializer needs no list. Several initializers without a
 /// list come in definition order, unstated: evaluation then accepts them only when no order could
 /// change what they compute ([`Eval::commute`]).
 fn initializers(parts: &ModuleParts) -> Result<(Vec<FuncId>, bool), Error> {
@@ -354,8 +357,28 @@ fn initializers(parts: &ModuleParts) -> Result<(Vec<FuncId>, bool), Error> {
     let mut sorted = order.clone();
     sorted.sort();
     sorted.dedup();
-    if sorted != section || sorted.len() != order.len() {
+    if sorted.len() != order.len() || !sorted.iter().all(|f| section.contains(f)) {
         return Err(not_evaluable(Location::module()));
+    }
+    if sorted != section {
+        // Every function the listed ones reach, by direct calls.
+        let mut next = sorted;
+        let mut reached: HashSet<FuncId> = next.iter().copied().collect();
+        while let Some(f) = next.pop() {
+            let body = parts.funcs.get(f).and_then(|f| f.body.as_ref());
+            for inst in body.iter().flat_map(|body| body.insts.values()) {
+                if let InstKind::Call(call) = &inst.kind {
+                    if let Callee::Direct(callee) = call.callee {
+                        if reached.insert(callee) {
+                            next.push(callee);
+                        }
+                    }
+                }
+            }
+        }
+        if !section.iter().all(|f| reached.contains(f)) {
+            return Err(not_evaluable(Location::module()));
+        }
     }
     order.shrink_to_fit();
     Ok((order, true))

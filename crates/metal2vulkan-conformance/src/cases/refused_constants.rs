@@ -14,6 +14,8 @@
 //!   or starts from a list, and writes at an index worked out from a function constant, and beside
 //!   them an array of vectors, a sum by a loop, an element of a table, the address of another, and a
 //!   vector chosen lane by lane.
+//! - `constants-of-a-library-without-optimization`: vectors, a table and a structure of a library
+//!   built with `-O0`, whose one listed initializer calls a function for each constant.
 //! - `structs-of-pointers-returned-or-chosen`: an empty or a filled struct, returned, and one of an
 //!   array of three, by a word.
 //!
@@ -36,6 +38,7 @@ pub fn all() -> Vec<Scene> {
         Scene::new("constants-converted-from-other-types", converted),
         Scene::new("halves-of-a-constant-s-lanes", halves),
         Scene::new("constants-worked-out-beside-one-another", beside),
+        Scene::new("constants-of-a-library-without-optimization", unoptimized),
         Scene::new("structs-of-pointers-returned-or-chosen", structs),
     ]
 }
@@ -157,6 +160,17 @@ fn beside(b: &mut Bench<'_>) {
     by_a_word(b, "a-list", fixture, "ft_list");
     by_a_word(b, "pairs", fixture, "ft_pairs");
     by_a_word(b, "the-rest", fixture, "ft_beside");
+}
+
+fn unoptimized(b: &mut Bench<'_>) {
+    for given in [3u32, 100] {
+        b.row(&format!("given-{given}"), |b| {
+            let constants = from_zero(vec![(DataType::UInt, given.to_le_bytes().to_vec())]);
+            let fixture = "shader_programs/unoptimized_constants";
+            let pipeline = b.kernel_with(fixture, "uc_reads", &constants)?;
+            words(b, (pipeline, 1), &[], Element::U32)
+        });
+    }
 }
 
 fn structs(b: &mut Bench<'_>) {

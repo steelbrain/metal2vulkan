@@ -1769,35 +1769,69 @@ fn static_initializers_run_in_global_ctors_order() {
         static_init(m, "first_defined", |f| store(f, two, gaddr));
         static_init(m, "second_defined", |f| store(f, three, gaddr));
         // Priority 2 runs `first_defined` after `second_defined` (priority 1).
-        let ptr0 = m.ptr(AddrSpace::Thread);
-        let entry_ty = m.struct_ty(&[i32t, ptr0, ptr0]);
-        let list_ty = m.array(entry_ty, 2);
-        let null = m.constant(ptr0, Const::Null);
-        let mut entries = Vec::new();
-        for (prio, f) in [(2, 0u32), (1, 1)] {
-            let p = m.constant(i32t, Const::Int(prio));
-            let fa = m.constant(ptr0, Const::FuncAddr(FuncId::new(f)));
-            entries.push(m.constant(entry_ty, Const::Aggregate(vec![p, fa, null].into())));
-        }
-        let list = m.constant(list_ty, Const::Aggregate(entries.into()));
-        let name = m.sym("llvm.global_ctors");
-        m.global(Global {
-            name,
-            value_ty: list_ty,
-            space: AddrSpace::Thread,
-            constant: false,
-            init: Some(list),
-            externally_initialized: false,
-            thread_local: false,
-            visibility: Default::default(),
-            unnamed_addr: Default::default(),
-            linkage: Linkage::Appending,
-            align: None,
-            section: None,
-        });
+        list_ctors(m, &[(2, 0), (1, 1)]);
     })
     .unwrap();
     assert_eq!(stored(&e), "store i32 2, %a0, align 4");
+}
+
+/// The `llvm.global_ctors` global of `m` listing `functions`, each with its priority.
+fn list_ctors(m: &mut ModuleBuilder, functions: &[(u64, u32)]) {
+    let i32t = m.int(32);
+    let ptr0 = m.ptr(AddrSpace::Thread);
+    let entry_ty = m.struct_ty(&[i32t, ptr0, ptr0]);
+    let list_ty = m.array(entry_ty, functions.len() as u64);
+    let null = m.constant(ptr0, Const::Null);
+    let mut entries = Vec::new();
+    for &(priority, f) in functions {
+        let p = m.constant(i32t, Const::Int(priority));
+        let fa = m.constant(ptr0, Const::FuncAddr(FuncId::new(f)));
+        entries.push(m.constant(entry_ty, Const::Aggregate(vec![p, fa, null].into())));
+    }
+    let list = m.constant(list_ty, Const::Aggregate(entries.into()));
+    let name = m.sym("llvm.global_ctors");
+    m.global(Global {
+        name,
+        value_ty: list_ty,
+        space: AddrSpace::Thread,
+        constant: false,
+        init: Some(list),
+        externally_initialized: false,
+        thread_local: false,
+        visibility: Default::default(),
+        unnamed_addr: Default::default(),
+        linkage: Linkage::Appending,
+        align: None,
+        section: None,
+    });
+}
+
+/// Unoptimized, Apple's compiler lists one initializer, which calls a function for each constant
+/// in order. An initializer nothing listed calls has no stated run.
+#[test]
+fn a_listed_static_initializer_runs_the_others_it_calls() {
+    let run = |called: usize| {
+        stores_global(|m, g| {
+            let (void, i32t) = (m.void(), m.int(32));
+            let gaddr = m.global_addr(g);
+            let (two, three) = (m.const_int(i32t, 2), m.const_int(i32t, 3));
+            static_init(m, "first", |f| store(f, two, gaddr));
+            static_init(m, "second", |f| store(f, three, gaddr));
+            static_init(m, "all", |f| {
+                for n in 0..called {
+                    let callee = Callee::Direct(FuncId::new(n as u32));
+                    call(f, void, callee, &[]);
+                }
+            });
+            list_ctors(m, &[(65535, 2)]);
+        })
+    };
+    assert_eq!(stored(&run(2).unwrap()), "store i32 3, %a0, align 4");
+    assert_eq!(
+        refusal(run(1)).feature,
+        Feature::StaticInitializer,
+        "`second` is not called"
+    );
 }
 
 /// A kernel storing `g + h` to its buffer, where `inits` defines the static initializers (no
