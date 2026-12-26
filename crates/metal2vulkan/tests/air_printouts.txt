@@ -228,7 +228,6 @@ fragment_field_writes.ll 0e4ffbdf57e9ced6
 fragment_float_atomics.ll 5ed3603c6a751ba0
 fragment_half_derivatives.ll 55960936c394b504
 fragment_imageblock_views.ll 32660d5a120671e1
-fragment_quad_handles.ll 04801494e7874728
 fragment_rog.ll 288c34fee3ad6ff1
 fragment_rog_msl22.ll 6528e456b966e62d
 fragment_rog_order.ll 2b77c5d76a68ac43
@@ -275,6 +274,7 @@ hrd_half_widen.ll d5428b0187b4c120
 hsw_storage_writes.ll 0295b9050229defd
 hwd_half_reads.ll a2adefdf4695656b
 ibs_sample_imageblocks.ll 78504bbd0b468a05
+icb_chosen_commands.ll 37e7130264ba0ec3
 icb_command_buffer_size.ll abfa0d5ddc6ff81a
 icb_command_copies.ll dd87fa61b062c664
 icb_copy_encode.ll 2e17c3d396626e61
@@ -567,6 +567,7 @@ sampling.ll c01eaf95300b1c3e
 sampling_completion.ll ec0a14ed88352259
 sampling_tail.ll 409773d1ca2f90b0
 sas_slot_argument_sampler.ll c1975475a6b7692e
+saturations.ll 20f7bf97e6f04258
 scene_feeds.ll 8998a338ca52325d
 screen_feeds.ll a0593226cd55ca84
 selected_member_texture.ll 873d733ed8495835
@@ -706,6 +707,7 @@ unk_ulong_atomics.ll 0861c0b268efd550
 unk_ulong_rw.ll 8fa629d3fddc6636
 unmeasured_speculation.ll e9dd4cc0c54e7c86
 unoptimized_locals.ll 97ec87c74b286738
+unoptimized_structs.ll 68d2a310e3e88505
 unspecialized_stage_functions.ll d75c3b8d09469dbf
 unv_runtime_levels.ll 2cc33bed485d50ce
 var_reads.ll a43a70e33d32b4dc
