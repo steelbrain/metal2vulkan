@@ -1276,6 +1276,9 @@ pub(crate) mod on_device {
                 .write(true)
                 .open(entry.expect("one entry").path());
             (entry.and_then(|entry| entry.set_modified(old))).expect("its time");
+            // The device keeps the content of a state that is gone, which would answer the make.
+            let gone = device.forget_idle_contents(Duration::ZERO);
+            assert_eq!(gone, 1, "{name}: the first state's content forgotten");
             make(&device).unwrap_or_else(|error| panic!("{name}: {error}"));
             let made = device.counters().metrics().pipelines_from_stage_fills;
             assert_eq!(made, 2, "{name}: each make read the entry");
