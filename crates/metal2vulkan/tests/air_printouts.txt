@@ -228,6 +228,7 @@ fragment_field_writes.ll 0e4ffbdf57e9ced6
 fragment_float_atomics.ll 5ed3603c6a751ba0
 fragment_half_derivatives.ll 55960936c394b504
 fragment_imageblock_views.ll 32660d5a120671e1
+fragment_quad_handles.ll 1225c7e8c0dbf92a
 fragment_rog.ll 288c34fee3ad6ff1
 fragment_rog_msl22.ll 6528e456b966e62d
 fragment_rog_order.ll 2b77c5d76a68ac43
