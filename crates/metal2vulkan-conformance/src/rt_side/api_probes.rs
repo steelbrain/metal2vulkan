@@ -7,7 +7,7 @@
 
 use super::events::{of_rt, read, settled};
 use super::reflection::all;
-use super::{RtSide, QUEUE_COMMAND_BUFFERS};
+use super::{host_address, RtSide, QUEUE_COMMAND_BUFFERS};
 use crate::api_probes::{
     chain_words, listened, ramp, ApiProbe, Encoders, Facts, ADDED, ASKED_OF_THE_GPU, ASKED_REACHED,
     ASKED_TOGETHER, BOUND, CHANGED, DRAWING, FRAMES, GPU_SIGNALS, HELD_AT, HOST_SETS, KERNEL,
@@ -65,8 +65,7 @@ pub(super) fn write_words(buffer: &rt::Buffer, at: usize, words: &[u32]) -> Answ
 
 /// The same, as bytes.
 pub(super) fn write_bytes(buffer: &rt::Buffer, at: usize, bytes: &[u8]) -> Answer<()> {
-    let to = (buffer.contents())
-        .ok_or_else(|| Failure::named("NoContents", "a buffer the host does not reach"))?;
+    let to = host_address(buffer)?;
     // SAFETY: the probe made the buffer to hold these bytes from `at`.
     unsafe {
         std::ptr::copy_nonoverlapping(

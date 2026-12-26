@@ -8,7 +8,7 @@
 //! buffer held by an event the host raises is released before any refusal after its commit is
 //! answered, so no refusal leaves it held.
 
-use super::{waited_for, RtSide, QUEUE_COMMAND_BUFFERS};
+use super::{host_address, waited_for, RtSide, QUEUE_COMMAND_BUFFERS};
 use crate::case::{Answer, Failure};
 use crate::event_orders::{
     CrossQueueWait, HeldCommandBuffer, SignalBeforeWait, Status, WaitBehindRunningSignal,
@@ -61,8 +61,7 @@ pub(super) fn fill(
 /// The first `length` bytes of a Shared buffer, read once the command buffers that wrote them
 /// were waited for.
 pub(super) fn read(buffer: &rt::Buffer, length: u64) -> Answer<Vec<u8>> {
-    let contents = (buffer.contents())
-        .ok_or_else(|| Failure::named("NoContents", "a buffer the host does not reach"))?;
+    let contents = host_address(buffer)?;
     // SAFETY: the probe made the buffer `length` bytes long, the host reaches them, and the caller
     // waited for the command buffers that wrote them.
     let bytes = unsafe { std::slice::from_raw_parts(contents.as_ptr(), length as usize) };
@@ -424,8 +423,7 @@ impl RtSide<'_> {
                     (device.new_heap_texture(&descriptor, Some(index), heap, 0)).map_err(of_rt)?;
                 write(&texture, AFTER)?;
                 let id = texture.gpu_resource_id().to_bits().to_le_bytes();
-                let contents = (names.contents())
-                    .ok_or_else(|| Failure::named("NoContents", "the argument buffer"))?;
+                let contents = host_address(&names)?;
                 // SAFETY: the buffer holds 8 bytes, and the one command that reads them waits
                 // for the event the host has not yet set.
                 unsafe { contents.as_ptr().copy_from_nonoverlapping(id.as_ptr(), 8) };

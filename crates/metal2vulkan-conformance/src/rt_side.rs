@@ -462,6 +462,28 @@ fn heap_is_the_consumers() -> Failure {
     )
 }
 
+/// A Shared block of `length` bytes for a buffer over all of it, and from which byte the runtime
+/// zeroes that: from the first, but where a test brings pages of zeroes itself, whose block then moves
+/// (`crate::moved_blocks`).
+fn shared_block(device: &rt::Device, length: u64) -> Answer<(rt::Block, Option<u64>)> {
+    #[cfg(all(test, target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
+    if let Some(block) = crate::moved_blocks::taken(device, length)? {
+        return Ok((block, None));
+    }
+    let block = device.take_block(rt::MemoryClass::Shared, length);
+    Ok((block.map_err(|error| Failure::of_rt(&error))?, Some(0)))
+}
+
+/// `contents` of `buffer`, which the host reaches.
+fn host_address(buffer: &rt::Buffer) -> Answer<std::ptr::NonNull<u8>> {
+    #[cfg(all(test, target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
+    if let Some(address) = crate::moved_blocks::contents(buffer) {
+        return Ok(address);
+    }
+    (buffer.contents())
+        .ok_or_else(|| Failure::named("NoContents", "a buffer the host does not reach"))
+}
+
 /// What `call` answers, called on a thread of its own where `elsewhere`, and waited for.
 fn on_a_thread<T: Send>(elsewhere: bool, call: impl FnOnce() -> T + Send) -> T {
     match elsewhere {
@@ -633,8 +655,11 @@ impl<'a> RtSide<'a> {
     }
 
     /// Ahead of the commits of a case's command buffers: commits the pieces that waited for them
-    /// ([`pieces_go`](Self::pieces_go)).
+    /// ([`pieces_go`](Self::pieces_go)). Where a test has the case's blocks moved
+    /// (`crate::moved_blocks`), they move first.
     fn ahead_of_the_commits(&self) -> Answer<()> {
+        #[cfg(all(test, target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
+        crate::moved_blocks::ahead_of_the_commits(&self.on.device)?;
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         if let Some(cuts) = &self.cuts {
             cuts.commits();
@@ -1101,8 +1126,7 @@ impl Side for RtSide<'_> {
 
     fn buffer(&mut self, bytes: &[u8]) -> Answer<Handle> {
         let handle = self.zeroed_buffer(bytes.len())?;
-        let contents = (self.held(handle)?.contents())
-            .ok_or_else(|| Failure::named("NoContents", "a buffer the host does not reach"))?;
+        let contents = host_address(self.held(handle)?)?;
         // SAFETY: the buffer was just made with at least `bytes.len()` bytes, the host reaches
         // them, and no command uses it yet.
         unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), contents.as_ptr(), bytes.len()) };
@@ -1112,8 +1136,8 @@ impl Side for RtSide<'_> {
     fn zeroed_buffer(&mut self, length: usize) -> Answer<Handle> {
         let length = length.max(1) as u64;
         let of_rt = |error: rt::Error| Failure::of_rt(&error);
-        let block = (self.on.device.take_block(rt::MemoryClass::Shared, length)).map_err(of_rt)?;
-        let buffer = (self.on.device.new_buffer(block.id, 0, length, Some(0))).map_err(of_rt)?;
+        let (block, zeroes) = shared_block(&self.on.device, length)?;
+        let buffer = (self.on.device.new_buffer(block.id, 0, length, zeroes)).map_err(of_rt)?;
         Ok(keep(&mut self.buffers, (buffer, block)))
     }
 
@@ -1646,8 +1670,7 @@ impl Side for RtSide<'_> {
                 ),
             ));
         }
-        let contents = (buffer.contents())
-            .ok_or_else(|| Failure::named("NoContents", "a buffer the host does not reach"))?;
+        let contents = host_address(buffer)?;
         // SAFETY: `[offset, offset + length)` is inside the buffer's bytes, the host reaches
         // them, and the caller waited for the command buffer that wrote them.
         let bytes =

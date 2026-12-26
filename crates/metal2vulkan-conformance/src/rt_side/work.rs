@@ -12,7 +12,9 @@
 //! and a copy with a depth, stencil or PVRTC blit option. A heap other than Private or Shared, and a
 //! buffer of Memoryless storage, which Metal makes no buffer of, are unavailable too.
 
-use super::{gpu_times, on_a_thread, waited_for, RtDevice, RtSide, WAIT};
+use super::{
+    gpu_times, host_address, on_a_thread, shared_block, waited_for, RtDevice, RtSide, WAIT,
+};
 use crate::case::{Answer, Failure};
 use crate::texture_query::Storage;
 use crate::work::{
@@ -157,8 +159,8 @@ struct Pending {
 /// A Shared buffer of `length` bytes in a block of its own, zeroed as `newBufferWithLength:` is.
 fn shared_buffer(on: &RtDevice, length: u64) -> Answer<(rt::Buffer, rt::Block)> {
     let length = length.max(1);
-    let block = (on.device.take_block(rt::MemoryClass::Shared, length)).map_err(of_rt)?;
-    let buffer = (on.device.new_buffer(block.id, 0, length, Some(0))).map_err(of_rt)?;
+    let (block, zeroes) = shared_block(&on.device, length)?;
+    let buffer = (on.device.new_buffer(block.id, 0, length, zeroes)).map_err(of_rt)?;
     Ok((buffer, block))
 }
 
@@ -176,8 +178,7 @@ pub(super) fn write_at(buffer: &rt::Buffer, offset: u64, bytes: &[u8]) -> Answer
             format!("{} bytes at {offset}", bytes.len()),
         ));
     }
-    let contents = (buffer.contents())
-        .ok_or_else(|| Failure::named("NoContents", "a buffer the host does not reach"))?;
+    let contents = host_address(buffer)?;
     // SAFETY: the buffer holds the bytes from `offset`, checked just above, the host reaches them,
     // and no command running reads them.
     unsafe {
@@ -199,8 +200,7 @@ pub(super) fn read_buffer(buffer: &rt::Buffer, offset: u64, length: usize) -> An
             ),
         ));
     }
-    let contents = (buffer.contents())
-        .ok_or_else(|| Failure::named("NoContents", "a buffer the host does not reach"))?;
+    let contents = host_address(buffer)?;
     // SAFETY: `[offset, offset + length)` is inside the buffer's bytes, the host reaches them, and
     // the caller waited for the command buffer that wrote them.
     let bytes =
@@ -228,7 +228,7 @@ pub(super) fn buffer_of(
             Ok((buffer, vec![block]))
         }
         Storage::Managed => {
-            let bytes = (device.take_block(rt::MemoryClass::Shared, length)).map_err(of_rt)?;
+            let (bytes, _) = shared_block(device, length)?;
             let copy = match device.has_unified_memory() {
                 true => None,
                 false => {

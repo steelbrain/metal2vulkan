@@ -7,8 +7,8 @@
 //! returns, a refusal after its commit included.
 
 use super::events::{of_rt, settled, status, Raise};
-use super::RtSide;
-use crate::case::{Answer, Failure};
+use super::{host_address, RtSide};
+use crate::case::Answer;
 use crate::event_orders::{Status, COMPLETION};
 use crate::fence_orders::{
     written_words, FenceOrder, FenceShape, BYTES, HELD_BOUND, LONG_FILLS, LONG_FILL_BYTES, WRITTEN,
@@ -26,8 +26,7 @@ fn long_job(encoder: &mut rt::BlitCommandEncoder, long: &rt::Buffer) -> Answer<(
 
 /// The bytes of a Shared buffer's first [`BYTES`], read where nothing writes them any more.
 fn words_written(buffer: &rt::Buffer) -> Answer<u64> {
-    let contents = (buffer.contents())
-        .ok_or_else(|| Failure::named("NoContents", "a buffer the host does not reach"))?;
+    let contents = host_address(buffer)?;
     // SAFETY: the probe made the buffer `BYTES` bytes long and the host reaches them.
     let bytes = unsafe { std::slice::from_raw_parts(contents.as_ptr(), BYTES as usize) };
     Ok(written_words(bytes))
@@ -83,9 +82,7 @@ impl RtSide<'_> {
         // The waiter's completed handler counts X's words as it runs: what the updater had
         // written by the waiter's completion.
         let (sender, counted) = mpsc::channel();
-        let x_address = (x.contents())
-            .ok_or_else(|| Failure::named("NoContents", "a buffer the host does not reach"))?
-            .as_ptr() as usize;
+        let x_address = host_address(&x)?.as_ptr() as usize;
         (waiter.add_completed_handler(move |_: &rt::CommandBuffer| {
             // SAFETY: X is `BYTES` bytes of shared memory the probe keeps alive until it has
             // waited for this handler or its bound; a read races no CPU write.

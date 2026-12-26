@@ -2,7 +2,7 @@
 
 use super::events::{fill, of_rt, read, settled, status};
 use super::work::write;
-use super::{waited_for, RtSide};
+use super::{host_address, waited_for, RtSide};
 use crate::api_probes::{Facts, BOUND, SETTLING};
 use crate::case::{Answer, Failure};
 use crate::event_orders::{Status, COMPLETION};
@@ -227,11 +227,7 @@ impl RtSide<'_> {
         let in_the_handler = (entering.recv_timeout(BOUND)).unwrap_or(Status::NeverSettled);
         later.commit().map_err(of_rt)?;
         beside.commit().map_err(of_rt)?;
-        let contents = (bytes.contents())
-            .ok_or_else(|| Failure::named("NoContents", "a buffer the host does not reach"))?
-            .as_ptr()
-            .cast::<u8>()
-            .cast_const();
+        let contents = host_address(&bytes)?.as_ptr().cast::<u8>().cast_const();
         // SAFETY: each fill's bytes lie in the Shared buffer, which lives past the probe.
         let filled = [1, 2]
             .map(|at| unsafe { come_to_hold(contents.add(at * FILL as usize), FILLED_WITH[at]) });
