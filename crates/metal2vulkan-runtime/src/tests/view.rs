@@ -819,6 +819,49 @@ mod on_device {
         });
     }
 
+    /// Every pixel format Metal views a texture of another in with `PixelFormatView` usage is one
+    /// the texture's image lists, for each usage a program can ask for: no view the device makes of
+    /// a texture of its own format is refused as [`TextureViewKind::PixelFormat`] for one of
+    /// another's.
+    #[test]
+    fn every_device_lists_each_format_a_texture_is_viewed_in() {
+        each_device(|name, _, device| {
+            (device.grant_indices(IndexClass::Texture, 4096, 2)).expect("a grant");
+            let read = TextureUsage::SHADER_READ | TextureUsage::PIXEL_FORMAT_VIEW;
+            let usages = [
+                read,
+                read | TextureUsage::SHADER_WRITE,
+                read | TextureUsage::RENDER_TARGET,
+                read | TextureUsage::SHADER_WRITE | TextureUsage::RENDER_TARGET,
+            ];
+            let (mut made, mut unmade) = (0, 0);
+            let mut unlisted = Vec::new();
+            for usage in usages {
+                for &of in PixelFormat::ALL {
+                    let mut d = TextureDescriptor::new(TextureType::Type2D, of, 8, 8);
+                    d.usage = usage;
+                    let Ok(texture) = device.new_texture(&d, Some(4096)) else {
+                        continue;
+                    };
+                    let views = (PixelFormat::ALL.iter().copied())
+                        .filter(|&view| metal2vulkan::metal::format::views_with_usage(of, view));
+                    for view in views {
+                        let ty = TextureType::Type2D;
+                        match texture.new_texture_view(view, ty, 0..1, 0..1, Some(4097)) {
+                            Ok(_) => made += 1,
+                            Err(Error::Unsupported(Gap::TextureView {
+                                kind: TextureViewKind::PixelFormat,
+                            })) => unlisted.push((usage, of, view)),
+                            Err(_) => unmade += 1,
+                        }
+                    }
+                }
+            }
+            println!("{name}: {made} views made, {unmade} of formats the device does not hold");
+            assert_eq!(unlisted, [], "{name}: views of formats no image lists");
+        });
+    }
+
     #[test]
     fn every_device_makes_views_again_as_views_of_another_texture() {
         each_device(|name, _, device| {

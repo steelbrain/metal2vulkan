@@ -242,8 +242,8 @@ rt:Gap	SwizzledReadWrite	case swizzled-storage-atomics
 rt:Gap	OpenClLineTexture	no-oracle
 rt:Gap	StorageElement	case read-write-tier-round-trip-float
 rt:Gap	BicubicTexels	case bicubic-texel-classes
-rt:Gap	TextureView:PixelFormat	case bytes-viewed-in-other-formats
-rt:Gap	TextureView:SurfacePixelFormat	case bytes-viewed-in-other-formats
+rt:Gap	TextureView:PixelFormat	host	Every test device's image lists each format Metal views the texture in (`every_device_lists_each_format_a_texture_is_viewed_in`)
+rt:Gap	TextureView:SurfacePixelFormat	consumer	An import of a Direct3D 11 texture lists its own format and the sRGB sibling alone; in place each test device's plane lists every format `bytes-viewed-in-other-formats` views it in
 rt:Gap	TextureView:TextureType	metal ?	the casts left change the image's dimension or its samples
 rt:Gap	TextureView:CubeOfArray	host	Every test device makes a square array of six slices cube-compatible
 rt:Gap	TextureView:TextureBuffer	metal

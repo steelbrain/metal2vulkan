@@ -5855,7 +5855,8 @@ fn listed(
     extend: bool,
 ) -> Plan {
     let pf = d.pixel_format;
-    let (mut view_formats, stored) = view_formats(profile, pf, usage, &plan);
+    let words = !multisampled(d.texture_type);
+    let (mut view_formats, stored) = view_formats(profile, (pf, usage), &plan, words);
     // A texture that renders through its word is an image of the word's format that lists its
     // own (`Plan::attachment_word`).
     if let Some(word) = plan.attachment_word {
@@ -5916,13 +5917,15 @@ fn viewed(emulation: FormatEmulation) -> bool {
 /// The formats an image of `plan`, of a texture of `pf` and `usage`, lists for its views, its own
 /// first: those Metal views such a texture as (its sRGB sibling, and with `PixelFormatView` usage
 /// every format `metal::format::views_with_usage` takes) that the device holds for the usage in a
-/// viewed form of the image format's class. Empty where there is none but its own: the image is
-/// then not mutable. With whether the device stores one of the others ([`stores`]).
+/// viewed form of the image format's class, a render target's `words` among them, which the device
+/// samples and renders through their word's format (`WordAttachment::of`), as [`form`] has it.
+/// Empty where there is none but its own: the image is then not mutable. With whether the device
+/// stores one of the others ([`stores`]).
 fn view_formats(
     profile: &metal2vulkan::device::DeviceProfile,
-    pf: PixelFormat,
-    usage: TextureUsage,
+    (pf, usage): (PixelFormat, TextureUsage),
     plan: &Plan,
+    words: bool,
 ) -> (Vec<vk::Format>, bool) {
     let others: Vec<PixelFormat> = match usage.contains(TextureUsage::PIXEL_FORMAT_VIEW) {
         true => (PixelFormat::ALL.iter().copied())
@@ -5933,7 +5936,10 @@ fn view_formats(
     let mut list = vec![plan.format];
     let mut stored = false;
     for view in others {
-        let usages = formats::texture_usages(view, usage);
+        let mut usages = formats::texture_usages(view, usage);
+        if words && WordAttachment::of(view, profile).is_some() {
+            usages.remove(&FormatUsage::ColorAttachment);
+        }
         let Ok(mapping) = formats::vk_format(view, &usages, profile) else {
             continue;
         };

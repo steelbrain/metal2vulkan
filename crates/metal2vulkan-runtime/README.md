@@ -4112,8 +4112,9 @@ same colour with the larger mantissas.
   half between two of them, where an Apple M3 Max stored the lower one
   (`PrecisionNote::DeviceColorConversion`, which
   `RenderPassDescriptor::precision_notes` announces for a pass that clears such a target). On such a device these stay refused, each by its typed cause:
-  - a multisampled texture of such a format, and so its resolve: `Gap::TextureFormat` (the
-    device's image of a format without the colour attachment feature takes one sample alone);
+  - a multisampled texture of such a format, a view as one, and so its resolve:
+    `Gap::TextureFormat` (the device's image of a format without the colour attachment feature
+    takes one sample alone);
   - `BlitCommandEncoder::generate_mipmaps` of such a target read through a swizzle, or of a cube
     where set 1 has no fetch tail, or a full one: `Gap::MipmapFilter` (another's levels are drawn,
     as its passes are);
@@ -4123,9 +4124,6 @@ same colour with the larger mantissas.
     `Gap::TextureFormat` of `TextureFormatCause::FormatQuery`, and as `WordAttachment::of` then
     serves it with no word, a render pipeline into it is the translator's refusal of the device's
     lack of the format;
-  - an `R8Unorm_sRGB` view of an `R8Unorm` render target the device renders in its own format:
-    `Gap::TextureView` of `PixelFormat`, as its image lists no format its attachment would not
-    render (`Gap::TextureFormat` where the device holds no `R8_SRGB` image);
   - a render pipeline that blends into a word attachment, but with factors one and zero, added,
     writes some of its channels, or covers by its alpha at attachment 0: the translator's refusal
     of the device's lack of the format (`Error::Translation`, `Unsupported` of `Format`);
