@@ -170,6 +170,7 @@ exf2_skip_one.ll 0cfa8619752c05b6
 exf_fetch_blend.ll 453b2375c2385a0b
 exf_fetch_count.ll 0b2c4e59e374fa4b
 exf_fetch_three.ll fa646ee4321e9d7c
+exported_unread_caller.ll 10036c246f8579f6
 fan_clip_distances.ll d877d06099e67eb8
 fbl_fetch_blend16.ll 4c618ea401bd7e2b
 fbl_fetch_blend16_narrow.ll 2a623bca807d8c16
