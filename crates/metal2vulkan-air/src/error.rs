@@ -835,9 +835,8 @@ pub enum Feature {
     /// Metal's pull-model interpolation (`interpolant` fragment inputs and their
     /// `interpolate_at_center`, `_centroid`, `_sample` and `_offset` functions) in a form not
     /// lowered: an interpolant read other than as the interpolant of one of its functions (stored or
-    /// passed on), or one a mesh function writes per primitive. On a device
-    /// without `sampleRateShading` (which the `InterpolationFunction` capability needs), refused as
-    /// needing it.
+    /// passed on). On a device without `sampleRateShading` (which the `InterpolationFunction`
+    /// capability needs), refused as needing it.
     PullModelInterpolation,
     /// The pixel's coverage (`[[sample_mask]]` read) in a fragment function that runs once per
     /// sample: Metal hands every invocation the whole pixel's coverage, while a Vulkan invocation

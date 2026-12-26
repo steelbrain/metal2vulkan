@@ -91,6 +91,11 @@ pub(super) fn select(
         .find(|p| p.param == param)
         .map(|p| p.source);
     let object = match planned {
+        // The primitive's value, wherever it is read.
+        Some(Source::Interpolant { flat: true, .. }) => {
+            let at = InterpolantAt::Center;
+            return Ok(FragmentStrategy::Interpolate(InterpolantRead { param, at }));
+        }
         Some(Source::Interpolant { link, .. }) => Some(link.object),
         Some(Source::Absent(_)) => None,
         _ => return Err(cx.invariant("an interpolation function of no interpolant")),

@@ -237,8 +237,13 @@ pub enum Source {
     /// An `interpolant` (Metal's pull-model interpolation): the variable, which has no value of
     /// its own and which only the interpolation functions read ([`interpolate`]);
     /// `interpolate_at_center` through its pixel-center form where `at_pixel`
-    /// ([`Source::PixelCenter`]'s), else as it is.
-    Interpolant { link: Link, at_pixel: bool },
+    /// ([`Source::PixelCenter`]'s), else as it is. One its mesh function writes per primitive is
+    /// `flat`: every function reads the variable as it is.
+    Interpolant {
+        link: Link,
+        at_pixel: bool,
+        flat: bool,
+    },
 }
 
 /// One used stage-IO parameter.
@@ -1393,7 +1398,7 @@ pub fn interpolate(
         .find(|p| p.param == read.param)
         .map(|p| p.source);
     let (link, at_pixel) = match planned {
-        Some(Source::Interpolant { link, at_pixel }) => (link, at_pixel),
+        Some(Source::Interpolant { link, at_pixel, .. }) => (link, at_pixel),
         Some(Source::Absent(form)) => return absent_zero(cx, fb, form, "interpolant"),
         _ => {
             return Err(cx.fail(format!(
