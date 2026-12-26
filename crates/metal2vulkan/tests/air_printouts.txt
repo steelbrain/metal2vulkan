@@ -461,6 +461,7 @@ ob3_stage_input.ll bd996ad528a634da
 ob3_texture_array.ll e6726241c578db9d
 ob3_vertex_input.ll 48686240377a38b2
 offset_samples.ll ecc68613194c3d2a
+once_set_bindings.ll c65aaa807e9d6ff8
 oor_texture_reads.ll 579881ef6c84eb3d
 opengl_restart.ll 43558d4a1469aa41
 overlapping_slots.ll ef9a6f93a12e7738
@@ -503,6 +504,7 @@ rch_vertex_math.ll 379d991120521e7a
 rdw_tile_kept.ll acf7523cc17a165f
 reconverge_sample.ll 6cc51a11b6fc88dd
 reconverge_select.ll dd07c1051a5b33ed
+reflected_types.ll 23c927832f7d8c23
 resident_draws.ll 8505185a1ade8600
 returned_plain_members.ll db75b050125d54d9
 rfb_viewports.ll 9aa48c95758d2740
