@@ -477,15 +477,18 @@ pub(crate) fn declared_through<'a>(
 }
 
 /// Each resource of `declared`, as the copies over buffers read it (`crate::over`): the buffers
-/// among them where `buffers`, and every texture; with `written`, those a declaration writes alone.
+/// among them where `buffers`, and every texture; with `written`, those a declaration writes alone,
+/// the textures among them only where a function may write one through something other than its
+/// slots (`storage`): the image of one it cannot write holds nothing new.
 pub(crate) fn overs(
     declared: &[Declared],
     buffers: bool,
-    written: bool,
+    (written, storage): (bool, bool),
 ) -> impl Iterator<Item = (Reached<'_>, Access)> {
     (declared.iter())
-        .filter(move |(_, access, texture, ..)| {
-            (buffers || texture.is_some()) && (!written || access.writes())
+        .filter(move |(_, access, texture, ..)| match texture {
+            Some(_) => !written || storage && access.writes(),
+            None => buffers && (!written || access.writes()),
         })
         .filter_map(|(_, access, texture, buffer, _)| match (texture, buffer) {
             (Some(texture), _) => Some((Reached::Texture(texture), *access)),

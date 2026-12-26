@@ -82,10 +82,10 @@ pub(crate) mod on_device {
     use std::thread;
     use std::time::{Duration, Instant};
 
-    const WIDTH: u32 = 16;
-    const HEIGHT: u32 = 4;
+    pub(crate) const WIDTH: u32 = 16;
+    pub(crate) const HEIGHT: u32 = 4;
     const ROW: u64 = WIDTH as u64 * 4;
-    const LEN: u64 = 8192;
+    pub(crate) const LEN: u64 = 8192;
     pub(crate) const TEXELS: usize = (ROW * HEIGHT as u64) as usize;
 
     fn whole() -> Region {
@@ -129,7 +129,7 @@ pub(crate) mod on_device {
     }
 
     /// A plain texture's image's bytes, read by the device.
-    fn image(name: &str, texture: &Texture) -> Vec<u8> {
+    pub(crate) fn image(name: &str, texture: &Texture) -> Vec<u8> {
         let mut bytes = vec![0; TEXELS];
         (texture.image_bytes(&mut bytes, ROW, whole(), 0, 0))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -1466,7 +1466,7 @@ pub(crate) mod on_device {
     /// Two kernels over the argument buffer at buffer 0, whose one member is a `device uint *`:
     /// `declared_store`'s thread `i` stores `i` times 16843009 (each byte `i`) at `p[i]`;
     /// `declared_load`'s stores `p[i]` at `out[i]` (buffer 1).
-    const DECLARED: &str = r#"; Owned synthetic kernels.
+    pub(crate) const DECLARED: &str = r#"; Owned synthetic kernels.
 source_filename = "declared.metal"
 
 %struct.Held = type { ptr addrspace(1) }
@@ -2459,7 +2459,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
     }
 
     /// Records a fill of the whole of `buffer` with `byte`.
-    fn fill_with(command_buffer: &CommandBuffer, buffer: &Buffer, byte: u8) {
+    pub(crate) fn fill_with(command_buffer: &CommandBuffer, buffer: &Buffer, byte: u8) {
         let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
         (encoder.fill_buffer(buffer, 0..buffer.length(), byte)).expect("a fill");
         encoder.end_encoding();

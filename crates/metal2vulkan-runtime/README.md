@@ -3272,8 +3272,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
     then reaches the host. A draw that reads through an address outside its slots and declared
     resources may reach any buffer, so it takes back every such texture, but for the attachments
     of its own pass: Metal orders its read after what earlier draws rendered only by a memory
-    barrier, so it takes those back only after one. Metal reads Shared memory when the command
-    buffer executes; every member of a group was committed before the group was submitted and none
+    barrier, so it takes those back only after one. Where one command writes the texture and, by
+    an address, other texels' bytes of the same rows, the texture's image stands and what it wrote
+    by the address is lost: a command's writes past its slots name no bytes. Metal reads Shared
+    memory when the command buffer executes; every member of a group was committed before the group was submitted and none
     has been seen complete, so a CPU write between two members' commits races an uncompleted command
     buffer, and Metal does not define which bytes it sees; the bytes at the group's execution are
     one of the allowed outcomes.

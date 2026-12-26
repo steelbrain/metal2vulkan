@@ -3650,6 +3650,7 @@ impl<const COMMANDS: bool> Accesses<'_, COMMANDS> {
         written: bool,
     ) -> impl Iterator<Item = (Reached<'b>, Access)> + 'b {
         let kept = move |access: Access| !written || access.writes();
+        let storage = COMMANDS || interface.unbound_storage;
         let slots = (interface.buffers.iter())
             .filter(move |&&(_, access)| buffers && kept(access))
             .filter_map(move |&(slot, access)| {
@@ -3669,7 +3670,7 @@ impl<const COMMANDS: bool> Accesses<'_, COMMANDS> {
             .filter(|_| buffers && !written)
             .map(|(.., span, _)| (Reached::Buffer(span), Access::Read));
         (slots.chain(textures))
-            .chain(declared::overs(self.declared, buffers, written))
+            .chain(declared::overs(self.declared, buffers, (written, storage)))
             .chain(indirect)
     }
 

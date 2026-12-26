@@ -303,7 +303,7 @@ struct Used {
     /// the bytes of the submission's leading copy.
     leans: bool,
     /// A command wrote memory its texels lie in, or another such texture's image over bytes this
-    /// one holds, after the image last took its bytes.
+    /// one holds, after the image last took its bytes: never while `buffer_stale`.
     image_stale: bool,
     /// A command wrote the image after its bytes last went back.
     buffer_stale: bool,
@@ -514,7 +514,10 @@ impl Overs {
     /// After a command that reached `reached`: a texture it wrote is to go back to its buffer,
     /// and every other such texture whose bytes meet its is to take them in again; a buffer it
     /// wrote (a texture in place over one writes it) is to go into every texture whose bytes meet
-    /// the buffer's, all where it wrote through an address outside its resources (`unbound`).
+    /// the buffer's, all where it wrote through an address outside its resources (`unbound`). The
+    /// image of a texture it wrote holds the newest texels whatever else it wrote, as over a
+    /// Managed buffer (`Building::wrote_texture_managed`): what it wrote under them by an address
+    /// in the same command is lost, as no call says which of the two bytes came last.
     pub(crate) fn after<'a>(
         &mut self,
         reached: impl IntoIterator<Item = (Reached<'a>, Access)>,
@@ -598,6 +601,13 @@ impl Overs {
                 used.image_stale = true;
             }
         }
+        // An image still ahead of its buffer here is one the command wrote: `before` took back
+        // each other image whose bytes it reached.
+        if self.ahead > 0 {
+            for used in self.used.iter_mut().filter(|used| used.buffer_stale) {
+                used.image_stale = false;
+            }
+        }
     }
 
     /// A command recorded while no such texture lived: its writes, untracked, count as a write
@@ -637,7 +647,7 @@ impl Overs {
         let stale = |memory: Span, but: Option<u32>| {
             (self.used.iter())
                 .filter(|used| Some(used.texture) != but && used.copy.memory.meets(memory))
-                .all(|used| used.image_stale)
+                .all(|used| used.image_stale || used.buffer_stale)
         };
         let written = reached.all(|(reached, access)| {
             let span = match reached {
@@ -659,7 +669,8 @@ impl Overs {
                         .is_some_and(|spans| spans.contains(&(span.start, span.end)))
             })
         });
-        written && (!unbound || (self.unbound && self.used.iter().all(|used| used.image_stale)))
+        let every = || (self.used.iter()).all(|used| used.image_stale || used.buffer_stale);
+        written && (!unbound || (self.unbound && every()))
     }
 
     /// Whether a texture the segment used has an image ahead of its buffer: a command wrote it

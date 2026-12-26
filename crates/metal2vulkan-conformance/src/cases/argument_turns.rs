@@ -16,6 +16,11 @@
 //!   reads through an argument buffer, declared as resources or by their heap, in each call that
 //!   declares one (`useHeap:`, `useHeaps:count:`, and a render encoder's two with stages and two
 //!   without). The texture's rows follow one another, or have 256 bytes between them.
+//! - `argument-buffers-that-write-a-texture-over-a-buffer`: a texture over a shared buffer, and words
+//!   in a buffer of their own, which a kernel or a draw writes through an argument buffer and the
+//!   next command reads: a kernel at slots or through the argument buffer, in the writer's own
+//!   encoder (serial, or concurrent behind a barrier) or in one of its own, a draw, or copies. No
+//!   command names the buffer under the texture, so nothing but the texture tells what was written.
 //!
 //! A writer leaves a number in each of 65,536 words and texels, a reader counts those that hold it
 //! and those that hold the number of the writer before, and the two take three turns. So a reader
@@ -70,6 +75,10 @@ pub fn all() -> Vec<Scene> {
         Scene::new(
             "argument-buffers-of-a-texture-over-a-heap-s-buffer",
             over_a_buffer,
+        ),
+        Scene::new(
+            "argument-buffers-that-write-a-texture-over-a-buffer",
+            written_over_a_buffer,
         ),
         Scene::new("argument-buffers-in-turn-between-command-buffers", |b| {
             between(b, false, |b, turns| {
@@ -360,7 +369,6 @@ fn in_one_encoder(b: &mut Bench<'_>) {
                 }
                 b.row(&format!("{order}/{writer_name}/{reader_name}"), |b| {
                     let things = Things::new(b, false)?;
-                    let (write, read) = (writes(b, writer)?, reads(b, reader)?);
                     let between = match order {
                         "serial" => None,
                         "behind-a-scope" => Some(ComputeStep::BarrierScope {
@@ -370,20 +378,33 @@ fn in_one_encoder(b: &mut Bench<'_>) {
                             resources: things.resources(),
                         }),
                     };
-                    let mut steps = things.declared(writer, USAGE_READ | USAGE_WRITE);
-                    steps.extend(things.declared(reader, USAGE_READ | USAGE_WRITE));
-                    for turn in 1..=TURN_COUNT {
-                        steps.extend(things.dispatched(write, writer, (turn, false)));
-                        steps.extend(between.clone());
-                        steps.extend(things.dispatched(read, reader, (turn, true)));
-                        steps.extend(between.clone());
-                    }
+                    let steps = in_turn(b, &things, (writer, reader), between.as_ref())?;
                     b.compute_as(dispatching, &steps)?;
                     things.shows(b)
                 });
             }
         }
     }
+}
+
+/// The steps of one encoder in which a kernel writes and a kernel reads in turn, with `between`
+/// behind each.
+fn in_turn(
+    b: &mut Bench<'_>,
+    things: &Things,
+    (writer, reader): (Reach, Reach),
+    between: Option<&ComputeStep>,
+) -> Result<Vec<ComputeStep>, Abort> {
+    let (write, read) = (writes(b, writer)?, reads(b, reader)?);
+    let mut steps = things.declared(writer, USAGE_READ | USAGE_WRITE);
+    steps.extend(things.declared(reader, USAGE_READ | USAGE_WRITE));
+    for turn in 1..=TURN_COUNT {
+        steps.extend(things.dispatched(write, writer, (turn, false)));
+        steps.extend(between.cloned());
+        steps.extend(things.dispatched(read, reader, (turn, true)));
+        steps.extend(between.cloned());
+    }
+    Ok(steps)
 }
 
 /// A compute encoder of `steps`.
@@ -625,6 +646,96 @@ fn over_a_buffer(b: &mut Bench<'_>) {
             }
         }
     }
+}
+
+fn written_over_a_buffer(b: &mut Bench<'_>) {
+    let orders = [
+        ("one-encoder", Some(Dispatching::Serial)),
+        ("behind-a-scope", Some(Dispatching::Concurrent)),
+        ("encoders", None),
+    ];
+    let writers = [
+        ("a-kernel", Writer::Kernel(Reach::Held)),
+        ("a-fragment", Writer::Fragment),
+    ];
+    let readers = [
+        ("a-kernel-by-slots", Reader::Kernel(Reach::Slots)),
+        ("a-kernel", Reader::Kernel(Reach::Held)),
+        ("a-draw", Reader::Draw),
+        ("a-blit", Reader::Blit),
+    ];
+    for (rows, row) in [("rows-in-turn", SIDE as usize), ("rows-apart", 320)] {
+        for (order, dispatching) in orders {
+            for (writer_name, writer) in writers {
+                for (reader_name, reader) in readers {
+                    let kernels = match (writer, reader) {
+                        (Writer::Kernel(write), Reader::Kernel(read)) => Some((write, read)),
+                        _ => None,
+                    };
+                    if dispatching.is_some() && kernels.is_none() {
+                        continue;
+                    }
+                    b.row(
+                        &format!("{rows}/{order}/{writer_name}/{reader_name}"),
+                        |b| {
+                            let under = b.zeroed(4 * row * SIDE as usize)?;
+                            let words = b.zeroed(4 * WORDS)?;
+                            let row_bytes = 4 * u64::from(SIDE);
+                            let over = OverBuffer::new(under, 0, 4 * row as u64, row_bytes);
+                            let texture = b.target(&TARGET.over_buffer(over))?;
+                            let things = Things::of(b, words, texture, None)?;
+                            let mut work = Vec::new();
+                            if let (Some(dispatching), Some(kernels)) = (dispatching, kernels) {
+                                let between = (dispatching == Dispatching::Concurrent).then_some(
+                                    ComputeStep::BarrierScope {
+                                        scope: SCOPE_BUFFERS | SCOPE_TEXTURES,
+                                    },
+                                );
+                                let steps = in_turn(b, &things, kernels, between.as_ref())?;
+                                let steps = each_once(steps);
+                                work.push(RenderWork::Compute { dispatching, steps });
+                            } else {
+                                let mut counted = Vec::new();
+                                for turn in 1..=TURN_COUNT {
+                                    work.extend(written(b, &things, writer, turn)?);
+                                    let [reads, counts] = read(b, &things, reader, turn)?;
+                                    work.extend(reads);
+                                    counted.extend(counts);
+                                }
+                                work.extend(counted);
+                            }
+                            b.render(&work)?;
+                            things.shows(b)
+                        },
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// `steps` without those that set at a slot what it holds, or declare what a step before them did:
+/// Metal's validation layer refuses the first as redundant.
+fn each_once(steps: Vec<ComputeStep>) -> Vec<ComputeStep> {
+    let slot = |step: &ComputeStep| match step {
+        ComputeStep::Buffer { index, .. } | ComputeStep::Bytes { index, .. } => {
+            Some((false, *index))
+        }
+        ComputeStep::Texture { index, .. } => Some((true, *index)),
+        _ => None,
+    };
+    let mut kept: Vec<ComputeStep> = Vec::new();
+    for step in steps {
+        let again = match (&step, slot(&step)) {
+            (ComputeStep::UseResources { .. }, _) => kept.contains(&step),
+            (_, None) => false,
+            (_, held) => kept.iter().rev().find(|before| slot(before) == held) == Some(&step),
+        };
+        if !again {
+            kept.push(step);
+        }
+    }
+    kept
 }
 
 /// The numbers of `turn`, a word an element.

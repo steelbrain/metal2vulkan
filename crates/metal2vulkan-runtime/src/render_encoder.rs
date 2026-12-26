@@ -1059,13 +1059,14 @@ fn write_buffer_address(bytes: &mut [u8], at: usize, table: &Tables, slot: u32, 
 /// What a draw of `draws` reaches through its slots with `tables` bound and through the
 /// `use_resource` declarations `declared`, as the copies over buffers read it (`crate::over`), in
 /// order: its buffers where `buffers`, then its textures, then the declared textures and, where
-/// `buffers`, buffers; with `written`, those it writes alone.
+/// `buffers`, buffers; with `written`, those it writes alone, of the declared textures where
+/// `storage` ([`declared::overs`]).
 fn slots<'a>(
     draws: &'a Draws,
     tables: &'a [Tables; TABLES],
     declared: &'a [Declared],
     buffers: bool,
-    written: bool,
+    (written, storage): (bool, bool),
 ) -> impl Iterator<Item = (Reached<'a>, Access)> + 'a {
     let kept = move |&&(_, _, access): &&(usize, u32, Access)| !written || access.writes();
     let bound: &[(usize, u32, Access)] = match buffers {
@@ -1081,7 +1082,7 @@ fn slots<'a>(
                 Some((Reached::Texture(tables[table].texture(slot)?), access))
             }),
         )
-        .chain(declared::overs(declared, buffers, written))
+        .chain(declared::overs(declared, buffers, (written, storage)))
 }
 
 /// What a draw draws.
@@ -6312,12 +6313,17 @@ impl RenderCommandEncoder {
         assert!(
             overs
                 || !building.copies_over()
-                || (slots(draws, &self.tables, &self.declared.all.each, true, false)).all(
-                    |(reached, _)| match reached {
-                        Reached::Texture(texture) => !over::copied(texture),
-                        _ => true,
-                    },
-                ),
+                || (slots(
+                    draws,
+                    &self.tables,
+                    &self.declared.all.each,
+                    true,
+                    (false, true)
+                ))
+                .all(|(reached, _)| match reached {
+                    Reached::Texture(texture) => !over::copied(texture),
+                    _ => true,
+                },),
             "a texture over a buffer the draw's encoder did not mark"
         );
         let each = reads.is_some()
@@ -8727,7 +8733,13 @@ impl RenderCommandEncoder {
                 let vertex = (vertex_reads.clone())
                     .filter(|_| buffers)
                     .map(|buffer| (Reached::Buffer(buffer.span()), Access::Read));
-                let reached = slots(draws, tables, &self.declared.all.each, buffers, false);
+                let reached = slots(
+                    draws,
+                    tables,
+                    &self.declared.all.each,
+                    buffers,
+                    (false, true),
+                );
                 building.overs_owed(reached.chain(vertex), outside)
             }
         };
@@ -8961,7 +8973,11 @@ impl RenderCommandEncoder {
         };
         let building = recording(&mut self.building);
         let draws = &state.inner.compiled.draws;
-        let written = || slots(draws, &self.tables, self.declared.all.written(), true, true);
+        let storage = commands || draws.unbound_storage;
+        let written = || {
+            let declared = self.declared.all.written();
+            slots(draws, &self.tables, declared, true, (true, storage))
+        };
         match commands {
             true if !building.copies_over() => building.overs_untracked(),
             true => building.overs_after(written(), draws.writes_unbound || draws.writes_memory),
