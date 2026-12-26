@@ -261,6 +261,13 @@ pub enum ComputeStep {
         first: u64,
         count: u64,
     } => "executeCommandsInBuffer",
+    /// `executeCommandsInBuffer:indirectBuffer:indirectBufferOffset:` of the range `range` holds at
+    /// `offset`, an `MTLIndirectCommandBufferExecutionRange`.
+    ExecuteCommandsOfRange {
+        commands: Handle,
+        range: Handle,
+        offset: u64,
+    } => "executeCommandsInBufferWithIndirectBuffer",
     /// `dispatchThreads:threadsPerThreadgroup:`: a grid of `grid` threads, which need not be a
     /// whole number of threadgroups, so the last threadgroup along an axis may run only the
     /// threads left.
@@ -277,6 +284,7 @@ impl ComputeStep {
                 | ComputeStep::DispatchThreadgroupsIndirect { .. }
                 | ComputeStep::DispatchThreads { .. }
                 | ComputeStep::ExecuteCommands { .. }
+                | ComputeStep::ExecuteCommandsOfRange { .. }
         )
     }
 }

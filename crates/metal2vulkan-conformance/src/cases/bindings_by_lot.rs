@@ -16,6 +16,8 @@
 //! sampler has. The buffers are shared, private and managed; among the textures are views of a slice, a
 //! level, another format and another order of channels, and one over a buffer.
 //!
+//! `commands` draws indirect command buffers by lot in the same way.
+//!
 //! Beside the device, `lot` works out what each slot holds. Where the two part, the row takes setters,
 //! draws and encoders' ends away one at a time while they still do, and shows the fewest a wrong answer
 //! needs at `smallest`, which Metal's recording has no place of.
@@ -25,6 +27,7 @@
 //! A draw is one triangle about one texel and a dispatch one thread. No function loops, and each reads
 //! fixed places inside what it is given.
 
+mod commands;
 mod lot;
 #[cfg(test)]
 mod tests;
@@ -54,6 +57,8 @@ pub fn all() -> Vec<Scene> {
     vec![
         Scene::new("bindings-drawn-by-lot", draws).announcing(NOTES),
         Scene::new("kernel-bindings-drawn-by-lot", dispatches).announcing(NOTES),
+        Scene::new("commands-drawn-by-lot", commands::draws),
+        Scene::new("kernel-commands-drawn-by-lot", commands::dispatches),
     ]
 }
 
@@ -262,8 +267,14 @@ impl<'a> Table<'a> {
             kit,
             pipelines,
             buffers: buffers(b)?,
-            textures: [whole(b)?, sampled(b)?],
-            samplers: samplers(b)?,
+            textures: match kit.has_textures() {
+                true => [whole(b)?, sampled(b)?],
+                false => Default::default(),
+            },
+            samplers: match kit.has_textures() {
+                true => samplers(b)?,
+                false => Vec::new(),
+            },
             into,
         })
     }
@@ -568,14 +579,7 @@ impl<'a> Table<'a> {
                 if turn.begins {
                     lines.push("an encoder".to_owned());
                 }
-                lines.extend(turn.sets.iter().map(|set| match set {
-                    Set::Pipeline(at) => {
-                        let functions = self.kit.pipelines[*at].iter();
-                        let names: Vec<_> = functions.map(|&at| FUNCTIONS[at].name).collect();
-                        format!("a pipeline that takes {}", names.join(" and "))
-                    }
-                    set => format!("{set:?}"),
-                }));
+                lines.extend(turn.sets.iter().map(|set| self.kit.word(set)));
                 if turn.drawn.is_some() {
                     lines.push(format!("draw {}", turn.at));
                 }
@@ -603,7 +607,7 @@ fn draws(b: &mut Bench<'_>) {
     for row in 0..32 {
         b.row(&format!("draws-{row}"), |b| {
             let mut lot = Lot::of_row(row);
-            let kit = Kit::new(&mut lot, 2);
+            let kit = Kit::new(&mut lot, &FUNCTIONS, 2);
             let turns = lot::turns(&mut lot, &kit);
             let mut pipelines = Vec::new();
             for functions in &kit.pipelines {
@@ -628,7 +632,7 @@ fn dispatches(b: &mut Bench<'_>) {
     for row in 0..16 {
         b.row(&format!("dispatches-{row}"), |b| {
             let mut lot = Lot::of_row(64 + row);
-            let kit = Kit::new(&mut lot, 1);
+            let kit = Kit::new(&mut lot, &FUNCTIONS, 1);
             let turns = lot::turns(&mut lot, &kit);
             let mut kernels = Vec::new();
             for functions in &kit.pipelines {

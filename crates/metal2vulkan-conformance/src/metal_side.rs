@@ -14603,6 +14603,26 @@ impl MetalSide {
             ComputeStep::DispatchThreads { grid, threads } => {
                 encoder.dispatchThreads_threadsPerThreadgroup(size(*grid), size(*threads));
             }
+            ComputeStep::ExecuteCommandsOfRange {
+                commands,
+                range,
+                offset,
+            } => {
+                let icb = self.held_commands(*commands)?;
+                let range: Retained<ProtocolObject<dyn MTLBuffer>> =
+                    Retained::from(self.held(*range)?);
+                range_inside(&range, *offset, 8)?;
+                // SAFETY: the buffer holds the range's two 32-bit words at that offset, checked just
+                // above, which name commands of the buffer, and the case makes resident every buffer
+                // their kernels reach.
+                unsafe {
+                    encoder.executeCommandsInBuffer_indirectBuffer_indirectBufferOffset(
+                        &icb,
+                        &range,
+                        *offset as usize,
+                    );
+                }
+            }
         }
         Ok(())
     }

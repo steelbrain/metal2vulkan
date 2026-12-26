@@ -24,7 +24,7 @@ pub(super) const COPIED: u32 = 64;
 /// The words a stage hands on.
 pub(super) const WORDS: usize = 8;
 /// The pipelines of a row.
-const PIPELINES: usize = 4;
+pub(super) const PIPELINES: usize = 4;
 /// The word a function reads through the pointer at each buffer slot.
 const WORD_AT: [u32; BUFFER_SLOTS] = [0, 3, 1, 7];
 /// What a function hands on for a slot it does not take, as the fixture spells it, and the half of
@@ -52,7 +52,10 @@ pub(super) struct Takes {
     sampled: &'static [(usize, usize)],
 }
 
-pub(super) const FUNCTIONS: [Takes; 4] = [
+/// The functions of the fixture, by a stage's kind.
+pub(super) type Functions = [Takes; 4];
+
+pub(super) const FUNCTIONS: Functions = [
     Takes {
         name: "every",
         buffers: &[0, 1, 2, 3],
@@ -70,6 +73,34 @@ pub(super) const FUNCTIONS: [Takes; 4] = [
         buffers: &[0, 2],
         whole: &[0, 1],
         sampled: &[(3, 1)],
+    },
+    Takes {
+        name: "last",
+        buffers: &[3],
+        whole: &[],
+        sampled: &[],
+    },
+];
+
+/// The functions an indirect command may run, which take buffers alone.
+pub(super) const OF_BUFFERS: Functions = [
+    Takes {
+        name: "every",
+        buffers: &[0, 1, 2, 3],
+        whole: &[],
+        sampled: &[],
+    },
+    Takes {
+        name: "odd",
+        buffers: &[1, 3],
+        whole: &[],
+        sampled: &[],
+    },
+    Takes {
+        name: "even",
+        buffers: &[0, 2],
+        whole: &[],
+        sampled: &[],
     },
     Takes {
         name: "last",
@@ -183,8 +214,8 @@ pub(super) enum Place {
 
 /// What a stage's slots hold.
 #[derive(Clone, Default, Debug, PartialEq)]
-struct Slots {
-    buffers: [Option<Place>; BUFFER_SLOTS],
+pub(super) struct Slots {
+    pub(super) buffers: [Option<Place>; BUFFER_SLOTS],
     textures: [Option<usize>; TEXTURE_SLOTS],
     /// Each sampler with the least level it lets a sample take.
     samplers: [Option<(usize, u32)>; SAMPLER_SLOTS],
@@ -192,7 +223,7 @@ struct Slots {
 
 impl Slots {
     /// What a function that `takes` its slots hands on, or `None` where one of them is empty.
-    fn read(&self, takes: &Takes) -> Option<[u32; WORDS]> {
+    pub(super) fn read(&self, takes: &Takes) -> Option<[u32; WORDS]> {
         let mut words = [UNREAD; WORDS];
         for &slot in takes.buffers {
             let at = WORD_AT[slot];
@@ -259,14 +290,14 @@ pub(super) enum Set {
 /// The state an encoder holds.
 #[derive(Clone, Default)]
 pub(super) struct Held {
-    pipeline: Option<usize>,
-    stages: [Slots; 2],
+    pub(super) pipeline: Option<usize>,
+    pub(super) stages: [Slots; 2],
 }
 
 impl Held {
     /// The state behind `set`, or `None` where Metal refuses the call: an offset of a slot that holds
     /// no buffer.
-    fn behind(mut self, set: &Set) -> Option<Held> {
+    pub(super) fn behind(mut self, set: &Set) -> Option<Held> {
         match set {
             Set::Pipeline(at) => self.pipeline = Some(*at),
             Set::Buffers {
@@ -317,43 +348,65 @@ impl Held {
     }
 
     /// The state behind all of `sets`.
-    fn behind_all(self, sets: &[Set]) -> Option<Held> {
+    pub(super) fn behind_all(self, sets: &[Set]) -> Option<Held> {
         sets.iter().try_fold(self, Held::behind)
     }
 
     /// The words of a draw under this state, a stage behind the other, or `None` where a slot its
     /// functions take is empty.
-    fn read(&self, kit: &Kit) -> Option<Vec<u32>> {
+    pub(super) fn read(&self, kit: &Kit) -> Option<Vec<u32>> {
         let functions = &kit.pipelines[self.pipeline?];
         let mut words = Vec::new();
         for (slots, &function) in self.stages.iter().zip(functions) {
-            words.extend(slots.read(&FUNCTIONS[function])?);
+            words.extend(slots.read(&kit.functions[function])?);
         }
         Some(words)
     }
 }
 
-/// What a row draws with: for each pipeline, the place in [`FUNCTIONS`] of each stage's function.
+/// What a row draws with: for each pipeline, the place in `functions` of each stage's function.
 pub(super) struct Kit {
+    pub(super) functions: &'static Functions,
     pub(super) pipelines: Vec<Vec<usize>>,
 }
 
 impl Kit {
     /// The pipelines of a row of render passes, two stages each, or of kernels.
-    pub(super) fn new(lot: &mut Lot, stages: usize) -> Kit {
+    pub(super) fn new(lot: &mut Lot, functions: &'static Functions, stages: usize) -> Kit {
         let pipelines = (0..PIPELINES).map(|at| match stages {
             1 => vec![at],
             _ => (0..stages)
-                .map(|_| lot.below(FUNCTIONS.len() as u32) as usize)
+                .map(|_| lot.below(functions.len() as u32) as usize)
                 .collect(),
         });
         Kit {
+            functions,
             pipelines: pipelines.collect(),
         }
     }
 
-    fn stages(&self) -> usize {
+    pub(super) fn stages(&self) -> usize {
         self.pipelines[0].len()
+    }
+
+    /// The words of `set`.
+    pub(super) fn word(&self, set: &Set) -> String {
+        match set {
+            Set::Pipeline(at) => format!("a pipeline that takes {}", self.names(*at)),
+            set => format!("{set:?}"),
+        }
+    }
+
+    /// What the functions of the pipeline `at` take.
+    pub(super) fn names(&self, at: usize) -> String {
+        let functions = self.pipelines[at].iter();
+        let names: Vec<_> = functions.map(|&at| self.functions[at].name).collect();
+        names.join(" and ")
+    }
+
+    /// Whether a function takes a texture.
+    pub(super) fn has_textures(&self) -> bool {
+        !self.functions[0].whole.is_empty()
     }
 }
 
@@ -379,7 +432,7 @@ pub(super) fn answers(kit: &Kit, turns: &[Turn]) -> Option<Vec<(u32, Vec<u32>)>>
 
 /// A place in a buffer for `slot`. An offset of the constant address space is a multiple of 256, one of
 /// the device address space may be any whole word.
-fn offset(lot: &mut Lot, slot: usize) -> u32 {
+pub(super) fn offset(lot: &mut Lot, slot: usize) -> u32 {
     let within = if slot % 2 == 1 { 4 * lot.below(8) } else { 0 };
     256 * lot.below(LENGTH / 256 - 1) + within
 }
@@ -434,9 +487,9 @@ fn samplers(lot: &mut Lot, stage: usize, (first, count): (usize, usize)) -> Set 
 }
 
 /// A setter of any kind but a pipeline's behind `held`.
-fn set(lot: &mut Lot, kit: &Kit, held: &Held) -> Set {
+pub(super) fn set(lot: &mut Lot, kit: &Kit, held: &Held) -> Set {
     let stage = lot.below(kit.stages() as u32) as usize;
-    match lot.below(6) {
+    match lot.below(if kit.has_textures() { 6 } else { 4 }) {
         0 | 1 => {
             let slot = lot.below(BUFFER_SLOTS as u32) as usize;
             match held.stages[stage].buffers[slot] {
@@ -468,12 +521,11 @@ fn set(lot: &mut Lot, kit: &Kit, held: &Held) -> Set {
     }
 }
 
-/// What fills the slots that `held`'s pipeline takes and no setter has filled.
-fn missing(lot: &mut Lot, kit: &Kit, held: &Held) -> Vec<Set> {
+/// What fills the slots that the pipeline `at` takes and no setter has filled.
+pub(super) fn missing(lot: &mut Lot, kit: &Kit, held: &Held, at: usize) -> Vec<Set> {
     let mut sets = Vec::new();
-    let functions = &kit.pipelines[held.pipeline.expect("the first turn sets one")];
-    for (stage, &function) in functions.iter().enumerate() {
-        let (slots, takes) = (&held.stages[stage], &FUNCTIONS[function]);
+    for (stage, &function) in kit.pipelines[at].iter().enumerate() {
+        let (slots, takes) = (&held.stages[stage], &kit.functions[function]);
         for &slot in takes.buffers {
             if slots.buffers[slot].is_none() {
                 sets.push(buffers(lot, stage, (slot, 1)));
@@ -521,7 +573,8 @@ pub(super) fn turns(lot: &mut Lot, kit: &Kit) -> Vec<Turn> {
             apply(&mut held, &set);
             sets.push(set);
         }
-        for set in missing(lot, kit, &held) {
+        let pipeline = held.pipeline.expect("the first turn sets one");
+        for set in missing(lot, kit, &held, pipeline) {
             apply(&mut held, &set);
             sets.push(set);
         }

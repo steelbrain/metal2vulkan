@@ -1,12 +1,12 @@
 use super::super::by_lot::{shrunk, Lot};
-use super::lot::{answers, turns, Kit, Set, Turn};
+use super::lot::{answers, turns, Kit, Set, Turn, FUNCTIONS};
 use std::collections::BTreeSet;
 use std::convert::Infallible;
 
 fn rows() -> Vec<(Kit, Vec<Turn>)> {
     let rows = (0..48).map(|row| {
         let mut lot = Lot::of_row(if row < 32 { row } else { 32 + row });
-        let kit = Kit::new(&mut lot, if row < 32 { 2 } else { 1 });
+        let kit = Kit::new(&mut lot, &FUNCTIONS, if row < 32 { 2 } else { 1 });
         let turns = turns(&mut lot, &kit);
         (kit, turns)
     });

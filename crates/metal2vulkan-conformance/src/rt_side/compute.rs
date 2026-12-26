@@ -188,6 +188,15 @@ impl RtSide<'_> {
             ComputeStep::DispatchThreads { grid, threads } => {
                 (encoder.dispatch_threads(*grid, *threads)).map_err(of_rt)
             }
+            ComputeStep::ExecuteCommandsOfRange {
+                commands,
+                range,
+                offset,
+            } => {
+                let (commands, range) = (self.held_commands(*commands)?, self.held(*range)?);
+                (encoder.execute_commands_in_buffer_with_range(commands, range, *offset))
+                    .map_err(of_rt)
+            }
             ComputeStep::BufferWithStride {
                 buffer,
                 offset,
