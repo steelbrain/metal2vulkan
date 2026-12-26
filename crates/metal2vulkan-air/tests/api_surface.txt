@@ -135,6 +135,7 @@ canon discard_sink mod
 canon function_table mod
 canon imports_dynamically use(link::imports_dynamically)
 canon opencl mod
+canon program_scope use(global_binding::program_scope)
 canon rate_map_data mod
 canon select fn
 canon specialize fn
