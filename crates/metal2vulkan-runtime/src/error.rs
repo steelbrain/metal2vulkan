@@ -1203,7 +1203,7 @@ pub enum Refusal {
     /// ([`Buffer::new_texture`](crate::Buffer::new_texture)), or part of a level of another
     /// texture placed in a heap
     /// ([`BlitCommandEncoder::copy_from_texture`](crate::BlitCommandEncoder::copy_from_texture)).
-    /// The whole-level copy is [`Gap::OverlappingCopy`].
+    /// The whole-level copy goes through a texture of the runtime's own.
     ///
     /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1, probe `overlapping_alias_copies.m`
     /// in the conformance crate: Metal's validation layer stops a copy between a buffer and a
@@ -1917,32 +1917,6 @@ pub enum Gap {
         source: PixelFormat,
         /// The destination texture's pixel format.
         destination: PixelFormat,
-    },
-    /// A blit copy whose source and destination share memory where no copy command orders it as
-    /// from the source before the copy, which Metal leaves undefined
-    /// ([`BlitCommandEncoder::copy_from_texture`](crate::BlitCommandEncoder::copy_from_texture),
-    /// [`BlitCommandEncoder::copy_from_buffer`](crate::BlitCommandEncoder::copy_from_buffer) and
-    /// [`BlitCommandEncoder::copy_from_texture_to_buffer`](crate::BlitCommandEncoder::copy_from_texture_to_buffer)
-    /// and their options forms): rows of a texture in place over a buffer
-    /// ([`Buffer::new_texture`](crate::Buffer::new_texture)), or of an exported surface's plane
-    /// in place and its buffer, that meet the other side's rows so that neither a cut into slabs along one axis
-    /// nor the rows one at a time keep the order: rows of two pitches where one destination row
-    /// lies on a source row before its own and another on a source row after its own; or a
-    /// whole level into a whole level between two textures placed in a heap
-    /// ([`Device::new_heap_texture`](crate::Device::new_heap_texture)), whose texels the device
-    /// lays out as it chooses, whose memory meets. Metal's validation takes that copy as one of
-    /// entire texture surfaces (`copyFromTexture:toTexture:`,
-    /// [`BlitCommandEncoder::copy_from_texture_to_texture`](crate::BlitCommandEncoder::copy_from_texture_to_texture)),
-    /// and an Apple M3 Max gives the source's bytes from before the copy with the two
-    /// 0, 128 and 8320 bytes apart (probe `overlapping_alias_copies.m` in the conformance crate);
-    /// any other copy between a heap texture and memory it aliases is [`Refusal::AliasingCopy`].
-    ///
-    /// Basis: ours (no copy command reads bytes it writes, `VUID-vkCmdCopyImage-pRegions-00124`
-    /// and its twins, and the device's layout of two heap textures leaves no cut; rows of two
-    /// pitches that cross, and the whole level between two heap textures, are not built).
-    OverlappingCopy {
-        /// The textures' pixel format.
-        pixel_format: PixelFormat,
     },
     /// A texture over a buffer ([`Buffer::new_texture`](crate::Buffer::new_texture)) the runtime
     /// does not make: other than 2D of one level, sample and slice, or a texture buffer; of a
@@ -4609,11 +4583,6 @@ impl fmt::Display for Gap {
             } => write!(
                 f,
                 "this copy from a texture of {source:?} to one of {destination:?} is not built"
-            ),
-            Gap::OverlappingCopy { pixel_format } => write!(
-                f,
-                "this copy of {pixel_format:?} whose source and destination share memory in no \
-                 order a copy command keeps is not built"
             ),
             Gap::TextureOverBuffer { pixel_format } => write!(
                 f,

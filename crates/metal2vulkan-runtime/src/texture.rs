@@ -9376,6 +9376,43 @@ impl Texture {
         self.device.texture(&d, Reach::Views, source, None)
     }
 
+    /// A texture of the runtime's own that a copy of `slices` slices of `levels` levels from `first`
+    /// on of this texture passes through, into one whose memory meets this one's (`crate::blit`):
+    /// of this one's format, usage and sample count, its first level the size of this one's
+    /// `first`, in Private memory of its own.
+    ///
+    /// Err: as [`Device::new_texture_for_views`].
+    pub(crate) fn levels_between(
+        &self,
+        first: u32,
+        levels: u32,
+        slices: u32,
+    ) -> Result<Texture, Error> {
+        use TextureType as T;
+        let mut d = self.inner.descriptor;
+        [d.width, d.height, d.depth] = [d.width, d.height, d.depth].map(|e| (e >> first).max(1));
+        d.texture_type = match (d.texture_type, slices) {
+            (T::Type3D, _) => T::Type3D,
+            (T::Type1D | T::Type1DArray, 1) => T::Type1D,
+            (T::Type1D | T::Type1DArray, _) => T::Type1DArray,
+            (T::Type2DMultisample | T::Type2DMultisampleArray, 1) => T::Type2DMultisample,
+            (T::Type2DMultisample | T::Type2DMultisampleArray, _) => T::Type2DMultisampleArray,
+            (_, 1) => T::Type2D,
+            _ => T::Type2DArray,
+        };
+        d.array_length = slices;
+        d.mipmap_level_count = levels;
+        d.storage_mode = StorageMode::Private;
+        // No shader reads it, and Metal makes no swizzled texture that shaders write.
+        d.swizzle = TextureSwizzleChannels::DEFAULT;
+        self.device.texture(&d, Reach::Views, Source::Plain, None)
+    }
+
+    /// The bytes of its image's memory.
+    pub(crate) fn memory_bytes(&self) -> u64 {
+        self.inner.imaged().bytes
+    }
+
     /// Whether it still owns the index it was made at: its elements of set 1 and set 2 are its
     /// own, not those of a texture made at the index later.
     pub(crate) fn owns_index(&self) -> bool {

@@ -192,7 +192,6 @@ impl Gap {
             Gap::MipmapFilter { .. } => RefusalBasis::Ours,
             Gap::TextureBytes { .. } => RefusalBasis::Ours,
             Gap::TextureCopy { .. } => RefusalBasis::Ours,
-            Gap::OverlappingCopy { .. } => RefusalBasis::Ours,
             Gap::TextureOverBuffer { .. } => RefusalBasis::Ours,
             Gap::HeapTexture { .. } => RefusalBasis::Ours,
             Gap::SurfaceUsage { .. } => RefusalBasis::Device,

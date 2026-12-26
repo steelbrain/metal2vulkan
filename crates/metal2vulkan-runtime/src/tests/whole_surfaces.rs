@@ -20,9 +20,9 @@
 //!   wherever they start; a memoryless texture fails the command buffer, but not where nothing is
 //!   copied.
 //! - Under a device cfg, on every device of the cfg's kind: between two textures of one heap whose
-//!   bytes meet, every level's copy is `Gap::OverlappingCopy`, counted once and recording nothing;
-//!   between two apart, while those two share memory, each slice and level copies, and so between
-//!   one of a heap and one of none; between two that lie in no heap one copy takes them all.
+//!   bytes meet, every slice and level holds what the source's held before the copy, which goes
+//!   through a texture of the runtime's own, counted once; between two apart, while those two
+//!   share memory, each slice and level copies, and so between one of a heap and one of none; between two that lie in no heap one copy takes them all.
 
 use crate::blit::paired_levels;
 use crate::{PixelFormat, TextureDescriptor, TextureType};
@@ -689,11 +689,12 @@ mod on_device {
         });
     }
 
-    /// Between textures of one heap whose bytes meet no copy command keeps an order; between two
-    /// apart beside them, or one of them and a texture of no heap, each slice and level is a copy
-    /// of its own; between two textures of no heap, whatever a heap's do, one copy is all.
+    /// Between textures of one heap whose bytes meet the copy goes through a texture of the
+    /// runtime's own, two copies of each slice and level, and is counted; between two apart beside
+    /// them, or one of them and a texture of no heap, each slice and level is a copy of its own;
+    /// between two textures of no heap, whatever a heap's do, one copy is all.
     #[test]
-    fn every_device_copies_whole_surfaces_of_a_heap_whose_memory_does_not_meet() {
+    fn every_device_copies_whole_surfaces_of_a_heap() {
         each_device(|name, _, device| {
             let d = of(
                 TextureType::Type2DArray,
@@ -704,33 +705,23 @@ mod on_device {
             );
             let fit = (device.heap_texture_size_and_align(&d))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let second = fit.size.next_multiple_of(fit.align);
+            // An alias as little on as the heap takes, on the first's bytes.
+            let shift = [fit.align, 0][usize::from(fit.align >= fit.size)];
+            let second = (shift + fit.size).next_multiple_of(fit.align);
             let len = second + fit.size;
             let (_block, heap) = private_heap_of(name, &device, len);
             let texture = |offset| {
                 (device.new_heap_texture_for_views(&d, heap, offset))
                     .unwrap_or_else(|error| panic!("{name}: at {offset}: {error}"))
             };
-            let (first, apart, alias) = (texture(0), texture(second), texture(0));
+            let (first, apart, alias) = (texture(0), texture(second), texture(shift));
             let queue = device.new_command_queue(4).expect("a queue");
             let counters = device.counters();
             let metrics = counters.metrics();
-            let error = encoded(name, &queue, |encoder| {
-                let answer = encoder.copy_from_texture_to_texture(&first, &alias);
-                assert!(
-                    matches!(answer, Err(Error::Unsupported(Gap::OverlappingCopy { .. }))),
-                    "{name}: onto its alias: {answer:?}"
-                );
-            });
-            assert_eq!(error, None, "{name}");
-            let after = counters.metrics();
-            assert_eq!(
-                after.blit_barriers - metrics.blit_barriers,
-                0,
-                "{name}: barriers of a refused copy onto an alias"
-            );
             let [plain, other] = [(); 2].map(|()| made(name, &device, &d).expect("a texture"));
             for (case, from, to, barriers) in [
+                ("onto its alias a little on", &first, &alias, 16),
+                ("from its alias a little on", &alias, &first, 16),
                 ("two textures of a heap apart", &first, &apart, 8),
                 ("a heap's texture and one of none", &first, &plain, 8),
                 ("a texture of no heap and a heap's", &plain, &apart, 8),
@@ -750,6 +741,13 @@ mod on_device {
                     "{name}: {case}: its barriers"
                 );
             }
+            let after = counters.metrics();
+            assert_eq!(
+                after.aside_copies - metrics.aside_copies,
+                2,
+                "{name}: copies through a texture of the runtime's own"
+            );
+            assert!(after.aside_copy_bytes > metrics.aside_copy_bytes, "{name}");
         });
     }
 }

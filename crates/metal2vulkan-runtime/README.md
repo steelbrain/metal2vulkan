@@ -6279,8 +6279,9 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   across in slabs no wider than the shift between the two, the far end first; a row on its own
   bytes copies nothing. Each row's slab is one `vkCmdCopyImage`, with a barrier between two.
   Where one destination row lies on a source row before its own and another on one after its own
-  (rows of two pitches that cross), no such order is taken, and the copy is
-  `Gap::OverlappingCopy` (below).
+  (rows of two pitches that cross), no such order is taken, and the copy goes through a Private
+  block of the runtime's, every row out of the source before any is written, counted in
+  `Metrics::aside_copies` (a known gap below).
 - Two textures whose memory meets where one is placed in a heap (`Device::new_heap_texture`) are
   aliases. Metal's validation layer takes a copy between aliases in a placement heap only of
   entire texture surfaces (`copyFromTexture:toTexture:`, `copy_from_texture_to_texture`), or
@@ -6290,8 +6291,11 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   is defined on a placement heap only when using a blit method copying entire texture surfaces,
   or when copying between buffers", and "... only when both textures are linear and have the same
   bufferBytesPerRow value" (an Apple M3 Max, macOS 27.0.1, probe `overlapping_alias_copies.m` in the
-  conformance crate). A whole level into a whole level between two heap textures is
-  `Gap::OverlappingCopy` (below). Two slices or levels of one heap texture are one image's, and copy
+  conformance crate). Whole levels between two heap textures whose memory meets go through a
+  Private texture of the runtime's, of the source's format, usage and sample count and as many
+  levels and slices as the call names: all of them out of the source, then all into the
+  destination, so that each holds the source's texels from before the copy, as an Apple M3 Max
+  leaves them. Counted in `Metrics::aside_copies` (a known gap below). Two slices or levels of one heap texture are one image's, and copy
   as any texture's.
 - `copy_from_buffer` is `copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:`
   `sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:` and
@@ -6365,8 +6369,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   two textures over one buffer. An Apple M3 Max gives the source's bytes from before the copy
   between an IOSurface's no-copy buffer and its own plane's texture, a row on each way and 8
   texels along, into the plane and out of it, its validation layer passing each (probe
-  `overlapping_alias_copies.m`). Where rows of two pitches cross, the copy
-  is `Gap::OverlappingCopy` (below). Where the region's bytes meet the memory of a texture placed in
+  `overlapping_alias_copies.m`). Where rows of two pitches cross, the region goes through a
+  Private block of the runtime's, as between two textures. Where the region's bytes meet the memory of a texture placed in
   a heap, the two are aliases in a placement heap, and the copy is refused
   (`Refusal::AliasingCopy`), as Metal's validation stops it, in the words quoted for two textures
   above; with the layer off an Apple M3 Max gives the source's bytes. Metal leaves a copy between a
@@ -6564,14 +6568,19 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   its cause each): of a colour held in two planes (`Multisample`); and out of a texture whose
   samples pass through one between, or a swizzled one, where the device has no fetch tail for the
   kernel's element, or it is full (`MultisampleUnread`).
-- A copy whose source and destination share memory in no order a copy command keeps is not
-  built (`Gap::OverlappingCopy`): no Vulkan copy command reads bytes it writes
+- A copy whose source and destination share memory in no order a copy command keeps copies its
+  bytes once more than Metal does, as no Vulkan copy command reads bytes it writes
   (`VUID-vkCmdCopyImage-pRegions-00124`, `VUID-vkCmdCopyBufferToImage-pRegions-00173`,
-  `VUID-vkCmdCopyImageToBuffer-pRegions-00184`). Rows in place over one buffer, between two
-  textures or a buffer and a texture, that neither a cut along one axis nor the rows one at a
-  time from one end order are refused: rows of two pitches that cross, one destination row on a
-  source row before its own and another on one after its own. An order of rows from where they
-  cross is built when a replay stream or a walk counts one.
+  `VUID-vkCmdCopyImageToBuffer-pRegions-00184`): out of the source into memory of the runtime's
+  own, and out of it into the destination, counted in `Metrics::aside_copies`. Two shapes do:
+  - rows of two pitches that cross over one buffer, between two textures in place or a buffer and
+    one, which neither a cut along one axis nor the rows one at a time from one end order. An order
+    of rows from where they cross would spare the copy; it is built when a replay stream or a walk
+    counts one;
+  - whole levels between two textures placed in a heap whose memory meets. The device lays each
+    one's texels out as it chooses, so no cut of the copy into several is known to read no byte it
+    writes. The texture between is made at each such copy and freed once the command buffer
+    retires.
 - A command buffer that ends in the synchronize of a Managed buffer with a device copy costs more
   instructions than one that records the copy as it is encoded, on a device without unified memory
   alone: the submit thread ends its Vulkan command buffer, once it knows which copies are needed. In
@@ -6582,14 +6591,6 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   about 50 instructions of 11,300 where it is empty.
   What the spared copies give back: in a recorded session, less GPU time on an RTX 2080 and on a
   Radeon RX 7900 XTX in the frames that synchronize, and neither card slower.
-- A copy of a whole level into a whole level between two textures placed in a heap whose memory
-  meets is refused alike (`Gap::OverlappingCopy`). Metal's validation takes it as a copy of entire
-  texture surfaces, and an Apple M3 Max gives the source's bytes from before the copy with the
-  two textures 0, 128 and 8320 bytes apart. No direct form exists: the two images' memory overlaps
-  and the device lays each one's texels out as it chooses, so no copy command, nor any cut of the
-  copy into several, is known to read no byte it writes (`VUID-vkCmdCopyImage-pRegions-00124`). The
-  form through an image of the runtime's, copied in and then out, counted, is built once a guest's
-  run counts this gap.
 - Measured on R8Unorm at 1920 x 1080 on a Radeon 780M under RADV (Mesa 26.2.6 and 26.3.2): a copy
   from a buffer into part of a one-sample colour texture (`copy_from_buffer`; `replace_region` of
   part of a texture records the same copy, not measured) can leave one aligned 4 x 2 cell of the

@@ -35,7 +35,7 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 | Devices below the runtime's floor | 7 | 7 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Refusal` | 125 | 125 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Limit` | 28 | 28 | 0 | 0 | 0 | 0 | 0 |
-| The runtime's `Gap` | 26 | 26 | 0 | 0 | 0 | 0 | 0 |
+| The runtime's `Gap` | 25 | 25 | 0 | 0 | 0 | 0 | 0 |
 
 ## Totals by basis
 
@@ -48,7 +48,7 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 | Devices below the runtime's floor | 0 | 0 | 0 | 7 | 0 | 0 | 0 | 0 |
 | The runtime's `Refusal` | 41 | 31 | 0 | 0 | 53 | 0 | 0 | 0 |
 | The runtime's `Limit` | 0 | 0 | 0 | 20 | 8 | 0 | 0 | 0 |
-| The runtime's `Gap` | 0 | 0 | 0 | 2 | 24 | 0 | 0 | 0 |
+| The runtime's `Gap` | 0 | 0 | 0 | 2 | 23 | 0 | 0 | 0 |
 
 ## 1. Translator and front-end refusals (`Unsupported`: a `Feature` and its `Needs`)
 
@@ -380,7 +380,6 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 | `MipmapFilter` | `BlitCommandEncoder::generate_mipmaps` of a texture whose image the device's blits do not filter, and whose levels the runtime's own draw does not... | every device (a public call's own check of its arguments) | `ours`: the device's format query; the levels are the device's blit chain, or the runtime's draws | 2: `crates/metal2vulkan-runtime/src/blit/levels.rs (draw_levels)`, `crates/metal2vulkan-runtime/src/texture.rs (tiled_levels)` | `-` |
 | `TextureBytes` | `Texture::replace_region`, `Texture::get_bytes` or a blit copy between a buffer and a texture (`BlitCommandEncoder::copy_from_buffer`) of bytes... | every device (a public call's own check of its arguments) | `ours`: no copy between such an image and bytes is built | 7: `crates/metal2vulkan-runtime/src/blit.rs (buffer_copy)`, `crates/metal2vulkan-runtime/src/blit.rs (with_option)` (+4) | `-` |
 | `TextureCopy` | `BlitCommandEncoder::copy_from_texture` that the floor's `vkCmdCopyImage` does not make | every device (a public call's own check of its arguments) | `ours`: no one command of Vulkan 1.3 makes these copies right | 3: `crates/metal2vulkan-runtime/src/blit.rs (crosses)`, `crates/metal2vulkan-runtime/src/blit.rs (samples_copied)` (+1) | `-` |
-| `OverlappingCopy` | A blit copy whose source and destination share memory where no copy command orders it as from the source before the copy, which Metal leaves... | every device (a public call's own check of its arguments) | `ours`: no copy command reads bytes it writes, `VUID-vkCmdCopyImage-pRegions-00124` and its twins, and the device's layout of two heap textures leaves no cut; rows of two pitches that cross, and the whole level between two heap textures, are not built | 3: `crates/metal2vulkan-runtime/src/blit.rs (buffer_copy)`, `crates/metal2vulkan-runtime/src/blit.rs (copy_from_texture)` (+1) | `-` |
 | `TextureOverBuffer` | A texture over a buffer (`Buffer::new_texture`) the runtime does not make | every device (a public call's own check of its arguments) | `ours`: a texture buffer's view takes the texel-buffer offset alignment of Vulkan 1.3, and the in-place linear image and the copy form one color texel an element; the type is Metal's rule, measured as above | 7: `crates/metal2vulkan-runtime/src/texture.rs (error)`, `crates/metal2vulkan-runtime/src/texture.rs (new_ycbcr_texture)` (+5) | `-` |
 | `HeapTexture` | A heap texture the runtime does not place (`Device::new_heap_texture`, `Device::new_heap_texture_for_views` and `Device::heap_texture_size_and_align`) | every device (a public call's own check of its arguments) | `ours`: heap textures are built for Private and Shared heaps of placeable images | 2: `crates/metal2vulkan-runtime/src/texture.rs (heap_fit)`, `crates/metal2vulkan-runtime/src/texture.rs (heap_source)` | `-` |
 | `SurfaceUsage` | A plane of a Direct3D 11 texture's import (`Device::import_d3d11_surface`, on Windows) whose texture's uses ask an image usage the texture's bind... | at the device's limit | `device`: the import's image format query and the texture's bind flags | 2: `crates/metal2vulkan-runtime/src/d3d11.rs (d3d11_plane_form)`, `crates/metal2vulkan-runtime/src/texture.rs (surface_texture)` | `-` |
@@ -689,7 +688,6 @@ Each refusal's sites, with the function that builds it.
 - `rt:Gap::MipmapFilter`: `crates/metal2vulkan-runtime/src/blit/levels.rs (draw_levels)`; `crates/metal2vulkan-runtime/src/texture.rs (tiled_levels)`
 - `rt:Gap::TextureBytes`: `crates/metal2vulkan-runtime/src/blit.rs (buffer_copy)`; `crates/metal2vulkan-runtime/src/blit.rs (with_option)`; `crates/metal2vulkan-runtime/src/blit/samples.rs (aspect)`; `crates/metal2vulkan-runtime/src/blit/samples.rs (unread)`; `crates/metal2vulkan-runtime/src/texture.rs (chroma_place, 2 sites)`; `crates/metal2vulkan-runtime/src/texture.rs (copy)`
 - `rt:Gap::TextureCopy`: `crates/metal2vulkan-runtime/src/blit.rs (crosses)`; `crates/metal2vulkan-runtime/src/blit.rs (samples_copied)`; `crates/metal2vulkan-runtime/src/blit.rs (texture_copy)`
-- `rt:Gap::OverlappingCopy`: `crates/metal2vulkan-runtime/src/blit.rs (buffer_copy)`; `crates/metal2vulkan-runtime/src/blit.rs (copy_from_texture)`; `crates/metal2vulkan-runtime/src/blit.rs (copy_from_texture_slices_and_levels)`
 - `rt:Gap::TextureOverBuffer`: `crates/metal2vulkan-runtime/src/texture.rs (error)`; `crates/metal2vulkan-runtime/src/texture.rs (new_ycbcr_texture)`; `crates/metal2vulkan-runtime/src/texture.rs (over_rows)`; `crates/metal2vulkan-runtime/src/texture.rs (over_texel)`; `crates/metal2vulkan-runtime/src/texture.rs (over_two_planes)`; `crates/metal2vulkan-runtime/src/texture.rs (texel_texture)`; `crates/metal2vulkan-runtime/src/texture.rs (texture_answered)`
 - `rt:Gap::HeapTexture`: `crates/metal2vulkan-runtime/src/texture.rs (heap_fit)`; `crates/metal2vulkan-runtime/src/texture.rs (heap_source)`
 - `rt:Gap::SurfaceUsage`: `crates/metal2vulkan-runtime/src/d3d11.rs (d3d11_plane_form)`; `crates/metal2vulkan-runtime/src/texture.rs (surface_texture)`

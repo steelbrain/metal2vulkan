@@ -3729,7 +3729,11 @@ counted! {
     /// with rows of no whole number of its blocks. And blit copies between textures of compressed
     /// blocks that end past one level's edge and not past the other's
     /// ([`BlitCommandEncoder::copy_from_texture`](crate::BlitCommandEncoder::copy_from_texture)),
-    /// which no one copy command names. No Metal counterpart: Metal copies them in one.
+    /// which no one copy command names. And copies whose source and destination share memory in no
+    /// order a copy command keeps, each read whole before any of it is written: rows of two pitches
+    /// that cross over one buffer, and whole levels between two textures placed in a heap whose
+    /// memory meets, the latter through a texture of the runtime's own. No Metal counterpart: Metal
+    /// copies them in one.
     aside_copies: u64 = AsideCopies,
     /// The bytes those parts hold, each copied once more than Metal copies it.
     aside_copy_bytes: u64 = AsideCopyBytes,

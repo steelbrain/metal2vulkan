@@ -68,13 +68,13 @@ fn slices(spec: &TextureSpec) -> u64 {
     }
 }
 
-fn size(spec: &TextureSpec, level: u64) -> [u64; 3] {
+pub(super) fn size(spec: &TextureSpec, level: u64) -> [u64; 3] {
     [spec.width, spec.height, spec.depth].map(|axis| (axis >> level).max(1))
 }
 
 /// Each surface of `spec`, slice by slice and level by level, with its first word in a buffer that
 /// holds them all tight.
-fn surfaces(spec: &TextureSpec) -> Vec<(u64, u64, u64)> {
+pub(super) fn surfaces(spec: &TextureSpec) -> Vec<(u64, u64, u64)> {
     let mut at = 0;
     let mut out = Vec::new();
     for slice in 0..slices(spec) {
@@ -99,7 +99,7 @@ fn words(spec: &TextureSpec) -> Vec<u32> {
     out
 }
 
-fn bytes(words: &[u32]) -> Vec<u8> {
+pub(super) fn bytes(words: &[u32]) -> Vec<u8> {
     words.iter().flat_map(|word| word.to_le_bytes()).collect()
 }
 
@@ -108,7 +108,7 @@ fn pitches([width, height, _]: [u64; 3]) -> (u64, u64) {
     (width * 4, width * height * 4)
 }
 
-fn write(work: &mut Work, buffer: usize, texture: usize, spec: &TextureSpec) {
+pub(super) fn write(work: &mut Work, buffer: usize, texture: usize, spec: &TextureSpec) {
     for (slice, level, word) in surfaces(spec) {
         let size = size(spec, level);
         let (bytes_per_row, bytes_per_image) = pitches(size);
@@ -127,7 +127,7 @@ fn write(work: &mut Work, buffer: usize, texture: usize, spec: &TextureSpec) {
     }
 }
 
-fn read(work: &mut Work, texture: usize, buffer: usize, spec: &TextureSpec) {
+pub(super) fn read(work: &mut Work, texture: usize, buffer: usize, spec: &TextureSpec) {
     for (slice, level, word) in surfaces(spec) {
         let size = size(spec, level);
         let (bytes_per_row, bytes_per_image) = pitches(size);

@@ -220,7 +220,6 @@ rt:Gap	TextureBytes:Multisample	metal
 rt:Gap	TextureBytes:MultisampleUnread	host ?	a device with no fetch tail, or one that is full
 rt:Gap	TextureBytes:YCbCrPlanes	no-oracle	Metal moves the chroma of such a region by the luma's own bytes and rows, so it leaves the pairs of other texels or none (macOS 27.0.1)
 rt:Gap	TextureCopy	host ?	a device without maintenance5, or whose driver-bug row refuses a multisample stencil
-rt:Gap	OverlappingCopy	no-oracle	A whole level between two textures of a heap that lie over each other: where a texel of one lies in the other is the device's own layout, which Metal does not document
 rt:Gap	TextureOverBuffer	case texture-forms-read
 rt:Gap	HeapTexture	consumer
 rt:Gap	SurfaceUsage	consumer

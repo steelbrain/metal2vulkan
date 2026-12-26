@@ -459,6 +459,7 @@ pub mod visibility_fetches;
 pub mod visibility_targets;
 pub mod visible_tables;
 pub mod volume_frames;
+pub mod whole_copy_aliases;
 pub mod whole_copy_pairs;
 pub mod wide_int_attributes;
 pub mod wide_points;
@@ -866,6 +867,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(multisample_reads::all()),
         boxed(pull_model_reads::all()),
         boxed([whole_copy_pairs::WholeCopyPairs]),
+        boxed([whole_copy_aliases::WholeCopyAliases]),
         boxed([vertex_unread_attributes::VertexUnreadAttributes]),
         attribute_classes::all(),
         target_views::all(),

@@ -54,7 +54,7 @@
 //! [`Metrics::pipelines_created`](crate::Metrics::pipelines_created).
 
 use super::{
-    cut, samples_copied, sides, BlitCommandEncoder, BlitOption, BufferLayout, ImageCopy, Side,
+    samples_copied, sides, BlitCommandEncoder, BlitOption, BufferLayout, ImageCopy, Side, Slabs,
     Span, TexturePlace,
 };
 use crate::buffer::{Buffer, BufferObject};
@@ -520,7 +520,7 @@ impl BlitCommandEncoder {
             aspect,
             shared: false,
             crosses: false,
-            slabs: cut(None, [1; 3], from.size).flatten(),
+            slabs: Some(Slabs::whole(from.size)),
         };
         let into = destination.copied_into(&to, copy.aspect);
         let moves = copy.moves(source, destination);
