@@ -630,6 +630,7 @@ one.
 | `counted_limits` | Programs past a count we bound and Metal does not: functions that call the next one twice, a million calls in a kernel and sixteen thousand in a fragment function; threadgroups of no whole SIMD groups beside 32 KiB of threadgroup memory; 24 nested loops left by 200 ways; a sampler bound with 4,096 pairs of clamps in a pass; and 4,100 textures each written at a level its kernel computes | run on Metal |
 | `seldom_loads` | A field of an element behind a chosen pointer, a bias beside a sampler's own, and a store that an arm of a branch repeats | run on Metal |
 | `copies_between_draws` | Buffers copied or filled between two render encoders of one target, whose bytes earlier draws, later draws or another copy read | run on Metal |
+| `own_target_reads` | A draw that reads its own target at texels no draw of the pass writes, each level of a texture rendered from the last through the whole texture, an indirect command buffer's draws that read their target by a range in a buffer, and one kernel at eighty threadgroup sizes | run on Metal |
 | `device_counts` | Programs within Metal's limits and past one of a Vulkan device's: twelve layers of a mesh function and 1,100 of a vertex one, 4,200 samplers, a texture buffer past 2^27 texels, 120 varying components, 20 KiB of a mesh or object thread's memory and an indirect command of fourteen buffers | run on Metal |
 
 A carried answer is our own measurement of this chip, stated in the shape the case emits, and its

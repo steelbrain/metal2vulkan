@@ -255,6 +255,7 @@ pub mod opencl_kernels;
 pub mod opencl_types;
 pub mod order_probes;
 pub mod own_color_types;
+pub mod own_target_reads;
 pub mod padded_blends;
 pub mod padded_plane_handles;
 pub mod pass_attachment_pairs;
@@ -578,6 +579,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(extended_range_gamut::masked()),
         boxed(alpha_to_one_formats::all()),
         boxed(extended_range_gradients::draws()),
+        boxed(own_target_reads::all()),
         boxed(padded_blends::all()),
         boxed(extended_range_fetch::all()),
         boxed([texture_buffer_fills::streams()]),
