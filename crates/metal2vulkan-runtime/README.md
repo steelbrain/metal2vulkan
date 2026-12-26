@@ -3818,8 +3818,8 @@ same colour with the larger mantissas.
   writes plane 0 whichever plane is asked for, as another shows on a UHD Graphics 630, and a
   rendering is right, so there the pass's rendering resolves what the command takes elsewhere
   (`floor::DriverBug::PlaneResolve`). What the command does not take, the rendering resolves into a
-  texture of the runtime's own, made for the pass, and its end copies the render area into the
-  planes (`Metrics::resolve_copies` and `resolve_copy_bytes`), which Metal does not: samples or a 3D
+  texture of the runtime's own, made anew at each such pass and freed once the command buffer
+  retires, and its end copies the render area into the planes (`Metrics::resolve_copies` and `resolve_copy_bytes`), which Metal does not: samples or a 3D
   texture seen through a view of another format, held through a word, or in a heap over bytes
   another resource holds; the samples of a `Memoryless` texture on transient memory, which no
   command reads; and a 3D texture made without `RenderTarget` usage. Of a `BGR10_XR_sRGB` or

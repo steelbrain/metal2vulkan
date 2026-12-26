@@ -8493,9 +8493,9 @@ impl RenderCommandEncoder {
         // pixel: a 2D texture (a 2D multisample one in a multisampled pass), a 2D array texture (a
         // multisampled one) or a cube's faces, which the function fetches at the layer its fragment
         // renders, counted from the first the pass renders (`RenderCompiled::layered`), and one face
-        // as a 2D texture, or a 3D texture's planes, past the pass's first. A shader reaches it and the device reads attachments through it, and no
-        // other attachment of the pass shares its image (a surface's planes share one hazard id)
-        // but at another level or layer, and without the loop only for a texture of one level and
+        // as a 2D texture, or a 3D texture's planes, past the pass's first. A shader reaches it and
+        // the device reads attachments through it, and no other attachment of the pass shares its
+        // image (a surface's planes share one hazard id) but at another level or layer, and without the loop only for a texture of one level and
         // slice. The texture's second element reads it where the pass renders the texture's first
         // level from its first slice; through the loop another level or first slice, or a cube's
         // faces, is read through a view of its own (`PartFetches`), and an alpha plane has none. An
@@ -9887,8 +9887,8 @@ impl RenderCommandEncoder {
         }
         // A resolve into a resolve image copies its render area into the texture's own depth image,
         // into its planes, or into the buffer's bytes at the texture's pitch, after the barrier
-        // that moved the image home; the barrier that orders the copy before later commands, and their reads of the bytes through the texture's
-        // linear image, is owed.
+        // that moved the image home; the barrier that orders the copy before later commands, and
+        // their reads of the bytes through the texture's linear image, is owed.
         let [width, height] = self.pass.reach;
         let copies = (self.pass.resolving.then(|| self.pass.resolves()))
             .into_iter()

@@ -2985,9 +2985,10 @@ impl BufferCopy {
 
     /// Its copy commands' regions, slab by slab in the order the slabs run: one region an image
     /// of the slab, or a row of it where the rows are close ([`close`](Self::close)), each with its
-    /// own offset (a stride of images that is no whole number of rows needs no row count). A slab's bytes start as far on as its first texel: whole texels across,
-    /// rows down, as a texture in place over the buffer, of one texel an element, is cut. What goes
-    /// aside is left out ([`Asides`]).
+    /// own offset (a stride of images that is no whole number of rows needs no row count). A slab's
+    /// bytes start as far on as its first texel: whole texels across, rows down, as a texture in
+    /// place over the buffer, of one texel an element, is cut. What goes aside is left out
+    /// ([`Asides`]).
     pub(crate) fn slabs(
         &self,
     ) -> impl Iterator<Item = impl Iterator<Item = vk::BufferImageCopy> + '_> + '_ {
