@@ -125,6 +125,7 @@ pub mod discard_hoist;
 pub mod draw_facts;
 pub mod draw_offsets;
 pub mod draw_state_changes;
+pub mod drawn_by_lot;
 pub mod drawn_mipmaps;
 pub mod drawn_objects;
 pub mod drawn_shapes;
@@ -924,6 +925,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(copies_between_draws::all()),
         seldom_forms::all(),
         quiet_words::all(),
+        drawn_by_lot::all(),
         boxed(seldom_loads::all()),
         boxed(seldom_words::all()),
         boxed(stencils_and_reads::all()),
