@@ -149,7 +149,7 @@ Moving the pin to a newer major is a regeneration like any other toolchain chang
 sound once every gate's `llvm-as` is at least that major.
 
 **The `.air` companion.** A run refreshes a `<name>.air` the fixture directory already holds and
-writes none where there is none. `engine/` holds seven, `reflection/` one and `debug_info/` two,
+writes none where there is none. `engine/` holds seven, `reflection/` five, `metadata/` twelve and `debug_info/` two,
 which tests read as Apple AIR bitcode and a run keeps in step with their text (`debug_info/`'s, so
 its tests read the debug markers as Apple's compiler writes them on every host, where `llvm-as`
 writes LLVM's debug records instead); for every other fixture the `.air` is an intermediate of the
