@@ -6085,17 +6085,17 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
     /// The most user-space instructions a draw of [`HELD_ENCODERS`] encoders of [`HELD_DRAWS`]
     /// draws may retire on the encoding thread, each encoder's open, setters and end included, on
     /// a device opened without the validation layer, in an optimised build, every encoder setting
-    /// the same values: lavapipe's 8 611 in the lavapipe image (llvmpipe, LLVM 23.1.1, 128 bits,
+    /// the same values: lavapipe's 8 661 in the lavapipe image (llvmpipe, LLVM 23.1.1, 128 bits,
     /// on an AMD Zen 4), plus 50. A change that adds more to a draw goes over it, and a draw's
     /// count moves by up to 26 between commits that change nothing of it: a commit that means to
     /// add more, or that takes some away, sets the bar anew. No card measured it: an RTX 5080
     /// Laptop GPU, an RTX 3090, an RTX 2080, an Iris Xe, a Radeon 780M, an RX 7900 XTX and an RX 550
     /// have no count of it, so it holds where the device's type is a CPU's (lavapipe's) alone.
-    const HELD_STATE_INSTRUCTIONS: u64 = 8_661;
+    const HELD_STATE_INSTRUCTIONS: u64 = 8_711;
 
-    /// The same, the encoders setting cull `Back` and `None` in turn: lavapipe's 8 660 in the
+    /// The same, the encoders setting cull `Back` and `None` in turn: lavapipe's 8 711 in the
     /// lavapipe image, plus 50, measured on no card.
-    const HELD_STATE_ALTERNATING_INSTRUCTIONS: u64 = 8_710;
+    const HELD_STATE_ALTERNATING_INSTRUCTIONS: u64 = 8_761;
 
     /// The user-space instructions a draw retires on the encoding thread in work shaped as the
     /// middle of the recorded streams ([`HELD_ENCODERS`]): 32 command buffers of 3 render encoders
