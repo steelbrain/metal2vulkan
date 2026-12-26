@@ -1,0 +1,1051 @@
+{
+  "format": 1,
+  "case": "pyramid-levels-from-a-uniform",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/pyramid_steps.ll",
+      "entry": "pyramid_whole+pyramid_fill+pyramid_step",
+      "source_sha256": "8cb038dbb572b1afcf3b5941c974a96161756e97e41e2e42542f22450a565d5c"
+    },
+    {
+      "fixture": "forms/pyramid_steps.air.ll",
+      "entry": "pyramid_whole+pyramid_fill+pyramid_step",
+      "source_sha256": "53e4402364bad49c18c4228ae68ef98dac516e8d7a69f9420ecf3f132ec442b0"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8cb038dbb572b1afcf3b5941c974a96161756e97e41e2e42542f22450a565d5c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "53e4402364bad49c18c4228ae68ef98dac516e8d7a69f9420ecf3f132ec442b0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pyramid",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "81fbe253970403d6c9b46037148ac89096eae65cd6edd111e1659fc3979924f6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipeline:pyramid_fill",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8a056f24097a172b444814400a25a14419fa31d27b60d5e435275944d7e44b75"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipeline:pyramid_step",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "365fa2cd9482a7d20c52eb4063d3e3f4cd7412de4ccbef42e7a69369c963785e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:fill",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3f5c1db3c286a93cd2fa0f793a533075144a83ea320f34f0178d97bd91ffe44"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:down-1",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4940943fe7f5481094117d87c9d6957700f10d990e8e34ffad0f46e8dfde5501"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:down-2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "faa851bafb41be89a29b239e9cc5fc2a8f7a18451bac78bf523cf9d7783f7f2f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:down-3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "99ecb30e02f16d2cf112fca2ff1c32bc458b8b14cfe21e51f56091396d5218cf"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:down-4",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "03957d4b0486b94ad0944e58de90687451565555fc564d4634ece36d6ad87b65"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:up-3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "858ee7ea764d749bc19eed75c8d301dd32e6a29ac8df35d81d724d1c06d2462a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:up-2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2676c4d79e603eb2629fd42f038c5829ed34cde9eb6c2425f79b5bf01cd71e2e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:up-1",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ce624b050419c02fffb95befc76856f8b1f62b1c972cf574e70d9c796e6044ba"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:up-0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "76e88149f400f68af498ed1e22d5897173c6d95d40feb99aa8bfee13a8495111"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:both-sides",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "749be39d2d7d5c1ee44cc647074cf8a4f3a202fb4d1cf71afc2cd9e162ff610f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:loaded",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c80d47c3c36390ddcc8b6d5c4cf20676163708ffc005d2a8de61b0b6baf27624"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline/pyramid_fill",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline/pyramid_step",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pyramid",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/fill",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/down-1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/down-2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/down-3",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/down-4",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/up-3",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/up-2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/up-1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/up-0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/both-sides",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/loaded",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "render",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/fill",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "fill",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  32,
+                                  32,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 32,
+                            "image_pitch": 4096,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "read-back/down-1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "down-1",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "nwsAAH8MAABfDQAAPw4AAB8PAAD/DwAA3xAAAL8RAACfEgAAfxMAAF8UAAA/FQAAHxYAAP8WAADfFwAAvxgAAP8bAADfHAAAvx0AAJ8eAAB/HwAAXyAAAD8hAAAfIgAA/yIAAN8jAAC/JAAAnyUAAH8mAABfJwAAPygAAB8pAABfLAAAPy0AAB8uAAD/LgAA3y8AAL8wAACfMQAAfzIAAF8zAAA/NAAAHzUAAP81AADfNgAAvzcAAJ84AAB/OQAAvzwAAJ89AAB/PgAAXz8AAD9AAAAfQQAA/0EAAN9CAAC/QwAAn0QAAH9FAABfRgAAP0cAAB9IAAD/SAAA30kAAB9NAAD/TQAA304AAL9PAACfUAAAf1EAAF9SAAA/UwAAH1QAAP9UAADfVQAAv1YAAJ9XAAB/WAAAX1kAAD9aAAB/XQAAX14AAD9fAAAfYAAA/2AAAN9hAAC/YgAAn2MAAH9kAABfZQAAP2YAAB9nAAD/ZwAA32gAAL9pAACfagAA320AAL9uAACfbwAAf3AAAF9xAAA/cgAAH3MAAP9zAADfdAAAv3UAAJ92AAB/dwAAX3gAAD95AAAfegAA/3oAAD9+AAAffwAA/38AAN+AAAC/gQAAn4IAAH+DAABfhAAAP4UAAB+GAAD/hgAA34cAAL+IAACfiQAAf4oAAF+LAACfjgAAf48AAF+QAAA/kQAAH5IAAP+SAADfkwAAv5QAAJ+VAAB/lgAAX5cAAD+YAAAfmQAA/5kAAN+aAAC/mwAA/54AAN+fAAC/oAAAn6EAAH+iAABfowAAP6QAAB+lAAD/pQAA36YAAL+nAACfqAAAf6kAAF+qAAA/qwAAH6wAAF+vAAA/sAAAH7EAAP+xAADfsgAAv7MAAJ+0AAB/tQAAX7YAAD+3AAAfuAAA/7gAAN+5AAC/ugAAn7sAAH+8AAC/vwAAn8AAAH/BAABfwgAAP8MAAB/EAAD/xAAA38UAAL/GAACfxwAAf8gAAF/JAAA/ygAAH8sAAP/LAADfzAAAH9AAAP/QAADf0QAAv9IAAJ/TAAB/1AAAX9UAAD/WAAAf1wAA/9cAAN/YAAC/2QAAn9oAAH/bAABf3AAAP90AAH/gAABf4QAAP+IAAB/jAAD/4wAA3+QAAL/lAACf5gAAf+cAAF/oAAA/6QAAH+oAAP/qAADf6wAAv+wAAJ/tAADf8AAAv/EAAJ/yAAB/8wAAX/QAAD/1AAAf9gAA//YAAN/3AAC/+AAAn/kAAH/6AABf+wAAP/wAAB/9AAD//QAAPwEBAB8CAQD/AgEA3wMBAL8EAQCfBQEAfwYBAF8HAQA/CAEAHwkBAP8JAQDfCgEAvwsBAJ8MAQB/DQEAXw4BAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  16,
+                                  16,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 16,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "read-back/down-2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "down-2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "locBAJajAQCWvwEAltsBAJb3AQCWEwIAli8CAJZLAgCWkwMAlq8DAJbLAwCW5wMAlgMEAJYfBACWOwQAllcEAJafBQCWuwUAltcFAJbzBQCWDwYAlisGAJZHBgCWYwYAlqsHAJbHBwCW4wcAlv8HAJYbCACWNwgAllMIAJZvCACWtwkAltMJAJbvCQCWCwoAlicKAJZDCgCWXwoAlnsKAJbDCwCW3wsAlvsLAJYXDACWMwwAlk8MAJZrDACWhwwAls8NAJbrDQCWBw4AliMOAJY/DgCWWw4AlncOAJaTDgCW2w8AlvcPAJYTEACWLxAAlksQAJZnEACWgxAAlp8QAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "read-back/down-3",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "down-3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "xyEyAMehNQDHITkAx6E8AMehcwDHIXcAx6F6AMchfgDHIbUAx6G4AMchvADHob8Ax6H2AMch+gDHof0AxyEBAQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  4,
+                                  4,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "read-back/down-4",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "down-4",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "2BxXBtgcxwbYHIcO2Bz3Dg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  2,
+                                  2,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 2,
+                            "row_pitch": 8,
+                            "rows": 2,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "read-back/up-3",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "up-3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "S85xZUvOcWVLznFsS85xbEvOcWVLznFlS85xbEvOcWxLznHoS85x6EvOce9LznHvS85x6EvOcehLznHvS85x7w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  4,
+                                  4,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "read-back/up-2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "up-2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "euUcV3rlHFd65RxXeuUcV3rlHMd65RzHeuUcx3rlHMd65RxXeuUcV3rlHFd65RxXeuUcx3rlHMd65RzHeuUcx3rlHFd65RxXeuUcV3rlHFd65RzHeuUcx3rlHMd65RzHeuUcV3rlHFd65RxXeuUcV3rlHMd65RzHeuUcx3rlHMd65RyHeuUch3rlHId65RyHeuUc93rlHPd65Rz3euUc93rlHId65RyHeuUch3rlHId65Rz3euUc93rlHPd65Rz3euUch3rlHId65RyHeuUch3rlHPd65Rz3euUc93rlHPd65RyHeuUch3rlHId65RyHeuUc93rlHPd65Rz3euUc9w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "read-back/up-1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "up-1",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "aVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  16,
+                                  16,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 16,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "read-back/up-0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "up-0",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "WIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHFiH5RxYh+UcWIflHA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  32,
+                                  32,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 32,
+                            "image_pitch": 4096,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "read-back/both-sides",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "both-sides",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "vYflHL2H5Ry9h+UcvYflHN7lHMfe5RzH3uUcx97lHMe9h+UcvYflHL2H5Ry9h+Uc3uUcx97lHMfe5RzH3uUcx72H5Ry9h+UcvYflHL2H5Rze5RzH3uUcx97lHMfe5RzHvYflHL2H5Ry9h+UcvYflHN7lHMfe5RzH3uUcx97lHMe9h+UcvYflHL2H5Ry9h+Uc3uUc997lHPfe5Rz33uUc972H5Ry9h+UcvYflHL2H5Rze5Rz33uUc997lHPfe5Rz3vYflHL2H5Ry9h+UcvYflHN7lHPfe5Rz33uUc997lHPe9h+UcvYflHL2H5Ry9h+Uc3uUc997lHPfe5Rz33uUc9w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "read-back/loaded",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "loaded",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "v4flHL+H5Ry/h+Ucv4flHL+H5Ry/h+Ucv4flHL+H5RxpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcb+H5Ry/h+Ucv4flHL+H5Ry/h+Ucv4flHL+H5Ry/h+UcaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznG/h+Ucv4flHL+H5Ry/h+Ucv4flHL+H5Ry/h+Ucv4flHGlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xv4flHL+H5Ry/h+Ucv4flHL+H5Ry/h+Ucv4flHL+H5RxpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcb+H5Ry/h+Ucv4flHL+H5Ry/h+Ucv4flHL+H5Ry/h+UcaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznG/h+Ucv4flHL+H5Ry/h+Ucv4flHL+H5Ry/h+Ucv4flHGlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xv4flHL+H5Ry/h+Ucv4flHL+H5Ry/h+Ucv4flHL+H5RxpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcb+H5Ry/h+Ucv4flHL+H5Ry/h+Ucv4flHL+H5Ry/h+UcaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznGwdljOsHZYzrB2WM6wdljOsHZYzrB2WM6wdljOsHZYzmlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xsHZYzrB2WM6wdljOsHZYzrB2WM6wdljOsHZYzrB2WM5pWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcbB2WM6wdljOsHZYzrB2WM6wdljOsHZYzrB2WM6wdljOaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznGwdljOsHZYzrB2WM6wdljOsHZYzrB2WM6wdljOsHZYzmlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xsHZYzrB2WM6wdljOsHZYzrB2WM6wdljOsHZYzrB2WM5pWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcbB2WM6wdljOsHZYzrB2WM6wdljOsHZYzrB2WM6wdljOaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznGwdljOsHZYzrB2WM6wdljOsHZYzrB2WM6wdljOsHZYzmlYznFpWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xsHZYzrB2WM6wdljOsHZYzrB2WM6wdljOsHZYzrB2WM5pWM5xaVjOcWlYznFpWM5xaVjOcWlYznFpWM5xaVjOcQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  16,
+                                  16,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 16,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "render",
+          "message": "Fragment Function(pyramid_step): uses Texture binding at index 0 for pyramid[0] which is also a color attachment at index 0. This may be a conflict as the color attachment's storeAction == MTLStoreActionStore and writeMask != MTLColorWriteMaskNone.\nFragment Function(pyramid_step): uses Texture binding at index 0 for pyramid[0] which is also a color attachment at index 0. This may be a conflict as the color attachment's storeAction == MTLStoreActionStore and writeMask != MTLColorWriteMaskNone.\nFragment Function(pyramid_step): uses Texture binding at index 0 for pyramid[0] which is also a color attachment at index 0. This may be a conflict as the color attachment's storeAction == MTLStoreActionStore and writeMask != MTLColorWriteMaskNone.\nFragment Function(pyramid_step): uses Texture binding at index 0 for pyramid[0] which is also a color attachment at index 0. This may be a conflict as the color attachment's storeAction == MTLStoreActionStore and writeMask != MTLColorWriteMaskNone.\nFragment Function(pyramid_step): uses Texture binding at index 0 for pyramid[0] which is also a color attachment at index 0. This may be a conflict as the color attachment's storeAction == MTLStoreActionStore and writeMask != MTLColorWriteMaskNone.\nFragment Function(pyramid_step): uses Texture binding at index 0 for pyramid[0] which is also a color attachment at index 0. This may be a conflict as the color attachment's storeAction == MTLStoreActionStore and writeMask != MTLColorWriteMaskNone.\nFragment Function(pyramid_step): uses Texture binding at index 0 for pyramid[0] which is also a color attachment at index 0. This may be a conflict as the color attachment's storeAction == MTLStoreActionStore and writeMask != MTLColorWriteMaskNone.\nFragment Function(pyramid_step): uses Texture binding at index 0 for pyramid[0] which is also a color attachment at index 0. This may be a conflict as the color attachment's storeAction == MTLStoreActionStore and writeMask != MTLColorWriteMaskNone.\nFragment Function(pyramid_step): uses Texture binding at index 0 for pyramid[0] which is also a color attachment at index 0. This may be a conflict as the color attachment's storeAction == MTLStoreActionStore and writeMask != MTLColorWriteMaskNone.\nFragment Function(pyramid_step): uses Texture binding at index 0 for pyramid[0] which is also a color attachment at index 0. This may be a conflict as the color attachment's storeAction == MTLStoreActionStore and writeMask != MTLColorWriteMaskNone.\nFragment Function(pyramid_step): uses Texture binding at index 0 for pyramid[0] which is currently being written to in this render pass. This may be a conflict.\nFragment Function(pyramid_step): uses Texture binding at index 0 for pyramid[0] which is also a color attachment at index 0. This may be a conflict as the color attachment's storeAction == MTLStoreActionStore and writeMask != MTLColorWriteMaskNone.\nFragment Function(pyramid_step): uses Texture binding at index 0 for pyramid[0] which is also a color attachment at index 0. This may be a conflict as the color attachment's storeAction == MTLStoreActionStore and writeMask != MTLColorWriteMaskNone.\nFragment Function(pyramid_step): uses Texture binding at index 0 for pyramid[0] which is currently being written to in this render pass. This may be a conflict."
+        }
+      }
+    }
+  ]
+}

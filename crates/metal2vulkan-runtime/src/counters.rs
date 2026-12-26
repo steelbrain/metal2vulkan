@@ -3095,6 +3095,9 @@ counted! {
     /// a memory barrier after a draw that may have written the image other than as its attachment,
     /// of what it reads. What the pass's first draw reads of the level and layer the pass cleared,
     /// inside Metal's render area, is no copy: the shadow's is cleared to the pass's clear colour.
+    /// Nor is a draw's read through a texture that reaches other levels or layers of the image,
+    /// before any memory barrier of a pass that clears what it renders or does not care for it: it
+    /// samples the image itself, in the general layout.
     attachment_read_copies: u64 = AttachmentReadCopies,
     /// The bytes of those copies, which count in [`bytes_copied`](Self::bytes_copied) too.
     attachment_read_copy_bytes: u64,

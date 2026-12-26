@@ -2677,9 +2677,10 @@ whose `gpuResourceID` holds index `i`: 65,536 sampled textures and then 65,536 s
 (binding 0, plus an optional 4,096-element fetch tail past `2 * 65,536` when the device's
 update-after-bind limits fit it beside set 1, set 2, set 3 input attachments, colour attachments
 and set 0, for unswizzled `[[color(n)]]` fetches of swizzled attachments on feedback-loop and
-shadow paths and unswizzled blit readback of swizzled multisample depth/stencil textures and of
-multisample colours as their bytes), 65,536 storage textures and then 65,536 level elements
-(binding 1), 8,000 samplers of
+shadow paths, a texture's view in the general layout for draws that sample its image beside what
+their pass renders (Render encoders) and unswizzled blit readback of swizzled multisample
+depth/stencil textures and of multisample colours as their bytes), 65,536 storage textures and then
+65,536 level elements (binding 1), 8,000 samplers of
 each use, plain, depth comparison and integer texture (bindings 2, 3 and 4), and 65,536 uniform and
 65,536 storage texel buffers, the texture buffers (bindings 5 and 6). A texture's index is the same element of both
 texture arrays: one with a storage view takes both, any other the sampled one alone, and its storage
@@ -9269,7 +9270,29 @@ cache is answered compile-required on both.
   sets nothing (`Metrics::unslotted_attachment_reads`, below). Each draw that reads an attachment
   through the loop, through a texture or by a fetch (below), counts in
   `Metrics::attachment_loop_reads`, its barriers in `Metrics::barriers`.
-- Through a copy, on a device without the feedback loop where the read is not in place (below),
+- Beside what the pass renders, on a device without the feedback loop: a draw samples the image
+  itself, with nothing copied, through a texture that reaches the attachment's level and layers and
+  others of its image too, as each pass of a blur samples the whole of a pyramid one level of which
+  it renders. Vulkan bars a draw from the level and layers its pass renders and from no other
+  (VUID-vkCmdDraw-None-10795 and VUID-vkCmdDraw-None-12338; vkspec 1.4.366, 8.10.2), and asks one
+  layout of all a view reaches (VUID-vkCmdDraw-imageLayout-00344): the general layout, in which
+  the pass renders the attachment already (below). So one barrier moves the image's other levels
+  and layers there before the pass's first such draw, the pass's second barrier moves them home,
+  and until then every draw of the pass samples the image's textures through elements of set 1's
+  fetch tail that name that layout (Set 1 and index grants). An image whose home is the general
+  layout moves nowhere, and its textures keep their own elements. The function may read any level,
+  which a uniform can name, so nothing is asked of it but in what it may read of the attachment: a
+  draw goes this way only where Metal leaves that undefined, as the pass's load wrote the level
+  whole (`Clear` or `DontCare`, over the level's size) and no memory barrier came in the pass,
+  whose encoder began its rendering itself. A function that reads the attachment there all the
+  same has a data race under Metal, and makes an access Vulkan does not allow. A slot read only at
+  its fragments' own pixels, of the attachment itself, goes in place or through a copy (below), and
+  so does every read where the pass attaches or resolves into the image's bytes twice, where a read
+  declaration (`use_resource`, `use_heap`) covers the image before the pass moved it, as a read
+  beyond a draw's slots names the texture's home layout, where the pass renders the attachment in
+  another layout, and where the fetch tail is absent or full.
+- Through a copy, on a device without the feedback loop where the read is neither beside what the
+  pass renders (above) nor in place (below),
   and for a surface plane or a texture in
   place over a buffer whose image took no feedback usage, a Direct3D 11 plane's on every device
   (Exported surfaces; Memory blocks and buffers), the draw reads the image's shadow: an image of the same
@@ -9658,11 +9681,13 @@ cache is answered compile-required on both.
   second, no own-pixel copies), and on any other device without the loop that layout's cost is
   unmeasured. In a pass of either form, a fragment read of a colour the pass renders that is not
   at the fragment's own pixel (a sample, a gather, or a read at another coordinate, level or
-  offset) still takes the copy form: Vulkan lets a draw read a colour attachment other than as an
-  attachment only where neither that draw nor an earlier command of the subpass, nor its load,
-  store or resolve, writes it (VUID-vkCmdDraw-None-10795 and VUID-vkCmdDraw-None-12338), and an
-  input attachment reads the fragment's own pixel alone. On the UHD 630 under Intel's Windows
-  driver, two boots with their plays copied about 8 GB each so
+  offset) still takes the copy form where Metal defines what the read finds in the attachment, of a
+  loaded level or behind a memory barrier, and where the texture reaches the attachment alone
+  (Render encoders, "Beside what the pass renders"): Vulkan lets a draw read a colour attachment
+  other than as an attachment only where neither that draw nor an earlier command of the subpass,
+  nor its load, store or resolve, writes it (VUID-vkCmdDraw-None-10795 and
+  VUID-vkCmdDraw-None-12338), and an input attachment reads the fragment's own pixel alone. On the
+  UHD 630 under Intel's Windows driver, two boots with their plays copied about 8 GB each so
   (`attachment_read_copy_bytes_whole_texture`), at boot, at each program's launch and load and at
   its teardown, and 0 bytes a present in steady playback, from about 10 to 13 s into each play.
 
@@ -10285,8 +10310,9 @@ cache is answered compile-required on both.
   render-target usage alone take the same time either way.
 - On a device that does not report `attachmentFeedbackLoopLayout`,
   `attachmentFeedbackLoopDynamicState` and `dynamicRenderingLocalRead`, all three (the UHD 630
-  under Intel's Windows driver 101.2145), a draw reads an attachment it cannot read in place
-  (Render encoders) through a copy into the image's shadow, which Metal does not make: at
+  under Intel's Windows driver 101.2145), a draw reads an attachment it can neither read in place
+  nor leave out of a sample of its image's other levels and layers (Render encoders) through a copy
+  into the image's shadow, which Metal does not make: at
   the pass's first draw that reads the image, at the first after a memory barrier after draws, of
   what it reads of what those draws rendered (of all it reads where one may have written the
   image other than as its attachment), and where a draw reads what the shadow does not hold, the

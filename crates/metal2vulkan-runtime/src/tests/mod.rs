@@ -15,6 +15,7 @@ mod attached_depth_reads;
 mod attachment_views;
 mod away_ranges;
 mod barycentrics;
+mod beside_reads;
 mod bicubic;
 mod bicubic_draw;
 mod bicubic_line;

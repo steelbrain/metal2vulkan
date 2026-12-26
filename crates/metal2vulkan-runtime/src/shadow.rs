@@ -5,7 +5,9 @@
 //! An image a draw may read so has one shadow, an image of its format, extent, levels and layers
 //! whose home is shader-read-only, made at the first draw that reads it and freed with it. A
 //! texture that reaches the rendered level and layer reads the shadow through its second element
-//! (`crate::arrays`); one that reaches neither reads the image itself, at home. A draw copies into
+//! (`crate::arrays`); one that reaches neither reads the image itself, at home, and one that reaches
+//! more than the attachment does too where Metal leaves what the attachment holds undefined to the
+//! draw (`RenderCommandEncoder::samples_beside`). Any other draw copies into
 //! the shadow what it reads that the shadow does not hold, with no look-ahead: everything it reads
 //! at the pass's first draw that reads the image, and later only what is new, as one area of each
 //! read where what is new is one. Consecutive passes reading a chain of whole mip levels

@@ -826,6 +826,9 @@ struct ShadowView {
     range: vk::ImageSubresourceRange,
     /// Made at the first draw that reads through it, and freed with the texture.
     view: Made<vk::ImageView>,
+    /// The view of the image itself in the general layout, for a draw that samples it beside the
+    /// level and layers its pass renders ([`TextureObject::element_beside`]).
+    beside: PlacedView,
     fetch: Option<UnswizzledFetch>,
 }
 
@@ -862,6 +865,7 @@ impl ShadowView {
             components,
             range: range(aspect),
             view: Made::default(),
+            beside: PlacedView::default(),
             fetch,
         })
     }
@@ -2535,11 +2539,12 @@ impl Drop for TextureInner {
         if let Some(view) = shadow {
             core.pool.release(core, Free::SideView(view));
         }
+        let beside = (self.shadow.as_mut()).and_then(|s| s.beside.take());
         let fetched = (self.shadow.as_mut())
             .and_then(|s| s.fetch.as_mut())
             .and_then(|f| f.placed.take());
-        let placed = fetched
-            .into_iter()
+        let placed = (beside.into_iter())
+            .chain(fetched)
             .chain(self.units.take())
             .chain(self.resolved.take());
         for (element, view) in placed.chain(self.parts.take()) {
@@ -10562,6 +10567,15 @@ pub(crate) trait TextureObject {
             && first_layer < layer + layers
     }
 
+    /// Whether `level` and the `layers` layers from `layer` of its image are all it reaches.
+    fn reaches_alone(&self, level: u32, layer: u32, layers: u32) -> bool {
+        let d = &self.object().descriptor;
+        let [first_level, first_layer] = TextureInner::base(self.object());
+        (first_level, d.mipmap_level_count) == (level, 1)
+            && layer <= first_layer
+            && first_layer + slices(d) <= layer + layers
+    }
+
     /// Whether a draw may read an attachment of its own pass through it ([`Image`]'s
     /// `attachment_reads`): its image in the feedback layout, or, on a device without the
     /// attachment feedback loop, its view of its image's shadow.
@@ -11105,6 +11119,62 @@ pub(crate) trait TextureObject {
             Ok(made)
         })?;
         Ok(Some(shadow))
+    }
+
+    /// The element of set 1 through which a draw samples its image in the general layout, beside
+    /// the level and layers its pass renders, on a device that reads attachments through shadows:
+    /// its own where the image's home is the general layout, else one of the fetch tail, taken at
+    /// the first ask and kept for the texture's life. `None` where the texture has no view for
+    /// attachment reads, its own element is not that view, or the tail is absent or full.
+    ///
+    /// Err: [`Error::Vulkan`] where the view cannot be made.
+    fn element_beside(&self) -> Result<Option<u32>, Error> {
+        let (object, general) = (self.object(), vk::ImageLayout::GENERAL);
+        let Some(at) = &object.shadow else {
+            return Ok(None);
+        };
+        let (core, image) = (&object.core, object.imaged());
+        if image.home == general {
+            let own = self.has_sampled_element() && self.read_elsewhere().is_none();
+            return Ok(own.then(|| self.gpu_resource_id().index));
+        }
+        if core.arrays.fetch_elements == 0 || !image.usage.contains(vk::ImageUsageFlags::SAMPLED) {
+            return Ok(None);
+        }
+        let make = || {
+            let own = object.views_usage.map(|_| vk::ImageUsageFlags::SAMPLED);
+            let usage = sampled_view_usage(image.usage, own, at.components);
+            // SAFETY: the image is bound, of the format or listing it, with the sampled usage, and
+            // holds the sampled view's range.
+            unsafe {
+                let (ty, components, range) = (at.view_type, at.components, at.range);
+                image_view(
+                    core,
+                    image.image,
+                    ty,
+                    object.format,
+                    components,
+                    range,
+                    usage,
+                )
+            }
+        };
+        // SAFETY: `make`'s view is live and of `core.device`, and each draw that reads the element
+        // moves the image to the general layout first (`crate::render_encoder`).
+        let place = |view| Ok(unsafe { core.arrays.place_fetched(&core.device, (view, general)) });
+        // SAFETY: the view is made for the element alone, so no work reads it before it is placed.
+        unsafe { ensure_placed(&at.beside, core, make, place) }
+    }
+
+    /// Its resource id while its image is moved to the general layout for a draw that samples it
+    /// beside what its pass renders ([`element_beside`](Self::element_beside)): the element it has
+    /// taken there. Its own for one that has taken none, which a slot that is only queried reads.
+    fn id_beside(&self) -> ResourceId {
+        let own = self.gpu_resource_id();
+        match self.object().shadow.as_ref().and_then(|at| at.beside.get()) {
+            Some(&(index, _)) => ResourceId { index, ..own },
+            None => own,
+        }
     }
 
     /// The format its image's shadow is made in, the image's; `None` for an image of no shadow.

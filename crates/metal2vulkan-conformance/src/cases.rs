@@ -293,6 +293,7 @@ pub mod programs;
 pub mod pull_model_reads;
 pub mod pvrtc_cpu_order;
 pub mod pvrtc_rows;
+pub mod pyramid_steps;
 pub mod quad_helpers;
 pub mod queue_orders;
 pub mod quiet_words;
@@ -794,6 +795,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(fetch_ordered::all()),
         boxed([fetch_commands::FetchCommands]),
         boxed([color_chains::ColorChains]),
+        boxed([pyramid_steps::PyramidSteps]),
         boxed(srgb_fetch::all()),
         boxed(shader_handles::all()),
         boxed(shader_words::all()),

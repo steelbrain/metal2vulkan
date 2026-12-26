@@ -289,15 +289,17 @@ mod on_device {
                 e.end_encoding();
                 cb.metrics_for_test().attachment_read_copies - before
             };
+            // Loaded: a draw that samples a pyramid beside a level its pass clears copies nothing.
             let level = |level: u32| {
                 let mut at = pass(&chain, None);
                 at.color_attachments[0].level = level;
+                at.color_attachments[0].load_action = LoadAction::Load;
                 at
             };
             let mut both = pass(&over, None);
             both.color_attachments[1] = level(1).color_attachments[0].clone();
-            // The rendered level is cleared in the shadow, not copied, so a full copy is of the
-            // three others; one that kept the levels is of the level the pass before rendered.
+            // A full copy is of all four levels; one that kept the levels is of the level the pass
+            // before rendered.
             let kept = [copies(&level(1), &alone), copies(&level(2), &alone)];
             let over_it = [copies(&both, &beside), copies(&level(2), &alone)];
             ran(name, &cb);
@@ -307,7 +309,7 @@ mod on_device {
             );
             let want = match device.core().capabilities.feedback_loop {
                 true => [[0, 0], [0, 0]],
-                false => [[3, 1], [3, 3]],
+                false => [[4, 1], [4, 4]],
             };
             assert_eq!([kept, over_it], want, "{name}: the copies of each pass");
             drop((chain, over, buffers, queue));

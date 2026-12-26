@@ -4803,9 +4803,10 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
 
     /// A pass that renders a texture's second level reads its first through a view of both
     /// levels, which reaches the rendered one, and samples the level an earlier pass rendered:
-    /// through the feedback loop, its whole image moved, or through its shadow, the lower level
-    /// copied into it and the rendered one, which the pass cleared and no draw rendered yet,
-    /// cleared.
+    /// through the feedback loop, its whole image moved, or in the general layout, the lower level
+    /// moved there, with nothing copied (`crate::tests::beside_reads`); or, where the device takes
+    /// neither, through its shadow, the lower level copied into it and the rendered one, which the
+    /// pass cleared and no draw rendered yet, cleared.
     #[test]
     fn every_device_samples_a_lower_level_while_its_pass_renders_the_next() {
         let library = examples();
@@ -4821,6 +4822,8 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             let state = (device.new_render_pipeline_state(&d, |_| Ok(vec![CONSTEXPR])))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let chain = readable(&device, PixelFormat::RGBA8Unorm, 2, 4096);
+            let beside = chain.home() == vk::ImageLayout::GENERAL
+                || (chain.takes_input() && device.core().arrays.fetch_elements > 0);
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = vertices(&device, &mut buffers);
             let queue = device.new_command_queue(4).expect("a queue");
@@ -4847,10 +4850,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             let copies = after.attachment_read_copies - before.attachment_read_copies;
             assert_eq!(
                 copies,
-                match looped {
-                    true => 0,
-                    false => 1,
-                },
+                u64::from(!looped && !beside),
                 "{name}: copies into the shadow, the lower level's"
             );
             println!("{name}: attachment_read_copies {copies}");
@@ -4866,7 +4866,9 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
     }
 
     /// Successive passes render a different level of a pyramid, each sampling level zero
-    /// through the full texture. The shadow can keep every other level between the passes,
+    /// through the full texture, after a memory barrier: without one the draw samples the
+    /// pyramid itself (`crate::tests::beside_reads`). The shadow can keep every other level between
+    /// the passes,
     /// including on a chain longer than the areas one pass remembers. Two partial views
     /// sample the first level of each view. The shadow keeps just the levels it copied
     /// and that no pass rendered since.
@@ -4928,6 +4930,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 e.set_vertex_buffer(Some(&colors), 0, 1).expect("colours");
                 e.set_fragment_texture(Some(texture), 0)
                     .expect("the sampled levels");
+                e.memory_barrier().expect("a barrier");
                 e.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0)
                     .expect("a draw");
                 e.end_encoding();
@@ -5066,8 +5069,8 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
     }
 
     /// Successive passes over a mipmapped texture placed on a heap with overlapping peer
-    /// placements keep unchanged shadow levels across passes, and drop reuse as soon as an
-    /// aliased peer writes (directly or through a write declaration) or an alias move runs.
+    /// placements, each reading it after a memory barrier, keep unchanged shadow levels across
+    /// passes, and drop reuse as soon as an aliased peer writes (directly or through a write declaration) or an alias move runs.
     #[test]
     fn every_device_reads_a_heap_pyramid_across_passes_and_after_an_alias_write() {
         use crate::texture::TextureObject;
@@ -5131,6 +5134,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 e.set_vertex_buffer(Some(&colors), 0, 1).expect("colours");
                 e.set_fragment_texture(Some(&chain), 0)
                     .expect("the sampled levels");
+                e.memory_barrier().expect("a barrier");
                 e.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0)
                     .expect("a draw");
                 e.end_encoding();
@@ -5204,6 +5208,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 e.set_vertex_buffer(Some(&colors), 0, 1).expect("colours");
                 e.set_fragment_texture(Some(&chain), 0)
                     .expect("the sampled levels");
+                e.memory_barrier().expect("a barrier");
                 e.use_resource(Resource::Buffer(&peer_buf), ResourceUsage::WRITE)
                     .expect("declare overlapping buffer write");
                 e.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0)
@@ -5240,6 +5245,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 e.set_vertex_buffer(Some(&colors), 0, 1).expect("colours");
                 e.set_fragment_texture(Some(&chain), 0)
                     .expect("the sampled levels");
+                e.memory_barrier().expect("a barrier");
                 e.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0)
                     .expect("draw 1");
                 e.use_resource(Resource::Buffer(&peer_buf), ResourceUsage::WRITE)
@@ -5277,6 +5283,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 e.set_vertex_buffer(Some(&colors), 0, 1).expect("colours");
                 e.set_fragment_texture(Some(&chain), 0)
                     .expect("the sampled levels");
+                e.memory_barrier().expect("a barrier");
                 e.set_visibility_result_mode(VisibilityResultMode::Boolean, 0)
                     .expect("visibility mode");
                 e.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0)

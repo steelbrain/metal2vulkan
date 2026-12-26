@@ -260,21 +260,33 @@ const SCISSOR: u32 = 512;
 const LINE_WIDTH: u32 = 1024;
 const ALL: u32 = 2047;
 
-/// An image the pass moved whole to the feedback layout, which its second barrier moves home.
+/// An image the pass moved whole from home, which its second barrier moves home: to the feedback
+/// layout, or, for one its draws sample beside the level and layers they render, to the general
+/// layout ([`RenderCommandEncoder::samples_beside`]).
 struct Moved {
     image: vk::Image,
     /// Every level and layer of it.
     whole: vk::ImageSubresourceRange,
     home: vk::ImageLayout,
+    to: vk::ImageLayout,
 }
 
 impl Moved {
-    /// The move of `texture`'s image.
+    /// The move of `texture`'s image to the feedback layout.
     fn of(texture: &impl TextureObject) -> Moved {
         Moved {
             image: texture.image(),
             whole: texture.whole(),
             home: texture.home(),
+            to: vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT,
+        }
+    }
+
+    /// The move of `texture`'s image to the general layout.
+    fn beside(texture: &impl TextureObject) -> Moved {
+        Moved {
+            to: vk::ImageLayout::GENERAL,
+            ..Moved::of(texture)
         }
     }
 }
@@ -554,7 +566,7 @@ struct AttachmentReads {
     still: vk::ImageAspectFlags,
     /// The draw reads a surface plane that the pass's end writes, as it was before the pass.
     planes: bool,
-    /// The images the draw moves to the feedback layout first.
+    /// The images the draw moves first, to the feedback layout or the general one.
     moves: Vec<Moved>,
     /// Without the feedback loop: each texture that reads a shadow, and what the draw reads
     /// through it.
@@ -1444,6 +1456,11 @@ pub struct RenderCommandEncoder {
     /// A memory barrier came after a draw: a surface plane the pass's end writes no longer holds what
     /// Metal's texture does ([`attachment_reads`](Self::attachment_reads)).
     planes_late: bool,
+    /// What the pass's load and draws wrote is a later draw's to read: a memory barrier came in the
+    /// pass, or the encoder goes on in a rendering an earlier one began (`crate::joined`). A draw
+    /// that samples an attachment's other levels then reads the attachment's own too
+    /// ([`samples_beside`](Self::samples_beside)).
+    contents_ordered: bool,
     /// The encoder goes on in a rendering an earlier one drew in (`crate::joined`), and no barrier
     /// has come since: a draw that writes memory ends the rendering for one first, as an earlier
     /// encoder's draws may read what it writes.
@@ -1477,7 +1494,7 @@ pub struct RenderCommandEncoder {
     /// draw that reads at its fragments' own pixels alone pays its part by region instead
     /// ([`pixel_owed`](Self::pixel_owed)), and leaves it owed.
     owed: bool,
-    /// The images the pass moved to the feedback layout.
+    /// The images the pass moved to the feedback layout or the general one.
     moved: Vec<Moved>,
     /// The images, none of them an attachment of the pass, that its draws moved from home to
     /// sample them, which its second barrier moves home (`crate::away`).
@@ -1725,6 +1742,7 @@ impl CommandBuffer {
             fresh_pass,
             planes_read: false,
             planes_late: false,
+            contents_ordered: begun,
             follows: state.pass_drew,
             read_before: false,
             begun,
@@ -4465,6 +4483,7 @@ impl RenderCommandEncoder {
     pub fn memory_barrier(&mut self) -> Result<(), Error> {
         self.building().overs_attachments_ordered();
         self.planes_late |= self.drew;
+        self.contents_ordered = true;
         if self.drew {
             for shadowed in &mut self.shadowed {
                 shadowed.barrier();
@@ -4812,15 +4831,18 @@ impl RenderCommandEncoder {
         })
     }
 
-    /// Moves each image of `moves` whole to the feedback layout: the rendering ends, one barrier
-    /// orders every earlier command before every later one and moves them, and the rendering
-    /// begins again with their attachments in that layout. Before the rendering began, the moves
-    /// go before it, but where the pass's load clears a moved image: the rendering begins first,
-    /// in the layouts the pass named, so the barrier orders the clear before the reads.
-    fn feedback_moves(&mut self, moves: Vec<Moved>) -> Result<(), Error> {
+    /// Moves each image of `moves` whole to the layout it names, the feedback layout or the general
+    /// one: the rendering ends, one barrier orders every earlier command before every later one
+    /// and moves them, and the rendering begins again with their attachments in that layout.
+    /// Before the rendering began, the moves go before it, but where the pass's load clears an
+    /// image moved to the feedback layout: the rendering begins first, in the layouts the pass
+    /// named, so the barrier orders the clear before the reads. The general layout is the one the
+    /// pass renders the attachment in already ([`samples_beside`](Self::samples_beside)), so the
+    /// attachment moves only where the pass's first barrier is still to come.
+    fn attachment_moves(&mut self, moves: Vec<Moved>) -> Result<(), Error> {
         let looped = vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT;
         // Before its attachments' layouts change below, which the next begin names.
-        if (moves.iter()).any(|m| self.pass.clears(m.image)) {
+        if (moves.iter()).any(|m| m.to == looped && self.pass.clears(m.image)) {
             self.rendering();
         }
         let mut images = Vec::new();
@@ -4834,15 +4856,21 @@ impl RenderCommandEncoder {
                     true => m.home,
                     false => t.layout,
                 };
-                (t.at_home, t.layout) = (false, looped);
+                (t.at_home, t.layout) = (false, m.to);
                 let range = t.range();
-                images.push(layout_barrier(m.image, range, from, looped));
+                if from != m.to {
+                    images.push(layout_barrier(m.image, range, from, m.to));
+                }
                 rest = (rest.into_iter())
                     .flat_map(|rest| around(rest, range))
                     .collect();
             }
             for range in rest {
-                images.push(layout_barrier(m.image, range, m.home, looped));
+                images.push(layout_barrier(m.image, range, m.home, m.to));
+            }
+            // A shadow made before names the layouts its copies leave.
+            for s in (self.shadowed.iter_mut()).filter(|s| s.image == m.image) {
+                (s.layout, s.home) = (m.to, m.to);
             }
         }
         // A read declaration that covers an attachment now held out of its home layout.
@@ -4985,13 +5013,14 @@ impl RenderCommandEncoder {
                     });
                     let resolved = self.pass.resolving
                         && (self.pass.resolves()).any(|r| r.attachment.image == a.image);
+                    let moved = self.moved.iter().find(|m| m.image == a.image);
                     self.shadowed.push(Shadowed {
                         bytes: target.texture.texel_bytes_in(),
                         image: a.image,
                         shadow,
                         rendered,
                         layout: target.layout,
-                        home: a.home,
+                        home: moved.map_or(a.home, |m| m.to),
                         texel: target.texture.texel_bytes(),
                         base_extent: target.texture.shadow_base_extent(),
                         held: Held::default(),
@@ -7224,6 +7253,7 @@ impl RenderCommandEncoder {
             fresh_pass: _,
             planes_read: _,
             planes_late: _,
+            contents_ordered: _,
             owed: _,
             moved: _,
             away: _,
@@ -8120,9 +8150,61 @@ impl RenderCommandEncoder {
         })
     }
 
-    /// Whether the pass moved `image` to the feedback layout, or the draw does by `moves`.
+    /// Whether the pass moved `image` from home, or the draw does by `moves`.
     fn moves(&self, moves: &[Moved], image: vk::Image) -> bool {
         self.moved.iter().chain(moves).any(|m| m.image == image)
+    }
+
+    /// Whether a draw samples `texture`, of the image whose level and layers `target` renders,
+    /// from the image itself, with nothing copied, on a device that reads attachments through
+    /// shadows. Vulkan bars a draw from the subresource its pass renders alone ("it must not be
+    /// accessed in any way other than as an attachment", `VUID-vkCmdDraw-None-10795`;
+    /// vkspec 1.4.366, 8.10.2) and asks one layout of every subresource the view reaches
+    /// (`VUID-vkCmdDraw-imageLayout-00344`): the general layout, which the pass renders the
+    /// attachment in and the image's other levels and layers move to
+    /// ([`Moved::beside`]). So a texture that reaches the attachment and more is sampled so where
+    /// Metal leaves what the attachment holds undefined to the draw: the pass's load wrote it
+    /// whole, and nothing in the pass orders the load and the draws before this one ahead of it
+    /// ([`contents_ordered`](Self::contents_ordered)). A function that reads the attachment there
+    /// all the same races it under Metal and Vulkan alike. Once the pass `moved` the image, a
+    /// texture of its other levels and layers alone is sampled so too. A slot read only at its
+    /// fragment's `own` pixel reads its texture's first level and layer alone.
+    ///
+    /// Not where another attachment or a resolve of the pass lies in the image's bytes, where the
+    /// pass renders the attachment in another layout, as one whose image takes no input attachment
+    /// usage, nor, before the move, where a read declaration covers the image: a read beyond the
+    /// draw's slots names its home layout.
+    fn samples_beside(
+        &self,
+        texture: &Arc<TextureInner>,
+        target: &Target,
+        own: bool,
+        moved: bool,
+    ) -> bool {
+        let a = &target.attachment;
+        if !texture.reaches(a.level, a.layer, a.layers) {
+            return moved;
+        }
+        let bytes = texture.texel_bytes_in();
+        let alone = (self.pass.targets())
+            .filter(|t| bytes.meet(&t.texture))
+            .count()
+            == 1
+            && !(self.pass.resolving && (self.pass.resolves()).any(|r| bytes.meet(&r.texture)));
+        // What is read is the attachment's alone: its own level and layers, or, at the
+        // fragments' own pixels, the texture's first.
+        let [level, layer] = texture.base();
+        let within = match own {
+            true => target.renders((level, layer)),
+            false => texture.reaches_alone(a.level, a.layer, a.layers),
+        };
+        !self.contents_ordered
+            && alone
+            && !within
+            && texture.image() == a.image
+            && target.layout == vk::ImageLayout::GENERAL
+            && target.writes_whole(self.pass.reach)
+            && (moved || !self.declared.reads(&target.texture))
     }
 
     /// Whether a fragment function's read of the pass's colour attachment `target` can be in
@@ -8169,8 +8251,11 @@ impl RenderCommandEncoder {
     /// ([`fixed_slice`](Self::fixed_slice)). Through the feedback loop, one that
     /// reaches none reads its image at home, or, once the pass moved the image, in the feedback
     /// layout, never written, and the pass's first draw that reads an attachment moves its image.
-    /// Without the loop, one that reaches the attachment reads the image's shadow, into which the
-    /// draw copies what it reads first, and one that reaches none reads its image at home. A slot
+    /// Without the loop, one that reaches the attachment and more of an image whose attachment
+    /// Metal leaves undefined to the draw samples the image itself, in the general layout
+    /// ([`samples_beside`](Self::samples_beside)); any other that reaches the attachment reads the
+    /// image's shadow, into which the draw copies what it reads first; and one that reaches none
+    /// reads its image at home, or in the general layout once the pass moved it. A slot
     /// the function only queries (`Draws::queried`) reads no texel and is none of these, in every
     /// stage: its element is the one a slot that reaches none names.
     ///
@@ -8314,6 +8399,14 @@ impl RenderCommandEncoder {
                 // What the slot reads: at the fragment's own pixel, or all its texture reaches.
                 let own = (table == FRAGMENT && draws.own_pixel.binary_search(&slot).is_ok())
                     .then_some(drawn);
+                if self.samples_beside(texture, target, own.is_some(), moved)
+                    && texture.element_beside()?.is_some()
+                {
+                    if !moved && a.home != vk::ImageLayout::GENERAL {
+                        found.moves.push(Moved::beside(texture));
+                    }
+                    continue;
+                }
                 found
                     .shadow_reads
                     .push(ShadowRead::new(texture, target, own));
@@ -8559,7 +8652,7 @@ impl RenderCommandEncoder {
                 // them alone pays it by region, which orders no other pixel, so a later read beyond
                 // them still owes it.
                 if !found.moves.is_empty() {
-                    self.feedback_moves(found.moves)?;
+                    self.attachment_moves(found.moves)?;
                 } else if found.reads && found.beyond && self.owed {
                     self.ordered()?;
                 } else if found.reads {
@@ -9675,7 +9768,6 @@ impl RenderCommandEncoder {
             building.count(Metric::RenderingsNotBegun);
         }
         let core = &*self.core;
-        let looped = vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT;
         let moved = &self.moved;
         // A two-plane RGB attachment whose image of floats the store below draws into its planes
         // takes its barrier home whether or not it moves: of the general layout alone under
@@ -9700,8 +9792,8 @@ impl RenderCommandEncoder {
                 back.push(t.barrier(t.layout, t.attachment.home));
             }
         }
-        let loops = (moved.iter()).map(|m| layout_barrier(m.image, m.whole, looped, m.home));
-        back.extend(loops.chain(self.away.back()));
+        let homes = (moved.iter()).map(|m| layout_barrier(m.image, m.whole, m.to, m.home));
+        back.extend(homes.chain(self.away.back()));
         if self.pass.resolving {
             for r in self.pass.resolves() {
                 if begun {
@@ -10420,8 +10512,9 @@ fn primitives(primitive_type: PrimitiveType) -> (vk::PrimitiveTopology, bool) {
 /// where its fields spill (`Draws::blocks`; their addresses the caller writes once they are in the
 /// ring), from the `tables`, a buffer argument bound to nothing taking `nil`, the nil buffer's
 /// address, and bounds of 0 and 0, a checked load's zero range at `zero`: a texture whose image the
-/// pass `moved` to the feedback layout reads through its second element in that layout, and one in
-/// `shadow_slots`, which reads a shadow, through its second element, the shadow's; a colour
+/// pass `moved` to the feedback layout reads through its second element in that layout, one of an
+/// image moved to the general layout through its element there, and one in `shadow_slots`, which
+/// reads a shadow, through its second element, the shadow's; a colour
 /// attachment of `pass` the fragment function reads is read through its texture's second element; a
 /// slot or colour of `in_place` reads its colour's input attachment, or a colour its tile image,
 /// its word's bit 31 set; the sample positions are the pass's; the alpha test's code and the
@@ -10484,12 +10577,13 @@ fn fill_push(
                         id.index = in_place_word(id.index, color);
                         return id.to_bits();
                     }
-                    let second = (moved.iter()).any(|m| !t.texels() && m.image == t.image())
-                        || shadow_slots.contains(&(table, slot));
-                    match second {
-                        true => t.second_resource_id().to_bits(),
-                        false => t.gpu_resource_id().to_bits(),
-                    }
+                    let moved = (moved.iter()).find(|m| !t.texels() && m.image == t.image());
+                    let id = match (shadow_slots.contains(&(table, slot)), moved) {
+                        (false, None) => t.gpu_resource_id(),
+                        (false, Some(m)) if m.to == vk::ImageLayout::GENERAL => t.id_beside(),
+                        _ => t.second_resource_id(),
+                    };
+                    id.to_bits()
                 });
                 bytes[at..at + 8].copy_from_slice(&id.to_le_bytes());
             }
