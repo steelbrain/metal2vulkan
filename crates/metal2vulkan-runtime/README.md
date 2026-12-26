@@ -2460,6 +2460,22 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   calls that met one of the block-maker thread's, or one of an allocation's own pass, and
   `Metrics::submit_call_nanos_during_frees` their time; `Metrics::maker_memory_calls` counts the
   thread's calls, `maker_yields` the ones after which it waited, and `maker_yield_nanos` the time.
+- On AMD cards under Linux (RADV, Mesa 26.3.2, Linux 7.3.8) a submit waits while the kernel moves
+  pages together for an allocation of Shared memory. The kernel driver asks for a buffer's host
+  memory in pages of 2 MiB while it holds what submissions take; where the free memory lies in
+  small pieces, the kernel compacts for them. Beside makes of 16 MiB, three runs of 10 a card, the
+  longest wait of a submit in each run was 16.3, 16.1 and 3.6 ms on an RX 7900 XTX and 12.8, 5.5 and
+  40.1 ms on an RX 550. On a Radeon 780M it was 11.2 ms with the memory in pieces, and with whole
+  memory no make took over 1.3 ms. The block-maker thread makes a class's next unit off every
+  caller's path, which spares the takes and not the submits.
+
+  Having the kernel gather the large pages ahead of the call, outside the driver, made the makes
+  faster and a consumer's game no smoother: as many frames over 20 ms on the RX 7900 XTX, a page
+  that took up to 239 ms, and 44,000 of the host's pages reclaimed against 8,000. Taking only the
+  large pages that are free would change nothing, since the driver finds those without compacting.
+  A unit in pieces of 1 MiB behind a sparse buffer held a submit for 0.8 ms at most on the first two
+  cards. It is not built: an RTX 2080 and an RTX 5080 offer a sparse buffer no host-cached memory,
+  and a linear texture over a buffer needs its bytes in one allocation.
 - Under AMD's open Linux driver (AMDVLK 2025.Q2.1) on a Radeon 780M, a 16 MiB allocation takes over
   5 ms about one time in eight. In one 591-second guest desktop session, 60 of the block-maker
   thread's 502 allocations took over 5 ms, the longest 129.1 ms, and 8 of the 62 made on a caller's
