@@ -1,0 +1,229 @@
+{
+  "format": 1,
+  "case": "fixture-forms-saturating-steps",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/saturating_steps.ll",
+      "entry": "unsigned_steps",
+      "source_sha256": "40be64c37528e00941261049f5299d6bda0af235fce22b6f6c9e9035a215c845"
+    },
+    {
+      "fixture": "forms/saturating_steps.air.ll",
+      "entry": "unsigned_steps",
+      "source_sha256": "0bad8079821c188988f35481d2469eb2241ddaa22ad77bcda1a3902de982d27c"
+    },
+    {
+      "fixture": "forms/saturating_steps.ll",
+      "entry": "signed_steps",
+      "source_sha256": "40be64c37528e00941261049f5299d6bda0af235fce22b6f6c9e9035a215c845"
+    },
+    {
+      "fixture": "forms/saturating_steps.air.ll",
+      "entry": "signed_steps",
+      "source_sha256": "0bad8079821c188988f35481d2469eb2241ddaa22ad77bcda1a3902de982d27c"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "40be64c37528e00941261049f5299d6bda0af235fce22b6f6c9e9035a215c845"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0bad8079821c188988f35481d2469eb2241ddaa22ad77bcda1a3902de982d27c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "steps of ulong",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "411b19d4f677fa1f1926f77aa3712c430b8ab319c4aa35b5be8aa9554bbf9049"
+                        }
+                      }
+                    },
+                    {
+                      "name": "steps of long",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b5de60ed44a6e661bf3887f258ebd1db523d3891210155e273ead0e8b2ff2500"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "steps of ulong",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "//////////9lAAAAAAAAAAAAAAAAAACA/////////3/+/////////wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP7/////////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAm/////////8AAAAAAAAAAAAAAAAAAACAAAAAAAAAAAD//////////wEAAAAAAAAAAAAAAAAAAABjAAAAAAAAAP//////////AQAAAAAAAAACAAAAAAAAAGUAAAAAAAAA/v////////8AAAAAAAAAAAAAAAAAAAAAYwAAAAAAAAD+/////////wAAAAAAAAAAAAAAAAAAAABjAAAAAAAAAP7/////////AQAAAAAAAAACAAAAAAAAAGMAAAAAAAAAm/////////8AAAAAAAAAAGUAAAAAAAAAAAAAAAAAAAD//////////2UAAAAAAAAAAAAAAAAAAID/////////f/7/////////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIABAAAAAQAAAPppWjyWaVo8YwAAAP////8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPppWjyWaVo8AAAAAAAAAAABAAAAAAAAAAIAAAAAAAAAYwAAAAAAAABiAAAAAAAAAAEAAAAAAAAAAgAAAAAAAABlAAAAAAAAAGQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGMAAAAAAAAAYgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAYwAAAAAAAABiAAAAAAAAAAAAAAAAAACAAgAAAAAAAABlAAAAAAAAAGIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMgAAAAAAAAAAQAAAAAAAAAAAAAAAAAAgAEAAAABAAAA+mlaPJZpWjxjAAAA/////wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAm/////////9TzquJZ0UjAWQAAAAAAAAAygAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAYgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGQAAAAAAAAAAAAAAAAAAAACAAAAAAAAAGUAAAAAAAAAYgAAAAAAAABkAAAAAAAAAAIAAAAAAAAAZQAAAAAAAABkAAAAAAAAAGYAAAAAAAAAAAAAAAAAAABjAAAAAAAAAGIAAAAAAAAAZAAAAAAAAAAAAAAAAAAAAGMAAAAAAAAAYgAAAAAAAABkAAAAAAAAAJv/////////ZQAAAAAAAABkAAAAAAAAAGQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMcAAAAAAAAAAAAAAAAAAACb/////////1POq4lnRSMBZAAAAAAAAADKAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABiAAAAAAAAAAAAAAAAAAAAyAAAAAAAAAD//////////2UAAAAAAACA//////////8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD+/////v///wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP7////+////AAAAAAAAAAAAAAAAAAAAAGUAAAAAAACA/v////7///9lAAAAAAAAAGQAAAAAAAAAZAAAAAAAAAD9/////////2UAAAAAAAAAZAAAAAAAAABmAAAAAAAAAP//////////YwAAAAAAAABiAAAAAAAAAGQAAAAAAAAA/f////////9jAAAAAAAAAGIAAAAAAAAAZAAAAAAAAAD9/////////8gAAAAAAAAAZAAAAAAAAABmAAAAAAAAAP3/////////AAAAAAAAAAAAAAAAAAAAAMkAAAAAAAAAAAAAAAAAAADIAAAAAAAAAP//////////ZQAAAAAAAID//////////wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP7////+////xwAAAAAAAIBkAAAAAQAAAP////////////////////8AAAAAAAAAAAAAAAAAAAAAZAAAAAAAAACsMVR2mLrc/gAAAAAAAAAAAAAAAAAAAABkAAAAAAAAAKwxVHaYutz+AAAAAAAAAAAAAAAAAAAAAP//////////rDFUdpi63P5kAAAAAAAAAGYAAAAAAAAA/f////////+a/////////2QAAAAAAAAAZgAAAAAAAAD//////////5z/////////YgAAAAAAAABkAAAAAAAAAP3/////////mv////////9iAAAAAAAAAGQAAAAAAAAA/f////////+a/////////8cAAAAAAACAZgAAAAAAAAD//////////5r/////////AAAAAAAAAAABAAAAAAAAAP//////////AAAAAAAAAADHAAAAAAAAgGQAAAABAAAA/////////////////////wAAAAAAAAAAAAAAAAAAAABkAAAAAAAAAKwxVHaYutz+AQAAAAAAAID///////////////////////////////8AAAAAAAAAAAAAAAAAAAAAN/////////8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA3/////////wAAAAAAAAAAAQAAAAAAAAD+/////v//////////////AAAAAAAAAABmAAAAAAAAAP//////////mv/////////+////////f2YAAAAAAAAA//////////+c/////////wAAAAAAAACAZAAAAAAAAAD9/////////5r//////////v///////39kAAAAAAAAAP3/////////mv/////////+////////fwEAAAAAAACA//////////+c//////////7///////9/AQAAAAAAAACa////////////////////AAAAAAAAAAABAAAAAAAAgP///////////////////////////////wAAAAAAAAAAAAAAAAAAAAA3/////////wAAAAAAAAAA/////////////////////////////////////wAAAICb/////////wAAAAAAAAAAAAAAAAAAAAABAAAA////f5v/////////AAAAAAAAAAAAAAAAAAAAAAEAAAD///9/mv////////+b/////v//////////////AQAAAP///3///////////5z//////////v///////3//////////f///////////nP////////8AAAAAAAAAgAEAAAAAAACA/f////////+a//////////7///////9//////////3/9/////////5r//////////v///////3//////////f/7///////////////////8AAAAAAAAAgP////////9/mv////////83/////////2MAAAAAAACAAAAAAAAAAAD/////////////////////////////////////AAAAgJv/////////AAAAAAAAAAAAAAAAAAAAAAEAAAD///9///////////8EAAAAAQAAgJz///////////////////8AAAAAAAAAgPr////+//9/ZAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA+v////7//39kAAAAAAAAAAAAAAAAAAAAN////////////////v//f5z/////////AAAAAAAAAACc/////////wAAAAAAAACA/////////39jAAAAAAAAgJz/////////AAAAAAAAAIABAAAAAAAAgGUAAAAAAACAmv/////////+////////f/////////9/YwAAAAAAAICa//////////7///////9//////////39jAAAAAAAAgP7/////////AAAAAAAAAIABAAAAAAAAgGMAAAAAAACAN/////////+b////////f2QAAAAAAACAAAAAAAAAAAD//////////wQAAAABAACAnP///////////////////wAAAAAAAACA+v////7//39kAAAAAAAAAAAAAAAAAAAA//////////8AAAAAAAAAgMcAAAAAAACA//////////8AAAAAAAAAAAAAAAAAAACAAQAAAAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIABAAAAAAAAgAAAAAAAAAAAm////////38AAAAA////f8cAAAAAAACAAAAAAAAAAAAAAAAAAAAAgAEAAAAAAACAYwAAAAAAAICa////////fwAAAAAAAACAAQAAAAAAAIBlAAAAAAAAgJz///////9//v///////3//////////f2MAAAAAAACAmv///////3/+////////f/////////9/YwAAAAAAAICa////////f/7/////////AQAAAAAAAIBlAAAAAAAAgJr///////9/m////////3+c////////f8gAAAAAAACAAAAAAAAAAAD//////////wAAAAAAAACAxwAAAAAAAID//////////wAAAAAAAAAAAAAAAAAAAIABAAAAAAAAgAAAAAAAAAAAZQAAAAAAAID//////////zb/////////BQAAAAIAAACb////////f2UAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJv///////9/ZQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAnP///////39kAAAA////fzb/////////AAAAAAAAAAABAAAAAAAAgGUAAAAAAACAmv///////3//////AAAAAAEAAAAAAACAZQAAAAAAAICc////////fwEAAAABAAAA/////////39jAAAAAAAAgJr///////9//////wAAAAD/////////f2MAAAAAAACAmv///////3//////AAAAAGUAAAAAAACAZQAAAAAAAICc////////f/////8AAAAAnP///////38AAAAAAAAAgP////////9/AAAAAAAAAABlAAAAAAAAgP//////////Nv////////8FAAAAAgAAAJv///////9/ZQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAZAAAAAEAAIAxaVo8lmlavP///////////////wAAAABkAAAA////fwWWpcNplqVDAAAAAAAAAAD/////AAAAAGQAAAD///9/BZalw2mWpUMAAAAAAAAAAP////8AAAAAAAAAAAAAAICb/////v//f////////////////wAAAABlAAAAAAAAgJz///////9//////wAAAAD+////AAAAAGUAAAAAAACAnP///////38BAAAAAQAAAAAAAAABAAAAYwAAAAAAAICa////////f/////8AAAAA/v///wAAAABjAAAAAAAAgJr///////9//////wAAAAD+////AAAAAGQAAAABAACAnP///////38BAAAAAQAAAP7///8AAAAAAAAAAAAAAIA3////////f2QAAAABAAAAAAAAAAAAAABkAAAAAQAAgDFpWjyWaVq8////////////////AAAAAGQAAAD///9/BZalw2mWpUMAAAAAAAAAAP////8AAAAAis2riWdFI4EBAAAAAQAAAGQAAAABAAAABAAAAAEAAICsMVR2mLrcfv////8AAAAAmv///wAAAAAAAAAAAAAAAKwxVHaYutx+/////wAAAACa////AAAAAAAAAAAAAAAAN////////38AAAAAAAAAAGQAAAABAAAAAAAAAAAAAACc////////fwEAAAABAAAA/v///wAAAAAEAAAAAQAAAJz///////9/AQAAAAEAAAAAAAAAAQAAAAYAAAABAAAAmv///////3//////AAAAAP7///8AAAAABAAAAAEAAACa////////f/////8AAAAA/v///wAAAAAEAAAAAQAAAIrNq4lnRSOBAQAAAAEAAAAAAAAAAQAAAAQAAAABAAAAN////////3+c////AAAAAGMAAAABAAAAAAAAAAAAAACKzauJZ0UjgQEAAAABAAAAZAAAAAEAAAAEAAAAAQAAgKwxVHaYutx+/////wAAAACa////AAAAAAAAAAAAAAAA////////////////AAAAgAUAAAACAAAALNO0eCzTtHgAAAAAAAAAAAAAAAAAAAAABQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFAAAAAAAAAAAAAAAAAAAAnP///wAAAAAAAAAAAAAAAAUAAAACAAAAAAAAAAAAAAABAAAAAQAAAAAAAAABAAAABAAAAAEAAACVaVo8lmlaPAEAAAABAAAAAAAAAAEAAAAGAAAAAQAAAJdpWjyWaVo8/////wAAAAD+////AAAAAAQAAAABAAAAlWlaPJZpWjz/////AAAAAP7///8AAAAABAAAAAEAAACVaVo8lmlaPP7/////////AAAAAAEAAAAGAAAAAQAAAJVpWjyWaVo8nP///wAAAACb////AAAAAGkAAAABAAAAAAAAAAAAAAD///////////////8AAACABQAAAAIAAAAs07R4LNO0eAAAAAAAAAAAAAAAAAAAAAAFAAAAAAAAAAAAAAAAAAAA/v///wEAAAD//////////4U3Bsb9rn09m/////////8AAAAAAAAAAAAAAAAAAAAAp5uusi4kNzuZ/////////wAAAAAAAAAAAAAAAAAAAACnm66yLiQ3O5n/////////m////wAAAAAFAAAAAAAAAIU3Bsb9rn09mf////////8AAAAAAQAAAAYAAAABAAAAlWlaPJZpWjyZ/////////wAAAAABAAAABgAAAAEAAACXaVo8lmlaPJv//////////v///wAAAAAEAAAAAQAAAJVpWjyWaVo8mf/////////+////AAAAAAQAAAABAAAAlWlaPJZpWjyZ//////////7///8BAAAABgAAAAEAAACXaVo8lmlaPJn/////////m////wAAAACh////AAAAAPppWjyWaVo8AAAAAAAAAAD+////AQAAAP//////////hTcGxv2ufT2b/////////wAAAAAAAAAAAAAAAAAAAACnm66yLiQ3O5n////////////////////6aVo8lmlaPP//////////nP////////8AAAAAAAAAADJpWjyWaVo8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMmlaPJZpWjwAAAAAAAAAAAAAAAAAAAAAof///wAAAACWaVo8lWlaPP//////////AAAAAAAAAAAGAAAAAQAAAJdpWjyWaVo8mf////////+b////////fwYAAAABAAAAl2laPJZpWjyb/////////53///////9/BAAAAAEAAACVaVo8lmlaPJn/////////m////////38EAAAAAQAAAJVpWjyWaVo8mf////////+b////////f/7/////////l2laPJZpWjyb/////////5v///////9/of///wAAAAAyaVo8lmlaPP7/////////AAAAAAAAAAD///////////ppWjyWaVo8//////////+c/////////wAAAAAAAAAAMmlaPJZpWjwAAAAAAAAAAAAAAAAAAAAA/////////////////////5v///8AAACA//////////8AAAAAAAAAADb///////9/nf////7//38AAAAAAAAAAAAAAAAAAAAANv///////3+d/////v//fwAAAAAAAAAAMmlaPJZpWjya/////v///5v///8AAACAAAAAAAAAAACXaVo8lmlaPJv/////////m////////3///////v///5dpWjyWaVo8m/////////+d////////fwEAAAD/////lWlaPJZpWjyZ/////////5v///////9///////7///+VaVo8lmlaPJn/////////m////////3///////v////7/////////m/////////+d////////f//////+////MmlaPJZpWjw2/////////wAAAAAAAACAAAAAAAAAAAD/////////////////////m////wAAAID//////////wAAAAAAAAAANv///////3+d/////v//fwAAAAAAAAAA//////////84////////////////////U86riWdFIwGV/////v///wAAAAAAAAAAAAAAAAAAAACLzauJZ0UjAZX////+////AAAAAAAAAAAAAAAAAAAAAIvNq4lnRSMBNv////////+c/////v//f///////////i82riWdFIwGb/////////53///////9///////7////uzauJZ0UjAZv/////////nf///////38BAAAA//////DNq4lnRSMBmf////////+b////////f//////+////7s2riWdFIwGZ/////////5v///////9///////7////uzauJZ0UjAf7///////////////////8BAAAA/////+7Nq4lnRSMBNv////////84////////f2QAAAD/////AAAAAAAAAAD//////////zj///////////////////9TzquJZ0UjAZX////+////AAAAAAAAAAAAAAAAAAAAAIvNq4lnRSMBnP///////39jAAAA//////////////////////////+c////////f53////+////AAAAAAAAAACb////////f5z///////9/nf////7///8AAAAAAAAAAJv///////9/OP///////38AAAAA/v//////////////m////////3+d////////fwEAAAD/////7s2riWdFIwH+/////////53///////9/AQAAAP/////wzauJZ0UjAf//////////m////////3///////v///+7Nq4lnRSMB/v////////+b////////f//////+////7s2riWdFIwH+/////////5z///////9/AQAAAP/////wzauJZ0UjAf7/////////OP///////3+c/////v///1POq4lnRSMBAAAAAAAAAACc////////f2MAAAD//////////////////////////5z///////9/nf////7///8AAAAAAAAAAJv///////9///////////+KzauJZ0Ujgf//////////nP///////38BAAAA////fwAAAAAAAAAA+v////7///8AAAAAAAAAAAEAAAD///9/AAAAAAAAAAD6/////v///wAAAAAAAAAAnP////7////vzauJZkUjAf//////////AAAAAAAAAAABAAAA//////DNq4lnRSMB/v////////8AAAAAAAAAAAEAAAD/////8M2riWdFIwH//////////wEAAAAAAAAA//////7////uzauJZ0UjAf7/////////AAAAAAAAAAD//////v///+7Nq4lnRSMB/v////////8AAAAAAAAAAP7/////////8M2riWdFIwEHAAAAAAAAAAcAAAAAAAAAnP////7///+LzauJZ0UjAf//////////ZAAAAAAAAAD//////////4rNq4lnRSOB//////////+c////////fwEAAAD///9/AAAAAAAAAAD6/////v///wAAAAAAAAAAhTcGxv2ufT3//////////wAAAAAAAAAAZAAAAAAAAAAAAAAAAAAAAP////8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/////wAAAAAAAAAAAAAAAAAAAAAAAAAAi82riWdFIwH//////v///wAAAAAAAAAAAAAAAAAAAADwzauJZ0UjAf//////////AAAAAAAAAAAAAAAAAAAAAPDNq4lnRSMB//////////8BAAAAAAAAAAIAAAAAAAAA7s2riWdFIwH+/////////wAAAAAAAAAAAAAAAAAAAADuzauJZ0UjAf7/////////AAAAAAAAAAAAAAAAAAAAAIU3Bsb9rn09AAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAi82riWdFIwGb/////////2QAAAAAAAAAYwAAAAAAAACFNwbG/a59Pf//////////AAAAAAAAAABkAAAAAAAAAAAAAAAAAAAA/////wAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 7680
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1920,
+                            "row_pitch": 7680,
+                            "rows": 1,
+                            "image_pitch": 7680,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "steps of long",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAABAAAAAAAAAAIAAAAAAAAAZQAAAAAAAAD+////////////////////AAAAAAAAAABjAAAAAAAAAGMAAAAAAAAAnP////////9lAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABlAAAAAAAAAP////////9//////////3/+/////////5v/////////AgAAAAAAAIDJAAAAAAAAgAEAAAAAAAAAAgAAAAAAAABlAAAAAAAAAGQAAAAAAAAA//////////8AAAAAAAAAAGMAAAAAAAAAYgAAAAAAAABkAAAAAAAAAJ3/////////yAAAAAAAAAD//////////wAAAAAAAACAAQAAAAEAAAD6aVo8lmlaPGMAAAD//////////////38BAAAA/////86WpcNplqXDYwAAAAEAAAACAAAAAAAAAGUAAAAAAAAAZAAAAAAAAABmAAAAAAAAAAAAAAAAAAAAYwAAAAAAAABiAAAAAAAAAGQAAAAAAAAAZQAAAAAAAAAAAAAAAAAAAMcAAAAAAAAAAQAAAAAAAACb/////////1POq4lnRSMBZAAAAAAAAADKAAAAAAAAAGcAAAAAAAAAdTJUdpi63P5iAAAAAAAAAAAAAAAAAAAAZQAAAAAAAABkAAAAAAAAAGYAAAAAAAAA//////////9jAAAAAAAAAGIAAAAAAAAAZAAAAAAAAAD9/////////8gAAAAAAAAA///////////JAAAAAAAAAJr/////////yAAAAAAAAABhAAAAAAAAAGUAAAAAAACA/v///wAAAAAAAAAAAAAAAGUAAAAAAAAA/////////3/+/////v///2QAAAAAAAAAZgAAAAAAAAD//////////5z/////////YgAAAAAAAABkAAAAAAAAAP3/////////mv/////////HAAAAAAAAAAEAAAAAAAAAYgAAAAAAAAA3/////////8cAAAAAAACAZAAAAAEAAACY/////////4rNq4lnRSMB/////////39mAAAA/////2QAAAAAAAAArDFUdpi63P5mAAAAAAAAAP//////////nP//////////////////f2QAAAAAAAAA/f////////+a//////////7///////9/yQAAAAAAAACa////////////////////m////////3//////////f/3////////////////////9////////f8kAAAAAAACA//////////83//////////////////9///////////+c//////////////////9/AQAAAAAAAID9/////////5r//////////v///////38AAAAAAAAAgGIAAAAAAAAAN///////////////////fwAAAAAAAACAYQAAAAAAAAA2/////////2MAAAAAAAAA/////wAAAICb/////////wAAAAAAAAAA/////////38AAAAAAAAAgJz//////////////////38BAAAAAAAAgGUAAAAAAACAmv/////////+////////fwAAAAAAAACAYwAAAAAAAID//////////5v///////9/ZAAAAAAAAIAAAAAAAAAAgDb///////9//////////3+c/////////2MAAAAAAACAAAAAAAAAAID6/////v//fwAAAAAAAACAZQAAAAAAAID/////////fwEAAAAAAACAZQAAAAAAAICc////////f/7///////9/AAAAAAAAAIBjAAAAAAAAgJr///////9//////////38AAAAAAAAAgMgAAAAAAACAN////////3///////v//fwAAAAAAAACAxwAAAAAAAIA2////////f/////////9/AAAAAAAAAIABAAAAAAAAgP////////9/AQAAAAAAAIBlAAAAAAAAgJz///////9/AQAAAAEAAAAAAAAAAAAAgGMAAAAAAACAmv///////3//////AAAAAGQAAAAAAACAAAAAAAAAAID/////////f5z///8AAAAAZQAAAAAAAIBjAAAAAAAAAP////////9/BQAAAAIAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAAAD7/////////2UAAAAAAACAnP///////38BAAAAAQAAAAAAAAABAAAAYwAAAAAAAICa////////f/////8AAAAA/v///wAAAADIAAAAAAAAgDf///////9/ZAAAAAEAAACb////AAAAAGQAAAABAACA/////////38AAAAAAAAAAP////8AAAAAAAAAAAAAAIAFlqXDaZalQwAAAAACAAAA/////wAAAACc////////fwEAAAABAAAAAAAAAAEAAAAGAAAAAQAAAJr///////9//////wAAAAD+////AAAAAAQAAAABAAAA/////////3+c////AAAAAGMAAAABAAAAof///wAAAAD/////////fwEAAAABAAAAZAAAAAEAAAD/////////f6wxVHaYutx+/////wAAAACa////AAAAAAYAAAABAACAAQAAAAEAAAAAAAAAAQAAAAYAAAABAAAAl2laPJZpWjz/////AAAAAP7///8AAAAABAAAAAEAAACVaVo8lmlaPGQAAAABAAAAm////wAAAABpAAAAAQAAADJpWjyWaVo8/v///wAAAAD/////AAAAgAUAAAACAAAALNO0eCzTtHgCAAAAAQAAAP////////9/BQAAAAAAAAAAAAAAAAAAAAAAAAABAAAABgAAAAEAAACXaVo8lmlaPJv//////////v///wAAAAAEAAAAAQAAAJVpWjyWaVo8mf////////9jAAAAAQAAAKH///8AAAAA+mlaPJZpWjw2//////////7///8BAAAAn////wAAAACFNwbG/a59PZv/////////AAAAAAAAAABrAAAAAQAAAKebrrIuJDc7mf////////8GAAAAAQAAAJdpWjyWaVo8m/////////+d////////fwQAAAABAAAAlWlaPJZpWjyZ/////////5v///////9/aQAAAAEAAAAyaVo8lmlaPP7/////////OP///////38EAAAAAQAAAPppWjyWaVo8mP////////+c/////////wYAAAABAAAAMmlaPJZpWjyc//////////////////9/l2laPJZpWjyb/////////53///////9/AQAAAP////+VaVo8lmlaPJn/////////m////////3///////v////ppWjyWaVo8Nv//////////////////f5z////+////MWlaPJZpWjwAAAAAAAAAgP////////9/mv////7////7aVo8lmlaPDb///////9/nf////7//39mAAAA/////5v/////////nf///////38BAAAA//////DNq4lnRSMBmf////////+b////////f//////+////7s2riWdFIwH+/////////zj///////9/ZAAAAP////+LzauJZ0UjAZ////8AAAAA/////////3///////v///1POq4lnRSMBlf////7///8AAAAAAAAAAAEAAAD/////i82riWdFIwGd////////fwEAAAD/////8M2riWdFIwEAAAAAAAAAAJv///////9///////7////uzauJZ0UjAf7//////////////////3+c/////v///1POq4lnRSMBm/////////+c////////f2MAAAD/////is2riWdFIwFjAAAAAAAAgJz///////9/nf////7///9UzquJZ0UjAZv///////9/AQAAAP/////wzauJZ0UjAQAAAAAAAAAAAQAAAAAAAAD//////v///+7Nq4lnRSMB/v///////////////////2QAAAD/////i82riWdFIwFjAAAAAAAAAJz///////////////7//3//////////fwQAAAABAAAAnP///////38AAAAAAAAAgFTOq4lnRSOB+v////7///9kAAAAAAAAgPDNq4lnRSMBAAAAAAAAAAABAAAAAAAAAAIAAAAAAAAA7s2riWdFIwH+////////////////////AAAAAAAAAABTzquJZ0UjAZv/////////ZAAAAAAAAACd/////////4U3Bsb9rn09//////7///8AAAAAAAAAAGQAAAAAAAAAWWRRTdHbyMT/////AAAAAAAAAAAAAAAAnv////////8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 3200
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 800,
+                            "row_pitch": 3200,
+                            "rows": 1,
+                            "image_pitch": 3200,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

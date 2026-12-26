@@ -7493,6 +7493,18 @@ cache is answered compile-required on both.
   50th percentile: an RX 7900 XTX (RADV, Mesa 26.2.6, Linux 7.3.3) 133.4 µs against 125.1 µs
   (+6.6%), an Iris Xe of RPL-P (ANV, Mesa 26.2.6, Linux 7.3.1) 2455.6 µs against 2369.6 µs
   (+3.6%), and an RTX 3090 (NVIDIA 620.70.06, Linux 7.3.1) 567.3 µs against 566.7 µs (+0.1%).
+- A saturating sum or difference of unsigned 64-bit numbers is found to leave its type by the high
+  halves of its numbers on every device. NVIDIA's driver 620.85.02 on an RTX 2080 answers the plain
+  form (a comparison and a choice, a minimum or a maximum) for the low halves alone, however it is
+  written. What a program holds at the type's end itself, and Metal's compiler leaves as it was
+  written, is lowered so too where it is `max(x, y) - y`, `x - min(x, y)`, `min(x, ~y) + y`, or a step
+  of one up, down, or up of a signed number. Another spelling that driver takes for one of these may
+  answer wrong on it; an RTX 5080 Laptop GPU with 615.71.09 answers the plain form right. A kernel
+  that loads three numbers, multiplies two, takes one such difference and one such sum, and stores
+  takes the same GPU time as with the plain form, within the spread of three alternated rounds, on an
+  RX 7900 XTX (RADV, Mesa 26.3.2), an Iris Xe (ANV, Mesa 26.2.6) and an RTX 2080. One of 64 that
+  depend on each other and little else takes 0.40 ms against 0.20 ms on the RX 7900 XTX, 0.73 ms
+  against 0.62 ms on the RTX 2080, and the same on the Iris Xe.
 - A kernel's four word stores at consecutive words of one 16-byte block are one 16-byte store where
   the invocation's address is a multiple of 16. Elsewhere, on a device whose compute stage runs the
   subgroup ballot and shuffle classes, a kernel that binds its buffers stores the aligned 16-byte

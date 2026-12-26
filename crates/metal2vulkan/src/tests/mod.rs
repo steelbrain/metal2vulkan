@@ -178,6 +178,7 @@ mod engine_sampler_completion;
 mod engine_sampler_tables;
 mod engine_sampler_tail;
 mod engine_sampler_unk;
+mod engine_saturations;
 mod engine_seq_cst;
 mod engine_shared_switch;
 mod engine_simd;

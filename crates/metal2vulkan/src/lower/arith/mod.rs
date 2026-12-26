@@ -77,6 +77,7 @@ pub mod narrow;
 pub mod ops;
 pub mod output_precision;
 pub mod pack;
+pub mod saturate;
 pub mod srgb;
 pub mod texel_round;
 pub mod zero_minus;
@@ -189,6 +190,12 @@ pub enum ArithStrategy {
     },
     /// `fneg` on floats of `form`: the device's `OpFNegate`.
     FNeg {
+        form: Form,
+    },
+    /// A sum, a difference or a step of 64-bit lanes held at the end of their type, computed from
+    /// other values than the instruction's operands ([`saturate`]).
+    Saturate {
+        s: saturate::Saturation,
         form: Form,
     },
     /// An `fsub` from the constant `+0` that keeps its zero's sign ([`zero_minus`]).
@@ -415,6 +422,7 @@ impl FamilyStrategy for ArithStrategy {
                 "arith.int.legalized"
             }
             S::Int { .. } | S::IntCompare { .. } => "arith.int",
+            S::Saturate { .. } => "arith.int.saturate",
             S::Bool { .. } | S::BoolCompare { .. } => "arith.bool",
             S::Float { form, .. } if matches!(form.float_fmt(), Some(legal::FloatFmt::Half)) => {
                 "arith.float.half"
@@ -534,6 +542,7 @@ impl FamilyStrategy for ArithStrategy {
             }
             S::Int { form, .. } | S::IntCompare { form, .. } if form.legalized() => 64,
             S::Int { .. } | S::IntCompare { .. } => 16,
+            S::Saturate { form, .. } => saturate::words(*form),
             S::Bool { .. } | S::BoolCompare { .. } | S::FloatCompare { .. } => 32,
             S::Float { form, .. } => 8 + narrow::round_words(*form),
             S::F16 { form, .. } => ops::f16_binary_words(*form),
@@ -704,6 +713,9 @@ pub struct ArithPlan {
     /// The value each forwarding `extractvalue` reads ([`aggregate::forwarded`]), and the
     /// member-wise phi each member extraction reads.
     pub forwards: BTreeMap<InstId, Value>,
+    /// What each instruction that holds 64-bit lanes at the end of their type computes
+    /// ([`ArithStrategy::Saturate`]), whose values it reads instead of its operands.
+    pub saturations: BTreeMap<InstId, saturate::Saturation>,
     /// The composite representation of each member-wise phi: a `phi` of an aggregate that holds
     /// a pointer ([`aggregate::phi_type`]).
     pub phis: BTreeMap<InstId, DemoteTy>,
@@ -1325,6 +1337,9 @@ fn select_in(
             fmf,
         } => {
             let f = form_in(cx, *a, chunk)?;
+            if let Some(s) = saturation(cx, at, inst, chunk, f) {
+                return Ok(s);
+            }
             match f.held {
                 Held::Bool if !op.is_float() => S::Bool { op: *op, form: f },
                 Held::Int { .. } if !op.is_float() => S::Int {
@@ -1447,7 +1462,9 @@ fn select_in(
         // that `float` ([`ArithPlan::float_held_conversions`]).
         InstKind::Cast { .. } if cx.families.arith.float_held_conversions.contains(&at) => S::Copy,
         InstKind::Cast { op, v } => select_cast(cx, *op, *v, inst, chunk)?,
-        InstKind::Select { .. } => S::Select,
+        InstKind::Select { t, .. } => (form_in(cx, *t, chunk).ok())
+            .and_then(|f| saturation(cx, at, inst, chunk, f))
+            .unwrap_or(S::Select),
         InstKind::Freeze(v) => match cx.constant(*v) {
             Some(LoweredConst::Undef(_)) => S::Zero(result),
             _ => match padded_int(cx, *v, chunk)? {
@@ -1570,6 +1587,41 @@ fn sign(s: AirSign) -> Sign {
     match s {
         AirSign::Signed => Sign::Signed,
         AirSign::Unsigned => Sign::Unsigned,
+    }
+}
+
+/// The strategy of instruction `at` (`inst`), with operands of form `f`, where it is a sum, a
+/// difference or a step held at the end of its type ([`saturate`]); the plan records what it reads.
+/// None is looked for in a chunked vector: 64-bit lanes come at most four at once in Metal.
+fn saturation(
+    cx: &mut SelectCx<'_>,
+    at: InstId,
+    inst: &Inst,
+    chunk: Option<u8>,
+    f: Form,
+) -> Option<ArithStrategy> {
+    let s = match chunk {
+        None => saturate::takes(cx, &inst.kind, f)?,
+        Some(_) => return None,
+    };
+    cx.families.arith.saturations.insert(at, s);
+    Some(ArithStrategy::Saturate { s, form: f })
+}
+
+/// The integer function `callee` is, if it is one.
+fn int_callee(callee: &crate::air::ir::Callee) -> Option<IntFn> {
+    use crate::air::ir::Callee;
+    let fun = match callee {
+        Callee::Air {
+            op: AirIntrinsic::Math(m),
+            ..
+        } => air_math(m.f),
+        Callee::Llvm { op, .. } => llvm_math(op),
+        _ => return None,
+    };
+    match fun {
+        Ok(Fun::Int(f)) => Some(f),
+        _ => None,
     }
 }
 
@@ -2640,6 +2692,7 @@ pub fn emit(
         S::PointerAggregate => return Ok(()),
         S::Handle(k) | S::Place(k) => fb.u32_value(*k)?,
         S::Forward(v) => cx.operand(fb, *v)?,
+        S::Saturate { s, form } => saturate::emit(cx, fb, *s, *form)?,
         S::Null(d) => aggregate::null_value(cx, fb, d)?,
         S::Member { of, path, bools } => {
             let x = cx.operand(fb, *of)?;
@@ -2698,6 +2751,7 @@ fn arity(s: &ArithStrategy) -> Option<usize> {
         | S::PointerAggregate
         | S::Handle(_)
         | S::Forward(_)
+        | S::Saturate { .. }
         | S::Null(_)
         | S::Place(_)
         | S::Member { .. } => Some(0),
@@ -2723,6 +2777,7 @@ fn value(
         | S::PointerAggregate
         | S::Handle(_)
         | S::Forward(_)
+        | S::Saturate { .. }
         | S::Null(_)
         | S::Place(_)
         | S::Member { .. } => return Err(cx.fail("a strategy with no value of its own")),

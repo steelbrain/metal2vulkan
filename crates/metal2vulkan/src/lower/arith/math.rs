@@ -240,6 +240,35 @@ fn halves(fb: &mut FunctionBuilder<'_>, f: Form, x: Value) -> BResult<(Value, Va
     Ok((lo, hi))
 }
 
+/// `x + y` (`add`) or `x - y` on unsigned 64-bit lanes, held at the end of the type it leaves.
+///
+/// Whether it leaves the type is read off the high halves: a sum's falls below `x`'s, a difference's
+/// rises above it, or it equals `x`'s though `y`'s is not 0, which only a carry or a borrow out of the
+/// low half makes it. Compared as 64-bit numbers, in any order and choice, NVIDIA's driver 620.85.02
+/// on an RTX 2080 takes it for a saturating instruction, which it answers for the low halves alone
+/// (the conformance case `fixture-forms-integer-functions`).
+fn saturated_u64(
+    fb: &mut FunctionBuilder<'_>,
+    f: Form,
+    add: bool,
+    x: Value,
+    y: Value,
+) -> BResult<Value> {
+    let op = if add { BinOp::IAdd } else { BinOp::ISub };
+    let r = bin(fb, op, x, y)?;
+    let [hr, hx, hy] = [r, x, y].map(|v| halves(fb, f, v).map(|(_, high)| high));
+    let (hr, hx, hy) = (hr?, hx?, hy?);
+    let (below, above) = if add { (hr, hx) } else { (hx, hr) };
+    let past = bin(fb, BinOp::ULessThan, below, above)?;
+    let level = bin(fb, BinOp::IEqual, below, above)?;
+    let none = splat(fb, u32_form(f), 0)?;
+    let some = bin(fb, BinOp::INotEqual, hy, none)?;
+    let level = bin(fb, BinOp::LogicalAnd, level, some)?;
+    let past = bin(fb, BinOp::LogicalOr, past, level)?;
+    let end = splat(fb, f, if add { u64::MAX } else { 0 })?;
+    fb.select(past, end, r)
+}
+
 /// A 32-bit lane result widened to `f`'s container.
 fn widen(fb: &mut FunctionBuilder<'_>, f: Form, r: Value) -> BResult<Value> {
     if f.container() == 32 {
@@ -411,6 +440,8 @@ pub fn int_fn(fb: &mut FunctionBuilder<'_>, op: IntFn, f: Form, args: &[Value]) 
             }
             held(fb, s, r)
         }
+        IntFn::AddSat(Sign::Unsigned) if n == 64 => saturated_u64(fb, f, true, a, arg(args, 1)?),
+        IntFn::SubSat(Sign::Unsigned) if n == 64 => saturated_u64(fb, f, false, a, arg(args, 1)?),
         IntFn::AddSat(Sign::Unsigned) => {
             let b = arg(args, 1)?;
             let s = bin(fb, BinOp::IAdd, a, b)?;

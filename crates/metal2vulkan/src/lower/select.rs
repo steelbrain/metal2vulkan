@@ -218,8 +218,9 @@ impl FamilyPlans {
     /// Call `f` with each value instruction `id` (`inst`) of `body` reads where it stands, as
     /// the families lower it: none for an instruction that emits nothing (a planned index
     /// extension, or a `ptrtoint` whose bits go only into forwarding cells); the value a forwarding
-    /// `extractvalue` forwards, instead of its aggregate; and otherwise each operand, a use of an index extension reading the extension's narrow
-    /// operand. A typed access whose chain takes its `getelementptr`'s index operands reads those
+    /// `extractvalue` forwards, instead of its aggregate; the values a saturation is computed from
+    /// (`arith::saturate`), instead of its operands; and otherwise each operand, a use of an index
+    /// extension reading the extension's narrow operand. A typed access whose chain takes its `getelementptr`'s index operands reads those
     /// too. A phi reads nothing where it stands: its copies read at the end of each incoming block
     /// ([`FamilyPlans::incoming_reads`]).
     ///
@@ -260,7 +261,7 @@ impl FamilyPlans {
         {
             mark(id, ReadIndex::READS_NOTHING);
         }
-        for &id in self.arith.forwards.keys() {
+        for &id in (self.arith.forwards.keys()).chain(self.arith.saturations.keys()) {
             mark(id, ReadIndex::FORWARDED);
         }
         for &id in self.access.typed_indices.keys() {
@@ -286,6 +287,11 @@ impl FamilyPlans {
             Value::Inst(d) if !named(d, ReadIndex::READS_NOTHING) => v,
             _ => access::index::read_value(body, &self.access, v),
         };
+        if named(id, ReadIndex::FORWARDED) {
+            if let Some(s) = self.arith.saturations.get(&id) {
+                return s.for_each_value(|v| f(read(v)));
+            }
+        }
         let forwarded = if named(id, ReadIndex::FORWARDED) {
             arith::aggregate::forwarded(&self.arith, id)
         } else {
@@ -339,7 +345,8 @@ pub struct ReadIndex {
 impl ReadIndex {
     /// A planned index extension or forwarding-cell `ptrtoint` (`access::index::reads_nothing`).
     const READS_NOTHING: u8 = 1;
-    /// A forwarding `extractvalue` (`arith::aggregate::forwarded`).
+    /// A forwarding `extractvalue` (`arith::aggregate::forwarded`), or a saturation
+    /// (`arith::ArithPlan::saturations`).
     const FORWARDED: u8 = 2;
     /// A typed access that reads its GEP's index operands (`access::AccessPlan::typed_indices`).
     const TYPED_INDICES: u8 = 4;

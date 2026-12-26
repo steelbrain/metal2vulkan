@@ -4043,12 +4043,10 @@ const RX_550_ALONE: [&str; 20] = [
 /// the RTX 3090 (NVIDIA 620.85.02) does not, in the same modules: jobs 121654 and 121619. So it does
 /// the `half` unpacked from an 8-bit code, jobs 123648 and 123903, and from a ten-bit one, which the
 /// RTX 2080 (NVIDIA 620.85.02) does not: job 136608. It alone loses stencil beside a
-/// depth level that was written: jobs 130078, 130220 and 130439. It answers every function of `ulong`
-/// as Metal, where the RTX 2080 (NVIDIA 620.85.02) does not: jobs 136771 and 138833. In six more
+/// depth level that was written: jobs 130078, 130220 and 130439. In six more
 /// cases it keeps the rounding of a conversion to `half` and back, sums a dot product as Metal does,
 /// and packs Metal's sRGB code, where the RTX 2080 does not: jobs 132191 and 131757.
-const AS_METAL: [(&str, &str); 12] = [
-    ("fixture-forms-integer-functions", "RTX 5080"),
+const AS_METAL: [(&str, &str); 11] = [
     ("texture-routes-slots", "RTX 5080"),
     ("program-kernel-pixel-types-narrow-wide", "RTX 5080"),
     ("program-hlf-half-buffer", "RTX 5080"),
