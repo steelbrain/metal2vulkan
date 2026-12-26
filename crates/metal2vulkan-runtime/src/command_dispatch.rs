@@ -12,6 +12,13 @@
 //! encoded: the neighbours alike in it are a run, which binds one pipeline. A command never encoded
 //! is in no run.
 //!
+//! Commands a function may have encoded (`crate::command_functions`) run at the size their record
+//! holds. A run of a kernel that runs in tiles of its grid takes one pipeline whatever the size,
+//! and so does one whose commands can be of one size alone. Any other run is recorded once for each
+//! size, each over every command, with counts the range kernel writes: the record's, or none where
+//! the record holds another size. Where a function may have given a command a barrier, one goes
+//! before every command.
+//!
 //! The commands of an execution may run at once, as Metal's do: a command with a barrier
 //! (`setBarrier`) records one before it, and nothing else does. The execution as a whole waits, in
 //! a serial encoder, for what was written before it, as one dispatch that reaches memory through
@@ -19,17 +26,17 @@
 //!
 //! A range the GPU reads: the range kernel (`OwnKernel::RangeDispatches`), a workgroup a command,
 //! reads the range and each command's counts, and writes them, or none for a command outside the
-//! range, into blocks of the command buffer's ring, which the dispatches then read in the records'
-//! stead. The records keep theirs, so an execution of the same commands over another range, in
-//! this command buffer or one in flight, is its own. A block holds at most a ring chunk
-//! (`crate::ring::CHUNK`, 64 KiB), of 5,459 commands, 12 bytes each, and goes back to the ring when
-//! the command buffer retires.
+//! range or of another size than the one asked for, into blocks of the command buffer's ring, which
+//! the dispatches then read in the records' stead. The records keep theirs, so an execution of the
+//! same commands over another range, in this command buffer or one in flight, is its own. A block
+//! holds at most a ring chunk (`crate::ring::CHUNK`, 64 KiB), of 5,458 commands, 12 bytes each, and
+//! goes back to the ring when the command buffer retires.
 
 use std::cell::Cell;
 use std::ops::Range;
 
 use metal2vulkan::pipeline::{
-    IndirectDispatchLayout, OwnKernel, RangeDispatches, GRID_TILE_THREADS,
+    pack_nominal, IndirectDispatchLayout, OwnKernel, RangeDispatches, GRID_TILE_THREADS,
 };
 
 use crate::buffer::{Buffer, BufferObject};
@@ -37,7 +44,7 @@ use crate::command::{Building, Owed};
 use crate::command_states::{Dispatched, Run};
 use crate::counters::Metric;
 use crate::device::Core;
-use crate::encoder::{Choice, ComputeCommandEncoder, Grid, Launch, Module};
+use crate::encoder::{size_checked, Choice, ComputeCommandEncoder, Grid, Launch, Module};
 use crate::error::{Error, Gap, IndirectCommandsKind, Refusal};
 use crate::hazard::Access;
 use crate::indirect::IndirectCommandBuffer;
@@ -70,8 +77,9 @@ pub(crate) struct CommandRun<'a> {
     strides: &'a [u32],
     /// They run in tiles of their grids.
     tiles: bool,
-    /// Where the range kernel wrote their counts, of a range the GPU reads.
-    counts: Option<&'a HeldCounts>,
+    /// Where the range kernel wrote their counts, of a range the GPU reads or of commands of
+    /// several sizes, with the first command it wrote them of.
+    counts: Option<(&'a HeldCounts, u32)>,
     shared: &'a Shared,
 }
 
@@ -139,8 +147,8 @@ impl CommandRun<'_> {
                     let launch = Launch::Indirect(records, base + counts);
                     (launch, address + counts)
                 }
-                Some(counts) => {
-                    let held = counts.of(command - self.commands.start);
+                Some((counts, first)) => {
+                    let held = counts.of(command - first);
                     (Launch::Indirect(held.buffer, held.offset), held.address)
                 }
             };
@@ -165,6 +173,17 @@ fn refused(kind: IndirectCommandsKind) -> Error {
 /// The refusal of commands whose pipeline state has no content for them.
 pub(crate) fn unflagged() -> Error {
     refused(IndirectCommandsKind::UnflaggedState)
+}
+
+/// One recording of a run's commands, all under one pipeline.
+struct Pass<'a> {
+    run: &'a Run,
+    /// What the pipeline is made for.
+    dispatched: Dispatched,
+    /// The kernel runs in tiles of the grids.
+    tiles: bool,
+    /// The size, as a region packs it, of the commands it runs, where the run's may be of others.
+    only: Option<u32>,
 }
 
 /// Where the range kernel writes the counts of a run's commands.
@@ -220,9 +239,12 @@ impl ComputeCommandEncoder {
     /// [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::UnflaggedState`] for a state made
     /// without `supportIndirectCommandBuffers` or of a kernel the consumer compiled, and of
     /// [`IndirectCommandsKind::DispatchInput`] for a kernel with a texture or a sampler argument
-    /// whose commands bind their own buffers. Err, leaving the runs before it recorded:
+    /// whose commands bind their own buffers, and of [`IndirectCommandsKind::EncodedSizes`] for
+    /// commands a function may have given a size, or a threadgroup memory length, it did not name.
+    /// Err, leaving the runs before it recorded:
     /// [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::DispatchCounts`] for a dispatch
-    /// of more workgroups along an axis than the device takes; as
+    /// of more workgroups along an axis than the device takes, by the CPU's encoding: what a
+    /// function encodes only the GPU reads; as
     /// [`dispatch_threadgroups`](Self::dispatch_threadgroups) otherwise.
     pub fn execute_commands_in_buffer(
         &mut self,
@@ -287,63 +309,54 @@ impl ComputeCommandEncoder {
         held: Option<(&Buffer, u64)>,
     ) -> Result<(), Error> {
         let inherits = buffer.inherits_buffers();
-        // What each run dispatches, and whether in tiles: every state is looked at before anything
-        // is recorded.
+        // What each run dispatches, and how: every state is looked at before anything is recorded.
         let mut of = Vec::with_capacity(runs.len());
         for run in runs {
-            let Some(dispatched) = &run.dispatched else {
+            let Some(own) = &run.dispatched else {
                 continue;
             };
-            let state = (dispatched.state.as_ref()).or(self.pipeline.as_deref());
+            let state = (own.state.as_ref()).or(self.pipeline.as_deref());
             let Some(state) = state else {
                 return Err(Error::Refused(Refusal::NoPipeline));
             };
-            of.push((run, dispatched, tiled(state, inherits)?));
+            let tiles = tiled(state, inherits)?;
+            let pass = |dispatched, only| Pass {
+                run,
+                dispatched,
+                tiles,
+                only,
+            };
+            let Some(encoded) = &run.encoded else {
+                of.push(vec![pass(own.clone(), None)]);
+                continue;
+            };
+            let interface = &state.inner.compiled.whole.interface;
+            let memory = !interface.threadgroups.is_empty();
+            let mut sizes = encoded.runs(own, tiles, memory)?;
+            let several = sizes.len() > 1;
+            // Of several, one past the state's threads is another kernel's, or of a branch not
+            // taken: Metal defines no such command of this state.
+            let fits = |of: &Dispatched| match of.size {
+                Some(size) => size_checked(interface, size).is_ok(),
+                None => true,
+            };
+            if sizes.iter().any(fits) {
+                sizes.retain(fits);
+            }
+            let passes = sizes.into_iter().map(|dispatched| {
+                let size = dispatched.size.and_then(pack_nominal);
+                pass(dispatched, size.filter(|_| several))
+            });
+            of.push(passes.collect());
         }
         if of.is_empty() {
             return Ok(());
         }
         self.building().keep_commands(buffer);
-        let counts = match held {
-            None => Vec::new(),
-            Some(held) => {
-                let runs = of.iter().map(|&(run, _, tiles)| (&run.commands, tiles));
-                self.range_dispatches((buffer, layout), runs, held)?
-            }
-        };
+        let counts = self.range_dispatches((buffer, layout), of.iter().flatten(), held)?;
         let own = self.pipeline.clone();
-        let (nothing, shared) = (Tables::default(), Shared::default());
-        let ran = of
-            .iter()
-            .enumerate()
-            .try_for_each(|(at, &(run, dispatched, tiles))| {
-                if run.barrier {
-                    self.memory_barrier();
-                }
-                if let Some(state) = &dispatched.state {
-                    self.set_compute_pipeline_state(state)?;
-                }
-                // The last dispatch's pipeline was of another size or other lengths, and its facts
-                // of another table.
-                self.last = None;
-                self.changed();
-                let commands = CommandRun {
-                    table: (!inherits).then_some(&nothing),
-                    dispatched,
-                    word: layout.push_word(inherits, tiles),
-                    buffer,
-                    layout,
-                    commands: run.commands.clone(),
-                    strides: &run.strides,
-                    tiles,
-                    counts: counts.get(at),
-                    shared: &shared,
-                };
-                self.dispatch(
-                    Grid::Commands(&commands),
-                    dispatched.size.unwrap_or_default(),
-                )
-            });
+        let shared = Shared::default();
+        let ran = self.record_passes((buffer, layout), (&of, &counts), &shared);
         self.pipeline = own;
         self.last = None;
         self.changed();
@@ -354,27 +367,96 @@ impl ComputeCommandEncoder {
         ran
     }
 
-    /// Records the range kernel over the commands of `runs`, each with whether they run in tiles,
-    /// of `buffer`, for the range `held` holds, between two global barriers, and answers where it
-    /// wrote each run's counts.
+    /// Records the passes of each run of `buffer`'s commands, in order, each with its counts where
+    /// the range kernel wrote them.
+    fn record_passes(
+        &mut self,
+        (buffer, layout): (&IndirectCommandBuffer, IndirectDispatchLayout),
+        (of, counts): (&[Vec<Pass<'_>>], &[Option<HeldCounts>]),
+        shared: &Shared,
+    ) -> Result<(), Error> {
+        let (inherits, nothing) = (buffer.inherits_buffers(), Tables::default());
+        let mut counts = counts.iter();
+        for passes in of {
+            let counts: Vec<_> = counts.by_ref().take(passes.len()).collect();
+            let Some(run) = passes.first().map(|pass| pass.run) else {
+                continue;
+            };
+            // Where any command may have a barrier, each is recorded alone, behind one.
+            let each = (run.encoded.as_ref()).is_some_and(|encoded| encoded.barrier());
+            let step = match each {
+                true => 1,
+                false => run.commands.end - run.commands.start,
+            };
+            for first in run.commands.clone().step_by(step.max(1) as usize) {
+                if each || run.barrier {
+                    self.memory_barrier();
+                }
+                for (pass, counts) in passes.iter().zip(&counts) {
+                    if let Some(state) = &pass.dispatched.state {
+                        self.set_compute_pipeline_state(state)?;
+                    }
+                    // The last dispatch's pipeline was of another size or other lengths, and its
+                    // facts of another table.
+                    self.last = None;
+                    self.changed();
+                    let commands = CommandRun {
+                        table: (!inherits).then_some(&nothing),
+                        dispatched: &pass.dispatched,
+                        word: layout.push_word(inherits, pass.tiles),
+                        buffer,
+                        layout,
+                        commands: first..first + step,
+                        strides: &run.strides,
+                        tiles: pass.tiles,
+                        counts: counts.as_ref().map(|held| (held, run.commands.start)),
+                        shared,
+                    };
+                    let size = pass.dispatched.size.unwrap_or_default();
+                    self.dispatch(Grid::Commands(&commands), size)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Records the range kernel over the commands of each of `passes`, of `buffer`, that runs those
+    /// of one size alone or, where the GPU reads the range, those of the range `held` holds,
+    /// between two global barriers, and answers where it wrote each one's counts; none for a pass
+    /// whose counts are its commands' records'.
     ///
     /// Err: [`Error::Translation`] or [`Error::Vulkan`] where the kernel cannot be made;
     /// [`Error::Vulkan`] where the command buffer cannot record.
     fn range_dispatches<'a>(
         &mut self,
         (buffer, layout): (&IndirectCommandBuffer, IndirectDispatchLayout),
-        runs: impl Iterator<Item = (&'a Range<u32>, bool)>,
-        (range_buffer, offset): (&Buffer, u64),
-    ) -> Result<Vec<HeldCounts>, Error> {
+        passes: impl Iterator<Item = &'a Pass<'a>> + Clone,
+        held: Option<(&Buffer, u64)>,
+    ) -> Result<Vec<Option<HeldCounts>>, Error> {
+        if held.is_none() && passes.clone().all(|pass| pass.only.is_none()) {
+            return Ok(passes.map(|_| None).collect());
+        }
         let core = std::sync::Arc::clone(buffer.core());
         let pipeline = core.own.pipeline(&core, OwnKernel::RangeDispatches)?;
-        let range = BufferObject::gpu_address(range_buffer).wrapping_add(offset);
         let each = HeldCounts::each(core.limits.max_group_count[0]);
         let building = self.building();
+        let range = match held {
+            Some((buffer, offset)) => BufferObject::gpu_address(buffer).wrapping_add(offset),
+            // Every command.
+            None => {
+                let every = [[0; 4], u32::MAX.to_le_bytes()].concat();
+                building.write_ring_placed(&every)?.address
+            }
+        };
         // Each block's address, with the commands it is of.
         let mut dispatches = Vec::new();
-        let mut held = Vec::new();
-        for (commands, tiles) in runs {
+        let mut counts = Vec::new();
+        for pass in passes {
+            if held.is_none() && pass.only.is_none() {
+                counts.push(None);
+                continue;
+            }
+            let commands = &pass.run.commands;
             let mut blocks = Vec::new();
             for first in commands.clone().step_by(each as usize) {
                 let count = (commands.end - first).min(each);
@@ -382,7 +464,7 @@ impl ComputeCommandEncoder {
                 let mut block = vec![0; bytes as usize];
                 let from = buffer.gpu_resource_id()
                     + layout.command(first)
-                    + u64::from(layout.counts(tiles));
+                    + u64::from(layout.counts(pass.tiles));
                 let words = [
                     (RangeDispatches::RANGE_AT, range as u32),
                     (RangeDispatches::RANGE_AT + 4, (range >> 32) as u32),
@@ -390,6 +472,10 @@ impl ComputeCommandEncoder {
                     (RangeDispatches::FROM_AT + 4, (from >> 32) as u32),
                     (RangeDispatches::STRIDE_AT, layout.stride()),
                     (RangeDispatches::FIRST_AT, first),
+                    (
+                        RangeDispatches::SIZE_AT,
+                        pass.only.unwrap_or(RangeDispatches::ANY_SIZE),
+                    ),
                 ];
                 for (at, word) in words {
                     block[at as usize..][..4].copy_from_slice(&word.to_le_bytes());
@@ -398,22 +484,26 @@ impl ComputeCommandEncoder {
                 dispatches.push((placed.address, count));
                 blocks.push(placed);
             }
-            held.push(HeldCounts { blocks, each });
+            counts.push(Some(HeldCounts { blocks, each }));
         }
-        building.keep(range_buffer);
+        if let Some((range_buffer, _)) = held {
+            building.keep(range_buffer);
+        }
         building.open_segment()?;
-        // The range is read from a Managed buffer's device copy, so it takes the copies back of the
-        // textures over it first, and those over any other.
-        let reached = [(
-            crate::over::Reached::Buffer(range_buffer.span()),
-            Access::Read,
-        )];
-        building.overs_before(reached, false)?;
-        let mut sides = Sides::default();
-        building.managed_reach(range_buffer, Access::Read, &mut sides.backs);
-        building.managed_sides(sides)?;
+        if let Some((range_buffer, _)) = held {
+            // The range is read from a Managed buffer's device copy, so it takes the copies back of
+            // the textures over it first, and those over any other.
+            let reached = [(
+                crate::over::Reached::Buffer(range_buffer.span()),
+                Access::Read,
+            )];
+            building.overs_before(reached, false)?;
+            let mut sides = Sides::default();
+            building.managed_reach(range_buffer, Access::Read, &mut sides.backs);
+            building.managed_sides(sides)?;
+        }
         record_range(building, &core, pipeline, &dispatches)?;
-        Ok(held)
+        Ok(counts)
     }
 
     /// Counts an execution of `commands` commands in `runs`.

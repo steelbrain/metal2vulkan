@@ -38,6 +38,7 @@ mod coherence;
 mod coherent_texels;
 pub(crate) mod command;
 mod command_dispatch;
+mod command_functions;
 mod command_states;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod completion_orders;

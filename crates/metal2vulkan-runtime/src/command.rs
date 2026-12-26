@@ -495,6 +495,8 @@ pub(crate) struct Building {
     /// From its first execution or copy of commands that set their own pipeline states until its
     /// commit ends the recording (`crate::command_states`).
     uncommitted: Option<Arc<Uncommitted>>,
+    /// Its queue's address, which numbers the queue.
+    queue: usize,
     /// The indirect command buffers its commands use, until its commit, whose upload writes what
     /// the CPU set of their commands (`crate::encoded`).
     commands: Vec<IndirectCommandBuffer>,
@@ -1028,6 +1030,7 @@ impl CommandBuffer {
         timed: bool,
     ) -> CommandBuffer {
         let look = device.core().heap_ids.look();
+        let number = Arc::as_ptr(&queue) as usize;
         gpu.segments.push(Segment::default());
         gpu.coherence = (device.core().coherence.as_ref()).map(coherence::Coherence::recording);
         CommandBuffer {
@@ -1094,6 +1097,7 @@ impl CommandBuffer {
                         segment_look: look,
                         number_look: look,
                         uncommitted: None,
+                        queue: number,
                         commands: Vec::new(),
                         depths_cleared: Vec::new(),
                     })),
@@ -3983,7 +3987,12 @@ impl Building {
     /// What the commands it executes or copies, whose states the CPU sets, are held to until it
     /// commits.
     pub(crate) fn uncommitted(&mut self) -> &Arc<Uncommitted> {
-        (self.uncommitted).get_or_insert_with(|| Arc::new(Uncommitted))
+        let (queue, kept) = (self.queue, &mut self.gpu.kept);
+        (self.uncommitted).get_or_insert_with(|| {
+            let uncommitted = Uncommitted::of(queue);
+            kept.running = Some(Arc::clone(&uncommitted.running));
+            uncommitted
+        })
     }
 
     /// A command recorded may read through something other than its bound slots.

@@ -311,6 +311,7 @@ surface! {
         fn grid_tile;
         const GRID_TILE_THREADS;
         const DEEP_THREADGROUP;
+        fn pack_nominal;
         fn threadgroup_constants;
         fn specialize;
         const COMPILED_STAGE_WEIGHT;

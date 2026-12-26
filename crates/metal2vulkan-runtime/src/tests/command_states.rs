@@ -1,7 +1,7 @@
 //! What the CPU sets of an indirect command buffer's commands beside their records
 //! (`crate::command_states`), on each device: their own pipeline state and their primitive type.
 
-use std::sync::{Arc, Weak};
+use std::sync::Weak;
 
 use metal2vulkan::metal::{IndexType, PrimitiveType};
 
@@ -12,10 +12,10 @@ use crate::command_states::{CommandStates, Primitives, StripIndices, Uncommitted
 #[test]
 fn a_command_is_held_by_the_command_buffers_not_yet_committed_alone() {
     let states = CommandStates::new(4, 1, true);
-    let live = Arc::new(Uncommitted);
+    let live = Uncommitted::of(0);
     assert_eq!(states.runs(&live, 0..2).len(), 1);
     for _ in 0..1_000 {
-        let committed = Arc::new(Uncommitted);
+        let committed = Uncommitted::of(0);
         for range in [0..4, 1..2, 0..4] {
             assert_eq!(states.runs(&committed, range).len(), 1);
         }
@@ -28,7 +28,7 @@ fn a_command_is_held_by_the_command_buffers_not_yet_committed_alone() {
     assert!(matches!(set(3), Ok(true)), "a command it does not read");
     drop(live);
     assert!(matches!(set(1), Ok(false)), "after its commit");
-    assert_eq!(states.runs(&Arc::new(Uncommitted), 0..4).len(), 4);
+    assert_eq!(states.runs(&Uncommitted::of(0), 0..4).len(), 4);
 }
 
 /// An execution of a range looks at its commands once, however many follow with no command changed;
@@ -37,7 +37,7 @@ fn a_command_is_held_by_the_command_buffers_not_yet_committed_alone() {
 #[test]
 fn an_unchanged_range_is_gathered_once() {
     let [states, other] = [(); 2].map(|()| CommandStates::new(8, 1, true));
-    let runs = |range| states.runs(&Arc::new(Uncommitted), range).len();
+    let runs = |range| states.runs(&Uncommitted::of(0), range).len();
     assert!(states.set_barrier((2, 8), true).is_ok());
     for _ in 0..3 {
         assert_eq!(runs(0..8), 2);
@@ -45,7 +45,7 @@ fn an_unchanged_range_is_gathered_once() {
     assert_eq!(states.looked(), 8, "three executions of one range");
     let points = || Primitives::new(PrimitiveType::Point);
     let copy = || {
-        let by = Arc::new(Uncommitted);
+        let by = Uncommitted::of(0);
         CommandStates::copy(&by, &other, 0..1, (&states, 8), 4)
     };
     let changes: [(&str, usize, &dyn Fn()); 5] = [
@@ -71,7 +71,7 @@ fn an_unchanged_range_is_gathered_once() {
     }
     let before = states.looked();
     assert_eq!(runs(0..4), 1);
-    assert_eq!(states.snapshot(&Arc::new(Uncommitted), 0..4).len(), 1);
+    assert_eq!(states.snapshot(&Uncommitted::of(0), 0..4).len(), 1);
     assert_eq!(states.looked(), before + 8, "another range, and a copy's");
 }
 
@@ -100,7 +100,7 @@ fn an_execution_run_s_strips_read_one_index_buffer() {
         let primitives = of(primitive_type, indices);
         assert!(states.set_primitives((command, 7), primitives).is_ok());
     }
-    let live = Arc::new(Uncommitted);
+    let live = Uncommitted::of(0);
     let runs: Vec<_> = (states.runs(&live, 0..7).iter())
         .map(|run| {
             let indices = run.primitives.indices.as_ref();
@@ -119,7 +119,7 @@ fn an_execution_run_s_strips_read_one_index_buffer() {
     assert!(set(word, 8).is_err(), "another, of a command executed");
     drop(live);
     assert!(set(word, 8).is_ok(), "after its commit");
-    assert_eq!(states.runs(&Arc::new(Uncommitted), 1..4).len(), 2);
+    assert_eq!(states.runs(&Uncommitted::of(0), 1..4).len(), 2);
 }
 
 /// A strip's first index in what its execution binds counts from the binding's offset, a multiple of

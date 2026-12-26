@@ -363,12 +363,12 @@ fn a_state_whose_functions_read_their_commands_record_validates() {
 }
 
 /// The Metal address of the interpreter runs' `[[buffer(i)]]`.
-fn guest(i: usize) -> u64 {
+pub(super) fn guest(i: usize) -> u64 {
     0x1_0000_0000 + i as u64 * 0x1_0000
 }
 
 /// The address of the records the interpreter runs' command buffer word may name.
-const RECORDS: u64 = 0x2_0000_0000;
+pub(super) const RECORDS: u64 = 0x2_0000_0000;
 
 /// The address of the zero range the interpreter runs push (`PushField::ZeroAddress`).
 const ZERO: u64 = 0x7_0000_0000;
@@ -384,7 +384,11 @@ fn reset_resources(plan: &Plan, word: u64, records: &[u8]) -> Resources {
 /// The resources of a kernel's `plan` for one thread: `[[buffer(i)]]` the bytes of `slots[i]` at
 /// [`guest`]`(i)`, or nil (address 0, no bytes) where it is `None`, then the records at
 /// [`RECORDS`] and the zero range.
-fn thread_resources(plan: &Plan, slots: &[Option<Vec<u8>>], records: &[u8]) -> Resources {
+pub(super) fn thread_resources(
+    plan: &Plan,
+    slots: &[Option<Vec<u8>>],
+    records: &[u8],
+) -> Resources {
     let address = |i: usize| slots[i].as_ref().map_or(0, |_| guest(i));
     let len = |i: usize| slots[i].as_ref().map_or(0, Vec::len);
     let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
@@ -483,7 +487,7 @@ fn an_operation_on_a_command_buffer_word_of_0_reads_and_writes_nothing() {
 
 /// The address of the nil buffer a command buffer's header names, which the interpreter runs
 /// place apart from every buffer.
-const NIL: u64 = 0x3_0000_0000;
+pub(super) const NIL: u64 = 0x3_0000_0000;
 
 /// A kernel's indexed patch draw that names nil buffers (an address of 0: a vertex buffer, the
 /// control-point indices and the factors) writes the address of the nil buffer the header names
@@ -706,7 +710,8 @@ fn a_kernels_command_names_a_buffer_the_kernel_reads_past_its_first_byte() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// A kernel's copy of a compute command is refused: no indirect command buffer holds one.
+/// A kernel's copy of a compute command is refused: what its pipeline is made for, the consumer
+/// keeps, and no record holds it.
 #[test]
 fn a_kernels_copy_of_a_compute_command_is_refused() {
     let bc = engine_fixture("icb_command_copies");

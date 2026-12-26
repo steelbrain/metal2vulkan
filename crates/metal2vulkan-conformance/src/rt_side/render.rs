@@ -778,6 +778,14 @@ impl RtSide<'_> {
                             (encoder.set_texture(Some(self.held_texture(*held)?), index as u32))
                                 .map_err(of_rt)?;
                         }
+                        for (arguments, commands) in &self.argument_commands {
+                            if dispatch.buffers.iter().any(|(held, _)| held == arguments) {
+                                let commands = self.held_commands(*commands)?;
+                                let commands = rt::Resource::IndirectCommandBuffer(commands);
+                                (encoder.use_resource(commands, rt::ResourceUsage::WRITE))
+                                    .map_err(of_rt)?;
+                            }
+                        }
                         (encoder.dispatch_threads(dispatch.grid, dispatch.threads)).map_err(of_rt)
                     })();
                     self.updates(|fence| encoder.update_fence(fence))?;

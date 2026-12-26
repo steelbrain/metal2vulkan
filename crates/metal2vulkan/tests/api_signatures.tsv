@@ -128,11 +128,13 @@ assoc-const	metal2vulkan::pipeline::LevelBlock::INTO_AT	pub const INTO_AT: u32
 assoc-const	metal2vulkan::pipeline::LevelBlock::LAYER_AT	pub const LAYER_AT: u32
 assoc-const	metal2vulkan::pipeline::LevelBlock::LEVEL_AT	pub const LEVEL_AT: u32
 assoc-const	metal2vulkan::pipeline::LevelBlock::TEXTURE_AT	pub const TEXTURE_AT: u32
+assoc-const	metal2vulkan::pipeline::RangeDispatches::ANY_SIZE	pub const ANY_SIZE: u32
 assoc-const	metal2vulkan::pipeline::RangeDispatches::COUNTS_AT	pub const COUNTS_AT: u32
 assoc-const	metal2vulkan::pipeline::RangeDispatches::COUNTS_BYTES	pub const COUNTS_BYTES: u32
 assoc-const	metal2vulkan::pipeline::RangeDispatches::FIRST_AT	pub const FIRST_AT: u32
 assoc-const	metal2vulkan::pipeline::RangeDispatches::FROM_AT	pub const FROM_AT: u32
 assoc-const	metal2vulkan::pipeline::RangeDispatches::RANGE_AT	pub const RANGE_AT: u32
+assoc-const	metal2vulkan::pipeline::RangeDispatches::SIZE_AT	pub const SIZE_AT: u32
 assoc-const	metal2vulkan::pipeline::RangeDispatches::STRIDE_AT	pub const STRIDE_AT: u32
 assoc-const	metal2vulkan::pipeline::SampleBytes::ADDRESS_AT	pub const ADDRESS_AT: u32
 assoc-const	metal2vulkan::pipeline::SampleBytes::BIT_AT	pub const BIT_AT: u32
@@ -283,11 +285,13 @@ assoc-const-value	metal2vulkan::pipeline::LevelBlock::INTO_AT	20
 assoc-const-value	metal2vulkan::pipeline::LevelBlock::LAYER_AT	8
 assoc-const-value	metal2vulkan::pipeline::LevelBlock::LEVEL_AT	4
 assoc-const-value	metal2vulkan::pipeline::LevelBlock::TEXTURE_AT	0
-assoc-const-value	metal2vulkan::pipeline::RangeDispatches::COUNTS_AT	24
+assoc-const-value	metal2vulkan::pipeline::RangeDispatches::ANY_SIZE	u32::MAX
+assoc-const-value	metal2vulkan::pipeline::RangeDispatches::COUNTS_AT	32
 assoc-const-value	metal2vulkan::pipeline::RangeDispatches::COUNTS_BYTES	12
 assoc-const-value	metal2vulkan::pipeline::RangeDispatches::FIRST_AT	20
 assoc-const-value	metal2vulkan::pipeline::RangeDispatches::FROM_AT	8
 assoc-const-value	metal2vulkan::pipeline::RangeDispatches::RANGE_AT	0
+assoc-const-value	metal2vulkan::pipeline::RangeDispatches::SIZE_AT	24
 assoc-const-value	metal2vulkan::pipeline::RangeDispatches::STRIDE_AT	16
 assoc-const-value	metal2vulkan::pipeline::SampleBytes::ADDRESS_AT	0
 assoc-const-value	metal2vulkan::pipeline::SampleBytes::BIT_AT	32
@@ -2705,6 +2709,7 @@ fn	metal2vulkan::pipeline::own_draw	pub fn own_draw(write: SampleWrite, profile:
 fn	metal2vulkan::pipeline::own_kernel	pub fn own_kernel(kernel: OwnKernel, profile: &DeviceProfile) -> Result<Vec<u32>, Error>
 fn	metal2vulkan::pipeline::own_level_draw	pub fn own_level_draw(source: LevelSource, word: Option<WordAttachment>, profile: &DeviceProfile) -> Result<OwnDrawModules, Error>
 fn	metal2vulkan::pipeline::own_ycbcr_draw	pub fn own_ycbcr_draw(draw: YCbCrDraw, profile: &DeviceProfile) -> Result<OwnDrawModules, Error>
+fn	metal2vulkan::pipeline::pack_nominal	pub fn pack_nominal(l: [u32; 3]) -> Option<u32>
 fn	metal2vulkan::pipeline::region_bytes	pub fn region_bytes(base: [u32; 3], threads: [u32; 3], l: [u32; 3]) -> Option<[u8; 32]>
 fn	metal2vulkan::pipeline::specialize	pub fn specialize(words: &[u32], values: &[(u32, u64)]) -> Result<Vec<u32>, Error>
 fn	metal2vulkan::pipeline::threadgroup_constants	pub fn threadgroup_constants(size: [u32; 3]) -> [(SpecKey, u64); 8]
@@ -9094,10 +9099,12 @@ variant	metal2vulkan-runtime::IndirectCommandsKind::CommandTypes	CommandTypes { 
 variant	metal2vulkan-runtime::IndirectCommandsKind::DispatchCounts	DispatchCounts
 variant	metal2vulkan-runtime::IndirectCommandsKind::DispatchInput	DispatchInput
 variant	metal2vulkan-runtime::IndirectCommandsKind::DrawInput	DrawInput
+variant	metal2vulkan-runtime::IndirectCommandsKind::EncodedSizes	EncodedSizes
 variant	metal2vulkan-runtime::IndirectCommandsKind::Extension	Extension
 variant	metal2vulkan-runtime::IndirectCommandsKind::StateAfterExecution	StateAfterExecution
 variant	metal2vulkan-runtime::IndirectCommandsKind::TessellationStages	TessellationStages
 variant	metal2vulkan-runtime::IndirectCommandsKind::Tokens	Tokens
+variant	metal2vulkan-runtime::IndirectCommandsKind::UndeclaredDispatches	UndeclaredDispatches
 variant	metal2vulkan-runtime::IndirectCommandsKind::UnflaggedState	UnflaggedState
 variant	metal2vulkan-runtime::IndirectCommandsKind::WrittenByFunction	WrittenByFunction
 variant	metal2vulkan-runtime::KeptWhole::AttachmentRead	AttachmentRead
@@ -10720,6 +10727,9 @@ variant	metal2vulkan::pipeline::RuntimeFact::AccelerationStructureInstanceCount	
 variant	metal2vulkan::pipeline::RuntimeFact::AddressAlignment	AddressAlignment { slot: SlotRef, align: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::CallStackDepth	CallStackDepth { depth: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::CommandCopies	CommandCopies
+variant	metal2vulkan::pipeline::RuntimeFact::EncodedBarrier	EncodedBarrier
+variant	metal2vulkan::pipeline::RuntimeFact::EncodedDispatch	EncodedDispatch { size: Option<[u32; 3]>, threads: bool }
+variant	metal2vulkan::pipeline::RuntimeFact::EncodedThreadgroupMemory	EncodedThreadgroupMemory { index: Option<u32>, length: Option<u32> }
 variant	metal2vulkan::pipeline::RuntimeFact::GridTiles	GridTiles
 variant	metal2vulkan::pipeline::RuntimeFact::ImageViewShape	ImageViewShape { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::ImageblockSize	ImageblockSize { cell_bytes: u32 }

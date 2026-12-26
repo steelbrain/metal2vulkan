@@ -518,6 +518,9 @@ pub struct RtSide<'a> {
     reflections: HashMap<u32, metal2vulkan::reflection::RenderPipelineReflection>,
     /// The indirect command buffers a case encoded ([`Side::indirect_command_buffer`]).
     indirect_commands: Vec<rt::IndirectCommandBuffer>,
+    /// Each argument buffer that names an indirect command buffer, and that one: a dispatch over
+    /// the first declares the second written, as the Metal side does.
+    argument_commands: Vec<(Handle, Handle)>,
     depth_stencils: Vec<rt::DepthStencilState>,
     /// Each heap the case made, as its consumer makes one ([`Side::heap`]).
     heaps: Vec<RtHeap>,
@@ -578,6 +581,7 @@ impl<'a> RtSide<'a> {
             render_pipelines: Vec::new(),
             reflections: HashMap::new(),
             indirect_commands: Vec::new(),
+            argument_commands: Vec::new(),
             depth_stencils: Vec::new(),
             heaps: Vec::new(),
             fences: Vec::new(),
@@ -2464,6 +2468,7 @@ impl Side for RtSide<'_> {
     fn argument_buffer(&mut self, slots: &[ArgumentSlot]) -> Answer<Handle> {
         let mut words = Vec::with_capacity(slots.len() * 8);
         let mut named = Vec::new();
+        let mut commands = Vec::new();
         for slot in slots {
             let word = match *slot {
                 ArgumentSlot::Texture(handle) => {
@@ -2477,7 +2482,10 @@ impl Side for RtSide<'_> {
                     self.held(buffer)?.gpu_address() + offset
                 }
                 ArgumentSlot::Plain(word) => word,
-                ArgumentSlot::Commands(handle) => self.held_commands(handle)?.gpu_resource_id(),
+                ArgumentSlot::Commands(handle) => {
+                    commands.push(handle);
+                    self.held_commands(handle)?.gpu_resource_id()
+                }
                 ArgumentSlot::RenderPipeline(_) => {
                     return Err(Failure::unavailable("MTLRenderPipelineState.gpuResourceID"));
                 }
@@ -2492,6 +2500,7 @@ impl Side for RtSide<'_> {
         let buffer = self.buffer(&words)?;
         self.residency.holds(buffer, slots);
         self.argument_residents.push((buffer, named));
+        (self.argument_commands).extend(commands.into_iter().map(|icb| (buffer, icb)));
         Ok(buffer)
     }
 

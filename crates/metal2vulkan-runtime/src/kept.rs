@@ -17,6 +17,7 @@
 //! buffers, so a command buffer allocates and frees none of it.
 
 use crate::buffer::Buffer;
+use crate::command_states::Running;
 use crate::encoder::Parameters;
 use crate::fault::{BoundState, Held, HeldPipeline};
 use crate::handed::Noted;
@@ -437,6 +438,9 @@ pub(crate) struct ByKind {
     /// (`crate::command`). Past [`KEPT_BOUND`] it is freed at the command buffer's retirement, as
     /// a list past the bound is.
     pub(crate) handed: Vec<(Noted, usize)>,
+    /// From its first execution, copy or function's encoding of indirect commands on: what tells a
+    /// buffer of dispatches that the recording has not retired (`crate::command_states`).
+    pub(crate) running: Option<Arc<Running>>,
     /// The bytes of buffers the current segment's commands reach (`crate::joined`).
     pub(crate) ranges: Ranges,
     /// The argument tables the recording's compute and render encoders took in turn, binding
@@ -516,6 +520,7 @@ impl ByKind {
             self.wrote_blocks.clear();
         }
         empty(&mut self.handed, KEPT_BOUND);
+        self.running = None;
         self.ranges.retire();
     }
 }

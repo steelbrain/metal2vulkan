@@ -1,5 +1,6 @@
 //! The records of an indirect command buffer of dispatches under the identity domains: what a
-//! consumer's encoding writes, one record a command, and what its execution reads: the workgroup
+//! consumer's encoding or a kernel's (`lower::access::icb`) writes, one record a command, and what
+//! its execution reads: the workgroup
 //! counts of its `vkCmdDispatchIndirect`, by the device, and the rest, by the command's kernel,
 //! lowered under `LoweringInputs::indirect_records`.
 //!
@@ -38,8 +39,10 @@ impl IndirectDispatchLayout {
     /// The most buffer slots a command holds: Metal's buffer indices below 31.
     pub const MAX_SLOTS: u32 = IndirectDrawLayout::MAX_SLOTS;
 
+    /// The offset past a command's slot words of the tiles' counts, the threadgroups' after them.
+    pub(crate) const TILES_PAST_SLOTS: u32 = 0;
     /// The offset past a command's slot words of the threadgroups' counts.
-    const GROUPS_PAST_SLOTS: u32 = 16;
+    pub(crate) const GROUPS_PAST_SLOTS: u32 = 16;
     /// The offset past a command's slot words of the tiles' region.
     pub(crate) const TILE_REGION_PAST_SLOTS: u32 = 32;
     /// The offset past a command's slot words of the threadgroups' region.
@@ -73,7 +76,7 @@ impl IndirectDispatchLayout {
     /// grid where `tiles`, else of its threadgroups.
     pub fn counts(self, tiles: bool) -> u32 {
         let past = match tiles {
-            true => 0,
+            true => Self::TILES_PAST_SLOTS,
             false => Self::GROUPS_PAST_SLOTS,
         };
         Self::SLOT_BYTES * self.slots + past

@@ -195,6 +195,7 @@ pub mod int_attributes;
 pub mod integer_color_outputs;
 pub mod integer_storage_writes;
 pub mod kernel_encoded_commands;
+pub mod kernel_encoded_dispatches;
 pub mod kernel_words;
 pub mod late_aspect_stores;
 pub mod layered_attachment_reads;
@@ -745,6 +746,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(frame_rounds::all()),
         boxed(indirect_command_states::all()),
         boxed(indirect_command_changes::all()),
+        boxed(kernel_encoded_dispatches::all()),
         boxed(color_attachment_maps::all()),
         boxed(cube_reads::all()),
         boxed(long_threadgroups::all()),

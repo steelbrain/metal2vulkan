@@ -161,6 +161,27 @@ pub enum RuntimeFact {
     /// states of the commands of buffers made without `inheritPipelineState` beside their records
     /// keeps the destination command's, where Metal copies the source's.
     CommandCopies,
+    /// The kernel encodes a dispatch (`compute_command::concurrent_dispatch_threadgroups`, or
+    /// `concurrent_dispatch_threads` where `threads`) at a threadgroup size of `size`, one fact for
+    /// each size it names as a constant, or of one it finds as it runs (`None`). A command's record
+    /// holds its size, and the pipeline that runs it is made for one: the consumer joins these to
+    /// what the CPU encoded of the commands the kernel may write, and runs each command under the
+    /// pipeline of the size its record holds.
+    EncodedDispatch {
+        size: Option<[u32; 3]>,
+        threads: bool,
+    },
+    /// The kernel sets a dispatch's threadgroup memory length
+    /// (`compute_command::set_threadgroup_memory_length`): `length` at `index`, `None` for either
+    /// it finds as it runs. No record holds one: the consumer makes the pipelines of the commands
+    /// the kernel may write with at least that much.
+    EncodedThreadgroupMemory {
+        index: Option<u32>,
+        length: Option<u32>,
+    },
+    /// The kernel sets a dispatch's barrier (`compute_command::set_barrier`). No record holds one:
+    /// the consumer runs each command the kernel may write after the one before it.
+    EncodedBarrier,
 }
 
 impl RuntimeFact {
@@ -189,6 +210,9 @@ impl RuntimeFact {
             RuntimeFact::StencilBitDraws => "StencilBitDraws",
             RuntimeFact::RobustStorageBuffers => "RobustStorageBuffers",
             RuntimeFact::CommandCopies => "CommandCopies",
+            RuntimeFact::EncodedDispatch { .. } => "EncodedDispatch",
+            RuntimeFact::EncodedThreadgroupMemory { .. } => "EncodedThreadgroupMemory",
+            RuntimeFact::EncodedBarrier => "EncodedBarrier",
         }
     }
 }

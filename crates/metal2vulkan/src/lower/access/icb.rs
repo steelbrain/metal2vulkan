@@ -61,11 +61,15 @@
 //!   buffers' commands hold different numbers of vertex or fragment slots, between which Metal
 //!   leaves a copy undefined.
 //!
+//! A kernel's encoding of a buffer of dispatches ([`dispatch`]) writes the same way: a kernel
+//! buffer's address at its slot's word, and the dispatch past the slots.
+//!
 //! `command_buffer::size` reads the header's capacity, the commands the buffer was made to hold, 0
 //! for a nil command buffer. It writes nothing, so it needs no stage's store feature.
 //!
-//! Every other indirect-command operation (compute commands, mesh draws,
-//! pipeline and render state setters, barriers, compute commands' copies) is
+//! Every other indirect-command operation (mesh draws, pipeline and render state setters, a
+//! dispatch's imageblock size, a render command's barrier, compute commands' copies, and a compute
+//! command of a vertex or fragment function) is
 //! `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`. A vertex or fragment function on a
 //! device without its stage's store feature, and a device without device addresses, refuse every
 //! operation, naming what they lack.
@@ -83,12 +87,14 @@ use crate::lower::arith::LoweredConst;
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::pipeline::facts::RuntimeFact;
-use crate::pipeline::IndirectDrawLayout as Records;
+use crate::pipeline::{IndirectDrawLayout as Records, Stage};
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn, LoopFn, LoopSpec};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::Value as SValue;
 use crate::spirv::ir::{BinOp, ConvOp, MemAccess};
+
+mod dispatch;
 
 use super::pointer::{emit_address, metal_address, Addr};
 use super::{dynamic, operand, refuse, SLOT_ADDRESS_BIAS};
@@ -106,7 +112,8 @@ pub struct Command {
 /// What an operation writes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Write {
-    /// A buffer's address at `slot` (`i32`) of the vertex slots, or of the fragment slots.
+    /// A buffer's address at `slot` (`i32`) of the vertex slots, or of the fragment slots; a
+    /// kernel buffer's of a dispatch, whose slots lie at the vertex slots' place.
     Buffer {
         fragment: bool,
         address: Addr,
@@ -143,6 +150,15 @@ pub enum Write {
     },
     /// A reset.
     Reset,
+    /// A dispatch: `grid` its grid and its threadgroup's size (each a `uint3`), the grid in threads
+    /// where `threads`.
+    Dispatch { grid: [ValueId; 2], threads: bool },
+    /// A dispatch's stage-in region: its origin and its size, each a `uint3`.
+    StageIn { region: [ValueId; 2] },
+    /// A dispatch's reset.
+    ResetDispatch,
+    /// Nothing: the kernel's facts state it ([`dispatch`]).
+    Stated,
     /// A copy of command `index` (`i32`, read as unsigned) of the buffer of word `records`.
     Copy { records: ValueId, index: ValueId },
 }
@@ -213,7 +229,10 @@ impl Command {
                 control_points: Some(_),
                 ..
             } => "access.commands.draw_indexed_patches".into(),
-            Write::Reset => "access.commands.reset".into(),
+            Write::Reset | Write::ResetDispatch => "access.commands.reset".into(),
+            Write::Dispatch { .. } => "access.commands.dispatch".into(),
+            Write::StageIn { .. } => "access.commands.stage_in_region".into(),
+            Write::Stated => "access.commands.stated".into(),
             Write::Copy { .. } => "access.commands.copy".into(),
         }
     }
@@ -225,6 +244,8 @@ impl Command {
                 scale: FactorScale::Value(_),
                 ..
             } => WORDS + SCALE_WORDS,
+            Write::Dispatch { .. } => WORDS + dispatch::WORDS,
+            Write::Stated => 0,
             _ => WORDS,
         }
     }
@@ -337,9 +358,11 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst, m: &mut Meter) -> Result<Optio
             ),
         }
     };
+    let kernel = cx.stage == Stage::Kernel;
     let write = match op {
         IndirectCommand::SetBuffer { stage, strided, .. }
-            if matches!(stage, CommandStage::Vertex | CommandStage::Fragment) =>
+            if matches!(stage, CommandStage::Vertex | CommandStage::Fragment)
+                || stage == CommandStage::Kernel && kernel =>
         {
             // The attribute stride form, lowered for the pipeline's own stride alone.
             if strided && constant_bits(cx, arg(3)?) != Some(u64::MAX) {
@@ -415,6 +438,27 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst, m: &mut Meter) -> Result<Optio
                 index: value(cx, arg(3)?)?,
             }
         }
+        IndirectCommand::Dispatch { exact_threads } if kernel => {
+            dispatch::state_sizes(cx, arg(3)?, exact_threads);
+            Write::Dispatch {
+                grid: dispatch::pair(cx, arg(2)?, arg(3)?)?,
+                threads: exact_threads,
+            }
+        }
+        IndirectCommand::SetThreadgroupMemoryLength if kernel => {
+            dispatch::state_lengths(cx, arg(2)?, arg(3)?);
+            Write::Stated
+        }
+        IndirectCommand::SetStageInRegion if kernel => Write::StageIn {
+            region: dispatch::pair(cx, arg(2)?, arg(3)?)?,
+        },
+        IndirectCommand::ComputeBarrier { enabled } if kernel => {
+            if enabled {
+                cx.facts.insert(RuntimeFact::EncodedBarrier);
+            }
+            Write::Stated
+        }
+        IndirectCommand::ResetComputeCommand if kernel => Write::ResetDispatch,
         _ => return Err(unbuilt()),
     };
     Ok(Some(Command {
@@ -633,9 +677,26 @@ fn emit_copy(
     Ok(())
 }
 
+/// Puts in `stores` the `u32`s `words`, from `at` bytes past the address `from` on.
+fn put_words(
+    fb: &mut FunctionBuilder<'_>,
+    stores: &mut Vec<(SValue, SValue, u8)>,
+    (from, at): (SValue, u32),
+    words: &[SValue],
+) -> BResult<()> {
+    for (word, &x) in words.iter().enumerate() {
+        let at = fb.u64_value(u64::from(at + 4 * word as u32))?;
+        stores.push((fb.binary(BinOp::IAdd, from, at)?, x, 4));
+    }
+    Ok(())
+}
+
 /// Emit command `c`'s writes, where its index is below the capacity (and its slot below its
 /// stage's count); a command buffer word of 0 reads and writes nothing ([`headers`]).
 pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> BResult<()> {
+    if c.write == Write::Stated {
+        return Ok(());
+    }
     let records = cx.operand(fb, c.records)?;
     if let Write::Copy {
         records: source,
@@ -651,7 +712,10 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
         Write::Buffer { .. } | Write::Indexed { .. } | Write::Patches { .. } => {
             Some(Records::NIL_AT)
         }
-        Write::Copy { .. } => return Err(cx.fail("a command's copy past its own emission")),
+        Write::Dispatch { .. } | Write::StageIn { .. } | Write::ResetDispatch => None,
+        Write::Copy { .. } | Write::Stated => {
+            return Err(cx.fail("a command's copy past its own emission"))
+        }
     };
     let words = headers(fb, records, address)?;
     let [capacity, vertex_slots, fragment_slots, stride, extra @ ..] = words.as_slice() else {
@@ -686,7 +750,14 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
         Ok(())
     };
     match &c.write {
-        Write::Copy { .. } => {}
+        Write::Copy { .. } | Write::Stated => {}
+        Write::Dispatch { grid, threads } => {
+            dispatch::put_dispatch(cx, fb, token, (*grid, *threads), &mut stores)?;
+        }
+        Write::StageIn { region } => {
+            dispatch::put_stage_in(cx, fb, token, *region, &mut stores)?;
+        }
+        Write::ResetDispatch => dispatch::put_reset(fb, token, &mut stores)?,
         Write::Buffer {
             fragment,
             address,

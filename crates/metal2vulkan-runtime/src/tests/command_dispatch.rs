@@ -253,7 +253,7 @@ mod on_device {
         });
     }
 
-    /// The counts of a held range lie in blocks of 5,459 commands (`HeldCounts::each`).
+    /// The counts of a held range lie in blocks of 5,458 commands (`HeldCounts::each`).
     #[test]
     fn every_device_runs_a_held_range_across_two_blocks_of_counts() {
         const N: u32 = 5_600;

@@ -25,6 +25,7 @@ mod capture;
 mod coherence;
 mod command;
 mod command_dispatch;
+mod command_functions;
 mod command_records;
 mod command_states;
 mod complete;

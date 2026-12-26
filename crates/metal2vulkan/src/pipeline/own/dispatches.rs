@@ -1,6 +1,7 @@
 //! [`OwnKernel::RangeDispatches`](super::OwnKernel::RangeDispatches).
 
 use super::{advance, aligned, field, open, word};
+use crate::pipeline::IndirectDispatchLayout;
 use crate::spirv::builder::ModuleBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ir::{BinOp, ExecMode, ExecModel, TypedModule};
@@ -22,11 +23,20 @@ impl RangeDispatches {
     pub const STRIDE_AT: u32 = 16;
     /// The first command (`u32`).
     pub const FIRST_AT: u32 = 20;
+    /// The threadgroup size (`u32`, as `pack_nominal` packs it) of the commands whose counts the
+    /// kernel writes, or [`ANY_SIZE`](Self::ANY_SIZE).
+    pub const SIZE_AT: u32 = 24;
     /// The first command's `VkDispatchIndirectCommand`, command `p` past it at
     /// `COUNTS_AT + COUNTS_BYTES * p`: what the kernel writes.
-    pub const COUNTS_AT: u32 = 24;
+    pub const COUNTS_AT: u32 = 32;
+    /// At [`SIZE_AT`](Self::SIZE_AT): commands of any size, which no size packs to.
+    pub const ANY_SIZE: u32 = u32::MAX;
     /// The bytes of a `VkDispatchIndirectCommand`.
     pub const COUNTS_BYTES: u32 = 12;
+    /// Past the counts of a record's threadgroups, their size as their region packs it. Past those
+    /// of its tiles lies another word of the record, which nothing is asked of.
+    const SIZE_PAST_COUNTS: u32 =
+        IndirectDispatchLayout::REGION_PAST_SLOTS + 12 - IndirectDispatchLayout::GROUPS_PAST_SLOTS;
 }
 
 /// [`OwnKernel::RangeDispatches`](super::OwnKernel::RangeDispatches).
@@ -38,6 +48,7 @@ pub(super) fn range_dispatches() -> BResult<TypedModule> {
     let from = field(&mut fb, (u64_, 8), block, RangeDispatches::FROM_AT)?;
     let stride = word(&mut fb, block, RangeDispatches::STRIDE_AT)?;
     let first = word(&mut fb, block, RangeDispatches::FIRST_AT)?;
+    let size = word(&mut fb, block, RangeDispatches::SIZE_AT)?;
     let location = word(&mut fb, range, 0)?;
     let length = word(&mut fb, range, 4)?;
     let p = open.part(&mut fb)?;
@@ -50,6 +61,13 @@ pub(super) fn range_dispatches() -> BResult<TypedModule> {
     let runs = fb.binary(BinOp::LogicalAnd, from_location, within)?;
     let offset = fb.binary(BinOp::IMul, p, stride)?;
     let from = advance(&mut fb, from, offset)?;
+    // Of the size asked for.
+    let any = fb.u32_value(RangeDispatches::ANY_SIZE)?;
+    let any = fb.binary(BinOp::IEqual, size, any)?;
+    let held = word(&mut fb, from, RangeDispatches::SIZE_PAST_COUNTS)?;
+    let same = fb.binary(BinOp::IEqual, held, size)?;
+    let asked = fb.binary(BinOp::LogicalOr, any, same)?;
+    let runs = fb.binary(BinOp::LogicalAnd, runs, asked)?;
     let bytes = fb.u32_value(RangeDispatches::COUNTS_BYTES)?;
     let offset = fb.binary(BinOp::IMul, p, bytes)?;
     let counts = fb.u32_value(RangeDispatches::COUNTS_AT)?;
@@ -84,8 +102,13 @@ mod tests {
     const BLOCK: u64 = 0x1000_0000;
     const RANGE: u64 = 0x2000_0000;
     const RECORDS: u64 = 0x3000_0000;
-    const STRIDE: usize = 40;
+    const STRIDE: usize = 80;
     const PLACE: usize = 8;
+
+    /// The packed size of command `command`'s record.
+    fn sized(command: u32) -> u32 {
+        7 + command % 3
+    }
 
     /// The counts of command `command`'s record.
     fn held(command: u32) -> [u32; 3] {
@@ -93,8 +116,12 @@ mod tests {
     }
 
     /// The counts the kernel writes of `commands` commands from `first` on over the range
-    /// `location` for `length`, on the interpreter, and the records after it.
-    fn counts(first: u32, commands: u32, location: u32, length: u32) -> (Vec<[u32; 3]>, Vec<u8>) {
+    /// `location` for `length`, of those of `size`, on the interpreter, and the records after it.
+    fn counts(
+        (first, commands): (u32, u32),
+        (location, length): (u32, u32),
+        size: u32,
+    ) -> (Vec<[u32; 3]>, Vec<u8>) {
         let module = range_dispatches().expect("the module");
         let mut records = vec![0xAB; (first + commands) as usize * STRIDE];
         for command in 0..first + commands {
@@ -102,12 +129,17 @@ mod tests {
                 let at = command as usize * STRIDE + PLACE + 4 * axis;
                 records[at..at + 4].copy_from_slice(&count.to_le_bytes());
             }
+            let past = RangeDispatches::SIZE_PAST_COUNTS as usize;
+            let at = command as usize * STRIDE + PLACE + past;
+            records[at..at + 4].copy_from_slice(&sized(command).to_le_bytes());
         }
         let from = RECORDS + (first as usize * STRIDE + PLACE) as u64;
         let mut block = RANGE.to_le_bytes().to_vec();
         block.extend(from.to_le_bytes());
         block.extend((STRIDE as u32).to_le_bytes());
         block.extend(first.to_le_bytes());
+        block.extend(size.to_le_bytes());
+        block.extend([0xAB; 4]);
         assert_eq!(block.len(), RangeDispatches::COUNTS_AT as usize);
         let bytes = RangeDispatches::COUNTS_BYTES * commands;
         block.resize(block.len() + bytes as usize, 0xAB);
@@ -144,9 +176,9 @@ mod tests {
         (words.as_chunks::<3>().0.to_vec(), records)
     }
 
-    /// Each command of the range has its record's counts and each outside it none, over ranges
-    /// before, across, inside and past the commands, empty, and of the widest `u32`s; the records
-    /// hold what they held.
+    /// Each command of the range, of the size asked for, has its record's counts and any other
+    /// none, over ranges before, across, inside and past the commands, empty, and of the widest
+    /// `u32`s; the records hold what they held.
     #[test]
     fn a_command_outside_the_range_dispatches_nothing_and_no_record_changes() {
         for (first, commands) in [(0, 9), (5, 7), (3, 1)] {
@@ -164,22 +196,35 @@ mod tests {
                 (first + 1, u32::MAX),
                 (u32::MAX, u32::MAX),
             ];
-            for (location, length) in ranges {
-                let (counts, records) = counts(first, commands, location, length);
+            let sizes = [RangeDispatches::ANY_SIZE, sized(1), sized(2), 99];
+            let each = ranges
+                .into_iter()
+                .flat_map(|range| sizes.map(|size| (range, size)));
+            for ((location, length), size) in each {
+                let (counts, records) = counts((first, commands), (location, length), size);
                 let end = u64::from(location) + u64::from(length);
                 let want: Vec<[u32; 3]> = (first..first + commands)
-                    .map(|c| match c >= location && u64::from(c) < end {
-                        true => held(c),
-                        false => [0; 3],
+                    .map(|c| {
+                        match c >= location
+                            && u64::from(c) < end
+                            && (size == RangeDispatches::ANY_SIZE || size == sized(c))
+                        {
+                            true => held(c),
+                            false => [0; 3],
+                        }
                     })
                     .collect();
-                let what = format!("{commands} from {first}, the range {location} for {length}");
+                let what = format!(
+                    "{commands} from {first}, the range {location} for {length}, of {size}"
+                );
                 assert_eq!(counts, want, "{what}");
                 let same = (0..first + commands).all(|c| {
                     let at = c as usize * STRIDE;
                     let words: Vec<u8> = held(c).iter().flat_map(|w| w.to_le_bytes()).collect();
+                    let past = at + PLACE + RangeDispatches::SIZE_PAST_COUNTS as usize;
                     records[at..at + PLACE].iter().all(|&b| b == 0xAB)
                         && records[at + PLACE..at + PLACE + 12] == words
+                        && records[past..past + 4] == sized(c).to_le_bytes()
                 });
                 assert!(same, "{what}: a record changed");
             }

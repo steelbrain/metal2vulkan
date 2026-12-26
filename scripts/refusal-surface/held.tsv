@@ -189,6 +189,8 @@ rt:Gap	IndirectCommandBuffers:Tokens	host ?
 rt:Gap	IndirectCommandBuffers:DrawInput	owed
 rt:Gap	IndirectCommandBuffers:DispatchInput	metal	Metal answers nil for a compute pipeline state of supportIndirectCommandBuffers whose kernel has a texture or sampler argument: command-pipelines-direct-arguments, texture_kernel
 rt:Gap	IndirectCommandBuffers:DispatchCounts	case indirect-dispatches-of-many-threadgroups
+rt:Gap	IndirectCommandBuffers:EncodedSizes	case kernel-dispatches-of-given-states
+rt:Gap	IndirectCommandBuffers:UndeclaredDispatches	no-oracle	writing a buffer that no useResource declares is outside documented Metal, and the runtime has no residency set that a program could name it by
 rt:Gap	KernelInput:DescriptorSet	none	The translator lays the runtime's kernels out in its own sets alone
 rt:Gap	KernelInput:StageFlags	none	The translator asks a kernel's stage for subgroup flags alone
 rt:Gap	KernelInput:RuntimeFact	none	The translator states a kernel only the facts the encoder supplies

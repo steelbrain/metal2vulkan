@@ -1571,8 +1571,8 @@ fn an_argument_buffers_sampler_samples_through_the_identity_arrays_by_its_resour
     }
 }
 
-/// Under the identity domains a kernel that encodes indirect commands is refused for that feature,
-/// `Unsupported{GpuEncodedIndirectCommands}`, not implemented, on every profile.
+/// Under the identity domains a kernel that sets an indirect command's pipeline state is refused
+/// for that feature, `Unsupported{GpuEncodedIndirectCommands}`, not implemented, on every profile.
 #[test]
 fn a_gpu_encoding_kernel_is_refused_as_gpu_encoded_commands_under_the_identity_domains() {
     let bc = engine_fixture("icb_replay_encode");

@@ -2358,6 +2358,17 @@ pub enum IndirectCommandsKind {
     /// `maxComputeWorkGroupCount`: its counts lie in its record, which one `vkCmdDispatchIndirect`
     /// reads, where a direct dispatch past the limit is cut into several.
     DispatchCounts,
+    /// What a kernel encodes of a dispatch (`compute_command`) that the pipeline which runs it is
+    /// made for, where the runtime does not know it as the execution is encoded: a threadgroup size
+    /// the kernel finds as it runs, not one it names as a constant, for a state whose kernel
+    /// observes its threadgroups; and such a threadgroup memory length, or the index of one
+    /// (`set_threadgroup_memory_length`), for a kernel that takes any.
+    EncodedSizes,
+    /// A dispatch of a kernel that encodes dispatches by an encoder that declares no indirect
+    /// command buffer of dispatches with a write (`useResource:usage:`): which buffer it writes
+    /// only the GPU reads, and an execution of it would leave out a size the runtime was not told
+    /// of.
+    UndeclaredDispatches,
 }
 
 /// What a render pipeline state asks that the runtime does not build ([`Gap::RenderPipeline`]).

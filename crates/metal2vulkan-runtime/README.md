@@ -5956,7 +5956,7 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   in the hazard sets, so a later dispatch that depends on it takes its barrier as after any other.
   `Metrics::private_arena_dispatches`, `private_arena_pieces` and `private_arena_blocks` count
   them, and `private_arena_allocations` the takes that allocated. An indirect dispatch of such a kernel,
-  whose counts the GPU alone reads, is one piece of as many workgroups as 256 MiB of slots hold,
+  or a command of an indirect command buffer, whose counts the GPU alone reads, is one piece of as many workgroups as 256 MiB of slots hold,
   within that budget: the kernel reads the counts at the address the dispatch pushes
   (`PushField::GroupCountsAddress`), and workgroup `w` of `D` runs threadgroups `w`, `w + D` and on,
   each with its threadgroup memory at zero and its thread-local variables at their initializers.
@@ -7854,9 +7854,9 @@ cache is answered compile-required on both.
 - Metal reads a stage-in region from its buffer (`set_stage_in_region_with_indirect_buffer`) before
   the dispatch's first thread runs, and the runtime's threads each read it: the threads of a kernel
   that writes the very region its own dispatch reads may see the words it wrote.
-- A kernel that encodes plain or indexed triangle draws or plain or indexed patch draws into an
-  indirect command buffer is built (Indirect command buffers, below); one that encodes anything else the translator
-  refuses
+- A kernel that encodes plain or indexed triangle draws, plain or indexed patch draws, or dispatches
+  into an indirect command buffer is built (Indirect command buffers, below); one that encodes
+  anything else the translator refuses
   (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`).
 - A threadgroup that is not whole SIMD groups of a kernel whose SIMD groups run one per subgroup
   of 32 is refused (`Gap::PartialSimdgroups`) where the kernel has no emulated-SIMD-group module:
@@ -10248,8 +10248,8 @@ patch draws (`MTLIndirectCommandTypeDrawPatches`) and indexed patch draws
 (`MTLIndirectCommandTypeDrawIndexedPatches`), one type or several in a buffer, that either
 draw with the executing encoder's pipeline state (`inheritPipelineState`) or each with its own, and
 either bind their own vertex and fragment buffers, at most 31 of each stage, or draw with the
-encoder's (`inheritBuffers`). It builds the dispatches the CPU encodes in a buffer of dispatches
-alone, too, in one form on every device (Dispatches, below). What a draw writes into the commands, an execution in a later encoder
+encoder's (`inheritBuffers`). It builds the dispatches a kernel or the CPU encodes in a buffer of
+dispatches alone, too, in one form on every device (Dispatches, below). What a draw writes into the commands, an execution in a later encoder
 of its command buffer reads: a render pass's end orders its writes before every later command.
 
 - The floor enables the two extensions where the device reports both features, the Vulkan index
@@ -10502,7 +10502,8 @@ and the count kernel are the same in both forms.
 A buffer whose `commandTypes` are `MTLIndirectCommandTypeConcurrentDispatch`,
 `MTLIndirectCommandTypeConcurrentDispatchThreads` or both holds dispatches, which the CPU encodes
 through `IndirectCommandBuffer::indirect_compute_command` (`indirectComputeCommandAtIndex:`) and a
-compute encoder executes. Each command is one `vkCmdDispatchIndirect` over its record, after a push
+kernel through the `compute_command` of the buffer's resource ID, and which a compute encoder
+executes. Each command is one `vkCmdDispatchIndirect` over its record, after a push
 of the record's address, on every device: no extension, and no kernel beside the program's.
 
 - A command's record is `metal2vulkan::pipeline::IndirectDispatchLayout`: behind the header a
@@ -10524,12 +10525,29 @@ of the record's address, on every device: no extension, and no kernel beside the
   dispatch does that reaches memory through addresses, and its records' reads as arguments wait for
   whatever wrote them, a blit's reset or copy in an earlier encoder too.
 - A command never encoded, reset, or of a count of 0 along an axis runs nothing.
+- Which commands a kernel encodes, and how, only the GPU knows, and a dispatch's threadgroup size,
+  threadgroup memory and barrier belong to its `VkPipeline` or to the command stream. So the
+  translator states of a kernel each threadgroup size it names as a constant, each length of
+  threadgroup memory, and whether it sets a barrier (`RuntimeFact::EncodedDispatch` and the two
+  beside it), and a dispatch of that kernel gives them to every indirect command buffer its encoder
+  declares written (`use_resource` with `ResourceUsage::WRITE`), for each execution encoded after it
+  of any command buffer or queue. An execution whose state observes its threadgroups then runs its
+  commands once for each size its buffer was given: where there are several, the range
+  kernel leaves each run the counts of the commands whose record holds its size, and no counts of
+  the others. Threadgroup memory is of the largest length an index was given. A buffer given one
+  size, and every buffer under a kernel that does not observe its threadgroups, runs its commands
+  once and with no range kernel. The commands wait for each other where a function that was given
+  the buffer sets a barrier, each command for those before it, and nowhere else.
+- A dispatch that would give a buffer a new size is refused (`StateAfterExecution`) where an
+  execution of the buffer encoded without that size may still run behind the dispatch: one of
+  another queue, or of a command buffer not yet committed. `IndirectCommandBuffer::reset` of every command
+  takes the sizes back once no command buffer that lets a function write the buffer runs.
 - Over a range a buffer holds (`execute_commands_in_buffer_with_range`), the device's range kernel
   (`OwnKernel::RangeDispatches`), one workgroup a command of the buffer, reads the range and each
   command's counts, and writes them, or none for a command outside it, into blocks of the command
   buffer's ring, which the dispatches read in the records' stead. The records keep theirs, so
   another execution of the buffer, over another range or in flight, runs its own commands. A block
-  holds at most 5,459 commands (64 KiB), and a buffer of more takes several.
+  holds at most 5,458 commands (64 KiB), and a buffer of more takes several.
 - 1,000 commands of one kernel of 64 threads take 107 us of GPU time on an RX 7900 XTX, 79 us on an
   RTX 5080 Laptop and 552 us on an Iris Xe, where 1,000 direct dispatches of it take 32, 59 and 413 us
   (medians of 41, a standalone program of the two forms' Vulkan calls).
@@ -10772,11 +10790,25 @@ of the record's address, on every device: no extension, and no kernel beside the
   vertex slots once the vertex function spills, 8 in a window of 128 bytes, above), a fixed-function vertex binding, or a
   vertex layout that must draw from base instance 0 (`DrawInput`).
 - Commands draw with the executing encoder's render states, their pipeline state apart, whatever the
-  descriptor's other `inherit*` properties say. Not built: a function's encoding, resets and copies of
-  compute commands, and a function's encoding of points, lines and strips, plain or indexed, since an execution
+  descriptor's other `inherit*` properties say. Not built: a function's copies of compute commands, its
+  `set_compute_pipeline_state` and `set_imageblock_width_and_height`, compute commands encoded by a
+  vertex or fragment function, and a function's encoding of points, lines and strips, plain or
+  indexed, since an execution
   draws one topology, which its caller names before the function runs: that is the translator's
   refusal (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`), as every other operation of a
   command is.
+- What a kernel gives the commands of a dispatch is refused (`EncodedSizes`) where the runtime
+  cannot know it as it encodes: at an execution, a threadgroup size the kernel finds as it runs,
+  for a state whose kernel observes its threadgroups, and such a threadgroup memory length or index
+  for one that takes any. An execution of a buffer given N sizes runs each of its commands N times,
+  N - 1 of them with no workgroups, behind one dispatch of the range kernel, where Metal runs each
+  once. Of several sizes, those past the state's `maxTotalThreadsPerThreadgroup` are left out: Metal
+  defines no command of such a size under that state.
+- A kernel that encodes dispatches must have its buffer declared: its dispatch by an encoder that
+  declares no buffer of dispatches written is refused (`UndeclaredDispatches`), one a residency set
+  alone makes resident included, since the runtime has no residency set. Where the encoder declares
+  one buffer and the kernel writes another, which Metal does not allow, a command whose size that
+  other was never given runs nothing.
 - A command of a dispatch carries no texture and no sampler, so an execution of commands that bind
   their own buffers refuses a state whose kernel has such an argument (`DispatchInput`); commands that
   inherit the encoder's buffers read its textures and samplers too.

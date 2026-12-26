@@ -901,10 +901,11 @@ pub enum Feature {
     /// render-target array index or follows tessellation, or any on a device without
     /// `shaderOutputViewportIndex`, `shaderDrawParameters` and `multiViewport`.
     RasterizationRateMap,
-    /// An indirect command encoded by a shader in a form not built (a compute command, a pipeline
-    /// state, a barrier, an object or mesh buffer, a buffer's own stride, or a draw of another
-    /// primitive type than triangles), or on a device without a feature it needs (the stage's
-    /// stores, `shaderDrawParameters`).
+    /// An indirect command encoded by a shader in a form not built (a pipeline state, a compute
+    /// command's copy or imageblock size, one encoded by a vertex or fragment function, a draw's
+    /// barrier, an object or mesh buffer, a buffer's own stride, or a draw of another primitive
+    /// type than triangles), or on a device without a feature it needs (the stage's stores,
+    /// `shaderDrawParameters`).
     GpuEncodedIndirectCommands,
 
     // ---- Device ----
