@@ -1,0 +1,550 @@
+{
+  "format": 1,
+  "case": "metadata-mesh-draws",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "metadata/mesh_members_macos26.ll",
+      "entry": "mesh_of_members",
+      "source_sha256": "37e63394a8ee8d32a3f2cb86c3537ee2103a37f0af2339a1831436fa0181dd30"
+    },
+    {
+      "fixture": "metadata/mesh_members_macos26.air.ll",
+      "entry": "mesh_of_members",
+      "source_sha256": "b913621f2313baebee17e6b1edbf3b4e8b8f73fe28a36c0e4f8b5f7924ac6092"
+    },
+    {
+      "fixture": "metadata/mesh_members_macos26.ll",
+      "entry": "mesh_members_shown",
+      "source_sha256": "37e63394a8ee8d32a3f2cb86c3537ee2103a37f0af2339a1831436fa0181dd30"
+    },
+    {
+      "fixture": "metadata/mesh_members_macos26.air.ll",
+      "entry": "mesh_members_shown",
+      "source_sha256": "b913621f2313baebee17e6b1edbf3b4e8b8f73fe28a36c0e4f8b5f7924ac6092"
+    },
+    {
+      "fixture": "metadata/unused_mesh_macos26.ll",
+      "entry": "unused_object",
+      "source_sha256": "bc7bae6e10c15f5028cc00cfada4b60865f915d56b44a32208458f480fe214a7"
+    },
+    {
+      "fixture": "metadata/unused_mesh_macos26.air.ll",
+      "entry": "unused_object",
+      "source_sha256": "5bfa9560b2f7f366dcdfb3491b571aab027964b3a18d10ed2aa0c19ceac95cf5"
+    },
+    {
+      "fixture": "metadata/unused_mesh_macos26.ll",
+      "entry": "unused_mesh",
+      "source_sha256": "bc7bae6e10c15f5028cc00cfada4b60865f915d56b44a32208458f480fe214a7"
+    },
+    {
+      "fixture": "metadata/unused_mesh_macos26.air.ll",
+      "entry": "unused_mesh",
+      "source_sha256": "5bfa9560b2f7f366dcdfb3491b571aab027964b3a18d10ed2aa0c19ceac95cf5"
+    },
+    {
+      "fixture": "metadata/unused_mesh_macos26.ll",
+      "entry": "mesh_shown",
+      "source_sha256": "bc7bae6e10c15f5028cc00cfada4b60865f915d56b44a32208458f480fe214a7"
+    },
+    {
+      "fixture": "metadata/unused_mesh_macos26.air.ll",
+      "entry": "mesh_shown",
+      "source_sha256": "5bfa9560b2f7f366dcdfb3491b571aab027964b3a18d10ed2aa0c19ceac95cf5"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:metadata/unused_mesh_macos26",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bc7bae6e10c15f5028cc00cfada4b60865f915d56b44a32208458f480fe214a7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:metadata/unused_mesh_macos26",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5bfa9560b2f7f366dcdfb3491b571aab027964b3a18d10ed2aa0c19ceac95cf5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "arguments no instruction uses/0:mesh-render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "82059b608e4711ca1bbd4666d6f79d464623c42673dadd8b70c3295fb81bf2d6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "arguments no instruction uses/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1f86d31d9356d677e8e106d4470d47b43d693a108550d29991404d35b197b0f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "arguments no instruction uses/2:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "14826aa6b1b681d2b3509d679564ca355a79c414a2188d32e107db47e67d7395"
+                        }
+                      }
+                    },
+                    {
+                      "name": "arguments no instruction uses/3:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e22fd435060cd5d3cf5e3ef39f79e198b35bd2c4af31974db36601b3a2f4c91"
+                        }
+                      }
+                    },
+                    {
+                      "name": "arguments no instruction uses/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c820bf6fb6c354dc0326b13e382336b9ed71f71e9ab931b205ac785bf19799ee"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:metadata/mesh_members_macos26",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "37e63394a8ee8d32a3f2cb86c3537ee2103a37f0af2339a1831436fa0181dd30"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:metadata/mesh_members_macos26",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b913621f2313baebee17e6b1edbf3b4e8b8f73fe28a36c0e4f8b5f7924ac6092"
+                        }
+                      }
+                    },
+                    {
+                      "name": "members/0:mesh-render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "580d4d52daf48aae9a9bb572d33854ed3e52098a2b14e083d7bf395e7de2f194"
+                        }
+                      }
+                    },
+                    {
+                      "name": "members/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "46f8ba338bee1f07d203961d92f3eadaf4ae98ec34d12582f3a2bf48aba6b221"
+                        }
+                      }
+                    },
+                    {
+                      "name": "members/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9328b97d3bae740dedf601aebf1717efaebc9c8c681170b595b8bec43ee28853"
+                        }
+                      }
+                    },
+                    {
+                      "name": "members/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf97adeedb59e05bfd73a2b4c2a8885708c4f4f70c84c64b27120e72ab733b72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "members/4:texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c2405da819b3f5bf11d5ad05aee826f7ec0b3e42e38ae6869237bc28e2aa160d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "members/5:texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3b835d067cf49633228e82a016a410a87483645fa963395a82069a750680b186"
+                        }
+                      }
+                    },
+                    {
+                      "name": "members/6:sampler",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1fe49d153be76f3ad0f109b0e495a7b49d0623845e19205b2a23566bb876a677"
+                        }
+                      }
+                    },
+                    {
+                      "name": "members/7:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6f65e5612cdf8c45d631ecddb13c2ad7cbcfc11989a6481581e21bb5a890a92b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "members/8:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1f86d31d9356d677e8e106d4470d47b43d693a108550d29991404d35b197b0f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "members/9:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a0dffad2806539a25131b57ab51d14a49d76508d8b1cda568f72e119008bf22f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "members/10:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e22fd435060cd5d3cf5e3ef39f79e198b35bd2c4af31974db36601b3a2f4c91"
+                        }
+                      }
+                    },
+                    {
+                      "name": "members/11:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c820bf6fb6c354dc0326b13e382336b9ed71f71e9ab931b205ac785bf19799ee"
+                        }
+                      }
+                    },
+                    {
+                      "name": "members and gated arguments/0:mesh-render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "992122a152ed25409fc22aac912cecd0d87345ec96fde5a5f0ca89d525803bd1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "members and gated arguments/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "46f8ba338bee1f07d203961d92f3eadaf4ae98ec34d12582f3a2bf48aba6b221"
+                        }
+                      }
+                    },
+                    {
+                      "name": "members and gated arguments/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9328b97d3bae740dedf601aebf1717efaebc9c8c681170b595b8bec43ee28853"
+                        }
+                      }
+                    },
+                    {
+                      "name": "members and gated arguments/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf97adeedb59e05bfd73a2b4c2a8885708c4f4f70c84c64b27120e72ab733b72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "members and gated arguments/4:texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c2405da819b3f5bf11d5ad05aee826f7ec0b3e42e38ae6869237bc28e2aa160d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "members and gated arguments/5:texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3b835d067cf49633228e82a016a410a87483645fa963395a82069a750680b186"
+                        }
+                      }
+                    },
+                    {
+                      "name": "members and gated arguments/6:sampler",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1fe49d153be76f3ad0f109b0e495a7b49d0623845e19205b2a23566bb876a677"
+                        }
+                      }
+                    },
+                    {
+                      "name": "members and gated arguments/7:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6f65e5612cdf8c45d631ecddb13c2ad7cbcfc11989a6481581e21bb5a890a92b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "members and gated arguments/8:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1f86d31d9356d677e8e106d4470d47b43d693a108550d29991404d35b197b0f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "members and gated arguments/9:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b533f611966dcea2223476b76882154436adc3de97719255b024a26d548a1f9d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "members and gated arguments/10:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e22fd435060cd5d3cf5e3ef39f79e198b35bd2c4af31974db36601b3a2f4c91"
+                        }
+                      }
+                    },
+                    {
+                      "name": "members and gated arguments/11:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c820bf6fb6c354dc0326b13e382336b9ed71f71e9ab931b205ac785bf19799ee"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "arguments no instruction uses",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "target",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADQAOgA4ADkANAA6ADgAOQA0ADoAOAA5ADQAOgA4ADkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA0ADoAOAA5ADQAOgA4ADkANAA6ADgAOQA0ADoAOAA5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANAA6ADgAOQA0ADoAOAA5ADQAOgA4ADkANAA6ADgAOQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADQAOgA4ADkANAA6ADgAOQA0ADoAOAA5ADQAOgA4ADkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "f16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "members",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "target",
+                      "observed": {
+                        "value": {
+                          "bytes": "wDYANwA3oDjANgA3ADegOMA2ADcAN6A4wDYANwA3oDgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMA2ADcAN6A4wDYANwA3oDjANgA3ADegOMA2ADcAN6A4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADANgA3ADegOMA2ADcAN6A4wDYANwA3oDjANgA3ADegOAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwDYANwA3oDjANgA3ADegOMA2ADcAN6A4wDYANwA3oDgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "f16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "members and gated arguments",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "target",
+                      "observed": {
+                        "value": {
+                          "bytes": "oDjgOYA6UDygOOA5gDpQPKA44DmAOlA8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKA44DmAOlA8oDjgOYA6UDygOOA5gDpQPAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACgOOA5gDpQPKA44DmAOlA8oDjgOYA6UDwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAoDjgOYA6UDygOOA5gDpQPKA44DmAOlA8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "f16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

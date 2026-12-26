@@ -1,0 +1,1071 @@
+{
+  "format": 1,
+  "case": "metadata-patches",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "metadata/gated_draws_macos12.ll",
+      "entry": "gated_patch",
+      "source_sha256": "af4dfb25674b48d671e9e4a8aa54b78e14380c9112cdec241885755ebb825335"
+    },
+    {
+      "fixture": "metadata/gated_draws_macos12.air.ll",
+      "entry": "gated_patch",
+      "source_sha256": "c75c374339659b23ab376aa36e0914c68d1c8c26bc15ebf91920786c0b5eea7f"
+    },
+    {
+      "fixture": "metadata/gated_draws_macos12.ll",
+      "entry": "gated_shown",
+      "source_sha256": "af4dfb25674b48d671e9e4a8aa54b78e14380c9112cdec241885755ebb825335"
+    },
+    {
+      "fixture": "metadata/gated_draws_macos12.air.ll",
+      "entry": "gated_shown",
+      "source_sha256": "c75c374339659b23ab376aa36e0914c68d1c8c26bc15ebf91920786c0b5eea7f"
+    },
+    {
+      "fixture": "metadata/gated_draws_macos26.ll",
+      "entry": "gated_patch",
+      "source_sha256": "43103b09ff5bc485bfb33e7b952fc6805d34e7487f0b876e62aff76704671b61"
+    },
+    {
+      "fixture": "metadata/gated_draws_macos26.air.ll",
+      "entry": "gated_patch",
+      "source_sha256": "a4063ab0cd887285e8925f7372201e83f10bd389f1893198d71fcaa9f4f67ef3"
+    },
+    {
+      "fixture": "metadata/gated_draws_macos26.ll",
+      "entry": "gated_shown",
+      "source_sha256": "43103b09ff5bc485bfb33e7b952fc6805d34e7487f0b876e62aff76704671b61"
+    },
+    {
+      "fixture": "metadata/gated_draws_macos26.air.ll",
+      "entry": "gated_shown",
+      "source_sha256": "a4063ab0cd887285e8925f7372201e83f10bd389f1893198d71fcaa9f4f67ef3"
+    },
+    {
+      "fixture": "metadata/unused_draws_macos11.ll",
+      "entry": "unused_patch",
+      "source_sha256": "11af058102abb6d7da8e7a2e0d45eb5eee36f18e48ba1a4902a35de4b317e916"
+    },
+    {
+      "fixture": "metadata/unused_draws_macos11.air.ll",
+      "entry": "unused_patch",
+      "source_sha256": "8897ba9f9bf969b768298c6cc75638f91a1b96570516e1118bb90578e6d04735"
+    },
+    {
+      "fixture": "metadata/unused_draws_macos11.ll",
+      "entry": "shown",
+      "source_sha256": "11af058102abb6d7da8e7a2e0d45eb5eee36f18e48ba1a4902a35de4b317e916"
+    },
+    {
+      "fixture": "metadata/unused_draws_macos11.air.ll",
+      "entry": "shown",
+      "source_sha256": "8897ba9f9bf969b768298c6cc75638f91a1b96570516e1118bb90578e6d04735"
+    },
+    {
+      "fixture": "metadata/unused_draws_macos12.ll",
+      "entry": "unused_patch",
+      "source_sha256": "75bdc21ce7029dfdad23a074f5b1d9a535ee7eaa1f84d0cf7f421b8d6d0e5d9e"
+    },
+    {
+      "fixture": "metadata/unused_draws_macos12.air.ll",
+      "entry": "unused_patch",
+      "source_sha256": "022ce68c061c8548c388a46bc2d2d83f635eab7b2a85e1791eeb046857ce5ffb"
+    },
+    {
+      "fixture": "metadata/unused_draws_macos12.ll",
+      "entry": "shown",
+      "source_sha256": "75bdc21ce7029dfdad23a074f5b1d9a535ee7eaa1f84d0cf7f421b8d6d0e5d9e"
+    },
+    {
+      "fixture": "metadata/unused_draws_macos12.air.ll",
+      "entry": "shown",
+      "source_sha256": "022ce68c061c8548c388a46bc2d2d83f635eab7b2a85e1791eeb046857ce5ffb"
+    },
+    {
+      "fixture": "metadata/unused_draws_macos26.ll",
+      "entry": "unused_patch",
+      "source_sha256": "5c70c19a05b57a8b6593ca513dc15ed1aeb4a04c9ee361b63c44a9fca8e3ef15"
+    },
+    {
+      "fixture": "metadata/unused_draws_macos26.air.ll",
+      "entry": "unused_patch",
+      "source_sha256": "98a06af8567b558909ea9b37aa62af4dbef9b180643970e3750300a559ae4856"
+    },
+    {
+      "fixture": "metadata/unused_draws_macos26.ll",
+      "entry": "shown",
+      "source_sha256": "5c70c19a05b57a8b6593ca513dc15ed1aeb4a04c9ee361b63c44a9fca8e3ef15"
+    },
+    {
+      "fixture": "metadata/unused_draws_macos26.air.ll",
+      "entry": "shown",
+      "source_sha256": "98a06af8567b558909ea9b37aa62af4dbef9b180643970e3750300a559ae4856"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:metadata/unused_draws_macos11",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "11af058102abb6d7da8e7a2e0d45eb5eee36f18e48ba1a4902a35de4b317e916"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:metadata/unused_draws_macos11",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8897ba9f9bf969b768298c6cc75638f91a1b96570516e1118bb90578e6d04735"
+                        }
+                      }
+                    },
+                    {
+                      "name": "unused-macos11/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6d17de56e173955c3c618cca431b39d54c9c567349b7ac15097b4efaef48990e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "unused-macos11/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "16efd611e8d5656a9aa8572475bf73e8a0ab9a4f2bfa10feacf1f0950d632a21"
+                        }
+                      }
+                    },
+                    {
+                      "name": "unused-macos11/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6537c8650e574b7ca280103779686d2e639585d0e69980113b935d360213d0f1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "unused-macos11/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "deedf0014cc4c691390c525d65c2d22d4cdb4cd65f6b50b9727499975a21c848"
+                        }
+                      }
+                    },
+                    {
+                      "name": "unused-macos11/4:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1f86d31d9356d677e8e106d4470d47b43d693a108550d29991404d35b197b0f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "unused-macos11/5:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a30448a20be0fd93f464b5d8cdb7bc2d84c57fd4e65ffe578d134ab3c42563ab"
+                        }
+                      }
+                    },
+                    {
+                      "name": "unused-macos11/6:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e22fd435060cd5d3cf5e3ef39f79e198b35bd2c4af31974db36601b3a2f4c91"
+                        }
+                      }
+                    },
+                    {
+                      "name": "unused-macos11/7:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c820bf6fb6c354dc0326b13e382336b9ed71f71e9ab931b205ac785bf19799ee"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:metadata/unused_draws_macos12",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "75bdc21ce7029dfdad23a074f5b1d9a535ee7eaa1f84d0cf7f421b8d6d0e5d9e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:metadata/unused_draws_macos12",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "022ce68c061c8548c388a46bc2d2d83f635eab7b2a85e1791eeb046857ce5ffb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "unused-macos12/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6d17de56e173955c3c618cca431b39d54c9c567349b7ac15097b4efaef48990e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "unused-macos12/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "16efd611e8d5656a9aa8572475bf73e8a0ab9a4f2bfa10feacf1f0950d632a21"
+                        }
+                      }
+                    },
+                    {
+                      "name": "unused-macos12/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6537c8650e574b7ca280103779686d2e639585d0e69980113b935d360213d0f1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "unused-macos12/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "deedf0014cc4c691390c525d65c2d22d4cdb4cd65f6b50b9727499975a21c848"
+                        }
+                      }
+                    },
+                    {
+                      "name": "unused-macos12/4:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1f86d31d9356d677e8e106d4470d47b43d693a108550d29991404d35b197b0f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "unused-macos12/5:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a30448a20be0fd93f464b5d8cdb7bc2d84c57fd4e65ffe578d134ab3c42563ab"
+                        }
+                      }
+                    },
+                    {
+                      "name": "unused-macos12/6:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e22fd435060cd5d3cf5e3ef39f79e198b35bd2c4af31974db36601b3a2f4c91"
+                        }
+                      }
+                    },
+                    {
+                      "name": "unused-macos12/7:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c820bf6fb6c354dc0326b13e382336b9ed71f71e9ab931b205ac785bf19799ee"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:metadata/unused_draws_macos26",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5c70c19a05b57a8b6593ca513dc15ed1aeb4a04c9ee361b63c44a9fca8e3ef15"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:metadata/unused_draws_macos26",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "98a06af8567b558909ea9b37aa62af4dbef9b180643970e3750300a559ae4856"
+                        }
+                      }
+                    },
+                    {
+                      "name": "unused-macos26/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6d17de56e173955c3c618cca431b39d54c9c567349b7ac15097b4efaef48990e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "unused-macos26/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "16efd611e8d5656a9aa8572475bf73e8a0ab9a4f2bfa10feacf1f0950d632a21"
+                        }
+                      }
+                    },
+                    {
+                      "name": "unused-macos26/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6537c8650e574b7ca280103779686d2e639585d0e69980113b935d360213d0f1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "unused-macos26/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "deedf0014cc4c691390c525d65c2d22d4cdb4cd65f6b50b9727499975a21c848"
+                        }
+                      }
+                    },
+                    {
+                      "name": "unused-macos26/4:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1f86d31d9356d677e8e106d4470d47b43d693a108550d29991404d35b197b0f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "unused-macos26/5:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a30448a20be0fd93f464b5d8cdb7bc2d84c57fd4e65ffe578d134ab3c42563ab"
+                        }
+                      }
+                    },
+                    {
+                      "name": "unused-macos26/6:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e22fd435060cd5d3cf5e3ef39f79e198b35bd2c4af31974db36601b3a2f4c91"
+                        }
+                      }
+                    },
+                    {
+                      "name": "unused-macos26/7:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c820bf6fb6c354dc0326b13e382336b9ed71f71e9ab931b205ac785bf19799ee"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:metadata/gated_draws_macos12",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "af4dfb25674b48d671e9e4a8aa54b78e14380c9112cdec241885755ebb825335"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:metadata/gated_draws_macos12",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c75c374339659b23ab376aa36e0914c68d1c8c26bc15ebf91920786c0b5eea7f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "there-macos12/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2343fc76362d2990dbfeaaf428f030c4fc4a122bd7ca20ffbcf0a0e8d35630a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "there-macos12/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "36fb539fc160a9efb7b41765062480e75364b663b508ae11d142f3d50f343f8c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "there-macos12/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0f8548750d477ef048804c325614475fc3e0ee43e789b65a2ed7a13d23c81bcb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "there-macos12/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "deedf0014cc4c691390c525d65c2d22d4cdb4cd65f6b50b9727499975a21c848"
+                        }
+                      }
+                    },
+                    {
+                      "name": "there-macos12/4:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1f86d31d9356d677e8e106d4470d47b43d693a108550d29991404d35b197b0f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "there-macos12/5:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a30448a20be0fd93f464b5d8cdb7bc2d84c57fd4e65ffe578d134ab3c42563ab"
+                        }
+                      }
+                    },
+                    {
+                      "name": "there-macos12/6:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e22fd435060cd5d3cf5e3ef39f79e198b35bd2c4af31974db36601b3a2f4c91"
+                        }
+                      }
+                    },
+                    {
+                      "name": "there-macos12/7:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c820bf6fb6c354dc0326b13e382336b9ed71f71e9ab931b205ac785bf19799ee"
+                        }
+                      }
+                    },
+                    {
+                      "name": "left-out-macos12/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0f7fb7c06d3bba47ba5a27f72c0ecc240da17a1bb7d413fbab16cb3c0ac7be07"
+                        }
+                      }
+                    },
+                    {
+                      "name": "left-out-macos12/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "36fb539fc160a9efb7b41765062480e75364b663b508ae11d142f3d50f343f8c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "left-out-macos12/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0f8548750d477ef048804c325614475fc3e0ee43e789b65a2ed7a13d23c81bcb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "left-out-macos12/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "deedf0014cc4c691390c525d65c2d22d4cdb4cd65f6b50b9727499975a21c848"
+                        }
+                      }
+                    },
+                    {
+                      "name": "left-out-macos12/4:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1f86d31d9356d677e8e106d4470d47b43d693a108550d29991404d35b197b0f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "left-out-macos12/5:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a30448a20be0fd93f464b5d8cdb7bc2d84c57fd4e65ffe578d134ab3c42563ab"
+                        }
+                      }
+                    },
+                    {
+                      "name": "left-out-macos12/6:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e22fd435060cd5d3cf5e3ef39f79e198b35bd2c4af31974db36601b3a2f4c91"
+                        }
+                      }
+                    },
+                    {
+                      "name": "left-out-macos12/7:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c820bf6fb6c354dc0326b13e382336b9ed71f71e9ab931b205ac785bf19799ee"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:metadata/gated_draws_macos26",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "43103b09ff5bc485bfb33e7b952fc6805d34e7487f0b876e62aff76704671b61"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:metadata/gated_draws_macos26",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a4063ab0cd887285e8925f7372201e83f10bd389f1893198d71fcaa9f4f67ef3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "there-macos26/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2343fc76362d2990dbfeaaf428f030c4fc4a122bd7ca20ffbcf0a0e8d35630a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "there-macos26/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "36fb539fc160a9efb7b41765062480e75364b663b508ae11d142f3d50f343f8c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "there-macos26/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0f8548750d477ef048804c325614475fc3e0ee43e789b65a2ed7a13d23c81bcb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "there-macos26/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "deedf0014cc4c691390c525d65c2d22d4cdb4cd65f6b50b9727499975a21c848"
+                        }
+                      }
+                    },
+                    {
+                      "name": "there-macos26/4:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1f86d31d9356d677e8e106d4470d47b43d693a108550d29991404d35b197b0f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "there-macos26/5:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a30448a20be0fd93f464b5d8cdb7bc2d84c57fd4e65ffe578d134ab3c42563ab"
+                        }
+                      }
+                    },
+                    {
+                      "name": "there-macos26/6:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e22fd435060cd5d3cf5e3ef39f79e198b35bd2c4af31974db36601b3a2f4c91"
+                        }
+                      }
+                    },
+                    {
+                      "name": "there-macos26/7:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c820bf6fb6c354dc0326b13e382336b9ed71f71e9ab931b205ac785bf19799ee"
+                        }
+                      }
+                    },
+                    {
+                      "name": "left-out-macos26/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0f7fb7c06d3bba47ba5a27f72c0ecc240da17a1bb7d413fbab16cb3c0ac7be07"
+                        }
+                      }
+                    },
+                    {
+                      "name": "left-out-macos26/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "36fb539fc160a9efb7b41765062480e75364b663b508ae11d142f3d50f343f8c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "left-out-macos26/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0f8548750d477ef048804c325614475fc3e0ee43e789b65a2ed7a13d23c81bcb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "left-out-macos26/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "deedf0014cc4c691390c525d65c2d22d4cdb4cd65f6b50b9727499975a21c848"
+                        }
+                      }
+                    },
+                    {
+                      "name": "left-out-macos26/4:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1f86d31d9356d677e8e106d4470d47b43d693a108550d29991404d35b197b0f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "left-out-macos26/5:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a30448a20be0fd93f464b5d8cdb7bc2d84c57fd4e65ffe578d134ab3c42563ab"
+                        }
+                      }
+                    },
+                    {
+                      "name": "left-out-macos26/6:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e22fd435060cd5d3cf5e3ef39f79e198b35bd2c4af31974db36601b3a2f4c91"
+                        }
+                      }
+                    },
+                    {
+                      "name": "left-out-macos26/7:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c820bf6fb6c354dc0326b13e382336b9ed71f71e9ab931b205ac785bf19799ee"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "unused-macos11",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "target",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADgANAAwADYAOAA0ADAANgA4ADQAMAA2ADgANAAwADYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4ADQAMAA2ADgANAAwADYAOAA0ADAANgA4ADQAMAA2AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOAA0ADAANgA4ADQAMAA2ADgANAAwADYAOAA0ADAANgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADgANAAwADYAOAA0ADAANgA4ADQAMAA2ADgANAAwADYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "f16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "unused-macos12",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "target",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADgANAAwADYAOAA0ADAANgA4ADQAMAA2ADgANAAwADYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4ADQAMAA2ADgANAAwADYAOAA0ADAANgA4ADQAMAA2AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOAA0ADAANgA4ADQAMAA2ADgANAAwADYAOAA0ADAANgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADgANAAwADYAOAA0ADAANgA4ADQAMAA2ADgANAAwADYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "f16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "unused-macos26",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "target",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADgANAAwADYAOAA0ADAANgA4ADQAMAA2ADgANAAwADYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4ADQAMAA2ADgANAAwADYAOAA0ADAANgA4ADQAMAA2AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOAA0ADAANgA4ADQAMAA2ADgANAAwADYAOAA0ADAANgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADgANAAwADYAOAA0ADAANgA4ADQAMAA2ADgANAAwADYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "f16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "there-macos12",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "target",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADIANgA5ADwAMgA2ADkAPAAyADYAOQA8ADIANgA5ADwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAyADYAOQA8ADIANgA5ADwAMgA2ADkAPAAyADYAOQA8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMgA2ADkAPAAyADYAOQA8ADIANgA5ADwAMgA2ADkAPAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADIANgA5ADwAMgA2ADkAPAAyADYAOQA8ADIANgA5ADwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "f16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "left-out-macos12",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "target",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "f16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "there-macos26",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "target",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADIANgA5ADwAMgA2ADkAPAAyADYAOQA8ADIANgA5ADwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAyADYAOQA8ADIANgA5ADwAMgA2ADkAPAAyADYAOQA8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMgA2ADkAPAAyADYAOQA8ADIANgA5ADwAMgA2ADkAPAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADIANgA5ADwAMgA2ADkAPAAyADYAOQA8ADIANgA5ADwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "f16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "left-out-macos26",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "target",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "f16",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "render",
+          "message": "End Encoding Validation\nunused vertex binding in render encoder at Buffer index 21."
+        }
+      }
+    }
+  ]
+}

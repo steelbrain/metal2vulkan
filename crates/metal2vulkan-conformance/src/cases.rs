@@ -241,6 +241,8 @@ pub mod mesh_pipeline_reflection;
 pub mod mesh_point_sizes;
 pub mod mesh_resources;
 pub mod mesh_simd_groups;
+pub mod metadata_answers;
+pub mod metadata_draws;
 pub mod multisample_reads;
 pub mod nan_integer_conversions;
 pub mod nearest_positions;
@@ -511,6 +513,8 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(reflection_answers::all()),
         boxed(program_scope_answers::all()),
         boxed(program_scope_answers::encoded()),
+        boxed(metadata_answers::all()),
+        boxed(metadata_draws::all()),
         boxed(library_facts::all()),
         boxed(pipeline_facts::all()),
         boxed(pipeline_options::all()),

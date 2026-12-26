@@ -12,6 +12,7 @@ use crate::reflected_programs::{
     LibraryReflection, ProgramReflection, ReflectedProgram, ATTACHMENT,
 };
 use crate::render::{TessellationState, VertexLayout};
+use metal2vulkan::metal::PrimitiveTopologyClass;
 use objc2::msg_send;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
@@ -19,7 +20,7 @@ use objc2_foundation::{NSArray, NSError, NSString};
 use objc2_metal::{
     MTLBinding, MTLComputePipelineDescriptor, MTLComputePipelineReflection, MTLDevice, MTLFunction,
     MTLFunctionReflection, MTLLibrary, MTLPipelineOption, MTLPixelFormat,
-    MTLRenderPipelineDescriptor, MTLRenderPipelineReflection,
+    MTLPrimitiveTopologyClass, MTLRenderPipelineDescriptor, MTLRenderPipelineReflection,
 };
 
 /// Every binding of one of Metal's lists.
@@ -136,7 +137,12 @@ impl MetalSide {
                 let vertex = function(vertex, constants)?;
                 let fragment = (fragment.map(|fragment| function(fragment, &[]))).transpose()?;
                 let stages = [Some(&*vertex), fragment.as_deref()];
-                self.reflected_drawing(stages, inputs.as_ref(), tessellation.as_ref())
+                self.reflected_drawing(
+                    stages,
+                    inputs.as_ref(),
+                    tessellation.as_ref(),
+                    PrimitiveTopologyClass::Unspecified,
+                )
             }
             ReflectedProgram::Specialized {
                 vertex,
@@ -144,11 +150,12 @@ impl MetalSide {
                 constants,
                 inputs,
                 tessellation,
+                topology,
             } => {
                 let vertex = function(vertex, constants)?;
                 let fragment = function(fragment, constants)?;
                 let stages = [Some(&*vertex), Some(&*fragment)];
-                self.reflected_drawing(stages, inputs.as_ref(), tessellation.as_ref())
+                self.reflected_drawing(stages, inputs.as_ref(), tessellation.as_ref(), *topology)
             }
             ReflectedProgram::Tile(spec) => {
                 let descriptor = self.tile_descriptor_from(library, spec)?;
@@ -173,12 +180,13 @@ impl MetalSide {
         }
     }
 
-    /// The reflection of the drawing pipeline of `stages`, fetching by `inputs`.
+    /// The reflection of the drawing pipeline of `stages` and `topology`, fetching by `inputs`.
     fn reflected_drawing(
         &mut self,
         [vertex, fragment]: [Option<&ProtocolObject<dyn MTLFunction>>; 2],
         inputs: Option<&VertexLayout<'_>>,
         tessellation: Option<&TessellationState>,
+        topology: PrimitiveTopologyClass,
     ) -> Answer<ProgramReflection> {
         let descriptor: Retained<MTLRenderPipelineDescriptor> = MTLRenderPipelineDescriptor::new();
         descriptor.setVertexFunction(vertex);
@@ -190,6 +198,11 @@ impl MetalSide {
         }
         if let Some(state) = tessellation {
             set_tessellation(&descriptor, state);
+        }
+        // SAFETY: the value is an enumerator of the SDK's own `MTLPrimitiveTopologyClass` table.
+        unsafe {
+            descriptor
+                .setInputPrimitiveTopology(MTLPrimitiveTopologyClass(topology.as_raw() as usize));
         }
         let attachments = descriptor.colorAttachments();
         // SAFETY: attachment 0 is inside the fixed-size array every descriptor holds.

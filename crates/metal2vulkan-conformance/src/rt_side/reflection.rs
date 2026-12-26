@@ -152,6 +152,9 @@ impl RtSide<'_> {
                 };
                 descriptor.vertex_descriptor = inputs.as_ref().map(vertex_descriptor);
                 descriptor.tessellation = tessellation.as_ref().map(tessellation_descriptor);
+                if let ReflectedProgram::Specialized { topology, .. } = program {
+                    descriptor.input_primitive_topology = *topology;
+                }
                 descriptor.color_attachments[0] =
                     Some(rt::ColorAttachmentDescriptor::new(ATTACHMENT));
                 let held = descriptor.reflection(&budget).map_err(failed)?;
