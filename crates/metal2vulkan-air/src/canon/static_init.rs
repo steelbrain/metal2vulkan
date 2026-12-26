@@ -37,9 +37,10 @@
 //! Any other arithmetic (`frem`, a maths function, a conversion with a suffix) has an **opaque**
 //! result, which taints what it flows into like an undefined value and leaves the globals it reaches
 //! unknown. So have a load, as one value, of several leaves of a global that an initializer wrote one
-//! of, and an access of an `alloca`'s object in a block that ran before. A store of one value over
-//! several leaves of a global and a copy or a fill of a global's bytes leave those bytes unknown, and
-//! a store into an `alloca`'s object in a block that ran before leaves that object so. An
+//! of, and an access, in a block that ran before, of an `alloca`'s object other than a single scalar
+//! (one that is, code compiled without optimization keeps a loop's count in, and it is followed). A
+//! store of one value over several leaves of a global and a copy or a fill of a global's bytes leave
+//! those bytes unknown, and a store into such an object in a block that ran before leaves it so. An
 //! initializer the interpreter cannot follow (one that runs past [`STEP_LIMIT`], recursion, a branch
 //! on an opaque value, an access of bytes no leaf holds) leaves unknown every global it stores to,
 //! where its instructions state which ones those are ([`Code::stored`]). An entry that reads an
@@ -1313,6 +1314,19 @@ impl<'a> Eval<'a> {
         }
     }
 
+    /// Whether the running instruction reads and writes `object` as if nothing were known of it: a
+    /// table, a structure or a vector a function keeps, in a block that ran before, where Metal's
+    /// compiler does not follow it either. A single scalar is followed there: a loop's count and its
+    /// sums, which code compiled without optimization has in memory.
+    fn stale(&self, object: Object) -> bool {
+        let scalar = |t: &Touched| {
+            t.cells.len() == 1 && t.cells.values().all(|&(ty, _)| self.lanes(ty).is_none())
+        };
+        self.again
+            && matches!(object, Object::Local(_))
+            && !self.mem.get(&object).is_some_and(scalar)
+    }
+
     /// A new object of type `ty`, what an `alloca` makes: what it holds before a store is opaque.
     fn local(&mut self, ty: TypeId, at: &Location, m: &mut Meter) -> Result<SVal, Error> {
         let mut leaves = Vec::new();
@@ -1491,7 +1505,7 @@ impl<'a> Eval<'a> {
         if let Some(state) = self.constant(g).filter(|s| s.decl && !s.supplied) {
             return Ok(SVal::Fc(state.index));
         }
-        if self.again && matches!(g, Object::Local(_)) {
+        if self.stale(g) {
             return Ok(SVal::Opaque);
         }
         self.cells(g, at, m)?;
@@ -2025,7 +2039,7 @@ impl<'a> Eval<'a> {
         let size = (self.layouts.store_size(ty)).ok_or_else(|| not_evaluable(at.clone()))?;
         let end = (off.checked_add(size)).ok_or_else(|| not_evaluable(at.clone()))?;
         self.writes(g, (off, end), at, m)?;
-        if self.again && matches!(g, Object::Local(_)) {
+        if self.stale(g) {
             self.unknown(g, (0, u64::MAX));
             return Ok(());
         }

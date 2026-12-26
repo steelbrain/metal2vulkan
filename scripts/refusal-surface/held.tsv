@@ -2,7 +2,7 @@
 # section<TAB>refusal[:kind]<TAB>`case NAME`, `lacks NAME`, a word why no case can hold it, or `owed`[<TAB>why]. `held.py` beside
 # this file defines the words and checks the lines; `WORD ?` is one read once and not yet checked.
 feature	UnknownIntrinsic	no-oracle	The names left outside the closed set are a conversion to an 8-bit float, which Metal on an M3 Max does not compile from a float and answers from an integer with bytes that are not of the format, and a reached trap, which the language does not define (`UNDECODED`).
-feature	StaticInitializer	metal	An M3 Max makes no function with such a constant either (the case `constants-metal-makes-no-function-with`); the limits on steps and leaves are cost
+feature	StaticInitializer	metal	An M3 Max makes no function with such a constant either (the cases `constants-metal-makes-no-function-with` and `constants-of-steps-without-optimization`); the limits on steps and leaves are cost
 feature	Recursion	host	Only a render function's call stack past 192 KiB a thread is left: Metal keeps one for every thread its GPU can run at once, 4.2 GiB measured at 18 KiB a thread on an M3 Max, so about 45 GiB (worked out, not run)
 feature	Linking	metal	A reference no function given defines: an M3 Max makes no pipeline of it either (the case `linked-functions-by-name`), and one defined with a type whose arguments no position matches is called by no rule Metal states
 feature	SimdWidth	lacks mesh-simd-groups

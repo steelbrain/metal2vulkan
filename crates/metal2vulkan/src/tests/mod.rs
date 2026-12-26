@@ -200,6 +200,7 @@ mod engine_stage_io_causes;
 mod engine_stage_io_tail;
 mod engine_stage_root_attributes;
 mod engine_static_floats;
+mod engine_static_steps;
 mod engine_stencil;
 mod engine_stitched;
 mod engine_store_quad;
