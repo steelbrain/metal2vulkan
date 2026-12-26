@@ -69,7 +69,7 @@ pub mod buffer_sibling_reads;
 pub mod buffer_tails;
 pub mod buffer_target_clears;
 pub mod buffer_texture_blits;
-        boxed(buffer_texture_turns::all()),
+pub mod buffer_texture_turns;
 pub mod buffer_textures;
 pub mod chain_probes;
 pub mod chroma_pairs;
@@ -97,6 +97,7 @@ pub mod compute_pipeline_descriptors;
 pub mod compute_render_chains;
 pub mod compute_threadgroups;
 pub mod consumers_calls;
+pub mod copies_between_draws;
 pub mod copy_offsets;
 pub mod copy_out_strides;
 pub mod counted_limits;
@@ -888,6 +889,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(repeated_work::all()),
         boxed(heap_pointers::all()),
         boxed(sampler_turns::all()),
+        boxed(copies_between_draws::all()),
         boxed(seldom_loads::all()),
         boxed(seldom_words::all()),
         boxed(stencils_and_reads::all()),
