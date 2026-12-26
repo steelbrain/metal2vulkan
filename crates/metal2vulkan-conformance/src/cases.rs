@@ -334,6 +334,7 @@ pub mod screen_kinds;
 pub mod screen_memory;
 pub mod screen_sized;
 pub mod screen_video;
+pub mod seldom_loads;
 pub mod seldom_words;
 pub mod self_pointing_structs;
 pub mod shader_calls;
@@ -367,6 +368,7 @@ pub mod stage_words;
 pub mod stencil_beside_depth_samples;
 pub mod stencil_resolve_pairs;
 pub mod stencil_resolved_sample;
+pub mod stencils_and_reads;
 pub mod stitched_functions;
 pub mod storage_alias_writes;
 pub mod stored_fragments;
@@ -886,7 +888,9 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(repeated_work::all()),
         boxed(heap_pointers::all()),
         boxed(sampler_turns::all()),
+        boxed(seldom_loads::all()),
         boxed(seldom_words::all()),
+        boxed(stencils_and_reads::all()),
         boxed(extended_range_depths::all()),
         boxed(worked_words::all()),
         boxed(view_pairs::all()),

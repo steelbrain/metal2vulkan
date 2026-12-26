@@ -4300,6 +4300,14 @@ named states the rule in full.
   word are the nearest filter's (`SamplerMinMagFilter::Cubic`). A guest's raw 2 reaches the
   runtime as that variant. A constexpr sampler of `filter::bicubic` is another path, sampled
   through Metal's bicubic filter (section 1, `PushField::BicubicTexels`).
+- **A constexpr sampler's own `bias(value)` is added to the level of every sample.** The Metal
+  Shading Language specification (version 4.1, the table of sampler states) calls it "the
+  level-of-detail (LOD) bias to apply before sampling", and Apple's feature set tables list
+  "Sampler LOD bias" from the Apple10 family on. An Apple M3 Max, of the family before, makes the
+  pipeline and adds nothing: it reads the level the sample has without the bias, which the
+  conformance cases `biases-beside-a-samplers-own` and `sampler-bias-past-fifteen` record. The
+  translator adds the bias on every device. A sampler state's `lodBias` is another path, which the
+  runtime samples without (`metal2vulkan-degrade-capped-lod-bias`).
 
 **Linked functions**
 
