@@ -4007,10 +4007,33 @@ fn no_recorded_site_shares_its_name_with_a_sibling() {
 }
 
 /// The lab's cards of one GPU generation family each, by the words a row's venue names them in: the
-/// NVIDIA cards, and the two RDNA3 cards. An RX 550 answers for itself.
-const ALIKE: [&[&str]; 2] = [
-    &["RTX 2080", "RTX 3090", "RTX 5080"],
-    &["780M", "RX 7900 XTX"],
+/// NVIDIA cards, and the two RDNA3 cards.
+const ALIKE: [&[&str]; 2] = [&["RTX 2080", "RTX 3090", "RTX 5080"], &RDNA3];
+const RDNA3: [&str; 2] = ["780M", "RX 7900 XTX"];
+
+/// The cases that an RX 550 answers otherwise than Metal and both cards of [`RDNA3`] answer as
+/// Metal: jobs 137842 (RX 7900 XTX) and 137867 (Radeon 780M).
+const RX_550_ALONE: [&str; 20] = [
+    "border-swizzles-a8unorm",
+    "border-swizzles-bgra8unorm",
+    "border-swizzles-r16float",
+    "border-swizzles-r8unorm",
+    "border-swizzles-rg16float",
+    "border-swizzles-rg8unorm",
+    "border-swizzles-rgba16float",
+    "border-swizzles-rgba8unorm",
+    "edge-functions-half",
+    "half-texel-nans-rgb9e5f",
+    "half-write-nans-r16f",
+    "half-write-nans-rg16f",
+    "half-write-nans-rgba16f",
+    "mipmaps-of-a-drawn-line",
+    "pixel-samplers-rgba16f-nearest-border",
+    "pixel-samplers-rgba16f-nearest-zero",
+    "pixel-samplers-rgba8-nearest-border",
+    "pixel-samplers-rgba8-nearest-zero",
+    "primitive-type-restart-indices",
+    "shader-packed-words",
 ];
 
 /// Each case that one card of a family of [`ALIKE`] answers as Metal and another of it does not, with
@@ -4048,6 +4071,23 @@ fn cards_left_out(rows: &[crate::known_gaps::KnownGap]) -> Vec<String> {
             }
         }
     }
+    // AMD's two generations differ, so an RX 550's row asks whether the newer cards were replayed:
+    // a row of either, or one of the driver's for every card of its own.
+    let mut older = std::collections::BTreeSet::new();
+    let mut newer = std::collections::BTreeSet::new();
+    for row in rows {
+        if row.venue.contains("RX 550") {
+            older.insert(row.case.as_str());
+        } else if ["RADV", "AMD Radeon"].contains(&row.venue.as_str())
+            || RDNA3.iter().any(|card| row.venue.contains(card))
+        {
+            newer.insert(row.case.as_str());
+        }
+    }
+    let unread = older
+        .difference(&newer)
+        .filter(|case| !RX_550_ALONE.contains(case));
+    left.extend(unread.map(|case| format!("{case}: no row for the {}", RDNA3.join(" or the "))));
     left
 }
 
@@ -4073,10 +4113,21 @@ fn a_case_with_rows_for_one_card_has_rows_for_the_cards_like_it() {
         ["a-case: no row for the RX 7900 XTX"]
     );
     assert!(cards_left_out(&rows(&["780M", "RX 7900 XTX", "*", "Iris(R) Xe"])).is_empty());
+    assert_eq!(
+        cards_left_out(&rows(&["RX 550", "NVIDIA"])),
+        ["a-case: no row for the 780M or the RX 7900 XTX"]
+    );
+    assert!(cards_left_out(&rows(&["RX 550", "RADV"])).is_empty());
     let ledger = crate::known_gaps::ledger().unwrap();
     for (case, card) in AS_METAL {
         let named = (ledger.iter()).any(|row| row.case == case && row.venue.contains(card));
         assert!(!named, "{case}: the {card} has a row");
+    }
+    for case in RX_550_ALONE {
+        let named = |card| (ledger.iter()).any(|row| row.case == case && row.venue.contains(card));
+        assert!(named("RX 550"), "{case}: the RX 550 has no row");
+        let newer = RDNA3.into_iter().find(|card| named(card));
+        assert_eq!(newer, None, "{case} has a row of a newer card");
     }
     let left = cards_left_out(&ledger);
     assert!(
