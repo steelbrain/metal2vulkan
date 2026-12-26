@@ -134,6 +134,7 @@ pub mod encoder_defaults;
 pub mod etc_textures;
 pub mod event_orders;
 pub mod extended_range_blends;
+pub mod extended_range_depths;
 pub mod extended_range_fetch;
 pub mod extended_range_gamut;
 pub mod extended_range_gradients;
@@ -325,6 +326,7 @@ pub mod sampled_shapes;
 pub mod sampler_bind_clamps;
 pub mod sampler_crossings;
 pub mod sampler_filtering;
+pub mod sampler_turns;
 pub mod scene_frames;
 pub mod scheduled_handlers;
 pub mod screen_kinds;
@@ -879,6 +881,8 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(one_pass_limits::all()),
         boxed(attribute_choices::all()),
         boxed(heap_pointers::all()),
+        boxed(sampler_turns::all()),
+        boxed(extended_range_depths::all()),
         boxed(view_pairs::all()),
         boxed(counted_limits::all()),
         boxed(device_counts::all()),
