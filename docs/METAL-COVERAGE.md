@@ -10,12 +10,12 @@ Every public item of the macOS 27.3 SDK (Xcode 27.3, 27C47)'s Metal headers, by 
 
 | Status | Items | Of which deprecated |
 |---|---|---|
-| implemented | 758 | 30 |
-| missing | 947 | 33 |
+| implemented | 759 | 30 |
+| missing | 946 | 33 |
 | out of scope | 430 | 5 |
 | all | 2135 | 68 |
 
-Implemented by the runtime: 391; by the translator's values: 367. Missing by size: S 176, M 182, L 213, XL 376.
+Implemented by the runtime: 391; by the translator's values: 368. Missing by size: S 175, M 182, L 213, XL 376.
 
 ## Missing, in build order
 
@@ -27,7 +27,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | command buffer options (descriptor, retained references, encoder error status) | S/M | 10 | `MTLCommandBufferDescriptor`, `MTLCommandBufferDescriptor.retainedReferences`, `MTLCommandBufferDescriptor.errorOptions`, ... |
 | blit and resource-state pass descriptors | S | 6 | `MTLBlitPassDescriptor`, `MTLBlitPassDescriptor.blitPassDescriptor`, `MTLCommandBuffer.blitCommandEncoderWithDescriptor:`, ... |
 | libraries read from or written to a file path or URL | S | 4 | `MTLDevice.newLibraryWithFile:error:`, `MTLDevice.newLibraryWithURL:error:`, `MTLDevice.newDynamicLibraryWithURL:error:`, ... |
-| device, state and resource queries | S | 69 | `MTLAllocation.allocatedSize`, `MTLBuffer.sparseBufferTier`, `MTLCommandBuffer.device`, ... |
+| device, state and resource queries | S | 68 | `MTLAllocation.allocatedSize`, `MTLBuffer.sparseBufferTier`, `MTLCommandBuffer.device`, ... |
 | plain-value constructors (`MTLOriginMake` and the rest) | S | 6 | `MTLOriginMake`, `MTLSizeMake`, `MTLRegionMake1D`, ... |
 | a buffer made with bytes | S | 1 | `MTLDevice.newBufferWithBytes:length:options:` |
 | pipeline creation forms (from a function, with a completion handler) | S | 7 | `MTLDevice.newRenderPipelineStateWithDescriptor:options:completionHandler:`, `MTLDevice.newComputePipelineStateWithFunction:error:`, `MTLDevice.newComputePipelineStateWithFunction:options:reflection:error:`, ... |
@@ -1397,7 +1397,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLDevice.readWriteTextureSupport` | property | implemented | `Device::read_write_texture_support` (runtime) |
 | `MTLDevice.argumentBuffersSupport` | property | implemented | `Device::argument_buffers_support` (runtime) |
 | `MTLDevice.rasterOrderGroupsSupported` | property | missing | S: a query or call metal2vulkan-runtime does not answer |
-| `MTLDevice.supports32BitFloatFiltering` | property | missing | S: a query or call metal2vulkan-runtime does not answer |
+| `MTLDevice.supports32BitFloatFiltering` | property | implemented | `MetalDeviceProperties.supports_32bit_float_filtering` (translator): of `Device::translator`'s `metal_properties` |
 | `MTLDevice.supports32BitMSAA` | property | missing | S: a query or call metal2vulkan-runtime does not answer |
 | `MTLDevice.supportsQueryTextureLOD` | property | missing | S: capability query |
 | `MTLDevice.supportsBCTextureCompression` | property | missing | S: capability query |

@@ -107,6 +107,14 @@
                       }
                     },
                     {
+                      "name": "device/float32-filtering",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
                       "name": "device/times-listed",
                       "observed": {
                         "value": {

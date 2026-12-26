@@ -1063,7 +1063,7 @@ MTLDevice.h	MTLDevice	property	depth24Stencil8PixelFormatSupported	yes	M			a que
 MTLDevice.h	MTLDevice	property	readWriteTextureSupport		I	runtime	Device::read_write_texture_support			
 MTLDevice.h	MTLDevice	property	argumentBuffersSupport		I	runtime	Device::argument_buffers_support			
 MTLDevice.h	MTLDevice	property	rasterOrderGroupsSupported		M			a query or call metal2vulkan-runtime does not answer	S	queries
-MTLDevice.h	MTLDevice	property	supports32BitFloatFiltering		M			a query or call metal2vulkan-runtime does not answer	S	queries
+MTLDevice.h	MTLDevice	property	supports32BitFloatFiltering		I	translator	MetalDeviceProperties.supports_32bit_float_filtering	of `Device::translator`'s `metal_properties`		
 MTLDevice.h	MTLDevice	property	supports32BitMSAA		M			a query or call metal2vulkan-runtime does not answer	S	queries
 MTLDevice.h	MTLDevice	property	supportsQueryTextureLOD		M			capability query	S	queries
 MTLDevice.h	MTLDevice	property	supportsBCTextureCompression		M			capability query	S	queries

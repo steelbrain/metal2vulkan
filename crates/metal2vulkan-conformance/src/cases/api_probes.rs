@@ -12,7 +12,7 @@
 //! | [`LIBRARY_REFLECTION`] | `reflectionForFunctionWithName:` of a kernel, a vertex and a fragment function, and of a name the library has none of |
 //! | [`EXECUTION_WIDTH`] | `threadExecutionWidth` is the `threads_per_simdgroup` a kernel reads, and a threadgroup of twice that width is two whole SIMD groups |
 //! | [`DEVICE_QUERIES`] | the sample counts every Mac GPU takes and none takes, function pointers, and what holds of each GPU's own `minimumTextureBufferAlignmentForPixelFormat:` and `maxThreadgroupMemoryLength` |
-//! | [`DEVICE_AND_TYPES`] | `programmableSamplePositionsSupported` and `hasUnifiedMemory`, which each GPU answers of itself; `MTLCopyAllDevices` lists the device once; and the `dataType` every type object of an argument buffer's structs, arrays, pointers and textures answers as the `MTLType` it is |
+//! | [`DEVICE_AND_TYPES`] | `programmableSamplePositionsSupported`, `hasUnifiedMemory` and `supports32BitFloatFiltering`, which each GPU answers of itself; `MTLCopyAllDevices` lists the device once; and the `dataType` every type object of an argument buffer's structs, arrays, pointers and textures answers as the `MTLType` it is |
 //! | [`FUNCTION_HANDLERS`] | `newFunctionWithName:constantValues:completionHandler:` and `newFunctionWithDescriptor:completionHandler:`: the function each hands over runs with its constant, and a name the library lacks hands over none |
 //! | [`HANDLER_COMMITS`] | a completed handler makes, encodes and commits a command buffer of its own queue, whose own completed handler sets the event a third one, committed before, waits for |
 //! | [`MODIFIED_RANGES`] | a Managed buffer the host writes and names with `didModifyRange:`: whole for a kernel, then a part of it for a kernel and a blit |

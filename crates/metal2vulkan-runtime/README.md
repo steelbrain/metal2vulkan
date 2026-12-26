@@ -3876,6 +3876,12 @@ same colour with the larger mantissas.
   encoder and in its first, probe `memoryless_load_heap.m`). A command buffer that uses one as
   Metal fails it for (Textures above) runs the rest of its work: Metal documents nothing of what a
   failed command buffer ran.
+- Metal lets a program filter an `R32Float`, `RG32Float` or `RGBA32Float` texture only where
+  `supports32BitFloatFiltering` answers yes, which
+  `MetalDeviceProperties::supports_32bit_float_filtering` does where the device filters all three. A
+  program that filters one after a no is not refused and gets the device's own sampling: the nearest
+  texel on the one such GPU measured, a Raspberry Pi 4's (Mesa's V3DV), which is below the runtime's
+  floor.
 - A `float` or `half` sample, gather and read of a sampled colour image maps its lanes as
   `BGR10_XR` and `BGRA10_XR` codes and selects the mapped lanes where its texture's word names one
   of them (docs/API.md), with no branch: on a texture of any other format the read pays the map's

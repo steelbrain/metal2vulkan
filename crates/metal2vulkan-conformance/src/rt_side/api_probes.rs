@@ -475,6 +475,10 @@ impl RtSide<'_> {
                 device.programmable_sample_positions_supported(),
             )
             .truth("device/unified-memory", device.has_unified_memory())
+            .truth(
+                "device/float32-filtering",
+                (device.translator().metal_properties()).supports_32bit_float_filtering,
+            )
             .count("device/times-listed", listed as u64);
         let kernel = self.kernel(library, NESTED)?;
         let reflection = (rt::ComputePipelineDescriptor::new(kernel))

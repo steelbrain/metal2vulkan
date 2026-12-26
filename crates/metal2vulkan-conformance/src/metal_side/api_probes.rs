@@ -770,6 +770,10 @@ impl MetalSide {
                 device.areProgrammableSamplePositionsSupported(),
             )
             .truth("device/unified-memory", device.hasUnifiedMemory())
+            .truth(
+                "device/float32-filtering",
+                device.supports32BitFloatFiltering(),
+            )
             .count("device/times-listed", listed as u64);
         let kernel = self.function_of(library, NESTED)?;
         let mut reflection = None;
