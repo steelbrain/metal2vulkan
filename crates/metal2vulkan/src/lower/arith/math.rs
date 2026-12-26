@@ -31,7 +31,7 @@ use crate::lower::arith::legal::{FloatFmt, Form, Held};
 use crate::lower::arith::libm::{self, Lib};
 use crate::lower::arith::nan::{self, NanTest};
 use crate::lower::arith::narrow::{self, u32_form};
-use crate::lower::arith::ops::{float_ty, fsplat, mask, ones, sext, splat, ty, CastKind};
+use crate::lower::arith::ops::{float_ty, fsplat, literals, mask, ones, sext, splat, ty, CastKind};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::{BResult, BuildError, TypeRule};
 use crate::spirv::ids::Value;
@@ -240,13 +240,46 @@ fn halves(fb: &mut FunctionBuilder<'_>, f: Form, x: Value) -> BResult<(Value, Va
     Ok((lo, hi))
 }
 
-/// `x + y` (`add`) or `x - y` on unsigned 64-bit lanes, held at the end of the type it leaves.
+/// The 64-bit container whose low and high 32-bit halves are `lo` and `hi`.
+fn joined(fb: &mut FunctionBuilder<'_>, f: Form, lo: Value, hi: Value) -> BResult<Value> {
+    let k = splat(fb, f, 32)?;
+    let (lo, hi) = (widen(fb, f, lo)?, widen(fb, f, hi)?);
+    let hi = bin(fb, BinOp::ShiftLeftLogical, hi, k)?;
+    bin(fb, BinOp::BitwiseOr, hi, lo)
+}
+
+/// The halves of the sum of 64-bit `x` and `y`, and whether the sum leaves the type: three 32-bit sums
+/// with their carries.
 ///
-/// Whether it leaves the type is read off the high halves: a sum's falls below `x`'s, a difference's
-/// rises above it, or it equals `x`'s though `y`'s is not 0, which only a carry or a borrow out of the
-/// low half makes it. Compared as 64-bit numbers, in any order and choice, NVIDIA's driver 620.85.02
-/// on an RTX 2080 takes it for a saturating instruction, which it answers for the low halves alone
-/// (the conformance case `fixture-forms-integer-functions`).
+/// NVIDIA's driver 620.85.02 on an RTX 2080 makes a saturating instruction of a 64-bit sum or
+/// difference, a 64-bit comparison or one of the high halves, and a choice, and leaves the high half
+/// of its answer unwritten: of two computed numbers where the comparison is of 64 bits, and of a
+/// literal and a number even where it is of the high halves (the conformance cases
+/// `fixture-forms-integer-functions` and `integer-functions-of-literals`). Here is no 64-bit sum for it
+/// to find.
+fn sum_in_halves(
+    fb: &mut FunctionBuilder<'_>,
+    f: Form,
+    x: Value,
+    y: Value,
+) -> BResult<([Value; 2], Value)> {
+    let carried = |fb: &mut FunctionBuilder<'_>, x, y| -> BResult<(Value, Value)> {
+        let both = bin(fb, BinOp::IAddCarry, x, y)?;
+        let sum = fb.composite_extract(both, &[0])?;
+        Ok((sum, fb.composite_extract(both, &[1])?))
+    };
+    let ((xl, xh), (yl, yh)) = (halves(fb, f, x)?, halves(fb, f, y)?);
+    let (lo, carry) = carried(fb, xl, yl)?;
+    let (hi, past) = carried(fb, xh, yh)?;
+    let (hi, more) = carried(fb, hi, carry)?;
+    let past = bin(fb, BinOp::BitwiseOr, past, more)?;
+    let none = splat(fb, u32_form(f), 0)?;
+    let past = bin(fb, BinOp::INotEqual, past, none)?;
+    Ok(([lo, hi], past))
+}
+
+/// `x + y` (`add`) or `x - y` on unsigned 64-bit lanes, held at the end of the type it leaves, in
+/// halves ([`sum_in_halves`]). The difference is `!(!x + y)`, below 0 where that sum leaves the type.
 fn saturated_u64(
     fb: &mut FunctionBuilder<'_>,
     f: Form,
@@ -254,19 +287,111 @@ fn saturated_u64(
     x: Value,
     y: Value,
 ) -> BResult<Value> {
-    let op = if add { BinOp::IAdd } else { BinOp::ISub };
-    let r = bin(fb, op, x, y)?;
-    let [hr, hx, hy] = [r, x, y].map(|v| halves(fb, f, v).map(|(_, high)| high));
-    let (hr, hx, hy) = (hr?, hx?, hy?);
-    let (below, above) = if add { (hr, hx) } else { (hx, hr) };
-    let past = bin(fb, BinOp::ULessThan, below, above)?;
-    let level = bin(fb, BinOp::IEqual, below, above)?;
-    let none = splat(fb, u32_form(f), 0)?;
-    let some = bin(fb, BinOp::INotEqual, hy, none)?;
-    let level = bin(fb, BinOp::LogicalAnd, level, some)?;
-    let past = bin(fb, BinOp::LogicalOr, past, level)?;
-    let end = splat(fb, f, if add { u64::MAX } else { 0 })?;
-    fb.select(past, end, r)
+    let x = if add { x } else { fb.unary(UnOp::Not, x)? };
+    let (sum, past) = sum_in_halves(fb, f, x, y)?;
+    let end = splat(fb, u32_form(f), if add { ones(32) } else { 0 })?;
+    let [lo, hi] = sum.map(|half| {
+        let half = if add {
+            half
+        } else {
+            fb.unary(UnOp::Not, half)?
+        };
+        fb.select(past, end, half)
+    });
+    joined(fb, f, lo?, hi?)
+}
+
+/// `|x - y|` of unsigned 64-bit lanes, in halves ([`sum_in_halves`]): `!x + y` leaves the type where
+/// `y` is the larger, and is then `y - x - 1`; else its complement is `x - y`.
+fn difference_u64(fb: &mut FunctionBuilder<'_>, f: Form, x: Value, y: Value) -> BResult<Value> {
+    let x = fb.unary(UnOp::Not, x)?;
+    let ([lo, hi], past) = sum_in_halves(fb, f, x, y)?;
+    let t = u32_form(f);
+    let (none, one, all) = (splat(fb, t, 0)?, splat(fb, t, 1)?, splat(fb, t, ones(32))?);
+    let flip = fb.select(past, none, all)?;
+    let lo = bin(fb, BinOp::BitwiseXor, lo, flip)?;
+    let hi = bin(fb, BinOp::BitwiseXor, hi, flip)?;
+    let more = fb.select(past, one, none)?;
+    let both = bin(fb, BinOp::IAddCarry, lo, more)?;
+    let lo = fb.composite_extract(both, &[0])?;
+    let carry = fb.composite_extract(both, &[1])?;
+    let hi = bin(fb, BinOp::IAdd, hi, carry)?;
+    joined(fb, f, lo, hi)
+}
+
+/// Whether a lane of `x`, of form `f`, is a plain constant.
+fn literal(fb: &FunctionBuilder<'_>, f: Form, x: Value) -> BResult<bool> {
+    for lane in 0..u32::from(f.lanes) {
+        if fb.literal_lane(x, lane)?.is_some() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// `op` ([`IntFn::AddSat`] or [`IntFn::SubSat`]) of signed 64-bit `x` and `y`, one of them a literal
+/// in some lane: the other is first brought into the range whose sums or differences with the literal
+/// stay inside the type, and then the plain sum or difference is the answer. Nothing chooses an end
+/// after the fact: NVIDIA's driver 620.85.02 on an RTX 2080 drops such a choice for some literals, 0
+/// minus a value and a value minus 1 among them, and answers the wrapped number (the conformance case
+/// `integer-functions-of-literals`).
+fn saturated_beside_literal(
+    fb: &mut FunctionBuilder<'_>,
+    f: Form,
+    op: IntFn,
+    x: Value,
+    y: Value,
+) -> BResult<Value> {
+    let count = u32::from(f.lanes);
+    let known = |fb: &FunctionBuilder<'_>, v| -> BResult<Option<Vec<i64>>> {
+        (0..count)
+            .map(|lane| Ok(fb.literal_lane(v, lane)?.map(u64::cast_signed)))
+            .collect()
+    };
+    let add = matches!(op, IntFn::AddSat(_));
+    let (c, free, last) = match (known(fb, y)?, known(fb, x)?) {
+        (Some(c), _) => (c, x, true),
+        (None, Some(c)) => (c, y, false),
+        // Lanes with a literal and lanes without, or literals on both sides: each lane by itself.
+        (None, None) => {
+            let one = f.scalar_form();
+            let mut lanes = Vec::with_capacity(usize::from(f.lanes));
+            for lane in 0..count {
+                let of = |fb: &mut FunctionBuilder<'_>, v| match fb.literal_lane(v, lane)? {
+                    Some(c) => splat(fb, one, c),
+                    None => fb.composite_extract(v, &[lane]),
+                };
+                let pair = [of(fb, x)?, of(fb, y)?];
+                lanes.push(int_fn(fb, op, one, &pair)?);
+            }
+            let t = ty(fb, f)?;
+            return fb.composite_construct(t, &lanes);
+        }
+    };
+    // The least and the largest number of each lane whose sum or difference with `c` is one of the
+    // type's.
+    let (least, most): (Vec<i64>, Vec<i64>) = c
+        .into_iter()
+        .map(|c| match (add, last) {
+            (true, _) => (i64::MIN - c.min(0), i64::MAX - c.max(0)),
+            (false, true) => (i64::MIN + c.max(0), i64::MAX + c.min(0)),
+            (false, false) if c < 0 => (i64::MIN, c - i64::MIN),
+            (false, false) => (c - i64::MAX, i64::MAX),
+        })
+        .unzip();
+    let mut held = free;
+    for (clamp, ends, end) in [
+        (GlslOp::SMax, least, i64::MIN),
+        (GlslOp::SMin, most, i64::MAX),
+    ] {
+        if ends.iter().any(|&k| k != end) {
+            let ends: Vec<u64> = ends.into_iter().map(i64::cast_unsigned).collect();
+            let ends = literals(fb, f, &ends)?;
+            held = glsl(fb, clamp, &[held, ends])?;
+        }
+    }
+    let (x, y) = if last { (held, y) } else { (x, held) };
+    bin(fb, if add { BinOp::IAdd } else { BinOp::ISub }, x, y)
 }
 
 /// A 32-bit lane result widened to `f`'s container.
@@ -374,6 +499,11 @@ pub fn int_fn(fb: &mut FunctionBuilder<'_>, op: IntFn, f: Form, args: &[Value]) 
             let x = sext(fb, f, a)?;
             // At most `2^(N - 1)`, which the width holds.
             glsl(fb, GlslOp::SAbs, &[x])
+        }
+        IntFn::AbsDiff(Sign::Unsigned)
+            if n == 64 && (literal(fb, f, a)? || literal(fb, f, arg(args, 1)?)?) =>
+        {
+            difference_u64(fb, f, a, arg(args, 1)?)
         }
         IntFn::AbsDiff(s) => {
             let (x, y) = (ext(fb, s, a)?, ext(fb, s, arg(args, 1)?)?);
@@ -485,6 +615,11 @@ pub fn int_fn(fb: &mut FunctionBuilder<'_>, op: IntFn, f: Form, args: &[Value]) 
             let t = glsl(fb, GlslOp::UMin, &[t, hi])?;
             let k = bin(fb, BinOp::ISub, t, half)?;
             bin(fb, BinOp::BitwiseXor, k, half)
+        }
+        IntFn::AddSat(Sign::Signed) | IntFn::SubSat(Sign::Signed)
+            if n == 64 && (literal(fb, f, a)? || literal(fb, f, arg(args, 1)?)?) =>
+        {
+            saturated_beside_literal(fb, f, op, a, arg(args, 1)?)
         }
         IntFn::AddSat(Sign::Signed) | IntFn::SubSat(Sign::Signed) => {
             let add = matches!(op, IntFn::AddSat(_));

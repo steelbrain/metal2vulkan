@@ -35,7 +35,8 @@ template <typename T, typename U> static void functions(T a, T b, device uint *o
     const uint top = sizeof(T) * 8 - 1;
     const T least = T(U(1) << top), most = unsigned_ ? T(-1) : T(~(U(1) << top)), near = T(most - T(100));
     uint n = 0;
-    EACH(FIRST_OR_SECOND, addsat) EACH(FIRST_OR_SECOND, subsat) EACH(FIRST_OR_SECOND, hadd)
+    EACH(FIRST_OR_SECOND, addsat) EACH(FIRST_OR_SECOND, subsat) FIRST_OR_SECOND(addsat, -1) FIRST_OR_SECOND(subsat, -1)
+    EACH(FIRST_OR_SECOND, hadd)
     EACH(FIRST_OR_SECOND, rhadd) EACH(FIRST_OR_SECOND, min) EACH(FIRST_OR_SECOND, max)
     EACH(FIRST_OR_SECOND, absdiff) EACH(FIRST_OR_SECOND, mulhi)
     EACH(FACTOR, madsat) KEEP(madsat(a, b, T(1))) KEEP(madsat(a, b, most)) if (sizeof(T) != 8 || unsigned_) KEEP(madsat(a, b, least))

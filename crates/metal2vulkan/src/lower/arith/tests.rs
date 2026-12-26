@@ -1883,6 +1883,121 @@ fn a_field_of_a_literal_is_taken_from_a_shift() {
     }
 }
 
+/// A saturating signed 64-bit sum or difference with a literal on either side, in every lane or in
+/// one, answers its definition, and chooses no end after the fact: NVIDIA's driver 620.85.02 on an
+/// RTX 2080 drops that choice for some literals.
+#[test]
+fn a_long_saturated_beside_a_literal_is_held_before_the_sum() {
+    let (f, pair) = (int(64), vec(int(64), 2));
+    let mut rng = Rng(0x0B1F_0B21);
+    let xs = int_values(64, &mut rng, 4);
+    let (least, most) = (1u64 << 63, u64::MAX >> 1);
+    let near = [least + 1, most - 1, most - 100, least + 100];
+    let xs: Vec<u64> = xs.into_iter().chain(near).collect();
+    let cases: Vec<Case> = xs.iter().map(|&x| vec![vec![x], vec![!x]]).collect();
+    let other = 0x0123_4567_89AB_CDEF;
+    for literal in xs.iter().copied().chain([0, 1, 7, u64::MAX, least, most]) {
+        for (op, last) in [IntFn::AddSat(Sign::Signed), IntFn::SubSat(Sign::Signed)]
+            .into_iter()
+            .flat_map(|op| [true, false].map(|last| (op, last)))
+        {
+            let what = format!("{op:?} {literal:#x} last {last}");
+            let order = |x, c| if last { [x, c] } else { [c, x] };
+            let of = |x, c| int_ref(op, 64, &order(x, c));
+            let alone = |fb: &mut FunctionBuilder<'_>, v: &[Value]| {
+                let c = ops::splat(fb, f, literal)?;
+                math::int_fn(fb, op, f, &if last { [v[0], c] } else { [c, v[0]] })
+            };
+            // A literal of its own in each lane, and one beside a computed number.
+            let both = |fb: &mut FunctionBuilder<'_>, v: &[Value]| {
+                let c = ops::literals(fb, pair, &[literal, other])?;
+                let t = ops::ty(fb, pair)?;
+                let x = fb.composite_construct(t, &[v[0], v[1]])?;
+                math::int_fn(fb, op, pair, &if last { [x, c] } else { [c, x] })
+            };
+            let beside = |fb: &mut FunctionBuilder<'_>, v: &[Value]| {
+                let c = ops::splat(fb, pair, literal)?;
+                let c = super::narrow::insert(fb, c, v[1], 1)?;
+                let t = ops::ty(fb, pair)?;
+                let x = fb.composite_construct(t, &[v[0], v[0]])?;
+                math::int_fn(fb, op, pair, &if last { [x, c] } else { [c, x] })
+            };
+            let ins = [f, f];
+            let lone = |c: &Case| Some(vec![of(c[0][0], literal)?]);
+            check(&what, &ins, f, &alone, &cases, &lone, false);
+            let two = |c: &Case| Some(vec![of(c[0][0], literal)?, of(c[1][0], other)?]);
+            check(&what, &ins, pair, &both, &cases, &two, false);
+            let one = |c: &Case| Some(vec![of(c[0][0], literal)?, of(c[0][0], c[1][0])?]);
+            check(&what, &ins, pair, &beside, &cases, &one, false);
+            for (out, body, chosen) in [
+                (f, &alone as Body<'_>, 0),
+                (pair, &both, 0),
+                (pair, &beside, 1),
+            ] {
+                let m = kernel(&ins, out, body).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+                let insts = m.blocks().iter().flat_map(|b| b.insts.iter());
+                let chooses = insts
+                    .filter(|i| matches!(i.inst, Inst::Select { .. }))
+                    .count();
+                assert_eq!(chooses, chosen, "{what}");
+            }
+        }
+    }
+}
+
+/// `addsat`, `subsat` and `absdiff` of unsigned 64-bit numbers, one of them a literal, answer their
+/// definitions out of 32-bit sums and carries: no 64-bit sum or difference and no comparison of sizes is
+/// left for NVIDIA's driver to make a saturating instruction of. Two computed numbers saturate the
+/// same way.
+#[test]
+fn an_unsigned_long_beside_a_literal_is_summed_in_halves() {
+    let (f, pair) = (int(64), vec(int(64), 2));
+    let mut rng = Rng(0x0B1F_0B22);
+    let xs = int_values(64, &mut rng, 4);
+    let near = [1, 7, 8, (1 << 32) - 1, 1 << 32, 1 << 63, u64::MAX - 100];
+    let xs: Vec<u64> = xs.into_iter().chain(near).collect();
+    let cases: Vec<Case> = xs.iter().map(|&x| vec![vec![x], vec![!x]]).collect();
+    let halved = |what: &str, out, body: Body<'_>, sums| {
+        let m = kernel(&[f, f], out, body).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+        assert_eq!(count(&m, BinOp::IAddCarry), sums, "{what}");
+        for op in [BinOp::ISub, BinOp::ULessThan, BinOp::UGreaterThan] {
+            assert_eq!(count(&m, op), 0, "{what}: {op:?}");
+        }
+    };
+    for (op, sums) in [
+        (IntFn::AddSat(Sign::Unsigned), 3),
+        (IntFn::SubSat(Sign::Unsigned), 3),
+        (IntFn::AbsDiff(Sign::Unsigned), 4),
+    ] {
+        for (literal, last) in xs.iter().flat_map(|&c| [(c, true), (c, false)]) {
+            let what = format!("{op:?} {literal:#x} last {last}");
+            let order = |x, c| if last { [x, c] } else { [c, x] };
+            let alone = |fb: &mut FunctionBuilder<'_>, v: &[Value]| {
+                let c = ops::splat(fb, f, literal)?;
+                math::int_fn(fb, op, f, &order(v[0], c))
+            };
+            let beside = |fb: &mut FunctionBuilder<'_>, v: &[Value]| {
+                let c = ops::splat(fb, pair, literal)?;
+                let c = super::narrow::insert(fb, c, v[1], 1)?;
+                let t = ops::ty(fb, pair)?;
+                let x = fb.composite_construct(t, &[v[0], v[0]])?;
+                math::int_fn(fb, op, pair, &if last { [x, c] } else { [c, x] })
+            };
+            let of = |x, c| int_ref(op, 64, &if last { [x, c] } else { [c, x] });
+            let lone = |c: &Case| Some(vec![of(c[0][0], literal)?]);
+            check(&what, &[f, f], f, &alone, &cases, &lone, false);
+            let two = |c: &Case| Some(vec![of(c[0][0], literal)?, of(c[0][0], c[1][0])?]);
+            check(&what, &[f, f], pair, &beside, &cases, &two, false);
+            halved(&what, f, &alone, sums);
+            halved(&what, pair, &beside, sums);
+        }
+    }
+    for op in [IntFn::AddSat(Sign::Unsigned), IntFn::SubSat(Sign::Unsigned)] {
+        let computed = |fb: &mut FunctionBuilder<'_>, v: &[Value]| math::int_fn(fb, op, f, v);
+        halved(&format!("{op:?} computed"), f, &computed, 3);
+    }
+}
+
 /// A logical shift of a literal with a clear top bit, of an AND with one, and of a vector with such a
 /// lane, by a computed amount answers its definition, and no `OpShiftRightLogical` of it has such a
 /// base: Mesa's compiler for Intel's GPUs joins one with a mask to a bit-field extract. A literal

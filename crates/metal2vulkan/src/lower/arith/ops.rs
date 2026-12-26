@@ -84,6 +84,24 @@ pub fn splat(fb: &mut FunctionBuilder<'_>, f: Form, bits: u64) -> BResult<Value>
     fb.module().const_value(c)
 }
 
+/// The constant of integer form `f` whose lanes hold `bits`, one number a lane.
+pub fn literals(fb: &mut FunctionBuilder<'_>, f: Form, bits: &[u64]) -> BResult<Value> {
+    let e = elem_ty(fb, f.held)?;
+    let mut parts = Vec::with_capacity(bits.len());
+    for &k in bits {
+        parts.push(fb.module().scalar_const(e, k & ones(f.container()))?);
+    }
+    let c = match parts[..] {
+        [one] => one,
+        _ => {
+            let ty = ty(fb, f)?;
+            let parts = parts.into();
+            (fb.module()).constant(Constant::Composite { ty, parts })?
+        }
+    };
+    fb.module().const_value(c)
+}
+
 /// The `u32` lanes of 0 and 1 an aggregate holds a member `bool` vector `v` of `lanes` lanes in
 /// (`legal::as_member`).
 pub fn bools_to_member(fb: &mut FunctionBuilder<'_>, v: Value, lanes: u8) -> BResult<Value> {
