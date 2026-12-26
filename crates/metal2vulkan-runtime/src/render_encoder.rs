@@ -891,6 +891,10 @@ enum Settled {
     /// yet ([`RenderCommandEncoder::settles`]): an encoder of one draw does not pay for the look.
     Asks,
     Yes,
+    /// As `Yes`, of a state that may reach more than its slots hold
+    /// ([`RenderCompiled::past_slots`](crate::render::RenderCompiled::past_slots)): each draw looks
+    /// at what lives.
+    Past,
 }
 
 /// What has the next draw of an encoder ask all a draw asks ([`RenderCommandEncoder::unsettle`]).
@@ -6021,7 +6025,8 @@ impl RenderCommandEncoder {
             self.bind_content(binds)?;
         }
         // A draw of a content lowered for a 4:2:2 texture, or for one held in two planes.
-        if self.chroma.any() {
+        let of_kinds = self.chroma.any();
+        if of_kinds {
             // The samplers bound since may ask another filter of a `BGR10_XR_sRGB` texture's
             // texels, whose content the draw then draws through.
             let held = self.chroma.kinds;
@@ -6185,7 +6190,7 @@ impl RenderCommandEncoder {
         let strides = draws.strides;
         let pushes_levels = draws.pushes_levels;
         let planes = draws.planes;
-        let lasts = compiled.lasts();
+        let lasts = draws.lasts;
         let inputs = draws.inputs && own_inputs;
         // How an execution draws its commands, with a generated one's preprocess region, before
         // anything is recorded: its own, or that of the run a command drawn apart is of.
@@ -6842,7 +6847,9 @@ impl RenderCommandEncoder {
         }
         // The rendering ended for this draw's writes where earlier draws may read what they reach.
         debug_assert!(!(self.follows || self.read_before) || !writes_memory);
-        if PLAIN && lasts && !each && run == WordsRun::Plain {
+        // A draw through a content made for the kind of a texture has the next ask all it asks too,
+        // whatever state is set between: a look at the short path first would be work done twice.
+        if PLAIN && lasts && !each && run == WordsRun::Plain && !of_kinds {
             self.settled = Settled::Asks;
         }
         Ok(())
@@ -7021,9 +7028,17 @@ impl RenderCommandEncoder {
             return Ok(false);
         }
         self.bind_content(false)?;
+        let Some(state) = &self.pipeline else {
+            return Ok(false);
+        };
+        let compiled = &state.inner.compiled;
         // Such a content reads no input attachment, so the pass begins no other form for it, and
-        // plain textures alone ask it no map of theirs and no words twin.
-        if !(self.pipeline.as_ref()).is_some_and(|state| state.inner.compiled.plain()) {
+        // plain textures ask it no map of theirs.
+        if !compiled.draws.plain {
+            return Ok(false);
+        }
+        let past = compiled.past_slots;
+        if past && !self.past_slots_again() {
             return Ok(false);
         }
         self.find_facts()?;
@@ -7033,7 +7048,29 @@ impl RenderCommandEncoder {
         if self.facts.host {
             self.building().wrote_host();
         }
-        Ok(true)
+        self.settled = match past {
+            true => Settled::Past,
+            false => Settled::Yes,
+        };
+        Ok(!past || self.handles_stand())
+    }
+
+    /// Notes what the state set, one that may reach more than its slots hold, may reach. False
+    /// where it asks a full draw: its content is one made for what its handles may reach, or its
+    /// pass waits with every stage from here.
+    #[inline(never)]
+    fn past_slots_again(&mut self) -> bool {
+        let Some(state) = &self.pipeline else {
+            return false;
+        };
+        let draws = &state.inner.compiled.draws;
+        if self.chroma.any() || (draws.early.is_some() && self.early.is_none()) {
+            return false;
+        }
+        if draws.reaches_unbound {
+            recording(&mut self.building).reaches_unbound();
+        }
+        true
     }
 
     /// Takes and binds the `VkPipeline` of the content whose facts were found again
@@ -7200,6 +7237,37 @@ impl RenderCommandEncoder {
         !chroma.any() && shadowed.is_empty() && !pass.boxes_draws
     }
 
+    /// What a draw behind another looks at before the rest, where the encoder is not settled for a
+    /// state of its slots alone: once, whether it settles ([`settles`](Self::settles)); and, for a
+    /// state that may reach more, what lives. A state set since, or a binding, is asked as its facts
+    /// are found ([`facts_again`](Self::facts_again)).
+    #[inline(never)]
+    fn settled_first(&mut self) -> bool {
+        if self.settled == Settled::Asks {
+            if !self.settles() {
+                return false;
+            }
+            let past =
+                (self.pipeline.as_ref()).is_some_and(|state| state.inner.compiled.past_slots);
+            self.settled = match past {
+                true => Settled::Past,
+                false => Settled::Yes,
+            };
+        }
+        self.settled == Settled::Yes || !self.facts.held || self.handles_stand()
+    }
+
+    /// Whether what the draw may reach through a handle asks the last draw's content and its plain
+    /// `VkPipeline` still ([`RenderCompiled::stands`](crate::render::RenderCompiled::stands)).
+    fn handles_stand(&self) -> bool {
+        let (aliased, heaps) = (
+            self.declared.all.alias_write.is_some(),
+            !self.declared.heaps.is_empty(),
+        );
+        (self.pipeline.as_ref())
+            .is_some_and(|state| (state.inner.compiled).stands(self.chroma.kinds, aliased, heaps))
+    }
+
     /// Takes the offsets moved and the buffers replaced since the last draw into the push bytes and
     /// the vertex buffers of the facts held. False where they do not hold: the draw finds its facts
     /// and fills its push bytes again.
@@ -7258,11 +7326,8 @@ impl RenderCommandEncoder {
         call: Call<'_>,
         [instance_count, base_instance]: [u32; 2],
     ) -> Result<bool, Error> {
-        if self.settled == Settled::Asks {
-            if !self.settles() {
-                return Ok(false);
-            }
-            self.settled = Settled::Yes;
+        if self.settled != Settled::Yes && !self.settled_first() {
+            return Ok(false);
         }
         // Vertices or indices none, an index buffer, and the buffer of an indirect draw's arguments.
         let (none, indexed, arguments) = match call {

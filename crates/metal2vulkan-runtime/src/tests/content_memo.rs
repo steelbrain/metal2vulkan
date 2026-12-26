@@ -20,7 +20,11 @@
 //!   another made, nothing set between: two contents, two lookups;
 //! - one such render state, drawn in one encoder three times while no `GBGR422` texture lives, twice
 //!   more with one made, and three times with it gone, nothing set between: the two draws while it
-//!   lives alone run the content lowered for it;
+//!   lives alone run the content lowered for it, and a draw behind another with none alive asks
+//!   nothing else (`RenderCommandEncoder::draw_again`);
+//! - two such states and one that reaches its slots alone, set and drawn at random while such a
+//!   texture is made and dropped: the commands recorded are those of draws that each ask everything
+//!   (`crate::recorded_calls`);
 //! - with the map held to 8 entries, twelve such render states of twelve write masks, each drawn
 //!   once in each of three rounds while the `GBGR422` texture lives: twelve contents made at
 //!   encode (`Metrics::translations_at_encode`), not one a draw;
@@ -31,11 +35,12 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::each_device;
-    use crate::tests::command::on_device::ran;
+    use crate::recorded_calls::{during, of_devices_made_in};
+    use crate::tests::command::on_device::{each_device, each_device_in_both_forms, ran};
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, pass, stage, state, target, vertices, Buffers,
     };
+    use crate::tests::small_draws::on_device::Random;
     use crate::{
         Buffer, ColorAttachmentDescriptor, ComputePipelineDescriptor, ComputePipelineState, Device,
         DispatchType, IndexClass, Library, Metrics, PixelFormat, PrimitiveType,
@@ -44,6 +49,7 @@ mod on_device {
     };
     use metal2vulkan::metal::ColorWriteMask;
     use metal2vulkan_devtools::engine_dir;
+    use std::sync::atomic::Ordering;
 
     /// The rounds of the alternations: each state set, and drawn or dispatched once, this many
     /// times.
@@ -323,9 +329,125 @@ mod on_device {
         });
     }
 
+    /// Whatever is called between draws of two render states that may reach a texture through a
+    /// handle and of one that reaches its slots alone, a 4:2:2 texture made and dropped among them,
+    /// the encoders record the commands they record with every draw asking all a draw asks, and
+    /// their command buffer notes the same of what no slot names. Each encoder follows one whose
+    /// attachments the fragment stages alone wait for, until a draw reads through a handle in the
+    /// vertex stage.
+    #[test]
+    fn every_device_records_draws_through_handles_as_ones_that_ask_everything() {
+        const ENCODERS: u64 = 16;
+        const STEPS: u32 = 96;
+        let engine = library(&engine_dir().join("resident_draws.ll"));
+        let mut slots = entry_descriptor(&engine, 0xf);
+        slots.vertex = stage(&engine, "rd_slot_vertex");
+        slots.fragment = Some(stage(&engine, "rd_color_fragment"));
+        of_devices_made_in(|| {
+            each_device_in_both_forms(|name, _, device| {
+                let mut buffers = Buffers::new(&device);
+                let named = Named::new(name, &device, &mut buffers);
+                let entries = [(); 2].map(|()| named.entry(&device, &mut buffers));
+                let format = PixelFormat::RGBA8Unorm;
+                let color = target(&device, format, TextureUsage::RENDER_TARGET);
+                let states = [
+                    state(name, &device, &slots),
+                    state(name, &device, &entry_descriptor(&engine, 0xf)),
+                    state(name, &device, &entry_descriptor(&engine, 0xc)),
+                ];
+                let queue = device.new_command_queue(2).expect("a queue");
+                let done = |result: Result<(), crate::Error>| {
+                    result.unwrap_or_else(|error| panic!("{name}: {error}"))
+                };
+                let encode = |seed: u64, ask: bool| {
+                    (device.core().stands.draws_ask).store(ask, Ordering::Relaxed);
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut chroma = None;
+                    let lines = during(&device, || {
+                        let mut random = Random(seed);
+                        for steps in [1, STEPS] {
+                            let mut e = (command_buffer
+                                .render_command_encoder(&pass(&color, None)))
+                            .unwrap_or_else(|error| panic!("{name}: {error}"));
+                            done(e.use_resource(
+                                Resource::Texture(&named.texture),
+                                ResourceUsage::READ,
+                            ));
+                            done(e.use_resource(
+                                Resource::Buffer(&named.position),
+                                ResourceUsage::READ,
+                            ));
+                            for slot in 0..2 {
+                                done(e.set_vertex_buffer(Some(&entries[0]), 0, slot));
+                            }
+                            done(e.set_fragment_buffer(Some(&entries[0]), 0, 0));
+                            done(e.set_render_pipeline_state(&states[0]));
+                            for _ in 0..steps {
+                                match random.below(16) {
+                                    0..=3 => {
+                                        let state = &states[random.below(3)];
+                                        done(e.set_render_pipeline_state(state));
+                                    }
+                                    4 | 5 => {
+                                        let entry = &entries[random.below(2)];
+                                        done(e.set_vertex_buffer(Some(entry), 0, 0));
+                                    }
+                                    6 => {
+                                        chroma = match chroma.take() {
+                                            None => Some(four_two_two(name, &device)),
+                                            Some(_) => None,
+                                        }
+                                    }
+                                    7 => done(e.memory_barrier()),
+                                    _ => {}
+                                }
+                                done(e.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                            }
+                            e.end_encoding();
+                        }
+                    });
+                    let noted = command_buffer.unbound_for_test();
+                    let again = command_buffer.draws_again_for_test();
+                    ran(name, &command_buffer);
+                    ((lines, noted), again)
+                };
+                let mut short = 0;
+                for encoder in 0..ENCODERS {
+                    let seed = 0x9e37_79b9_7f4a_7c15 ^ encoder << 32;
+                    // The first makes what a first use makes.
+                    let [_, (asked, none), (drawn, some)] =
+                        [true, true, false].map(|ask| encode(seed, ask));
+                    assert_eq!(none, 0, "{name}: draws that ask everything");
+                    assert_eq!(
+                        asked.1, drawn.1,
+                        "{name}: encoder {encoder}: what it may reach"
+                    );
+                    let differs = (0..asked.0.len().max(drawn.0.len()))
+                        .find(|&at| asked.0.get(at) != drawn.0.get(at));
+                    if let Some(at) = differs {
+                        panic!(
+                            "{name}: encoder {encoder}, line {at}\nasked: {:?}\ndrawn: {:?}",
+                            asked.0.get(at),
+                            drawn.0.get(at)
+                        );
+                    }
+                    short += some;
+                }
+                let all = ENCODERS * u64::from(STEPS);
+                println!("{name}: {short} draws of {all} recorded through what the last one left");
+                assert!(
+                    3 * short > all,
+                    "{name}: {short} short draws alone, of {all}"
+                );
+            });
+        });
+    }
+
     /// A render state that may reach a texture through a handle, drawn in one encoder with nothing
     /// set between its draws: a draw runs the content lowered for 4:2:2 textures reached through
-    /// handles where one lives as it is made, though the draw before it ran the state's own.
+    /// handles where one lives as it is made, though the draw before it ran the state's own. With
+    /// none alive, a draw behind another asks what lives alone, of that state or of another set;
+    /// with one alive, the first draw of a state set asks everything and runs that content too.
     #[test]
     fn every_device_s_next_draw_takes_the_content_a_texture_made_between_two_draws_asks() {
         let engine = library(&engine_dir().join("resident_draws.ll"));
@@ -338,7 +460,8 @@ mod on_device {
                 PixelFormat::RGBA8Unorm,
                 TextureUsage::RENDER_TARGET,
             );
-            let state = state(name, &device, &entry_descriptor(&engine, 0xf));
+            let [state, other] =
+                [0xf, 0xc].map(|mask| state(name, &device, &entry_descriptor(&engine, mask)));
             let queue = device.new_command_queue(2).expect("a queue");
             let command_buffer = queue.command_buffer().expect("a command buffer");
             let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
@@ -351,28 +474,36 @@ mod on_device {
             done(encoder.set_vertex_buffer(Some(&entry), 0, 0));
             done(encoder.set_fragment_buffer(Some(&entry), 0, 0));
             done(encoder.set_render_pipeline_state(&state));
-            let mut draws = |count: u32| {
+            let draws = |encoder: &mut crate::RenderCommandEncoder, count: u32| {
                 for _ in 0..count {
                     done(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
                 }
             };
             let before = device.counters().metrics();
-            draws(3);
+            draws(&mut encoder, 3);
             let texture = four_two_two(name, &device);
-            draws(2);
+            draws(&mut encoder, 2);
             drop(texture);
-            draws(3);
+            draws(&mut encoder, 3);
+            // Another such state, whose content is made for no 4:2:2 texture either.
+            done(encoder.set_render_pipeline_state(&other));
+            draws(&mut encoder, 2);
+            let texture = four_two_two(name, &device);
+            done(encoder.set_render_pipeline_state(&state));
+            draws(&mut encoder, 1);
             encoder.end_encoding();
+            let again = command_buffer.draws_again_for_test();
             ran(name, &command_buffer);
+            drop(texture);
             let [.., launches] = moved(&before, &device.counters().metrics());
-            println!(
-                "{name}: {launches} of 8 draws ran a 4:2:2 content, 2 while the texture lived"
-            );
+            println!("{name}: {launches} of 11 draws ran a 4:2:2 content, 3 while a texture lived");
             assert_eq!(
-                launches, 2,
-                "{name}: the draws that ran a 4:2:2 content, of 3 before the texture, 2 beside it \
-                 and 3 after it"
+                launches, 3,
+                "{name}: the draws that ran a 4:2:2 content, of 3 before the texture, 2 beside it, \
+                 5 after it and 1 beside another"
             );
+            // The second and third, the seventh and eighth, and both of the other state.
+            assert_eq!(again, 6, "{name}: draws that asked what lives alone");
         });
     }
 
@@ -427,10 +558,10 @@ mod on_device {
     /// The most user-space instructions a set of a render state that may reach a texture through
     /// a handle and a draw may retire on the encoding thread, two such states in turn, with no
     /// 4:2:2 texture alive, on a device opened without the validation layer, in an optimised
-    /// build: lavapipe's 2,839 in the lavapipe image (llvmpipe, LLVM 23.1.1, 128 bits, on an AMD
+    /// build: lavapipe's 2,379 in the lavapipe image (llvmpipe, LLVM 23.1.1, 128 bits, on an AMD
     /// Zen 4), plus 50, as `small_draws`' bars. No card measured it, so it holds where the device's
     /// type is a CPU's (lavapipe's) alone.
-    const HANDLE_SET_DRAW_INSTRUCTIONS: u64 = 2_889;
+    const HANDLE_SET_DRAW_INSTRUCTIONS: u64 = 2_429;
 
     /// The same with a 4:2:2 texture alive, each state drawing through its content for 4:2:2
     /// textures reached through handles, which it takes from the last two it kept, with no key of

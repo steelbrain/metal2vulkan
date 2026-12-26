@@ -2155,6 +2155,14 @@ impl CommandBuffer {
             .expect("a command buffer that records")
     }
 
+    /// For the device tests: whether its commands so far may read, and may reach for any use, what
+    /// no bound slot names, with no encoder open.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn unbound_for_test(&self) -> [bool; 2] {
+        self.building(|building| Ok([building.reads_unbound, building.gpu.unbound]))
+            .expect("a command buffer that records")
+    }
+
     /// For the device tests: what its commands so far counted ([`Tally::counts`]), with no encoder
     /// open.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]

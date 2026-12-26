@@ -68,7 +68,7 @@ use crate::error::{
 use crate::fault::{Held, PipelinePart};
 use crate::hazard::Access;
 use crate::kernel_map::{
-    under_bindings, Aliases, Chroma, KernelKey, Layered, MadeFor, MEMO_ENTRIES,
+    under_bindings, Aliases, Chroma, KernelKey, Kinds, Layered, MadeFor, MEMO_ENTRIES,
 };
 use crate::last_used::LastUsed;
 use crate::made::Made;
@@ -718,16 +718,17 @@ pub(crate) struct Draws {
     /// (`RuntimeFact::StencilBitDraws`): each draw takes the draws of
     /// [`BitDraws`](crate::depth_stencil::BitDraws), each pushing its bit there.
     pub(crate) stencil_bit: Option<u32>,
-    /// Whether a draw of the content asks nothing that its base instance, the stencil reference or
-    /// what else lives on the device may change, and nothing each draw does again: it draws no
-    /// patches, takes any base instance, draws by no bits, copies no commands, pushes no level element and reaches no
-    /// texture through a handle whose kind asks another content (`crate::render_encoder`'s
-    /// `settles`).
+    /// Whether a draw of the content asks nothing that its base instance or the stencil reference
+    /// may change, and nothing each draw does again: it draws no patches, takes any base instance,
+    /// draws by no bits, copies no commands and pushes no level element
+    /// (`crate::render_encoder`'s `settles`). What it may reach past its slots, each draw looks at
+    /// ([`RenderCompiled::past_slots`]).
     pub(crate) lasts: bool,
     /// Whether what a draw of the content asks beside that is its bound resources alone, in a pass
-    /// whose draws read no attachment: it reaches nothing past its slots, writes no memory, reads
-    /// no attachment, set 2 or set 3, spills no parameter block, rasterizes, and makes no pass wait
-    /// with every stage (`crate::render_encoder`'s `facts_again`).
+    /// whose draws read no attachment: it writes no memory, reaches no storage image past its
+    /// slots, reads no attachment, set 2 or set 3, spills no parameter block and rasterizes
+    /// (`crate::render_encoder`'s `facts_again`, which looks at what it reads past its slots and at
+    /// the stages its pass waits with).
     pub(crate) plain: bool,
 }
 
@@ -785,6 +786,11 @@ pub(crate) struct RenderCompiled {
     /// Whether a stage reaches a texture buffer through a handle (an argument buffer's texture),
     /// which no slot names, where the content has a words twin ([`FormSets::words`]).
     word_handles: bool,
+    /// Whether a draw may reach more than its slots hold: a texture whose kind asks another content
+    /// or the words twin, through a handle, which what lives on the device and what the encoder
+    /// declares may ask of the next draw though nothing bound changed ([`stands`](Self::stands));
+    /// any resource past its slots; or what an earlier pass wrote, in its vertex stages.
+    pub(crate) past_slots: bool,
     /// Whether a draw of points rasterizes them: the vertex function writes `[[point_size]]`, or
     /// the descriptor names the point class, under which Metal draws a point of a function that
     /// writes no size 1 pixel wide (the module writes `PointSize` 1.0). Under any other class
@@ -2625,17 +2631,13 @@ fn draws(
     draws.lasts = !(draws.patches
         || draws.first_instance_zero
         || draws.pushes_levels
-        || draws.handle_float_images
-        || draws.handle_float_writes
         || draws.copies_commands
         || draws.stencil_bit.is_some());
     draws.plain = draws.lasts
-        && draws.early.is_none()
         && draws.fetched.is_empty()
         && draws.in_place_colors.is_empty()
         && draws.offsets.is_some()
-        && !(draws.reads_unbound || draws.writes_unbound || draws.reaches_unbound)
-        && !(draws.unbound_storage || draws.writes_memory)
+        && !(draws.writes_unbound || draws.unbound_storage || draws.writes_memory)
         && !(draws.planes || draws.inputs || draws.records || mesh)
         && !pipeline.graphics.rasterizer_discard;
     Ok((draws, (numbered, constexprs)))
@@ -3370,6 +3372,11 @@ impl RenderCompiled {
                 });
             }
         }
+        let past_slots = draws.handle_float_images
+            || draws.handle_float_writes
+            || handles == Some(true)
+            || draws.reaches_unbound
+            || draws.early.is_some();
         core.counters.rise(Gauge::RenderContents);
         if pipeline.graphics.interpolates_at_sample {
             core.counters.count(Metric::SampleInterpolatingStates);
@@ -3383,6 +3390,7 @@ impl RenderCompiled {
             parts: Parts::default(),
             named,
             word_handles: handles.unwrap_or(false),
+            past_slots,
             rasterizes_points: pipeline.graphics.writes_point_size
                 || content.class == PrimitiveTopologyClass::Point,
             interpolates_at_sample: pipeline.graphics.interpolates_at_sample,
@@ -3639,21 +3647,17 @@ impl RenderCompiled {
         WordsRun::of(&self.core, bound, self.word_handles, heaps)
     }
 
-    /// Whether a draw runs the words twin ([`binds_words`](Self::binds_words)) for what lives on
-    /// the device, or for a heap declared, though nothing bound changes.
-    fn words_through_handles(&self) -> bool {
-        self.word_handles && self.own.words.is_some()
-    }
-
-    /// Whether a draw asks nothing of what lives on the device ([`Draws::lasts`]), its words twin
-    /// included.
-    pub(crate) fn lasts(&self) -> bool {
-        self.draws.lasts && !self.words_through_handles()
-    }
-
-    /// Whether a draw asks its bound resources alone ([`Draws::plain`]), its words twin included.
-    pub(crate) fn plain(&self) -> bool {
-        self.draws.plain && !self.words_through_handles()
+    /// Whether a draw through handles still runs this content, of the kinds `held`, and its plain
+    /// `VkPipeline`: what lives on the device now, a texture declared written through its storage
+    /// alias (`aliased`) and a heap declared (`heaps`) ask nothing else.
+    pub(crate) fn stands(&self, held: Kinds, aliased: bool, heaps: bool) -> bool {
+        let (reads, writes) = (
+            self.draws.handle_float_images,
+            self.draws.handle_float_writes,
+        );
+        let words = self.word_handles && self.own.words.is_some();
+        Kinds::reached(&self.core.counters, reads, writes, aliased).reads_under(held)
+            && WordsRun::of(&self.core, false, words, heaps) == WordsRun::Plain
     }
 
     /// The `VkPipeline` of `cells` for `class` under `raster`, made by `make` where it is not, by

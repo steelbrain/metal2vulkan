@@ -1349,17 +1349,12 @@ mod on_device {
     /// lavapipe image.
     const TWICE_BARS: [u64; 2] = [2_405, 1_911];
 
-    /// [`a_dispatch_reads_texture_buffers_made_after_it_through_an_argument_buffer`] for a draw:
-    /// `abt_frag_texel_buffer` writes texel 0 of the texture buffer its argument buffer holds, in
-    /// the first format the device holds as words, made after the draw is encoded.
-    #[test]
-    fn a_draw_reads_a_texture_buffer_made_after_it_through_an_argument_buffer() {
-        use crate::tests::draw::on_device::{examples, library, pass, read, state, target, SIDE};
-        use crate::{ColorAttachmentDescriptor, PrimitiveType, RenderPipelineDescriptor};
-        let (_, sets) = (
-            examples(),
-            library(&engine_dir().join("abt_descriptor_sets.ll")),
-        );
+    /// A state of `abt_frag_texel_buffer`, which writes texel 0 of the texture buffer its argument
+    /// buffer 0 holds, into one `RGBA32Float` attachment.
+    fn texel_descriptor() -> crate::RenderPipelineDescriptor {
+        use crate::{ColorAttachmentDescriptor, RenderPipelineDescriptor};
+        let sets =
+            crate::tests::draw::on_device::library(&engine_dir().join("abt_descriptor_sets.ll"));
         let stage = |name| {
             StageSource::Function(FunctionDescriptor::new(
                 sets.function(name).expect("the function"),
@@ -1368,6 +1363,97 @@ mod on_device {
         let mut d = RenderPipelineDescriptor::new(stage("abt_vert_plain"));
         d.fragment = Some(stage("abt_frag_texel_buffer"));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Float));
+        d
+    }
+
+    /// A draw behind others, of their state with nothing set between or of another state set, runs
+    /// the words twin from when a texture buffer held as words lives, and is recorded with both
+    /// pipelines once the encoder declares a heap; before either, it asks nothing but what lives.
+    /// The argument buffer names no texture.
+    #[test]
+    fn a_draw_behind_others_runs_the_twin_from_when_a_texture_buffer_held_as_words_lives() {
+        use crate::tests::draw::on_device::{pass, state, target};
+        use crate::PrimitiveType;
+        let d = texel_descriptor();
+        each_device(|name, _, device| {
+            let usage = TextureUsage::SHADER_READ;
+            let Some(case) =
+                (cases().into_iter()).find(|case| held_as_words(&device, case.format, usage))
+            else {
+                skipped(name, "no format held as words");
+                return;
+            };
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 2))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let [first, second] = [(); 2].map(|()| state(name, &device, &d));
+            let block = (device.take_block(MemoryClass::Shared, 4 << 10)).expect("a block");
+            let place =
+                |at, len| (device.new_buffer(block.id, at, len, Some(0))).expect("a buffer");
+            let (data, args) = (place(0, 256), place(1024, 40));
+            set_bytes(&args, 0, &[0; 40]);
+            let color = target(
+                &device,
+                PixelFormat::RGBA32Float,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(1).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let ok = |result: Result<(), crate::Error>| {
+                result.unwrap_or_else(|error| panic!("{name}: {:?}: {error}", case.format))
+            };
+            let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            ok(encoder.set_render_pipeline_state(&first));
+            ok(encoder.set_fragment_buffer(Some(&args), 0, 0));
+            let runs = || {
+                let heap = device.counters().metrics().heap_word_runs;
+                (device.core().counters.twin_runs(), heap)
+            };
+            let draws = |encoder: &mut crate::RenderCommandEncoder, count: u32| {
+                for _ in 0..count {
+                    ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                }
+            };
+            draws(&mut encoder, 3);
+            assert_eq!(runs().0, 0, "{name}: with nothing held as words");
+            let mut td = TextureDescriptor::new(TextureType::TextureBuffer, case.format, 5, 1);
+            td.usage = usage;
+            let words = |index| {
+                (data.new_texture(&td, Some(index), 0, 256))
+                    .unwrap_or_else(|error| panic!("{name}: {:?}: {error}", case.format))
+            };
+            let texture = words(1);
+            draws(&mut encoder, 2);
+            assert_eq!(runs().0, 2, "{name}: while a texture buffer lives");
+            drop(texture);
+            draws(&mut encoder, 3);
+            let texture = words(2);
+            ok(encoder.set_render_pipeline_state(&second));
+            draws(&mut encoder, 1);
+            assert_eq!(runs().0, 3, "{name}: of another state set while one lives");
+            drop(texture);
+            draws(&mut encoder, 3);
+            ok(encoder.use_heap(block.id));
+            draws(&mut encoder, 1);
+            encoder.end_encoding();
+            let again = command_buffer.draws_again_for_test();
+            ran(name, &command_buffer);
+            assert_eq!(runs().1, 1, "{name}: once the encoder declared a heap");
+            assert_eq!(
+                again, 6,
+                "{name}: draws that asked what lives alone, of thirteen"
+            );
+        });
+    }
+
+    /// [`a_dispatch_reads_texture_buffers_made_after_it_through_an_argument_buffer`] for a draw:
+    /// `abt_frag_texel_buffer` writes texel 0 of the texture buffer its argument buffer holds, in
+    /// the first format the device holds as words, made after the draw is encoded.
+    #[test]
+    fn a_draw_reads_a_texture_buffer_made_after_it_through_an_argument_buffer() {
+        use crate::tests::draw::on_device::{pass, read, state, target, SIDE};
+        use crate::PrimitiveType;
+        let d = texel_descriptor();
         each_device(|name, _, device| {
             let usage = TextureUsage::SHADER_READ;
             let Some(case) =
