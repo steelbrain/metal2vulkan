@@ -4655,11 +4655,11 @@ same colour with the larger mantissas.
   bicubic constexpr sampler, at normalized or at pixel coordinates, by the arm its slot's pushed
   word selects, which the runtime writes from the bound texture's format and swizzle
   (`metal2vulkan::metal::format::bicubic_texels_word`), the same word for a dispatch and for a draw.
-  A dispatch or a draw whose slot holds a texture of a format with no such word (a compressed, YUV,
-  stencil, integer or extended-range format, or one of 8-bit sRGB codes such as `RGBA8Unorm_sRGB`,
-  whose taps Metal filters decoded) is `Gap::BicubicTexels`, naming the slot and the format, found
-  when the pipeline state or a binding changes: each such format's arm is built when a guest binds
-  one. Only a render state whose functions sample through a bicubic sampler lists a slot to
+  A dispatch or a draw whose slot holds a texture of a format with no such word (a padded plane
+  format such as `R10Unorm_X6`, whose texels Metal's own bicubic filter reads as zero on an M3 Max,
+  or a stencil or integer format, which no filter samples) is
+  `Gap::BicubicTexels`, naming the slot and the format, found when the pipeline state or a binding
+  changes. Only a render state whose functions sample through a bicubic sampler lists a slot to
   check and fill; a draw of any other state does neither. Basis: this is NOT documented Metal. The
   MSL spec lists only nearest and linear filters, and 'bicubic' appears nowhere in the spec or the
   feature-set tables. It is built because a guest already uses the bicubic constexpr sampler in
@@ -4743,9 +4743,10 @@ same colour with the larger mantissas.
   above says): a read inside the texture, a pixel fetch and a nearest sample are Metal's texel
   exactly, under each format's own addressing (a read outside it, docs/API.md section 10); a linear
   sample is the device's sample of each plane converted or taken as it is, under `PrecisionNote::PlaneSampleConversion`; a gather is Metal's texel at each of its
-  footprint's four texels, exactly; a bicubic sample is refused (`Feature::TwoPlaneBicubic`), as is,
-  by `Gap::YCbCrPlanes`, a device whose limits hold no set 2, a swizzle, a view that
-  is neither 2D nor a 2D array of 8-bit codes, and a pass into any view. A view in the sRGB twin of a converted
+  footprint's four texels, exactly; a bicubic sample reads its sixteen texels from both planes, each
+  converted before the sum (the conformance case `bicubic-samples-of-surfaces`). Refused by
+  `Gap::YCbCrPlanes` are a device whose limits hold no set 2, a swizzle, a view that is neither 2D
+  nor a 2D array of 8-bit codes, and a pass into any view. A view in the sRGB twin of a converted
   texture, or in the format the twin is of, reads the same planes; one in any other format is refused
   as Metal refuses it. A view as a 2D array of the texture's slice reads its luma plane's codes alone,
   `(Y, 0, 0, 1)`, and `(0, Y, 0, 1)` of an `RGB8_*` format, as Metal's does (the conformance case

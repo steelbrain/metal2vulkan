@@ -874,7 +874,8 @@ fn refused(e: &Error) -> bool {
 ///   `the_emulation_validates_on_every_committed_profile`);
 /// - a depth comparison (refused by `check`'s depth term: AIR compares only depth textures) and
 ///   an LOD query;
-/// - a 3D, cube, depth, or integer texture;
+/// - a 3D, cube or integer texture (a depth texture's sample is in
+///   `the_emulation_validates_on_every_committed_profile`);
 /// - anisotropy (a min/max reduction reads the weighted average);
 /// - a bicubic filter beside a linear one, or with a mip filter (Metal's front end admits
 ///   neither, so no reading exists).
@@ -912,7 +913,7 @@ fn bicubic_forms_without_a_metal_reference_are_refused() {
     ];
     // A comparison sampler (`compare_func::less`) on a depth texture.
     let compare = edge & !(0xf << 16) | 1 << 16;
-    let probes: [(&str, u64, &str, &str, &str, &str); 5] = [
+    let probes: [(&str, u64, &str, &str, &str, &str); 4] = [
         (
             "compare",
             compare,
@@ -936,14 +937,6 @@ fn bicubic_forms_without_a_metal_reference_are_refused() {
             "%r = call { <4 x float>, i8 } @air.sample_texture_cube.v4f32(ptr addrspace(1) %t, ptr addrspace(2) @__air_sampler_state, <3 x float> %uvw, i1 false, float 0.0, float 0.0, i32 0)\n  %v = extractvalue { <4 x float>, i8 } %r, 0",
             "{ <4 x float>, i8 } @air.sample_texture_cube.v4f32(ptr addrspace(1), ptr addrspace(2), <3 x float>, i1, float, float, i32)",
             "<4 x float>",
-        ),
-        (
-            "depth",
-            edge,
-            "depth2d<float, sample>",
-            "%r = call { float, i8 } @air.sample_depth_2d.f32(ptr addrspace(1) %t, ptr addrspace(2) @__air_sampler_state, i32 1, <2 x float> %uv, i1 true, <2 x i32> zeroinitializer, i1 false, float 0.0, float 0.0, i32 0)\n  %v = extractvalue { float, i8 } %r, 0",
-            "{ float, i8 } @air.sample_depth_2d.f32(ptr addrspace(1), ptr addrspace(2), i32, <2 x float>, i1, <2 x i32>, i1, float, float, i32)",
-            "float",
         ),
         (
             "integer",
@@ -1044,7 +1037,8 @@ fn a_heap_texture_through_a_bicubic_sampler_is_refused() {
 /// The emulation is fetches, integer and float arithmetic, and specialization constants, which
 /// every Vulkan 1.2 device runs: a 2D bicubic sample compiles and passes L3 on every committed
 /// profile, and so does each form through a mirroring sampler: a 1D texture's sample, a sample at a
-/// constant offset, and a gather, which is an ordinary one. A sample at an offset on an axis that
+/// constant offset, and a gather, which is an ordinary one. A depth texture's sample is the first
+/// component of the same emulation. A sample at an offset on an axis that
 /// repeats or mirrors records `ViewBaseTexelOffset`, and no other does.
 #[test]
 fn the_emulation_validates_on_every_committed_profile() {
@@ -1060,6 +1054,13 @@ fn the_emulation_validates_on_every_committed_profile() {
         "{ <4 x float>, i8 } @air.gather_texture_2d.v4f32(ptr addrspace(1), ptr addrspace(2), <2 x float>, i1, <2 x i32>, i32, i32)",
         "<4 x float>",
     );
+    let depth = probe_kernel(
+        border,
+        "depth2d<float, sample>",
+        "%r = call { float, i8 } @air.sample_depth_2d.f32(ptr addrspace(1) %t, ptr addrspace(2) @__air_sampler_state, i32 1, <2 x float> %uv, i1 true, <2 x i32> zeroinitializer, i1 false, float 0.0, float 0.0, i32 0)\n  %v = extractvalue { float, i8 } %r, 0",
+        "{ float, i8 } @air.sample_depth_2d.f32(ptr addrspace(1), ptr addrspace(2), i32, <2 x float>, i1, <2 x i32>, i1, float, float, i32)",
+        "float",
+    );
     let shifted = Form::Plain { offset: (1, -1) };
     for (name, text, wrapped, emulated) in [
         ("2d", kernel(border, shifted), false, true),
@@ -1067,6 +1068,7 @@ fn the_emulation_validates_on_every_committed_profile() {
         ("mirrored offset", kernel(mirror, shifted), true, true),
         ("mirrored 1d", kernel(mirror, Form::OneD), false, true),
         ("mirrored gather", gather, false, false),
+        ("depth", depth, false, true),
     ] {
         let bc = assemble(&text);
         for (stem, p) in crate::spirv::testing::committed_profiles().expect("profiles") {
@@ -1086,11 +1088,10 @@ fn the_emulation_validates_on_every_committed_profile() {
 }
 
 /// A bicubic sample of the texture at a slot `LoweringInputs::two_plane_slots` names, a texture of
-/// a format Metal holds in two planes, is refused `NotImplemented(TwoPlaneBicubic)` on every
-/// committed profile; with another slot named, the kernel lowers to the module it lowers to without
-/// one, word for word.
+/// a format Metal holds in two planes, reads the second plane on every committed profile; with
+/// another slot named, the kernel lowers to the module it lowers to without one, word for word.
 #[test]
-fn a_bicubic_sample_of_a_two_plane_texture_is_refused() {
+fn a_bicubic_sample_of_a_two_plane_texture_reads_both_planes() {
     let edge = bicubic_words(0, false, 2);
     let bc = assemble(&kernel(edge, Form::Plain { offset: (0, 0) }));
     let mut named = LowerInputs::new();
@@ -1100,16 +1101,25 @@ fn a_bicubic_sample_of_a_two_plane_texture_is_refused() {
         index: 5,
         ..TEXTURE
     });
+    let fetches = |words: &[u32]| {
+        let (mut n, mut i) = (0, 5);
+        while i < words.len() {
+            n += usize::from(words[i] & 0xFFFF == crate::spv::Op::ImageFetch as u32);
+            i += (words[i] >> 16) as usize;
+        }
+        n
+    };
     for (stem, p) in crate::spirv::testing::committed_profiles().expect("profiles") {
         let plain = compile(&bc, "k", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
-        match compile_with(&bc, "k", &p, &named) {
-            Err(Error::Unsupported(Unsupported {
-                feature: Feature::TwoPlaneBicubic,
-                needs: Needs::NotImplemented,
-                ..
-            })) => {}
-            other => panic!("{stem}: {:?}", other.map(|a| a.strategies.clone())),
+        let both = compile_with(&bc, "k", &p, &named).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        if p.second_planes() {
+            link_and_validate(&both, &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         }
+        // The sixteen taps of the image; then of a texture held as its planes sixteen of its luma
+        // plane, each with four of its chroma plane, and of `RGB10A8_2P_XR10` sixteen of its alpha
+        // plane.
+        assert_eq!(fetches(&plain.module.words), 16, "{stem}");
+        assert_eq!(fetches(&both.module.words), 16 + 16 * 5 + 16, "{stem}");
         let unnamed =
             compile_with(&bc, "k", &p, &elsewhere).unwrap_or_else(|e| panic!("{stem}: {e}"));
         assert_eq!(plain.module.words, unnamed.module.words, "{stem}");

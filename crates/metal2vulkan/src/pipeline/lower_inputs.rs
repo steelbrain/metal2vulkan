@@ -639,9 +639,8 @@ pub struct LoweringInputs {
     /// format held as its planes, each read, sample, gather and pixel fetch of a `float` 2D sampled
     /// image takes Metal's texels from both planes, converted by the surface's range and matrix,
     /// which the word holds, or the codes themselves (`lower::texture::planes`); a sample through a
-    /// sampler that may filter linearly records `PrecisionNote::PlaneSampleConversion`. A bicubic
-    /// sample of a `float` 2D colour texture at such a slot is refused
-    /// (`Feature::TwoPlaneBicubic`). A slot of another image type or access is ignored.
+    /// sampler that may filter linearly records `PrecisionNote::PlaneSampleConversion`, and a
+    /// bicubic one sums Metal's texels (`PrecisionNote::BicubicFilterArithmetic`). A slot of another image type or access is ignored.
     #[cfg_attr(feature = "serde", serde(default))]
     pub two_plane_slots: BTreeSet<SlotRef>,
     /// The function may reach a texture of a format Metal holds in two planes through a handle (an
@@ -650,7 +649,7 @@ pub struct LoweringInputs {
     /// whether its texture is held as its planes, with its format's shape and the surface's range
     /// and matrix, and each read, sample, gather and pixel fetch of a `float` 2D sampled image
     /// through a handle takes Metal's texels where it is; a bicubic sample through a handle is
-    /// refused (`Feature::TwoPlaneBicubic`). A function that reaches no
+    /// refused (`Feature::SamplerBicubicFilter`). A function that reaches no
     /// such image through a handle (`StageInterface::handle_float_images`) compiles as without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub two_plane_handles: bool,

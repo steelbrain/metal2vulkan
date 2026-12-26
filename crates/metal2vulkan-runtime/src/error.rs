@@ -2093,12 +2093,12 @@ pub enum Gap {
     /// A dispatch or a draw whose function samples texture slot `slot` through a constexpr
     /// sampler with Metal's bicubic filter (`filter::bicubic`), where the texture bound there is
     /// of a pixel format whose treatment under that filter the runtime does not establish: a
-    /// format of no family Metal's bicubic filter was measured on (compressed, YUV, stencil,
-    /// integer and extended-range formats), or of 8-bit sRGB codes, whose taps the filter sums
-    /// decoded. The function reads how the filter treats the bound format's texels (its inner
-    /// taps, its clamp and its border texels) from a field the runtime writes from the bound
-    /// texture (`metal2vulkan::metal::format::bicubic_texels_word`). Found when the pipeline
-    /// state or a binding changes.
+    /// padded plane format (`R10Unorm_X6` and its kind, whose texels Metal's own filter reads as
+    /// zero), or a format no filter samples (a stencil or an integer one). The function reads how
+    /// the filter treats the bound format's texels (its inner taps, its clamp and its border
+    /// texels) from a field the runtime writes from the bound texture
+    /// (`metal2vulkan::metal::format::bicubic_texels_word`). Found when the pipeline state or a
+    /// binding changes.
     ///
     /// Basis: ours (each refused format's treatment is not established).
     BicubicTexels {

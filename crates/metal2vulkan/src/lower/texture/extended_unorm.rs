@@ -545,6 +545,32 @@ pub(crate) fn decoded(
     fb.select(k.mapped, v, x)
 }
 
+/// The whole texels `texels` (each a `vec4` of `f32`), read of one texture whose word is `w`, each as
+/// [`decoded`] gives it: the word is tested once, here. `srgb` says that a slot the texture may be
+/// of is lowered for the sRGB formats.
+pub(crate) fn texels_decoded(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    (w, srgb): (SValue, bool),
+    texels: Vec<SValue>,
+) -> BResult<Vec<SValue>> {
+    let tested = slot_test(fb, w, srgb)?;
+    let k = decode(fb, tested, (Lanes::Texel, Source::Texel), 4)?;
+    let mut out = Vec::with_capacity(texels.len());
+    for x in texels {
+        let v = mapped(fb, &k, x)?;
+        let v = match k.srgb {
+            Some((srgb, alpha)) => {
+                let linear = transfer(cx, fb, (4, false), srgb, v)?;
+                fb.select(alpha, v, linear)?
+            }
+            None => v,
+        };
+        out.push(fb.select(k.mapped, v, x)?);
+    }
+    Ok(out)
+}
+
 /// The key of [`names_srgb`]'s one part among a binding's decodes, past every [`Lanes::key`].
 const NAMES_SRGB: u32 = u32::MAX;
 

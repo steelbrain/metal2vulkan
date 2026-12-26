@@ -724,7 +724,7 @@ cargo run -p metal2vulkan-validation --release --bin corpus-vulkan -- \
   writes. A cube array is made as any cube, of its cubes' faces. A bound sparse
   texture carries `sparse_texture`, which the runtime does not make; a texture bound at a slot
   the function samples through a bicubic constexpr sampler, of a format the runtime has no bicubic
-  treatment for (`metal2vulkan::metal::format::bicubic_texels_word` is `None`: 8-bit sRGB codes
+  treatment for (`metal2vulkan::metal::format::bicubic_texels_word` is `None`: a padded plane format
   among them), carries `bicubic_texels`, which the runtime refuses at the dispatch or draw
   (`Gap::BicubicTexels`), and runs on Metal alone; a bound texture buffer runs
   on both executors (the runtime makes it over its buffer's bytes); a kernel's visible-function

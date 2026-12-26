@@ -323,8 +323,8 @@ the runtime's, the command line's, the compile worker's and every validation too
   texels) from the word the consumer pushes for that slot (`PushField::BicubicTexels`:
   `metal::format::bicubic_texels_word` of the bound texture's format and swizzle,
   `metal::format::BICUBIC_TEXELS_UNBOUND` for a slot bound to nothing). `bicubic_texels_word` has no word for a
-  compressed, YUV, stencil, integer, extended-range or 8-bit sRGB format, so such a texture has
-  no bicubic sample there (the runtime refuses the dispatch, `Gap::BicubicTexels`). Its
+  padded plane format (`R10Unorm_X6` and its kind), a stencil format or an integer one, so such a
+  texture has no bicubic sample there (the runtime refuses the dispatch, `Gap::BicubicTexels`). Its
   arithmetic is noted `PrecisionNote::BicubicFilterArithmetic`. The bicubic filter is not
   documented Metal, in 1D or in 2D: what the sample does is Metal's measured answer on an Apple M3
   Max. A 2D texture's is the Catmull-Rom filter (`a = -1/2`) of 4 by 4 taps, bilinear over the
@@ -2644,6 +2644,8 @@ category, and says what makes an operation carry the note and what may differ. E
   `maxAnisotropy` is above 1 filters as one of 1. Metal's fixed-point weights, exact grid sums, float
   accumulators and sixty-fourth level fractions are not reproduced: a lane may differ by a few grid
   steps (`1/4080` at 8 bits), by up to `2.1e-3` on an extended-range sRGB texture's bicubic sample,
+  by up to `4.5e-3` on another sRGB format's, whose texels the device decodes, by up to `3.2e-3` on
+  one of 5-bit or 6-bit codes, which NVIDIA and Intel decode to 8 bits,
   and by up to `1/64` of the two levels' difference under a linear mip filter. An extended-range
   3D texture's linear mip filter blends its two levels' 3D filters as a 2D texture's do, where
   Metal's blend of a 3D texture's levels fits no rule tried (the XR mip probe, an Apple M3 Max on
@@ -2671,9 +2673,8 @@ category, and says what makes an operation carry the note and what may differ. E
   function lowered under `padded_handles` that samples through one with a linear filter. The
   fraction is Metal's `1/256` of a texel, and Metal's table holds each weight within `4.83e-4` of
   the polynomial's, both axes together. A 32-bit float format's bicubic sample and a level under
-  four texels are bilinear, as Metal's are. No case reads the signed clamp's lower bound or the
-  filter of `RG8Unorm_sRGB`, `RG8Unorm`, `RG8Snorm`, `RG16Unorm`, `BGRA8Unorm`, `A8Unorm` and
-  `Depth32Float`, which are taken by family. The footprint is exact for every coordinate within
+  four texels are bilinear, as Metal's are. The conformance cases `bicubic-samples-of-each-format`
+  and `bicubic-samples-of-surfaces` hold which clamp each other format takes. The footprint is exact for every coordinate within
   `[-2^23 + 1/2, 2^23]` texels; past it a coordinate below `2^120` texels saturates, the
   translation's choice, and a larger or non-finite one gives an unspecified footprint whose taps
   stay in bounds, where Metal's value is not measured.

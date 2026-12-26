@@ -16,13 +16,18 @@
 //! format but `RG16Unorm`; `RG8Unorm`, `RG8Snorm`, `RG16Unorm`, `BGRA8Unorm`, and `A8Unorm` take it
 //! by family.
 //!
-//! - 32-bit float channels (`R32Float`, `RG32Float`, `RGBA32Float`, `Depth32Float`): bilinear
-//!   over the inner taps with the same 1/256 fraction ([`LINEAR`]).
+//! - 32-bit float channels (`R32Float`, `RG32Float`, `RGBA32Float`, `Depth32Float` and the depth of
+//!   `Depth32Float_Stencil8`): bilinear over the inner taps with the same 1/256 fraction
+//!   ([`LINEAR`]).
 //! - Normalized unsigned channels (8- and 16-bit, the packed 16-bit and 10:10:10:2 formats,
 //!   `A8Unorm`, `Depth16Unorm`): Catmull-Rom, the sum clamped into `[0, 1]` ([`UNORM`]).
 //! - Normalized signed channels: Catmull-Rom, the sum clamped into `[-1, 1]` ([`SNORM`]). The
 //!   upper bound is measured; the lower is inferred from the format's range, since no sum read
 //!   went below `-1`.
+//! - Codes of 8-bit sRGB channels: Catmull-Rom over the decoded texels, the sum clamped into
+//!   `[0, 1]` ([`UNORM`]).
+//! - Extended-range channels: Catmull-Rom over the decoded texels, the sum clamped into the values
+//!   of the codes 0 and 1023, alpha's into `[0, 1]` ([`EXTENDED`], [`SRGB`]).
 //! - Half-float channels (`R16Float`, `RG16Float`, `RGBA16Float`) and the small floats
 //!   (`RG11B10Float`, `RGB9E5Float`): Catmull-Rom, unclamped ([`HALF`]).
 //!
@@ -44,10 +49,8 @@
 //! texture's swizzle. The channels are the bits from [`PRESENT`]; the texel for each border color
 //! is the bits from [`BORDER`], which [`texels`] sets for a texture without a swizzle and the
 //! consumer for the bound texture's (`BicubicTexels::with_border`). A format of no measured family
-//! (compressed, YUV, stencil, integer) has no treatment, nor has one of 8-bit sRGB codes, whose
-//! sum of decoded taps the measurements do not establish: [`texels`] is `None` and the consumer
-//! refuses it. An extended-range format has none here either: a sample
-//! of its texture by fetches is refused (`lower::select::refuse_texture_state`).
+//! (a padded plane, a stencil, an integer) has no treatment: [`texels`] is `None` and the consumer
+//! refuses it.
 //!
 //! [`LINEAR`]: BicubicTexels::LINEAR
 //! [`UNORM`]: BicubicTexels::UNORM
@@ -55,6 +58,8 @@
 //! [`HALF`]: BicubicTexels::HALF
 //! [`EXACT`]: BicubicTexels::EXACT
 //! [`WIDE16`]: BicubicTexels::WIDE16
+//! [`EXTENDED`]: BicubicTexels::EXTENDED
+//! [`SRGB`]: BicubicTexels::SRGB
 //! [`PRESENT`]: BicubicTexels::PRESENT
 //! [`BORDER`]: BicubicTexels::BORDER
 
@@ -86,6 +91,14 @@ impl BicubicTexels {
     pub const EXACT: u32 = 1 << 8;
     /// With [`EXACT`](Self::EXACT): the codes are 16-bit.
     pub const WIDE16: u32 = 1 << 9;
+    /// The channels are an extended-range format's codes, whose filtered values are clamped into
+    /// what codes 0 to 1023 read as: a color lane into `[(0 - 384) / 510, (1023 - 384) / 510]`,
+    /// alpha into `[0, 1]`. A function reads it only where its slot may hold such a texture
+    /// (`lower::sampler::bicubic`).
+    pub const EXTENDED: u32 = 1 << 10;
+    /// With [`EXTENDED`](Self::EXTENDED): the color lanes are an `_sRGB` twin's, read through the
+    /// signed sRGB transfer, whose bounds are the transfer's of the linear codes'.
+    pub const SRGB: u32 = 1 << 11;
     /// Bit `BORDER + 3c + b` is set when channel `c` (0 red to 3 alpha) of a tap outside the
     /// texture under a border address reads 1, not 0, for border color `b`, `MTLSamplerBorderColor`'s
     /// value: 0 transparent black, 1 opaque black, 2 opaque white. That is Metal's border texel
@@ -131,6 +144,13 @@ const RGB: u32 = 0b0111;
 const RGBA: u32 = 0b1111;
 const A: u32 = 0b1000;
 
+/// Whether `pf` is an ASTC format whose blocks may hold values past 1.
+fn hdr_blocks(pf: PixelFormat) -> bool {
+    use PixelFormat as P;
+    let raw = pf.as_raw();
+    (P::ASTC4x2HDR.as_raw()..=P::ASTC12x12HDR.as_raw()).contains(&raw)
+}
+
 /// How Metal's bicubic filter treats the texels of `pf` (module docs), or `None` for a format of
 /// no measured family.
 pub fn texels(pf: PixelFormat) -> Option<BicubicTexels> {
@@ -141,13 +161,20 @@ pub fn texels(pf: PixelFormat) -> Option<BicubicTexels> {
     let exact8s = T::SNORM | T::EXACT;
     let exact16s = exact8s | T::WIDE16;
     let (flags, channels) = match pf {
-        P::R32Float | P::Depth32Float => (T::LINEAR, R),
+        P::R32Float | P::Depth32Float | P::Depth32FloatStencil8 => (T::LINEAR, R),
         P::RG32Float => (T::LINEAR, RG),
         P::RGBA32Float => (T::LINEAR, RGBA),
         P::R8Unorm => (exact8u, R),
         P::RG8Unorm => (exact8u, RG),
         P::A8Unorm => (exact8u, A),
         P::RGBA8Unorm | P::BGRA8Unorm => (exact8u, RGBA),
+        P::R8UnormSRGB => (T::UNORM, R),
+        P::RG8UnormSRGB => (T::UNORM, RG),
+        P::RGBA8UnormSRGB | P::BGRA8UnormSRGB => (T::UNORM, RGBA),
+        P::BGR10XR => (T::EXTENDED, RGB),
+        P::BGR10XRSRGB => (T::EXTENDED | T::SRGB, RGB),
+        P::BGRA10XR => (T::EXTENDED, RGBA),
+        P::BGRA10XRSRGB => (T::EXTENDED | T::SRGB, RGBA),
         P::R16Unorm => (exact16u, R),
         P::RG16Unorm => (exact16u, RG),
         P::RGBA16Unorm => (exact16u, RGBA),
@@ -176,6 +203,27 @@ pub fn texels(pf: PixelFormat) -> Option<BicubicTexels> {
         // on an Apple M3 Max under macOS 27.0.1: reads, nearest, linear and bicubic samples and
         // gathers bit for bit): `RGBX8Unorm`'s treatment.
         P::GBGR422 | P::BGRG422 => (exact8u, RGB),
+        P::ARGB8Unorm => (T::UNORM, RGBA),
+        P::R16Bfloat => (T::HALF, R),
+        P::RG16Bfloat => (T::HALF, RG),
+        P::RGBA16Bfloat => (T::HALF, RGBA),
+        P::RGB10A82PXR10 => (T::EXTENDED, RGBA),
+        // A two-plane video format reads as the red, green and blue its codes convert to.
+        pf if crate::metal::format::plane_formats(pf).is_some() => (T::UNORM, RGB),
+        P::BC4RUnorm | P::EACR11Unorm => (T::UNORM, R),
+        P::BC5RGUnorm | P::EACRG11Unorm => (T::UNORM, RG),
+        P::BC4RSnorm | P::EACR11Snorm => (T::SNORM, R),
+        P::BC5RGSnorm | P::EACRG11Snorm => (T::SNORM, RG),
+        P::BC6HRGBFloat | P::BC6HRGBUfloat => (T::HALF, RGB),
+        P::ETC2RGB8
+        | P::ETC2RGB8SRGB
+        | P::PVRTCRGB2BPP
+        | P::PVRTCRGB2BPPSRGB
+        | P::PVRTCRGB4BPP
+        | P::PVRTCRGB4BPPSRGB => (T::UNORM, RGB),
+        pf if hdr_blocks(pf) => (T::HALF, RGBA),
+        // Every other compressed format has the four channels, normalized.
+        pf if crate::metal::format::block_extent(pf).is_some() => (T::UNORM, RGBA),
         _ => return None,
     };
     Some(T::new(flags, channels).with_border(pf, TextureSwizzleChannels::DEFAULT))
@@ -227,18 +275,36 @@ mod tests {
         let a8 = t(PixelFormat::A8Unorm);
         assert!(!a8.has_channel(0) && a8.has_channel(3));
         assert!(BicubicTexels::NEUTRAL.has_channel(0) && BicubicTexels::NEUTRAL.has_channel(3));
-        // Unmeasured families have none, nor has a format of 8-bit sRGB codes.
-        for pf in [
-            PixelFormat::RGBA8UnormSRGB,
-            PixelFormat::R8UnormSRGB,
-            PixelFormat::BC1RGBASRGB,
-            PixelFormat::ASTC4x4SRGB,
-            PixelFormat::BGR10XR,
-            PixelFormat::BC1RGBA,
-            PixelFormat::ETC2RGB8,
-            PixelFormat::RGBA8Uint,
-            PixelFormat::Stencil8,
+        // sRGB codes and extended-range codes are filtered as what they read as.
+        assert_eq!(
+            t(PixelFormat::RGBA8UnormSRGB).0,
+            BicubicTexels::UNORM | 0xf << 4
+        );
+        assert_eq!(
+            t(PixelFormat::BGR10XR).0,
+            BicubicTexels::EXTENDED | 0x7 << 4
+        );
+        assert_eq!(
+            t(PixelFormat::BGR10XRSRGB).0,
+            BicubicTexels::EXTENDED | BicubicTexels::SRGB | 0x7 << 4
+        );
+        assert_eq!(
+            t(PixelFormat::BGRA10XRSRGB).0,
+            BicubicTexels::EXTENDED | BicubicTexels::SRGB | 0xf << 4
+        );
+        // A compressed format takes its channels' family.
+        for (pf, want) in [
+            (PixelFormat::BC1RGBASRGB, BicubicTexels::UNORM | 0xf << 4),
+            (PixelFormat::ETC2RGB8, BicubicTexels::UNORM | 0x7 << 4),
+            (PixelFormat::BC5RGSnorm, BicubicTexels::SNORM | 0x3 << 4),
+            (PixelFormat::BC6HRGBFloat, BicubicTexels::HALF | 0x7 << 4),
+            (PixelFormat::ASTC4x4SRGB, BicubicTexels::UNORM | 0xf << 4),
+            (PixelFormat::ASTC4x4HDR, BicubicTexels::HALF | 0xf << 4),
         ] {
+            assert_eq!(t(pf).0, want, "{pf:?}");
+        }
+        // Integers and stencils have none.
+        for pf in [PixelFormat::RGBA8Uint, PixelFormat::Stencil8] {
             assert_eq!(texels(pf), None, "{pf:?}");
         }
         // A 4:2:2 format takes `RGBX8Unorm`'s treatment.

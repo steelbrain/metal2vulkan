@@ -793,6 +793,13 @@ fn sampled_native(
         // The routines return the held texel, a `half` result already rounded; the word is 0.
         let x = super::bicubic::emit(cx, fb, s, si, image, b)?;
         let x = super::chroma::sampled(cx, fb, s, image, x)?;
+        let x = super::planes::filtered(cx, fb, s, image, b, x)?;
+        // A depth texture's sample is its first component.
+        let x = if s.depth {
+            fb.composite_extract(x, &[0])?
+        } else {
+            x
+        };
         return with_word(cx, fb, &s.result, x);
     }
     let (mut coord, mut grad) = plane_and_gradients(cx, fb, s, grads)?;

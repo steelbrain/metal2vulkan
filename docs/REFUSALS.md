@@ -28,7 +28,7 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 
 | Kind | Variants | With a site | Reach system | Reach app | Reach rare | Reach none | Unassessed |
 |---|---|---|---|---|---|---|---|
-| Translator and front-end refusals | 101 | 101 | 7 | 19 | 56 | 19 | 0 |
+| Translator and front-end refusals | 100 | 100 | 7 | 19 | 55 | 19 | 0 |
 | Translation caps | 14 | 14 | 0 | 0 | 7 | 7 | 0 |
 | Rate maps the compile layer does not compile | 5 | 5 | 0 | 0 | 4 | 1 | 0 |
 | The translation deadline | 1 | 1 | 0 | 0 | 0 | 1 | 0 |
@@ -41,7 +41,7 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 
 | Kind | `metal-measured` | `metal-documented` | `metal-takes` | `device` | `ours` | `unknown` | `delegated` | `-` |
 |---|---|---|---|---|---|---|---|---|
-| Translator and front-end refusals | 0 | 0 | 1 | 38 | 62 | 0 | 0 | 0 |
+| Translator and front-end refusals | 0 | 0 | 1 | 38 | 61 | 0 | 0 | 0 |
 | Translation caps | 0 | 0 | 0 | 0 | 14 | 0 | 0 | 0 |
 | Rate maps the compile layer does not compile | 0 | 0 | 0 | 0 | 5 | 0 | 0 | 0 |
 | The translation deadline | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
@@ -91,7 +91,6 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 | `MinLodClamp` | `min_lod_clamp` without `shaderResourceMinLod` | devices without VkFeature::ShaderResourceMinLod; every device (not implemented) | `ours` | 2: `crates/metal2vulkan/src/lower/sampler/select.rs (min_lod)`, `crates/metal2vulkan/src/lower/sampler/select.rs (select_one)` | `rare`: min_lod_clamp on a device without shaderResourceMinLod |
 | `TexelOffset` | A texel offset the device cannot apply | every device (no Vulkan mechanism) | `device` | 1: `crates/metal2vulkan/src/lower/sampler/select.rs (offset)` | `app`: texel offsets a device cannot apply |
 | `GatherExtended` | Gather with non-constant offsets or components | devices without a capability the site computes (`missing`) | `device` | via a helper: 1: `crates/metal2vulkan/src/lower/sampler/select.rs (count_arms)` | `rare`: gathers with dynamic offsets or components |
-| `TwoPlaneBicubic` | A bicubic sample of a texture of a format Metal holds in two planes (`YCBCR10_420_2P`, `RGB10A8_2P_XR10`), at a slot... | every device (not implemented) | `ours` | 1: `crates/metal2vulkan/src/lower/sampler/select.rs (select_one)` | `rare`: bicubic samples of a texture of a two-plane format (YCBCR10_420_2P, RGB10A8_2P_XR10) |
 | `StorageImageMultisample` | Multisampled storage images | every device (not implemented) | `ours` | 2: `crates/metal2vulkan/src/lower/texture/slot.rs (declare_heap_as)`, `crates/metal2vulkan/src/lower/texture/slot.rs (declare_slot)` | `rare`: writable multisampled textures |
 | `StorageTextureInVertexStage` | Storage images in the vertex stage | devices short of a Vulkan feature the site names | `device` | via a helper: 1: `crates/metal2vulkan/src/lower/texture/slot.rs (stage_stores)` | `rare`: writable textures in vertex functions |
 | `CubeArray` | Cube arrays | devices without VkFeature::ImageCubeArray | `device` | 2: `crates/metal2vulkan/src/lower/sampler/select.rs (select_one)`, `crates/metal2vulkan/src/lower/texture/slot.rs (declare_heap_as)` | `rare`: cube arrays on a device without imageCubeArray |
@@ -438,7 +437,6 @@ Each refusal's sites, with the function that builds it.
 - `feature::MinLodClamp`: `crates/metal2vulkan/src/lower/sampler/select.rs (min_lod)`; `crates/metal2vulkan/src/lower/sampler/select.rs (select_one)`
 - `feature::TexelOffset`: `crates/metal2vulkan/src/lower/sampler/select.rs (offset)`
 - `feature::GatherExtended`: `crates/metal2vulkan/src/lower/sampler/select.rs (count_arms)`
-- `feature::TwoPlaneBicubic`: `crates/metal2vulkan/src/lower/sampler/select.rs (select_one)`
 - `feature::StorageImageMultisample`: `crates/metal2vulkan/src/lower/texture/slot.rs (declare_heap_as)`; `crates/metal2vulkan/src/lower/texture/slot.rs (declare_slot)`
 - `feature::StorageTextureInVertexStage`: `crates/metal2vulkan/src/lower/texture/slot.rs (stage_stores)`
 - `feature::CubeArray`: `crates/metal2vulkan/src/lower/sampler/select.rs (select_one)`; `crates/metal2vulkan/src/lower/texture/slot.rs (declare_heap_as)`

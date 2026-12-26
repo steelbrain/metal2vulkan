@@ -707,17 +707,16 @@ impl Bench<'_> {
     /// A texture over the planes of the surface that `buffer` stands for, which a pass attaches and
     /// shaders read ([`Side::plane_target`]).
     pub fn plane_target(&mut self, buffer: Handle, over: &PlaneTexture) -> Result<Handle, Abort> {
-        let mut words = over.ostype.unwrap_or_default().to_vec();
-        for word in [over.format, over.size[0], over.size[1], over.plane] {
-            words.extend(word.to_le_bytes());
-        }
-        for (offset, bytes_per_row) in over.planes {
-            words.extend(offset.to_le_bytes());
-            words.extend(bytes_per_row.to_le_bytes());
-        }
-        words.extend(format!("{:?}", over.conversion).bytes());
-        self.make("plane-target", &words, Handle(0), |side| {
+        self.make("plane-target", &plane_words(over), Handle(0), |side| {
             side.plane_target(buffer, over, TargetUsage::RenderTarget)
+        })
+    }
+
+    /// A texture over the planes of the surface that `buffer` stands for, which shaders read
+    /// ([`Side::plane_texture`]).
+    pub fn plane_texture(&mut self, buffer: Handle, over: &PlaneTexture) -> Result<Handle, Abort> {
+        self.make("plane-texture", &plane_words(over), Handle(0), |side| {
+            side.plane_texture(buffer, over)
         })
     }
 
@@ -1081,6 +1080,20 @@ fn state_words(state: &DepthStencilDescriptor) -> Vec<u8> {
         ]);
     }
     words.iter().flat_map(|word| word.to_le_bytes()).collect()
+}
+
+/// The words a texture over a surface's planes fingerprints as.
+fn plane_words(over: &PlaneTexture) -> Vec<u8> {
+    let mut words = over.ostype.unwrap_or_default().to_vec();
+    for word in [over.format, over.size[0], over.size[1], over.plane] {
+        words.extend(word.to_le_bytes());
+    }
+    for (offset, bytes_per_row) in over.planes {
+        words.extend(offset.to_le_bytes());
+        words.extend(bytes_per_row.to_le_bytes());
+    }
+    words.extend(format!("{:?}", over.conversion).bytes());
+    words
 }
 
 /// The words `piece` fingerprints as: its call, and everything it states but the handles.

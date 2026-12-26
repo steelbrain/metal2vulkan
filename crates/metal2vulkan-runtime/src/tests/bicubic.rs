@@ -6,7 +6,7 @@
 //! `RGBA16Unorm` and `R8Unorm`, a clamp to [-1, 1] for `RGBA8Snorm`, and no clamp for
 //! `RGBA16Float`. A slot's word is pushed, or in the dispatch's parameter block where the push
 //! window has no room for it. Each format is bound at every slot over six dispatches; a slot
-//! bound to nothing passes the unbound word. A dispatch whose slot holds an `RGBA8Unorm_sRGB`
+//! bound to nothing passes the unbound word. A dispatch whose slot holds an `R10Unorm_X6`
 //! texture is refused, naming the slot and the format. The command buffer is never committed.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
@@ -89,10 +89,10 @@ mod on_device {
             let textures: Vec<Texture> = (ARMS.iter().zip(1..))
                 .map(|(&(format, _), index)| texture(name, &device, format, index))
                 .collect();
-            let srgb = texture(
+            let padded = texture(
                 name,
                 &device,
-                PixelFormat::RGBA8UnormSRGB,
+                PixelFormat::R10UnormX6,
                 ARMS.len() as u32 + 1,
             );
             let mut buffers = Buffers::new(&device);
@@ -137,23 +137,23 @@ mod on_device {
                     );
                 }
             }
-            // An sRGB texture at slot 3 is refused, the slot and the format named.
-            call(encoder.set_texture(Some(&srgb), 3));
+            // A padded texture at slot 3 is refused, the slot and the format named.
+            call(encoder.set_texture(Some(&padded), 3));
             let refused = encoder.dispatch_threads([4, 1, 1], [4, 1, 1]);
             let Err(Error::Unsupported(gap)) = refused else {
-                panic!("{name}: an sRGB texture's bicubic sample: {refused:?}");
+                panic!("{name}: a padded texture's bicubic sample: {refused:?}");
             };
             assert_eq!(
                 gap,
                 Gap::BicubicTexels {
                     slot: 3,
-                    pixel_format: PixelFormat::RGBA8UnormSRGB
+                    pixel_format: PixelFormat::R10UnormX6
                 },
                 "{name}"
             );
             let text = gap.to_string();
             assert!(
-                text.contains("texture slot 3") && text.contains("RGBA8UnormSRGB"),
+                text.contains("texture slot 3") && text.contains("R10UnormX6"),
                 "{name}: {text}"
             );
             encoder.end_encoding();

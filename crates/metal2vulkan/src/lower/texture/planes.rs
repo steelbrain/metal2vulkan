@@ -423,6 +423,17 @@ impl Held {
         Ok(read.map_or(Flag::Known(false), Flag::Read))
     }
 
+    /// Whether a filter's taps clamp to the edge on an axis of a border mode (`border`), or of
+    /// another mode than clamp to edge, in place of what the mode states (module docs,
+    /// **Addressing**).
+    pub(crate) fn clamps(&self, fb: &mut FunctionBuilder<'_>, border: bool) -> BResult<Flag> {
+        let clamps = |f: &YCbCrFormat| match border {
+            true => reads_codes(f),
+            false => f.subsampling.halved() != [false; 2],
+        };
+        self.flag(fb, clamps, |_| true)
+    }
+
     /// Whether the site's codes are bytes, in a branch for the formats `among`.
     fn eight(
         &self,

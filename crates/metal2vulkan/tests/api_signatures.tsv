@@ -8129,7 +8129,6 @@ variant	metal2vulkan-air::error::Feature::ThreadgroupMemorySize	ThreadgroupMemor
 variant	metal2vulkan-air::error::Feature::TileShading	TileShading
 variant	metal2vulkan-air::error::Feature::TriangleFillLines	TriangleFillLines
 variant	metal2vulkan-air::error::Feature::TriangleFillPoints	TriangleFillPoints
-variant	metal2vulkan-air::error::Feature::TwoPlaneBicubic	TwoPlaneBicubic
 variant	metal2vulkan-air::error::Feature::Type	Type { code: u32 }
 variant	metal2vulkan-air::error::Feature::UnknownIntrinsic	UnknownIntrinsic
 variant	metal2vulkan-air::error::Feature::UnmatchedVarying	UnmatchedVarying
@@ -10303,7 +10302,6 @@ variant	metal2vulkan::error::Feature::ThreadgroupMemorySize	ThreadgroupMemorySiz
 variant	metal2vulkan::error::Feature::TileShading	TileShading
 variant	metal2vulkan::error::Feature::TriangleFillLines	TriangleFillLines
 variant	metal2vulkan::error::Feature::TriangleFillPoints	TriangleFillPoints
-variant	metal2vulkan::error::Feature::TwoPlaneBicubic	TwoPlaneBicubic
 variant	metal2vulkan::error::Feature::Type	Type { code: u32 }
 variant	metal2vulkan::error::Feature::UnknownIntrinsic	UnknownIntrinsic
 variant	metal2vulkan::error::Feature::UnmatchedVarying	UnmatchedVarying

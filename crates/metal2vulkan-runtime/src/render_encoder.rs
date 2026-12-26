@@ -2841,6 +2841,10 @@ impl RenderCommandEncoder {
                     slots.push((slot, alias.form));
                 }
             } else if let Some(codes) = texture.sampled_codes() {
+                // No content samples such a plane through a bicubic filter.
+                if draws.bicubic.contains(&(table, slot)) {
+                    check_bicubic(slot, texture)?;
+                }
                 // A sampled photo plane also needs a shader specialized for its codes.
                 match (lowered[table], aliases.slots.get_mut(table)) {
                     (true, Some(slots)) => slots.push((slot, codes)),

@@ -5,7 +5,7 @@
 //! dispatch pushes for a kernel's (`tests::bicubic`): how Metal's bicubic filter treats the format
 //! bound there, for each of six formats, and the unbound word for a slot that holds no texture. A
 //! draw of an `RGBA8Unorm` texture whose texels are all one value renders that value at every
-//! pixel, as the filter's weights sum to one; a draw whose slot holds an `RGBA8Unorm_sRGB`
+//! pixel, as the filter's weights sum to one; a draw whose slot holds an `R10Unorm_X6`
 //! texture is refused, naming the slot and the format. A content with no bicubic slot has none
 //! listed.
 
@@ -122,7 +122,7 @@ mod on_device {
                 .map(|(&format, index)| texture(name, &device, format, index))
                 .collect();
             let next = FIRST + FORMATS.len() as u32;
-            let srgb = texture(name, &device, PixelFormat::RGBA8UnormSRGB, next);
+            let padded = texture(name, &device, PixelFormat::R10UnormX6, next);
             let drawn = texture(name, &device, PixelFormat::RGBA8Unorm, next + 1);
             let bytes: Vec<u8> = TEXEL.repeat(16);
             put(&drawn, 0, 0, &bytes);
@@ -185,23 +185,23 @@ mod on_device {
                     let want = bicubic_texels_word(format, TextureSwizzleChannels::DEFAULT);
                     assert_eq!(Some(word(&encoder)), want, "{name}: {format:?}");
                 }
-                // An sRGB texture is refused, the slot and the format named.
-                call((form.bind)(&mut encoder, Some(&srgb)));
+                // A padded texture is refused, the slot and the format named.
+                call((form.bind)(&mut encoder, Some(&padded)));
                 let refused = encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0);
                 let Err(Error::Unsupported(gap)) = refused else {
-                    panic!("{name}: an sRGB texture's bicubic sample: {refused:?}");
+                    panic!("{name}: a padded texture's bicubic sample: {refused:?}");
                 };
                 assert_eq!(
                     gap,
                     Gap::BicubicTexels {
                         slot: 0,
-                        pixel_format: PixelFormat::RGBA8UnormSRGB
+                        pixel_format: PixelFormat::R10UnormX6
                     },
                     "{name}"
                 );
                 let text = gap.to_string();
                 assert!(
-                    text.contains("texture slot 0") && text.contains("RGBA8UnormSRGB"),
+                    text.contains("texture slot 0") && text.contains("R10UnormX6"),
                     "{name}: {text}"
                 );
                 encoder.end_encoding();
@@ -219,7 +219,7 @@ mod on_device {
                     assert_eq!(*texel, TEXEL, "{name}: pixel [{x}, {y}]");
                 }
                 println!(
-                    "bicubic_draw: {name}: each format's word pushed, sRGB refused, {} pixels \
+                    "bicubic_draw: {name}: each format's word pushed, the padded one refused, {} pixels \
                      read the texel",
                     texels.len() / 4
                 );

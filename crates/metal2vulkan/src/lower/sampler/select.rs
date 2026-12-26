@@ -1498,12 +1498,18 @@ fn select_one(
     // Metal's bicubic filter: every operation through such a sampler passes its checks.
     let bicubic = sampler.bicubic()?;
     if let Some(b) = &bicubic {
-        super::bicubic::check(b, shape.dim, (shape.depth, integer, image.heap()))?;
+        // Of a depth texture's, a sample's alone is Metal's reading.
+        let sampled = matches!(
+            t.op,
+            TexOp::Sample { compare: false, .. } | TexOp::SampleGrad { compare: false, .. }
+        );
+        let depth = shape.depth && !sampled;
+        super::bicubic::check(b, shape.dim, (depth, integer, image.heap()))?;
     }
     let nearest = nearest_pixel(sampler, shape.dim, integer)?;
     // The consumer makes every sampler normalized, and the shader scales a pixel sampler's
     // coordinates.
-    let (op, form, class, tangled) = match t.op {
+    let (mut op, form, class, tangled) = match t.op {
         // A bicubic sample is fetches of the base level: its level, bias, gradients, and fragment
         // derivatives select nothing, so it is not tangled. A `min_lod_clamp` has no Metal
         // reference (Apple's device compiler fails to build the pipeline), and a dynamic offset is
@@ -1529,11 +1535,11 @@ fn select_one(
                 Some(_) => return Err(bicubic_refused()),
             };
             let b = super::bicubic::plan(state, index, shape.dim, offset)?;
-            let (form, class) = texel(t, 4)?;
+            let (form, class) = texel(t, if shape.depth { 1 } else { 4 })?;
             (SampleOp::Bicubic(b), Some(form), Some(class), false)
         }
         // An LOD query through a bicubic sampler is not measured. (A comparison never reaches
-        // here: AIR compares only depth textures, which `bicubic::check` refuses.)
+        // here: AIR compares only depth textures, whose comparison `bicubic::check` refuses.)
         TexOp::CalculateLod { .. } if bicubic.is_some() => {
             return Err(bicubic_refused());
         }
@@ -1787,8 +1793,8 @@ fn select_one(
     // `float` 2D colour texture at a slot `LoweringInputs::two_plane_slots` names or reached
     // through a handle under `LoweringInputs::two_plane_handles`. A nearest sample reads Metal's
     // texel, exactly; a sample that may filter linearly takes each plane's own sample (`planes`); a
-    // gather reads Metal's texel at each texel of its footprint, exactly; a bicubic sample's
-    // footprint over the planes is not built.
+    // gather reads Metal's texel at each texel of its footprint, exactly; a bicubic sample sums
+    // Metal's texels.
     let two_plane = match image {
         ImageRef::Slot(index) => (cx.families.texture.slots.get(&index))
             .is_some_and(|s| cx.inputs.two_plane_slots.contains(&s.slot)),
@@ -1812,7 +1818,7 @@ fn select_one(
             } => count_arms(cx, arms, true)?,
             _ => {}
         }
-        match op {
+        match &mut op {
             SampleOp::Sample { dref: None, .. } => {
                 let nearest = sampler.state()?.is_some_and(|s| {
                     s.min_filter != Filter::Linear && s.mag_filter != Filter::Linear
@@ -1821,9 +1827,7 @@ fn select_one(
                     cx.precision.insert(PrecisionNote::PlaneSampleConversion);
                 }
             }
-            SampleOp::Bicubic(_) => {
-                return Err(Unsupported::not_implemented(Feature::TwoPlaneBicubic).into());
-            }
+            SampleOp::Bicubic(b) => b.planes = true,
             _ => {}
         }
     }

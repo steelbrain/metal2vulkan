@@ -28,7 +28,6 @@ feature	DivergentImplicitLod	case seldom-forms-of-textures
 feature	MinLodClamp	host	Every test device has `shaderResourceMinLod`
 feature	TexelOffset	host	Every test device has `maintenance8`; Metal's constant offsets are Vulkan's least range, -8 to 7
 feature	GatherExtended	host	The runtime's floor requires `shaderImageGatherExtended`
-feature	TwoPlaneBicubic	owed
 feature	StorageImageMultisample	none
 feature	StorageTextureInVertexStage	host	The runtime's floor requires `vertexPipelineStoresAndAtomics`
 feature	CubeArray	host	The runtime's floor requires `imageCubeArray`
@@ -241,7 +240,7 @@ rt:Gap	RenderPipeline:DrawInput	case pipelines-of-a-function-table
 rt:Gap	SwizzledReadWrite	case swizzled-storage-atomics
 rt:Gap	OpenClLineTexture	no-oracle
 rt:Gap	StorageElement	case read-write-tier-round-trip-float
-rt:Gap	BicubicTexels	case bicubic-texel-classes
+rt:Gap	BicubicTexels	case bicubic-samples-of-each-format
 rt:Gap	TextureView:PixelFormat	host	Every test device's image lists each format Metal views the texture in (`every_device_lists_each_format_a_texture_is_viewed_in`)
 rt:Gap	TextureView:SurfacePixelFormat	consumer	An import of a Direct3D 11 texture lists its own format and the sRGB sibling alone; in place each test device's plane lists every format `bytes-viewed-in-other-formats` views it in
 rt:Gap	TextureView:TextureType	metal ?	the casts left change the image's dimension or its samples

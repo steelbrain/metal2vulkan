@@ -658,8 +658,9 @@ impl Sampling {
 
     /// The shape the arms of a switch-at-use share where it emulates once (SEMANTICS 1012,
     /// `sampler::shared_value`): this sampling with its texture slot and sampler taken out, where
-    /// it is an emulation on a combined binding: a bicubic sample. Arms of one shape differ only in
-    /// the binding they read: each emulation states its sampler's addressing in its own fields.
+    /// it is an emulation on a combined binding: a bicubic sample of a texture held as one image.
+    /// Arms of one shape differ only in the binding they read: each emulation states its sampler's
+    /// addressing in its own fields.
     pub(crate) fn shared_shape(&self) -> Option<Sampling> {
         let Source::Combined(key) = self.source else {
             return None;
@@ -673,6 +674,9 @@ impl Sampling {
         let SampleOp::Bicubic(b) = &mut k.op else {
             return None;
         };
+        if b.planes {
+            return None;
+        }
         b.texture = 0;
         Some(k)
     }
@@ -888,6 +892,7 @@ impl Sampling {
             {
                 crate::lower::texture::extended_unorm::ARM_WORDS
             }
+            SampleOp::Bicubic(b) if float && !self.depth => b.coded_words(),
             _ => 0,
         };
         base + wrap

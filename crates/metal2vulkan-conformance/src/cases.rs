@@ -51,6 +51,7 @@ pub mod attribute_choices;
 pub mod attribute_classes;
 pub mod attribute_formats;
 pub mod attribute_strides;
+pub mod bicubic_formats;
 pub mod bicubic_samples;
 pub mod bicubic_texel_classes;
 pub mod binary_archives;
@@ -849,6 +850,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         attribute_classes::all(),
         target_views::all(),
         drawn_textures::all(),
+        bicubic_formats::all(),
         bicubic_samples::all(),
         encoder_defaults::all(),
         buffer_hand_overs::all(),

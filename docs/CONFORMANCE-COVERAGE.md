@@ -40,8 +40,8 @@ Its limits, measured rather than asserted:
 | of those exercised, recorded and refused by our side in every such case | 10 |
 | of those exercised, no case reaching it loosens anything | 399 |
 | of those exercised, a case reaching it loosens some site | 350 |
-| case modules | 429 |
-| committed recordings | 3091 |
+| case modules | 430 |
+| committed recordings | 3094 |
 | of those, our side answers nothing of the case on any venue | 167 |
 | distinct SDK items the Metal leg reaches, of any status | 1020 |
 | of those, reached only where this cannot name the family | 3 |
@@ -387,17 +387,17 @@ An implemented container no case's Metal leg touches. These are the families of 
 
 | | |
 |---|---|
-| case modules | 429 |
-| committed recordings | 3091 |
+| case modules | 430 |
+| committed recordings | 3094 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
 | cases whose recording holds more than one outcome | 0 |
-| cases running a committed shader fixture | 2504 |
-| cases whose Metal answer is `metal_run` | 2977 |
+| cases running a committed shader fixture | 2507 |
+| cases whose Metal answer is `metal_run` | 2980 |
 | cases whose Metal answer is `carried` | 110 |
 | cases whose Metal answer is `never_returned` | 4 |
-| modules that loosen a measured value | 31 |
-| tolerances in all | 36 |
+| modules that loosen a measured value | 32 |
+| tolerances in all | 37 |
 | modules declaring a notice (loosening no value) | 94 |
 | loosenings used | `AnyOf`, `Unchecked`, `Absolute`, `Nonzero`, `Ulps`, `Between` |
 | justifications named | `Degradation`, `AcceptedDifference`, `WithoutCompression` |
@@ -409,7 +409,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 | Metal call sites in the leg | 3900 |
 | distinct selectors the leg sends | 903 |
 | of those, resolved to an item of the coverage map | 815 |
-| oracles the recordings name | `apple-m3-max` ×3091 |
+| oracles the recordings name | `apple-m3-max` ×3094 |
 
 ## By family
 
@@ -433,6 +433,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `attribute_classes` | 8 | 8 | 0 | every field | 207 |
 | `attribute_formats` | 2 | 2 | 0 | every field | 55 |
 | `attribute_strides` | 4 | 4 | 0 | every field | 124 |
+| `bicubic_formats` | 3 | 3 | 0 | 1 tolerance(s): `Degradation` | 0 |
 | `bicubic_samples` | 4 | 4 | 0 | every field | 0 |
 | `bicubic_texel_classes` | 1 | 1 | 0 | every field | 37 |
 | `binary_archives` | 6 | 6 | 6 | nothing | 94 |

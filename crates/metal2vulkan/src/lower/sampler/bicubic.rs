@@ -61,9 +61,9 @@
 //! clamps, and a `half` result the device's narrowing of the `f32` sum (`arith::narrow::round`).
 //! Metal's own datapath (its fixed-point weight table, exact integer sums rounded half up onto the
 //! format's grid, its float accumulators and its `half` rounding of a half format's sum) is not
-//! reproduced: the sample records `PrecisionNote::BicubicFilterArithmetic`. A bicubic
-//! sample of an 8-bit sRGB texture is refused at the binding
-//! (`metal::format::bicubic_texels_word` answers no word for it).
+//! reproduced: the sample records `PrecisionNote::BicubicFilterArithmetic`. A tap of an 8-bit sRGB
+//! texture is the device's decoded texel, and one of an extended-range texture the value of its
+//! code ([`Texels::Coded`]), whose sum is clamped into the values the format's codes have.
 //!
 //! Everything else above is Metal's reading, except inferences:
 //! - The signed clamp's lower bound comes from the format's range (no reading went below `-1`).
@@ -71,13 +71,16 @@
 //!   (all but `R8Unorm`, `RGBA8Unorm`, `RGBA16Float`, and `R32Float`) are their families'.
 //! - `RG8Unorm`, `RG8Snorm`, `RG16Unorm`, `BGRA8Unorm`, and `A8Unorm` take their families'
 //!   treatment, which no case reads on them.
-//! - `Depth32Float` is filtered as the 32-bit float formats are, by family: no case reads a
-//!   bicubic sum of it.
+//!
+//! A depth texture's sample is the first component of its format's filter: `Depth16Unorm` takes the
+//! 16-bit unorm sum clamped into `[0, 1]`, and `Depth32Float`, with a stencil or without, the
+//! bilinear one of the 32-bit float formats (macOS 27.0.1, the conformance case
+//! `bicubic-samples-of-depths`).
 //!
 //! **Refused** (`NotImplemented(SamplerBicubicFilter)`): `min_lod_clamp` (Apple's device compiler
 //! fails to build a pipeline that samples a bicubic sampler with it, so Metal gives no reference);
 //! `mirrored_repeat` with pixel coordinates (Metal's front end takes none); a dynamic texel offset, a depth comparison, an LOD query, a 3D or
-//! cube texture, a depth or integer texture, a heap texture (a sample's treatment is its slot's push
+//! cube texture, an integer texture, a heap texture (a sample's treatment is its slot's push
 //! field, computed from the bound format, and no reading covers a gather through a bicubic sampler
 //! on one), anisotropy above 1, and one sampler clamping to zero on one axis and to a
 //! non-transparent-black border on another: none is measured. A gather through a bicubic sampler
@@ -90,6 +93,8 @@ use crate::air::abi::{AddressMode, BorderColor, Filter, SamplerState};
 use crate::air::intrinsics::ImageDim;
 use crate::error::{Error, Feature, Unsupported};
 use crate::lower::emit::EmitCx;
+use crate::lower::texture::extended_unorm::{self, decoded, Lanes, Source, Word};
+use crate::lower::texture::planes::{self, Flag};
 use crate::lower::texture::TexelConv;
 use crate::metal::bicubic::BicubicTexels;
 use crate::metal::sampler::SamplerWord;
@@ -103,7 +108,7 @@ use crate::spirv::ir::{
     BinOp, Constant, ConvOp, GlslOp, ImageOperands, ImageQuery, Type as SType, UnOp,
 };
 
-use super::{CombinedImage, Sampling};
+use super::{CombinedImage, SampleOp, Sampling};
 
 pub mod routines;
 
@@ -141,6 +146,9 @@ pub struct Bicubic {
     pub pixel: bool,
     /// The constant texel offset Metal applies, per plane axis.
     pub offset: Option<Vec<i32>>,
+    /// The slot may hold a texture as its planes (`LoweringInputs::two_plane_slots`), whose taps
+    /// are read of both (`super::planes::filtered`).
+    pub planes: bool,
 }
 
 impl Bicubic {
@@ -179,7 +187,17 @@ impl Bicubic {
             * super::position::OFFSET_RULE_WORDS;
         base + position + mirrored * PINNED_WORDS + offset
     }
+
+    /// The census words each tap's decode of an extended-range texture's codes and the sum's clamp
+    /// add, in a function whose slot may hold one ([`Texels::Coded`]).
+    pub(super) fn coded_words(&self) -> u32 {
+        let taps = self.span().len().pow(self.address.len() as u32) as u32;
+        taps * extended_unorm::ARM_WORDS + CLAMP_WORDS
+    }
 }
+
+/// The census words of an extended-range texture's clamp of the sum ([`extended_clamped`]).
+const CLAMP_WORDS: u32 = 192;
 
 /// The census words of a 2D sample's small-level path ([`Bicubic::words`]): the level's test, the
 /// four inner taps' fetches, the merged fractions, the linear routines' calls, and the selects.
@@ -254,6 +272,7 @@ pub(super) fn plan(
         border: s.border_color,
         pixel: s.coordinates == crate::air::abi::Coordinates::Pixel,
         offset,
+        planes: false,
     })
 }
 
@@ -772,6 +791,9 @@ pub(super) struct Footprint {
     lod: ImageOperands,
     /// Per plane axis, the fraction's 1/256 steps and the taps of [`Taps::span`].
     pub(super) axes: Vec<(SValue, Vec<Tap>)>,
+    /// Per plane axis, whether its taps clamp to the edge whatever its address mode
+    /// ([`edge_clamped`]); no entry: they do not.
+    clamped: Vec<Flag>,
 }
 
 impl Footprint {
@@ -841,13 +863,21 @@ impl Footprint {
 
 /// Where an emulation reads its taps: the image of its own binding, or, in the shared emulation of
 /// a switch-at-use, each candidate's image in its own arm, or a 4:2:2 texture's bytes, each tap
-/// decoded (`super::chroma`).
+/// decoded (`super::chroma`). `Planes` is a texture held as its planes, its luma and its chroma
+/// image, each tap Metal's texel of both (`lower::texture::planes`). `Coded` is the own image of
+/// texture slot `.1`, which may hold the codes of an extended-range format, each tap decoded as the
+/// slot's word says (`lower::texture::extended_unorm`).
 #[derive(Clone, Copy)]
 pub(super) enum Texels<'a> {
     Own(SValue),
+    Coded(SValue, u32),
     Candidates(&'a super::Candidates<'a>),
     Chroma(&'a crate::lower::texture::chroma::Image),
+    Planes(&'a planes::Held, [SValue; 2]),
 }
+
+/// How a tap of a slot's coded texture is read: one texel, whose code is whole.
+const CODED: (Lanes, Source) = (Lanes::Texel, Source::Texel);
 
 impl Texels<'_> {
     /// The texels at `sites` (each a tap of every plane axis, `s` first), each passed through
@@ -870,6 +900,24 @@ impl Texels<'_> {
                     out.push(post(cx, fb, v)?);
                 }
             }
+            Texels::Coded(img, slot) => {
+                for site in sites {
+                    let (at, inside) = fp.site(fb, site.as_ref())?;
+                    let v = fp.read(fb, img, at)?;
+                    let v = decoded(cx, fb, Word::Slot(slot), v, CODED, false, None)?;
+                    let v = fp.border(fb, v, inside)?;
+                    out.push(post(cx, fb, v)?);
+                }
+            }
+            Texels::Planes(held, [luma, chroma]) => {
+                for site in sites {
+                    let (at, inside) = fp.site(fb, site.as_ref())?;
+                    let v = fp.read(fb, luma, at)?;
+                    let v = planes::texel(fb, held, (v, chroma), at)?;
+                    let v = fp.border(fb, v, inside)?;
+                    out.push(post(cx, fb, v)?);
+                }
+            }
             Texels::Chroma(im) => {
                 for site in sites {
                     let v = super::chroma::tap(fb, fp, im, site.as_ref())?;
@@ -882,6 +930,9 @@ impl Texels<'_> {
                     at.push(fp.site(fb, site.as_ref())?);
                 }
                 let coords: Vec<SValue> = at.iter().map(|&(a, _)| a).collect();
+                // Where a candidate's texture may hold an extended-range format's codes, its arm yields
+                // its word after its taps, which are decoded once, past the arms.
+                let coded = coded(cx, c);
                 let read = |cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, s: &Sampling| {
                     let img = c.image(cx, fb, s)?;
                     let mut v = Vec::with_capacity(at.len());
@@ -889,15 +940,32 @@ impl Texels<'_> {
                         v.push(fp.read(fb, img, *a)?);
                     }
                     // A 4:2:2 candidate's taps decoded, where the stage decodes one.
-                    super::chroma::candidate_taps(cx, fb, s, img, &coords, v)
+                    let mut v = super::chroma::candidate_taps(cx, fb, s, img, &coords, v)?;
+                    if coded.any {
+                        v.push(match coded_slot(cx, s) {
+                            Some(slot) => crate::lower::texture::identity_word(cx, fb, slot)?,
+                            None => fb.u32_value(0)?,
+                        });
+                    }
+                    Ok(v)
                 };
                 let vec4 = t.vec4;
                 let n = at.len();
                 let null = |_: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>| {
                     let z = fb.module().constant(Constant::Null { ty: vec4 })?;
-                    Ok(vec![value(fb, z)?; n])
+                    let mut v = vec![value(fb, z)?; n];
+                    if coded.any {
+                        v.push(fb.u32_value(0)?);
+                    }
+                    Ok(v)
                 };
-                let texels = c.each(cx, fb, &read, &null)?;
+                let mut texels = c.each(cx, fb, &read, &null)?;
+                if coded.any {
+                    let word = texels
+                        .pop()
+                        .ok_or_else(|| cx.fail("a shared emulation without its word"))?;
+                    texels = extended_unorm::texels_decoded(cx, fb, (word, coded.srgb), texels)?;
+                }
                 if texels.len() != n {
                     return Err(cx.fail("a shared emulation's taps without their texels"));
                 }
@@ -909,6 +977,39 @@ impl Texels<'_> {
         }
         Ok(out)
     }
+}
+
+/// Which candidates of a shared emulation may hold an extended-range format's codes.
+#[derive(Clone, Copy)]
+struct Coded {
+    /// One does.
+    any: bool,
+    /// One is of a slot lowered for the sRGB ones.
+    srgb: bool,
+}
+
+/// What `c`'s candidates may hold.
+fn coded(cx: &EmitCx<'_>, c: &super::Candidates<'_>) -> Coded {
+    let mut coded = Coded {
+        any: false,
+        srgb: false,
+    };
+    for (_, arm) in &c.arms {
+        if let Some(slot) = coded_slot(cx, arm) {
+            coded.any = true;
+            coded.srgb |= (cx.plan.families.texture.slots.get(&slot)).is_some_and(|s| s.xr_srgb);
+        }
+    }
+    coded
+}
+
+/// The texture slot of candidate `s`, where it may hold an extended-range format's codes.
+fn coded_slot(cx: &EmitCx<'_>, s: &Sampling) -> Option<u32> {
+    let SampleOp::Bicubic(b) = &s.op else {
+        return None;
+    };
+    let slot = cx.plan.families.texture.slots.get(&b.texture)?;
+    slot.coded.then_some(b.texture)
 }
 
 /// The plain data a footprint reads of its sample: what a sampling routine's call passes, or the
@@ -1115,6 +1216,7 @@ fn footprint_at(
         border,
         lod,
         axes: out,
+        clamped: Vec::new(),
     })
 }
 
@@ -1157,17 +1259,133 @@ pub(super) fn emit(
     image: CombinedImage,
     b: &Bicubic,
 ) -> BResult<SValue> {
+    let img = fb.image(si)?;
+    let coded = (cx.plan.families.texture.slots.get(&b.texture)).is_some_and(|slot| slot.coded);
+    let texels = match coded {
+        true => Texels::Coded(img, b.texture),
+        false => Texels::Own(img),
+    };
+    summed(cx, fb, s, (img, image), b, (texels, coded))
+}
+
+/// The bicubic sample `s` over the taps `texels` of an image of `img`'s size (image facts
+/// `image`), clamped as an extended-range format's where `coded`.
+pub(super) fn summed(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    s: &Sampling,
+    (img, image): (SValue, CombinedImage),
+    b: &Bicubic,
+    (texels, coded): (Texels<'_>, bool),
+) -> BResult<SValue> {
     let bits = format_bits(cx, fb, b.texture)?;
     let half = half_result(cx, s)?;
     let t = Tys::new(fb)?;
     let span = b.span();
     let taps = b.taps(span);
-    let img = fb.image(si)?;
     let zero_u = fb.u32_value(0)?;
     let size = fb.query(ImageQuery::SizeLod(zero_u), img)?;
-    let fp = footprint_on(cx, fb, &t, s, (size, image), bits, &taps)?;
-    let x = filter(cx, fb, (&t, &fp, size), b, bits, Texels::Own(img))?;
+    let mut fp = footprint_on(cx, fb, &t, s, (size, image), bits, &taps)?;
+    if let Texels::Planes(held, _) = texels {
+        let edge = Bicubic {
+            address: vec![TapAddress::Edge; b.address.len()],
+            ..b.clone()
+        };
+        let edge = footprint_on(cx, fb, &t, s, (size, image), bits, &edge.taps(span))?;
+        fp = edge_clamped(fb, held, &b.address, fp, edge)?;
+    }
+    let x = filter(cx, fb, (&t, &fp, size), b, bits, texels)?;
+    let x = match coded {
+        true => extended_clamped(fb, &t, bits, x)?,
+        false => x,
+    };
     narrowed(fb, x, half)
+}
+
+/// Footprint `fp` of a texture held as its planes `held`, under the address modes `address`: on each
+/// axis where Metal clamps that texture's taps to the edge in place of the mode
+/// (`planes::Held::clamps`), the fraction and the taps of `edge`, the same sample's footprint
+/// clamped to the edge on every axis.
+fn edge_clamped(
+    fb: &mut FunctionBuilder<'_>,
+    held: &planes::Held,
+    address: &[TapAddress],
+    mut fp: Footprint,
+    edge: Footprint,
+) -> BResult<Footprint> {
+    let mut clamped = Vec::with_capacity(address.len());
+    for ((address, axis), edge) in address.iter().zip(&mut fp.axes).zip(edge.axes) {
+        let clamps = match address {
+            TapAddress::Edge => Flag::Known(false),
+            TapAddress::Border => held.clamps(fb, true)?,
+            TapAddress::Repeat | TapAddress::Mirror => held.clamps(fb, false)?,
+        };
+        match clamps {
+            Flag::Known(false) => {}
+            Flag::Known(true) => *axis = edge,
+            Flag::Read(clamps) => {
+                axis.0 = fb.select(clamps, edge.0, axis.0)?;
+                for (tap, edge) in axis.1.iter_mut().zip(edge.1) {
+                    let inside = match tap.1 {
+                        Some(inside) => Some(fb.binary(BinOp::LogicalOr, inside, clamps)?),
+                        None => None,
+                    };
+                    *tap = (fb.select(clamps, edge.0, tap.0)?, inside);
+                }
+            }
+        }
+        clamped.push(clamps);
+    }
+    Ok(Footprint { clamped, ..fp })
+}
+
+/// The least and the greatest value a color lane of an extended-range format reads as, codes 0 and
+/// 1023, through the signed sRGB transfer to a step of `1 / 8192` where `srgb`.
+fn extended_bounds(srgb: bool) -> [f32; 2] {
+    [0.0, 1023.0].map(|code: f64| {
+        let linear = (code - 384.0) / 510.0;
+        if !srgb {
+            return linear as f32;
+        }
+        let decoded = ((linear.abs() + 0.055) / 1.055).powf(2.4);
+        ((decoded * 8192.0).round() / 8192.0).copysign(linear) as f32
+    })
+}
+
+/// The filter's sum `x` (a `vec4` of `f32`) under treatment `bits`: of an extended-range format
+/// (`BicubicTexels::EXTENDED`) each lane clamped into what a texel of it can read as, a lane that
+/// holds alpha into `[0, 1]`; else `x`. A lane holds alpha where its border texel is 1 for opaque
+/// black.
+fn extended_clamped(
+    fb: &mut FunctionBuilder<'_>,
+    t: &Tys,
+    bits: Bits,
+    x: SValue,
+) -> BResult<SValue> {
+    let srgb = bits.test(fb, t, BicubicTexels::SRGB)?;
+    let [plain_least, plain_greatest] = extended_bounds(false);
+    let [srgb_least, srgb_greatest] = extended_bounds(true);
+    let bound = |fb: &mut FunctionBuilder<'_>, plain: f32, twin: f32, unit: f32| {
+        let f =
+            |fb: &mut FunctionBuilder<'_>, v: f32| fb.scalar_value(t.f32_, u64::from(v.to_bits()));
+        let (plain, twin, unit) = (f(fb, plain)?, f(fb, twin)?, f(fb, unit)?);
+        let color = fb.select(srgb, twin, plain)?;
+        let mut lanes = Vec::with_capacity(4);
+        for lane in 0..4 {
+            let opaque_black = 1 << (BicubicTexels::BORDER + 3 * lane + 1);
+            let alpha = bits.test(fb, t, opaque_black)?;
+            lanes.push(fb.select(alpha, unit, color)?);
+        }
+        fb.composite_construct(t.vec4, &lanes)
+    };
+    let least = bound(fb, plain_least, srgb_least, 0.0)?;
+    let greatest = bound(fb, plain_greatest, srgb_greatest, 1.0)?;
+    let clamped = fb.glsl(GlslOp::FClamp, &[x, least, greatest])?;
+    let extended = bits.test(fb, t, BicubicTexels::EXTENDED)?;
+    let all = fb.module().ty(SType::Bool)?;
+    let all = fb.module().ty(SType::Vector { elem: all, len: 4 })?;
+    let extended = fb.composite_construct(all, &[extended; 4])?;
+    fb.select(extended, clamped, x)
 }
 
 /// The `vec4` texel of the bicubic sample `s` shared by the arms of a switch-at-use (SEMANTICS
@@ -1189,6 +1407,10 @@ pub(super) fn emit_shared(
     let bits = Bits(bits);
     let fp = footprint_on(cx, fb, &t, s, (size, image), bits, &taps)?;
     let x = filter(cx, fb, (&t, &fp, size), b, bits, Texels::Candidates(c))?;
+    let x = match coded(cx, c).any {
+        true => extended_clamped(fb, &t, bits, x)?,
+        false => x,
+    };
     narrowed(fb, x, half)
 }
 
@@ -1300,6 +1522,14 @@ pub(super) fn filter(
     let pin = |fb: &mut FunctionBuilder<'_>, axis: usize, k: SValue, taps: [Tap; 4]| {
         let (Some(p), Some(TapAddress::Mirror)) = (pinned, b.address.get(axis)) else {
             return Ok((k, taps));
+        };
+        let p = match fp.clamped.get(axis) {
+            None | Some(Flag::Known(false)) => p,
+            Some(Flag::Known(true)) => return Ok((k, taps)),
+            Some(Flag::Read(clamped)) => {
+                let mirrors = fb.unary(UnOp::LogicalNot, *clamped)?;
+                fb.binary(BinOp::LogicalAnd, p, mirrors)?
+            }
         };
         let zero = fb.scalar_value(t.u32_, 0)?;
         let k = fb.select(p, zero, k)?;
