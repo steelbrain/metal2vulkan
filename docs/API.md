@@ -3560,6 +3560,10 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   M3 Max in a kernel of fast math. In a kernel without it KosmicKrisp writes a multiply and an add:
   1,442,024 answers differ from Metal's, 6,939 of them at an infinity, and of 16,777,216 triples of
   `float`s it rounds 4,714,612 otherwise than once, where the other four round every one once.
+  Those counts are of one kernel each: Mesa takes an `Fma` without `NoContraction` apart to optimize
+  it and need not fuse the pair again, and in the authored kernels
+  `program-kernel-exact-convert-and-fma` and `program-kernel-convert-fma-fract` RADV (Mesa 26.3.2)
+  on an RX 7900 XTX answers three `float`s and one `half` as a multiply and an add.
   Recorded bound: a `half` result
   held in `float` within one `half` ulp of Metal's; a `float` one, and a 16-bit one, within half an
   ulp of the product plus half an ulp of the result, in its own format, but where the unfused
@@ -4436,6 +4440,14 @@ named states the rule in full.
 
 **Kernels**
 
+- **A float reduction or scan inside a branch answers over the lanes in the branch**, also where the
+  function already took it of the same value. The Metal Shading Language specification has a SIMD-group
+  function answer over the active threads. Measured on an Apple M3 Max (macOS 27.0.1), Metal
+  answers a repeat inside a branch or a loop of a `simd_sum`, a `simd_max`, a prefix sum or a
+  `quad_sum` of the same float value with the first one's result, over every lane, with fast math
+  and without it; a sum of integers, a vote, a ballot, `simd_broadcast_first` and a float sum of
+  another value it answers over the lanes in the branch, as the translator does (the conformance
+  cases `fixture-workloads-repeated-sums` and `fixture-sums-in-a-branch`).
 - **A buffer argument a kernel only reads is read-only memory to the device** where the AIR
   declares the argument unaliased (the `air-buffer-no-alias` attribute, which the AIR of Metal's
   current compiler carries on every buffer argument) and no store, atomic, volatile or coherent
@@ -4597,7 +4609,8 @@ named states the rule in full.
 
 - **`get_num_mip_levels` of a 1D texture or a 1D texture array answers 0**, as the Metal Shading
   Language specification states of both, which have no mipmaps. Measured, Metal on an Apple M3 Max
-  (macOS 27.0.1) answers 1 (the conformance case `fixture-forms-texture-functions`).
+  (macOS 27.0.1) answers 1 (the conformance cases `fixture-forms-texture-functions` and
+  `fixture-msl-texture-sizes`).
 - **A depth texture read through a colour texture slot reads (d, 0, 0, 1)**, where `d` is the
   depth: Vulkan's answer for a view of the depth aspect (its conversion to RGBA and component
   substitution). Metal states no channels for a depth texture bound to a `texture2d<float>`

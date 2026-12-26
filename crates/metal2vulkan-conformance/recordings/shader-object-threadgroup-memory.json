@@ -1,0 +1,242 @@
+{
+  "format": 1,
+  "case": "shader-object-threadgroup-memory",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/mesh_payload_words.ll",
+      "entry": "mesh_payload_words",
+      "source_sha256": "43595a4cdefb98e44114159d345ebbcbb59c1f706723bfac1913ebdf5bb2a156"
+    },
+    {
+      "fixture": "forms/mesh_payload_words.air.ll",
+      "entry": "mesh_payload_words",
+      "source_sha256": "e8ffea476e4e02dcccad9dceea0b17296f5e1dbc2bc0b62dab93f9225962fbae"
+    },
+    {
+      "fixture": "mesh_object_grid.ll",
+      "entry": "mesh_object_grid_fragment",
+      "source_sha256": "2d322f1d452ccc47fa8df48edad75432a6f1ae38ec1d3cd2f43c46d1a2709f7e"
+    },
+    {
+      "fixture": "mesh_object_grid.air.ll",
+      "entry": "mesh_object_grid_fragment",
+      "source_sha256": "d39f8193ec4a0cf909cf7cd6b6bf321e2703fadb3247786ef8daf46dbadee537"
+    },
+    {
+      "fixture": "mesh_object_memory.ll",
+      "entry": "mesh_object_memory_sums",
+      "source_sha256": "0eea367f7f9940e88a87a6e0e7371dca537e3fd1dc5f3a8c741751145d0258b0"
+    },
+    {
+      "fixture": "mesh_object_memory.air.ll",
+      "entry": "mesh_object_memory_sums",
+      "source_sha256": "2ab36bf45ae2fe439ffa4c0e77abbce159c2aac8fa80f862d88cc39c4d38effa"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:mesh_object_grid",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2d322f1d452ccc47fa8df48edad75432a6f1ae38ec1d3cd2f43c46d1a2709f7e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:mesh_object_grid",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d39f8193ec4a0cf909cf7cd6b6bf321e2703fadb3247786ef8daf46dbadee537"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:forms/mesh_payload_words",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "43595a4cdefb98e44114159d345ebbcbb59c1f706723bfac1913ebdf5bb2a156"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:forms/mesh_payload_words",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e8ffea476e4e02dcccad9dceea0b17296f5e1dbc2bc0b62dab93f9225962fbae"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:mesh_object_memory",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0eea367f7f9940e88a87a6e0e7371dca537e3fd1dc5f3a8c741751145d0258b0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:mesh_object_memory",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2ab36bf45ae2fe439ffa4c0e77abbce159c2aac8fa80f862d88cc39c4d38effa"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sixteen-threads/0:mesh-render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6fc812da48d31216e3c4febd58f08e680310b893a014fa9117df4e188f6ae9a5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sixteen-threads/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b441ad2f615ef6f71a9b3c8b13ca38131ad0db4f28a918552434d2386722055a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sixteen-threads/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "66687aadf862bd776c8fc18b8e9f8e20089714856ee233b3902a591d0d5f2925"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sixteen-threads/3:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "351e7e6a8f75112903a01f58e265935bea0d24ca46c03e4f12fdb8f1c1c89738"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sixteen-threads/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "404c60838a2fa65933a101b0cc9fa176bf30f0e074e2f149779929f3155ad537"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "sixteen-threads",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "payload",
+                      "observed": {
+                        "value": {
+                          "bytes": "CFEQZw5gEWgUbxJpGn4TaiCNFGsmnBVsLKsWbTK6B24="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 2,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

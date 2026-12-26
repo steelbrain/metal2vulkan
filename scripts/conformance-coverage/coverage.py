@@ -603,7 +603,9 @@ def recordings(families: dict[str, dict]) -> list[dict]:
     }
     if "programs" in literals:
         rows = [line.split("\t") for line in (SUITE / "programs.tsv").read_text().splitlines()]
-        literals["programs"] |= {row[0] for row in rows if row[-1] == "runs"}
+        literals["programs"] |= {row[0] for row in rows if row[-1] in ("runs", "runs: bounded")}
+        drawn = {row[0] for row in rows if row[-1].split(" ")[0] == "draws"}
+        literals["authored_draws"] = literals.get("authored_draws", set()) | drawn
     for module, name in (
         ("fixture_programs", "fixture-kernels.jsonl"),
         ("fixture_draws", "fixture-draws.jsonl"),

@@ -1,0 +1,474 @@
+{
+  "format": 1,
+  "case": "program-tiny-products-flush",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/tiny_products_flush.ll",
+      "entry": "tiny_products_flush",
+      "source_sha256": "da3cc18ddfb220a76702e9ca87b389b709b71d3a039ce496b4ddf4a7b0a27275"
+    },
+    {
+      "fixture": "engine/tiny_products_flush.air.ll",
+      "entry": "tiny_products_flush",
+      "source_sha256": "f103966c0079fe7e032e1f22fc5a40a776724658d0badd26ebdf0c32e612b40f"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "da3cc18ddfb220a76702e9ca87b389b709b71d3a039ce496b4ddf4a7b0a27275"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f103966c0079fe7e032e1f22fc5a40a776724658d0badd26ebdf0c32e612b40f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "float-products-flushed-before-rounding",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "de18334edce9cbdb2551b73e90e66dd90d1ab06ce44bb2425b8c73bd84829974"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "float-products-flushed-before-rounding",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "0-mul",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAACAAAAAAAAAAIAAAACAAAAAgAAAAAAAAAAAAQCAgAAAAIAAAACAAQCAgAAAgIAAAICAAAAAAAAAAAAAAAAAAQCAAAAAAAAAAAAAAQCAAAAAAAAAAACAAQCAAAEAgAAAAIAAAAAAgAAAAIAAAACAAAAAAAEAgAAAAAAAAQCAAAAAAAAAAAAAAACAgAAAAAAAAACAAQCAAAAAAIAAAAAAAAAAAAAAAIAAAACAAQCAgAEAgIAAAAAAAAAAAAEAgAAAAIAAAAAAgAAAAAAAAAAAAAAAgAAAAIAAAACAAQCAAAAAAIAAAAAAu56UwrTyWsGQPT1AZJxmOQ=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "4-mul",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAAAAAAIAAAACAAAAAgAEAgAAAAAAAAAAAgAAAAIACAICAAAAAgAAAAAABAICAAQCAgAAAAIAAAIAAAAAAgAAAAAAAAAAAAQCAAAAAAIAAAAAAAAAAAAAAAIAAAAAAAAAAgAAAgAABAICAAAAAAAAAAIAAAACAAACAAAAAAAAAAACAAACAAAAAAAAAAAAAAQCAAAEAgIAAAACAAAAAgAAAAAAAAACAAACAgAAAAAAAAIAAAAAAAAAAAAAAAACAAQCAAAIAgAACAIAAAAAAAAAAAIAAAAAAAQCAAAAAAIAAAACAAAAAAAAAAAAAAACAAwzYvczHjL787xm+Rhxcvg=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 4,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "8-mul",
+                          "observed": {
+                            "value": {
+                              "bytes": "AQCAAAAAgIAAAACAAACAAAAAAAAAAIAAAAAAgAAAAAAAAACAAACAAAAAAAAAAACAAAAAAAAAAIABAIAAAQCAAAAAAAABAICAAQCAAAEAgIAAAAAAAQCAAAAAAIABAIAAAACAAAAAAIAAAAAAAACAAAEAgAAAAAAAAAAAAAAAAAAAAIAAAQCAgAEAgIABAIAAAAAAgAAAAIAAAIAAAAAAAAEAgIABAIAAAAAAgAAAgIAAAAAAAACAgAEAgAAAAACAAACAgAAAAAAAAAAAAACAgAAAgIAAAACAAACAgAAAgAAAAAAAAQCAgAAAAIAAAACAjRkYQDaTfURFTBlAtaJ7vA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 8,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "12-mul",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAEAgIAAAAAAAAAAgAEAgAAAAAAAAACAgAAAAIAAAAAAAAAAAAEAgAAAAAAAAAAAAAAAAIAAAICAAACAAAEAgAAAAACAAACAAAAAAIAAAAAAAAAAAAEAgAAAAAAAAAAAgAIAgAACAIAAAQCAgAAAAIAAAACAAAAAAAEAgAAAAACAAAAAgAEAgIAAAAAAAACAgAAAAAAAAACAAQCAAAAAgAAAAAAAAQCAgAAAAIAAAACAAAAAgAAAAIAAAACAAQCAAAAAAAAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAICAAACAAAAAAIAAAIAAyV0rw0UaqLvbvdO5nXq3xQ=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 12,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "16-mul",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAACAAAAAAAAAAIAAAACAAAAAgAAAAAAAAAAAAQCAgAAAAIAAAACAAQCAgAAAgIAAAICAAAAAAAAAAAAAAAAAAQCAAAAAAAAAAAAAAQCAAAAAAAAAAACAAQCAAAEAgAAAAIAAAAAAgAAAAIAAAACAAAAAAAEAgAAAAAAAAQCAAAAAAAAAAAAAAACAgAAAAAAAAACAAQCAAAAAAIAAAAAAAAAAAAAAAIAAAACAAQCAgAEAgIAAAAAAAAAAAAEAgAAAAIAAAAAAgAAAAAAAAAAAAAAAgAAAAIAAAACAAQCAAAAAAIAAAAAAu56UwrTyWsGQPT1AZJxmOQ=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 16,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "20-mul",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAAAAAAIAAAACAAAAAgAEAgAAAAAAAAAAAgAAAAIACAICAAAAAgAAAAAABAICAAQCAgAAAAIAAAIAAAAAAgAAAAAAAAAAAAQCAAAAAAIAAAAAAAAAAAAAAAIAAAAAAAAAAgAAAgAABAICAAAAAAAAAAIAAAACAAACAAAAAAAAAAACAAACAAAAAAAAAAAAAAQCAAAEAgIAAAACAAAAAgAAAAAAAAACAAACAgAAAAAAAAIAAAAAAAAAAAAAAAACAAQCAAAIAgAACAIAAAAAAAAAAAIAAAAAAAQCAAAAAAIAAAACAAAAAAAAAAAAAAACAAwzYvczHjL787xm+Rhxcvg=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 20,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "24-mul",
+                          "observed": {
+                            "value": {
+                              "bytes": "AQCAAAAAgIAAAACAAACAAAAAAAAAAIAAAAAAgAAAAAAAAACAAACAAAAAAAAAAACAAAAAAAAAAIABAIAAAQCAAAAAAAABAICAAQCAAAEAgIAAAAAAAQCAAAAAAIABAIAAAACAAAAAAIAAAAAAAACAAAEAgAAAAAAAAAAAAAAAAAAAAIAAAQCAgAEAgIABAIAAAAAAgAAAAIAAAIAAAAAAAAEAgIABAIAAAAAAgAAAgIAAAAAAAACAgAEAgAAAAACAAACAgAAAAAAAAAAAAACAgAAAgIAAAACAAACAgAAAgAAAAAAAAQCAgAAAAIAAAACAjRkYQDaTfURFTBlAtaJ7vA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 24,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "28-mul",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAEAgIAAAAAAAAAAgAEAgAAAAAAAAACAgAAAAIAAAAAAAAAAAAEAgAAAAAAAAAAAAAAAAIAAAICAAACAAAEAgAAAAACAAACAAAAAAIAAAAAAAAAAAAEAgAAAAAAAAAAAgAIAgAACAIAAAQCAgAAAAIAAAACAAAAAAAEAgAAAAACAAAAAgAEAgIAAAAAAAACAgAAAAAAAAACAAQCAAAAAgAAAAAAAAQCAgAAAAIAAAACAAAAAgAAAAIAAAACAAQCAAAAAAAAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAICAAACAAAAAAIAAAIAAyV0rw0UaqLvbvdO5nXq3xQ=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 28,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "32-dot4",
+                          "observed": {
+                            "value": {
+                              "bytes": "fhV6RHR8t8U="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 32,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "36-dot2",
+                          "observed": {
+                            "value": {
+                              "bytes": "vtSUwvJYX8GQnjNAn+Jbvg=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 36,
+                                    "length": 16
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 4,
+                                "row_pitch": 16,
+                                "rows": 1,
+                                "image_pitch": 16,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "40-dot2",
+                          "observed": {
+                            "value": {
+                              "bytes": "4pJ9RKdFGUC8erfF"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 40,
+                                    "length": 12
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 3,
+                                "row_pitch": 12,
+                                "rows": 1,
+                                "image_pitch": 12,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "44-dot3",
+                          "observed": {
+                            "value": {
+                              "bytes": "SYF9RKemD0A="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 44,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "left out",
+                          "observed": {
+                            "value": {
+                              "lines": [
+                                "32-dot4: 60 of 64: a product of a dot product below twice the smallest normal number",
+                                "32-dot4: 2 of 64: allowed orders, fusings and roundings that give unlike answers",
+                                "36-dot2: 60 of 64: a product of a dot product below twice the smallest normal number",
+                                "40-dot2: 60 of 64: a product of a dot product below twice the smallest normal number",
+                                "40-dot2: 1 of 64: allowed orders, fusings and roundings that give unlike answers",
+                                "44-dot3: 60 of 64: a product of a dot product below twice the smallest normal number",
+                                "44-dot3: 2 of 64: allowed orders, fusings and roundings that give unlike answers"
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

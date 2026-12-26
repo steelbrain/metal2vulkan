@@ -152,6 +152,13 @@ impl Words for Vec<u8> {
 }
 
 /// So are a list of scissor rectangles and one of viewports.
+impl Words for String {
+    fn words(&self, out: &mut Vec<u8>) {
+        out.extend(self.as_bytes());
+        out.push(0);
+    }
+}
+
 impl Words for Vec<ScissorBox> {
     fn words(&self, out: &mut Vec<u8>) {
         self.iter().for_each(|item| Words::words(item, out));
@@ -170,6 +177,7 @@ pub trait Listed: Words {}
 impl Listed for Handle {}
 impl Listed for StepResource {}
 impl Listed for PassResource {}
+impl Listed for String {}
 impl<T: Words, const N: usize> Listed for [T; N] {}
 impl<A: Words, B: Words> Listed for (A, B) {}
 impl<A: Words, B: Words, C: Words> Listed for (A, B, C) {}

@@ -1,0 +1,284 @@
+{
+  "format": 1,
+  "case": "fixture-argument-buffer-or-bound",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "argument_buffer_or_bound.ll",
+      "entry": "aob_biased_sampler",
+      "source_sha256": "60b9dc0e36f58f7a0b6a49cd39b11d92c7522864d1432ad432b65de4cba0065d"
+    },
+    {
+      "fixture": "argument_buffer_or_bound.air.ll",
+      "entry": "aob_biased_sampler",
+      "source_sha256": "ea4a9e18a8f5b5046d1c0fbe5d36f8fa1b430a22b8ba4bc5680e211f2f07766a"
+    },
+    {
+      "fixture": "argument_buffer_or_bound.ll",
+      "entry": "aob_written_texture",
+      "source_sha256": "60b9dc0e36f58f7a0b6a49cd39b11d92c7522864d1432ad432b65de4cba0065d"
+    },
+    {
+      "fixture": "argument_buffer_or_bound.air.ll",
+      "entry": "aob_written_texture",
+      "source_sha256": "ea4a9e18a8f5b5046d1c0fbe5d36f8fa1b430a22b8ba4bc5680e211f2f07766a"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "60b9dc0e36f58f7a0b6a49cd39b11d92c7522864d1432ad432b65de4cba0065d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ea4a9e18a8f5b5046d1c0fbe5d36f8fa1b430a22b8ba4bc5680e211f2f07766a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the source's sampler, whose bias an explicit level has no use for",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a9ab2b15613915473c7e15a0d5463ac2e944429088b7eff79b64ed8914fd3ae5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the argument buffer's sampler",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3eca27ad8ac9048503b2d5cc50c04f2ef50db0ae6095de4cdaa402f27270addc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a write to the bound texture, of an sRGB format",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "59abaf12e9f2f796e179d608d71168c5797ce5b5d3a909ca001ea3f0e6f52547"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "the source's sampler, whose bias an explicit level has no use for",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAQgAABEIAAAhCAAAMQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAAAwQgAANEIAADhCAAA8Qg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the argument buffer's sampler",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAQgAABEIAAAhCAAAMQgAAIEIAACRCAAAoQgAALEIAAABCAAAEQgAACEIAAAxCAAAgQgAAJEIAAChCAAAsQg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a write to the bound texture, of an sRGB format",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAP///////////////w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

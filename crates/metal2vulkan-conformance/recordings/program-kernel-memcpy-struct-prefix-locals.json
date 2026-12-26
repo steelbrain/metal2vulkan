@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-kernel-memcpy-struct-prefix-locals",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_memcpy_struct_prefix_locals.ll",
+      "entry": "memcpy_struct_prefix_locals",
+      "source_sha256": "f2a5557df60ccd246988130fb2a6602b1879904bdc01d3181ff979e011c06b69"
+    },
+    {
+      "fixture": "./kernel_memcpy_struct_prefix_locals.air.ll",
+      "entry": "memcpy_struct_prefix_locals",
+      "source_sha256": "131151f6278b87a9c5cb4b9091f649fae5c7339dc2f1241b014990d7bc9c5af5"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a5557df60ccd246988130fb2a6602b1879904bdc01d3181ff979e011c06b69"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "131151f6278b87a9c5cb4b9091f649fae5c7339dc2f1241b014990d7bc9c5af5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "copy-a-struct-prefix-out-of-a-uniform-into-two-locals",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1f885d8052043e58d74f1cdcfcf04e1e7f0cdc47e044e912073fd20b882a1f8b"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "copy-a-struct-prefix-out-of-a-uniform-into-two-locals",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAAEAAAIBAAAAAQQAAYEAAAOBA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 24
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 6,
+                            "row_pitch": 24,
+                            "rows": 1,
+                            "image_pitch": 24,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

@@ -70,6 +70,16 @@
                           "hex": "898f140b4143f9d03eaca30d13ac2ab812453e8e0284f290a151724b1cef2085"
                         }
                       }
+                    },
+                    {
+                      "name": "a-write-to-an-unmapped-texel-read-back-after-a-texture-barrier",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "277161d1af1a2591a32633999319c9da134f97684865f11cb05308ce9a421306"
+                        }
+                      }
                     }
                   ]
                 },
@@ -130,6 +140,51 @@
                   ]
                 },
                 {
+                  "name": "a-write-to-an-unmapped-texel-read-back-after-a-texture-barrier",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "APDaRQAAAAAAAAAAAACAPwEAAAABAAAAAAAAAKUFAAAA+NpFAAAAAAAAAAAAAIA/AQAAAAAAAAABAAAApQUAAAAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAIAAAClBQAAAAAAAAAAAAAAAAAAAACAPwAAAAABAAAAAwAAAKUFAAAAAAAAAAAAAAAAAAAAAIA/AQAAAAAAAAAEAAAApQUAAABM+EcAAAAAAAAAAAAAgD8BAAAAAAAAAAUAAAClBQAAAAAAAAAAAAAAAAAAAACAPwAAAAAAAAAABgAAAKUFAAAAAAAAAAAAAAAAAAAAAIA/AQAAAAAAAAAHAAAApQUAAAAAAAAAAAAAAAAAAAAAgD8AAAAAAQAAAAgAAAClBQAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 288
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 72,
+                            "row_pitch": 288,
+                            "rows": 1,
+                            "image_pitch": 288,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
                   "name": "notices",
                   "observed": {
                     "value": "absent"
@@ -158,7 +213,12 @@
           }
         }
       ],
-      "validated": "ran"
+      "validated": {
+        "stopped": {
+          "call": "mapped_texture",
+          "message": "Texture Descriptor Validation\nMTLTextureUsageShaderWrite is not supported for MTLHeapTypeSparse on this platform."
+        }
+      }
     }
   ]
 }

@@ -1,0 +1,250 @@
+{
+  "format": 1,
+  "case": "program-nan-moves-half",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/nan_moves_half.ll",
+      "entry": "nan_moves_half",
+      "source_sha256": "e4e2a50dd193f580738c661ab10157913cc47fd035ba6f0e86cc3b6f78cf694b"
+    },
+    {
+      "fixture": "engine/nan_moves_half.air.ll",
+      "entry": "nan_moves_half",
+      "source_sha256": "89fa708e952003cbaa2dba4b9ae364d8cef7c7d06bf53e3591c02eb27e190c14"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e4e2a50dd193f580738c661ab10157913cc47fd035ba6f0e86cc3b6f78cf694b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "89fa708e952003cbaa2dba4b9ae364d8cef7c7d06bf53e3591c02eb27e190c14"
+                        }
+                      }
+                    },
+                    {
+                      "name": "nan-model-loads-stores-and-selects-of-nan-halves",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6877a7f987785a61feefa824bb624be4f142b45b58683110f057ed264ab125c2"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nan-model-loads-stores-and-selects-of-nan-halves",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "0-moved",
+                          "observed": {
+                            "value": {
+                              "bytes": "AH4BfgJ+qn5Vf/5//38BfAJ8qnxVff59/30A/gH+Av6q/lX//v///wH8Avyq/FX9/v3//QA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwBfgJ8AX4CfAB8AAABAABBAD4APgA+AD4="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 128
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 128,
+                                "rows": 1,
+                                "image_pitch": 128,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "2-moved",
+                          "observed": {
+                            "value": {
+                              "bytes": "ADwBfgA8qn4APP5/ADwBfAA8qnwAPP59ADwA/gA8Av4APFX/ADz//wA8AvwAPFX9ADz//QB+ADwCfgA8VX8APP9/ADwCfAA8VX0APP99ADwB/gA8qv4APP7/ADwB/AA8qvwAPP79ADwBfgJ8qv5V/QB8AIABAAC8ALoAPgC6AD4="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 2,
+                                    "length": 128
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 128,
+                                "rows": 1,
+                                "image_pitch": 128,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "4-moved",
+                          "observed": {
+                            "value": {
+                              "bytes": "AX4Afqp+An7+f1V/AXz/f6p8Anz+fVV9AP7/fQL+Af5V/6r+///+/wL8AfxV/ar8//3+/QA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwCfAF+AnwBfgAAAHwAQQEAAD4APgA+AD4="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 4,
+                                    "length": 128
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 128,
+                                "rows": 1,
+                                "image_pitch": 128,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "6-moved",
+                          "observed": {
+                            "value": {
+                              "bytes": "ADwBfgA8qn4APP5/ADwBfAA8qnwAPP59ADwA/gA8Av4APFX/ADz//wA8AvwAPFX9ADz//QB+ADwCfgA8VX8APP9/ADwCfAA8VX0APP99ADwB/gA8qv4APP7/ADwB/AA8qvwAPP79ADwBfgJ8qv5V/QB8AIABAAC8ALoAPgC6AD4="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 6,
+                                    "length": 128
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 128,
+                                "rows": 1,
+                                "image_pitch": 128,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

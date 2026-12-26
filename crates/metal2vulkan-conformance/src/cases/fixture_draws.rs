@@ -29,15 +29,22 @@
 //! * a draw of a `tile` function dispatches `threads_per_tile` over the pass's `tiles`, which state
 //!   the tiles' `size`, `imageblock_sample_length` and `threadgroup_memory_length`; a draw's
 //!   `threadgroup_memory` places its functions' arguments there;
+//! * a tile function's `visible` names the `functions` of another `fixture` its state links, and the
+//!   `binding` of the table that holds an entry of each; a buffer of `argument_buffer_buffers` takes a
+//!   `name` and an `answer` as a bound one does;
 //! * `state` is the depth and stencil state, by the authored cases' names, with `cull`.
+//!
+//! * a target of several samples may state its first value of each, `depth` and `stencil` one value
+//!   of all; `viewport` is the pass's own where it is not the targets' size, and `patches` draws
+//!   patches in place of vertices.
 //!
 //! What a pass leaves in its targets and buffers is compared exactly, an `interpolated` target
 //! apart.
 
 use super::fixture_programs::written_out;
 use super::programs::{
-    answer, stated, Bench, Bound, BoundMember, Bytes, Constant, Output, Placed, Resources, Sampler,
-    Texture,
+    answer, samples, stated, Bench, Bound, BoundMember, Bytes, Constant, Output, Placed, Resources,
+    Row, Sampler, Texture,
 };
 use crate::allowance::{Allowance, Justification, Loosening};
 use crate::authored_names as names;
@@ -53,8 +60,8 @@ use crate::recording::ShaderRef;
 use crate::render::{
     Blend, ColorState, Dispatch, LodClamp, PassColor, PassDepth, PassStencil, Plane, ReadAt,
     RenderPass, RenderPipelineSpec, RenderStep, RenderWork, StageFunction, StepResource,
-    TargetShape, TargetSpec, Tiles, VertexAttribute, VertexBufferLayout, VertexLayout,
-    VertexStride,
+    TargetShape, TargetSpec, TessellationState, Tiles, VertexAttribute, VertexBufferLayout,
+    VertexLayout, VertexStride, ViewportRect,
 };
 use crate::replay::notice_allowance;
 use crate::texture_views::{ParentShape, ViewCall, ViewRequest};
@@ -64,10 +71,11 @@ use metal2vulkan::metal::format::byte_format;
 use metal2vulkan::metal::state::{DepthStencilDescriptor, StencilDescriptor};
 use metal2vulkan::metal::{
     ColorWriteMask, IndexType, PixelFormat, PrimitiveTopologyClass, PrimitiveType, ResourceUsage,
-    TextureType, VertexStepFunction,
+    TessellationFactorStepFunction, TextureType, VertexStepFunction,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 /// The rows.
@@ -148,6 +156,8 @@ const NOTICES: &[(Degradation, &[&str])] = &[
             "drawn-interpolants-chosen-a-pixel",
             "drawn-lost-writes",
             "drawn-multisample",
+            "drawn-patch-open-count",
+            "drawn-patch-quad-buffer",
             "drawn-placed-by-constants-macos12",
             "drawn-placed-by-constants-macos26",
             "drawn-pull-model-interpolants",
@@ -265,6 +275,8 @@ const NOTICES: &[(Degradation, &[&str])] = &[
             "drawn-icb-direct-arguments",
             "drawn-icb-linked-arguments",
             "drawn-level-queries",
+            "drawn-minimum-level",
+            "drawn-patch-nil-textures",
             "drawn-rch-uniform-branch",
             "drawn-render",
             "drawn-sampling",
@@ -310,6 +322,39 @@ const NOTICES: &[(Degradation, &[&str])] = &[
         ],
     ),
     (Degradation::SharedExponentKept, &["drawn-half-word-shapes"]),
+    (
+        Degradation::TessellationFactorEdgeCases,
+        &[
+            "drawn-patch-base-instance",
+            "drawn-patch-nil-textures",
+            "drawn-patch-open-count",
+            "drawn-patch-positions",
+            "drawn-patch-quad-buffer",
+            "drawn-patch-short-ids",
+        ],
+    ),
+    (
+        Degradation::TessellationTriangleOrder,
+        &[
+            "drawn-patch-base-instance",
+            "drawn-patch-nil-textures",
+            "drawn-patch-open-count",
+            "drawn-patch-positions",
+            "drawn-patch-quad-buffer",
+            "drawn-patch-short-ids",
+        ],
+    ),
+    (
+        Degradation::TessellationWinding,
+        &[
+            "drawn-patch-base-instance",
+            "drawn-patch-nil-textures",
+            "drawn-patch-open-count",
+            "drawn-patch-positions",
+            "drawn-patch-quad-buffer",
+            "drawn-patch-short-ids",
+        ],
+    ),
     (
         Degradation::UnorderedFetchWithinDraw,
         &[
@@ -357,15 +402,32 @@ const NOTICES: &[(Degradation, &[&str])] = &[
 
 /// What names a row.
 #[derive(Clone, Copy, Debug, Deserialize)]
-struct Named {
-    case: &'static str,
-    fixture: &'static str,
-    row: &'static str,
+pub(super) struct Named {
+    pub(super) case: &'static str,
+    pub(super) fixture: &'static str,
+    pub(super) row: &'static str,
+}
+
+/// Where a row's line stands.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Text {
+    Listed(&'static str),
+    /// It is written from the authored case of the kernels' list ([`super::authored_draws`]).
+    Authored(Row),
+}
+
+impl Text {
+    fn line(&self) -> Result<Cow<'static, str>, String> {
+        match self {
+            Text::Listed(line) => Ok(Cow::Borrowed(line)),
+            Text::Authored(row) => super::authored_draws::line(row).map(Cow::Owned),
+        }
+    }
 }
 
 /// The draws of one fixture, over the rows the list holds for it.
 pub struct FixtureDraws {
-    rows: Vec<(Named, &'static str)>,
+    rows: Vec<(Named, Text)>,
 }
 
 /// The family's cases, in the list's order.
@@ -374,12 +436,7 @@ pub fn all() -> Vec<FixtureDraws> {
     for line in LIST.lines() {
         let named = serde_json::from_str::<Named>(line)
             .unwrap_or_else(|error| panic!("fixture-draws.jsonl: {error}: {line}"));
-        match cases.last_mut() {
-            Some(case) if case.rows[0].0.case == named.case => case.rows.push((named, line)),
-            _ => cases.push(FixtureDraws {
-                rows: vec![(named, line)],
-            }),
-        }
+        FixtureDraws::push(&mut cases, named, Text::Listed(line));
     }
     cases
 }
@@ -404,6 +461,9 @@ pub(super) struct Drawn {
     layers: Option<u32>,
     #[serde(default)]
     rate_map: Option<RateMap>,
+    /// The size of the pass's one viewport, where it is not the targets'.
+    #[serde(default)]
+    viewport: Option<[u32; 2]>,
 }
 
 /// A rasterization rate map.
@@ -473,10 +533,23 @@ struct Target {
     /// How far each channel may lie from Metal's on a device that interpolates otherwise.
     #[serde(default)]
     interpolated: Option<f64>,
+    /// The first texels that are the answer, where it is not the whole target.
+    #[serde(default)]
+    answer_size: Option<[u32; 2]>,
 }
 
-/// The fixture whose kernel reads each sample of a target.
-const SAMPLES: (&str, &str) = ("engine/sample_fill", "sample_read_color");
+/// The fixture whose kernels read each sample of a target, and whose draw gives each its first
+/// value.
+const SAMPLES: &str = samples::FIXTURE;
+
+/// The kernel that reads each sample of a target's plane.
+fn sampling(plane: Plane) -> &'static str {
+    match plane {
+        Plane::Depth => "sample_read_depth",
+        Plane::Stencil => "sample_read_stencil",
+        _ => "sample_read_color",
+    }
+}
 
 /// The depth target or the stencil one.
 #[derive(Debug, Deserialize)]
@@ -491,6 +564,85 @@ struct DepthTarget {
     bytes_b64: Option<Texels>,
     #[serde(default = "yes")]
     answer: bool,
+    /// Whether the answer is each sample's.
+    #[serde(default)]
+    samples: bool,
+}
+
+impl DepthTarget {
+    /// The first texels a blit writes: a target of several samples clears to their one value.
+    fn start(&self, drawn: &Drawn) -> Option<&Texels> {
+        (self.bytes_b64.as_ref()).filter(|_| drawn.raster_sample_count == 1)
+    }
+
+    /// What a target of several samples clears to: `clear`, or the one value of all its first
+    /// texels, `texel` bytes each.
+    fn cleared(&self, drawn: &Drawn, texel: usize) -> Result<Option<f64>, String> {
+        let begun = (self.bytes_b64.as_ref()).filter(|_| drawn.raster_sample_count > 1);
+        let Some(Texels(bytes)) = begun else {
+            return Ok(self.clear);
+        };
+        let first = bytes.get(..texel).ok_or("a target of no texel")?;
+        if bytes.chunks(texel).any(|of| of != first) {
+            return Err("a depth or stencil target whose samples begin apart".to_owned());
+        }
+        Ok(Some(match first {
+            [stencil] => f64::from(*stencil),
+            _ => f64::from(f32::from_le_bytes(first.try_into().map_err(|_| "no f32")?)),
+        }))
+    }
+}
+
+/// A draw of patches: how many of how many control points, their factors, `half`s read for each
+/// patch, and what the pipeline makes of them.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Patches {
+    control_points: u32,
+    count: u32,
+    factors: Factors,
+    partition: String,
+    winding: String,
+    instances: u32,
+    #[serde(default)]
+    base_instance: u32,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Factors {
+    bytes_b64: Texels,
+}
+
+impl Patches {
+    /// The pipeline's tessellation, of factors of at most 64.
+    fn state(&self) -> Result<TessellationState, String> {
+        Ok(TessellationState::new()
+            .partitioned(names::partition_mode(&self.partition)?)
+            .stepping(TessellationFactorStepFunction::PerPatch)
+            .clamped_to(64)
+            .wound(names::winding(&self.winding)?))
+    }
+
+    fn steps(&self, side: &mut dyn Side) -> Answer<[RenderStep; 2]> {
+        let factors = side.buffer(&self.factors.bytes_b64.0)?;
+        Ok([
+            RenderStep::TessellationFactorBuffer {
+                buffer: Some(factors),
+                offset: 0,
+                instance_stride: 0,
+            },
+            RenderStep::DrawPatches {
+                control_points: self.control_points,
+                first: 0,
+                count: self.count,
+                patch_indices: None,
+                patch_index_offset: 0,
+                instances: self.instances,
+                base_instance: self.base_instance,
+            },
+        ])
+    }
 }
 
 /// A draw, and what of its pipeline and state it states.
@@ -522,6 +674,12 @@ struct Draw {
     amplification: Vec<[u32; 2]>,
     #[serde(default)]
     primitive: Option<String>,
+    /// Whether the pipeline states the class of the primitive, as a layered pass asks.
+    #[serde(default)]
+    topology: bool,
+    /// Patches, drawn in place of vertices.
+    #[serde(default)]
+    patches: Option<Patches>,
     #[serde(default)]
     vertex_start: u32,
     #[serde(default)]
@@ -574,9 +732,35 @@ struct Stage {
     argument_buffer_samplers: Vec<Sampler>,
     #[serde(default)]
     argument_buffer_bound: Vec<BoundMember>,
+    /// The buffers of `argument_buffer_buffers` that are answers.
+    #[serde(default)]
+    pointed: Vec<Pointed>,
+    #[serde(default)]
+    visible: Option<Visible>,
     /// The textures whose level 0 the pass is to leave as Metal does, by their indices.
     #[serde(default)]
     texture_answers: Vec<Output>,
+}
+
+/// A buffer an argument buffer points at, by its place in the stage's list, that is an answer.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Pointed {
+    at: usize,
+    #[serde(default)]
+    name: Option<String>,
+    /// The offset and length of the bytes that are the answer.
+    answer: [usize; 2],
+}
+
+/// The visible functions of `fixture` a tile function's state links, and the buffer index of the
+/// table that holds one entry of each.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Visible {
+    fixture: String,
+    functions: Vec<String>,
+    binding: u32,
 }
 
 /// What a buffer states beside its bytes.
@@ -622,6 +806,9 @@ struct Attribute {
 struct BufferLayout {
     buffer: u32,
     stride: u32,
+    /// Whether the encoder states the stride in the layout's place.
+    #[serde(default)]
+    dynamic: bool,
     #[serde(default)]
     step: Option<String>,
 }
@@ -777,6 +964,30 @@ fn stage_written_out(stage: &mut Map<String, Value>) -> Result<(), String> {
         written_out(texture)?;
         answers.extend(super::fixture_programs::answered("textures", texture)?);
     }
+    let mut pointed = Vec::<Value>::new();
+    for (at, buffer) in (stage.get_mut("argument_buffer_buffers"))
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        written_out(buffer)?;
+        let answer = super::fixture_programs::answered("buffers", buffer)?;
+        let of = buffer.as_object_mut().ok_or("a buffer is an object")?;
+        let name = of.remove("name");
+        if let Some(answer) = answer {
+            of.insert("role".to_owned(), "in_out".into());
+            let mut held = Map::new();
+            held.insert("at".to_owned(), at.into());
+            let part = Value::from(vec![answer["offset"].clone(), answer["length"].clone()]);
+            held.insert("answer".to_owned(), part);
+            held.extend(name.map(|name| ("name".to_owned(), name)));
+            pointed.push(held.into());
+        }
+    }
+    if !pointed.is_empty() {
+        stage.insert("pointed".to_owned(), pointed.into());
+    }
     stage.insert("buffers".to_owned(), buffers.into());
     stage.insert("held".to_owned(), held.into());
     stage.insert("same".to_owned(), same.into());
@@ -784,8 +995,15 @@ fn stage_written_out(stage: &mut Map<String, Value>) -> Result<(), String> {
     Ok(())
 }
 
-/// What [`stage_written_out`] has written out already, and what states no value.
-const WRITTEN: [&str; 4] = ["argument_buffer_bound", "held", "same", "texture_answers"];
+/// What [`stage_written_out`] has written out already, and what holds no values.
+const WRITTEN: [&str; 6] = [
+    "argument_buffer_bound",
+    "held",
+    "pointed",
+    "same",
+    "texture_answers",
+    "visible",
+];
 
 /// `value` with every list of values in it, however deep, as `bytes_b64`.
 fn values_written_out(value: &mut Value) -> Result<(), String> {
@@ -818,19 +1036,22 @@ impl Drawn {
         let mut stages = Vec::new();
         for draw in &self.draws {
             stages.extend(draw.stages());
-            if draw.tile.is_some() != (draw.vertex_count == 0) {
+            let vertices = draw.vertex_count != 0 || draw.patches.is_some();
+            if draw.tile.is_some() == vertices {
                 return Err("a draw draws vertices or dispatches a tile function".to_owned());
             }
             if draw.tile.is_some() && self.tiles.is_none() {
                 return Err("a tile function in a pass without `tiles`".to_owned());
             }
-            let constants = |tile: &Stage| tile.function_constants.is_some();
-            if draw.tile.as_ref().is_some_and(constants) {
-                return Err("a tile function made with constants".to_owned());
+            let links = |stage: &Stage| stage.visible.is_some();
+            if draw.vertex.iter().chain(&draw.fragment).any(links) {
+                return Err("only a tile function links visible functions".to_owned());
             }
         }
         let written = |stage: &&Stage| {
-            stage.held.iter().any(|held| held.answer.is_some()) || !stage.texture_answers.is_empty()
+            stage.held.iter().any(|held| held.answer.is_some())
+                || !stage.pointed.is_empty()
+                || !stage.texture_answers.is_empty()
         };
         if !answers && !stages.iter().any(written) {
             return Err("nothing is an answer".to_owned());
@@ -844,14 +1065,9 @@ impl Drawn {
         {
             return Err("an interpolated target is an answer of one slice, resolved".to_owned());
         }
-        if self.raster_sample_count > 1
-            && self.render_targets.iter().any(|of| of.bytes_b64.is_some())
-        {
-            return Err("a target of several samples clears".to_owned());
-        }
-        if self.layers.is_some()
-            && (self.raster_sample_count > 1
-                || self.render_targets.iter().any(|of| of.bytes_b64.is_some()))
+        let begun = self.render_targets.iter().any(|of| of.bytes_b64.is_some());
+        if self.layers.is_some_and(|layers| layers > 1 && begun)
+            || (self.layers.is_some() && self.raster_sample_count > 1)
         {
             return Err("a target of several slices clears, at one sample".to_owned());
         }
@@ -860,13 +1076,36 @@ impl Drawn {
 
     /// Every fixture and entry point the row names, `own` where a stage names none.
     fn functions(&self, own: &'static str) -> Vec<(&'static str, String)> {
-        let samples = self.render_targets.iter().any(|target| target.samples);
+        let aspects = [(&self.depth, Plane::Depth), (&self.stencil, Plane::Stencil)];
+        let read = (self.render_targets.iter())
+            .filter(|target| target.answer && target.samples)
+            .map(|_| Plane::Whole)
+            .chain(aspects.into_iter().filter_map(|(target, plane)| {
+                target.as_ref().filter(|of| of.answer && of.samples)?;
+                Some(plane)
+            }))
+            .map(sampling);
+        let begun = self.raster_sample_count > 1
+            && self.render_targets.iter().any(|of| of.bytes_b64.is_some());
+        let filled = samples::ENTRIES.into_iter().filter(|_| begun);
         (self.draws.iter())
             .flat_map(Draw::stages)
-            .map(|stage| (stage.of(own), stage.entry.clone()))
-            .chain(samples.then(|| (SAMPLES.0, SAMPLES.1.to_owned())))
+            .flat_map(|stage| {
+                let links = stage.visible.iter().flat_map(|of| {
+                    let fixture = listed(&of.fixture);
+                    of.functions.iter().map(move |name| (fixture, name.clone()))
+                });
+                std::iter::once((stage.of(own), stage.entry.clone())).chain(links)
+            })
+            .chain(read.chain(filled).map(|entry| (SAMPLES, entry.to_owned())))
             .collect()
     }
+}
+
+/// `name` as a slice of the list that holds it, this one or the authored cases'.
+fn listed(name: &str) -> &'static str {
+    let slice = |list: &'static str| Some(&list[list.find(name)?..][..name.len()]);
+    (slice(LIST).or_else(|| slice(super::programs::LIST))).unwrap_or_default()
 }
 
 impl Stage {
@@ -882,13 +1121,9 @@ impl Stage {
         }
     }
 
-    /// The stage's fixture, `own` where it names none. A name another names is a slice of the list.
+    /// The stage's fixture, `own` where it names none.
     fn of(&self, own: &'static str) -> &'static str {
-        let Some(other) = &self.fixture else {
-            return own;
-        };
-        let at = LIST.find(other.as_str()).unwrap_or_default();
-        &LIST[at..at + other.len()]
+        self.fixture.as_deref().map_or(own, listed)
     }
 
     fn constants(&self) -> Result<Option<Vec<ConstantValue>>, String> {
@@ -1031,6 +1266,8 @@ impl<'a> Running<'a, '_> {
             bound,
             buffers,
             textures,
+            pointed,
+            ..
         } = bench.place(self.side, stage.resources())?;
         for bound in bound {
             steps.push(of.step(bound)?);
@@ -1061,6 +1298,12 @@ impl<'a> Running<'a, '_> {
                 let name = name.unwrap_or_else(|| format!("{which} buffer {}", held.binding));
                 self.reads.push((name, Read::Buffer(buffer, part)));
             }
+        }
+        for of in &stage.pointed {
+            let name = of.name.clone();
+            let name =
+                name.unwrap_or_else(|| format!("{which} argument buffer's buffer {}", of.at));
+            (self.reads).push((name, Read::Buffer(pointed[of.at], of.answer)));
         }
         for output in &stage.texture_answers {
             let Output::Texture { binding, .. } = output else {
@@ -1110,9 +1353,21 @@ struct Sampled {
     name: String,
     view: Handle,
     words: u32,
+    /// The kernel that reads it.
+    entry: &'static str,
 }
 
 impl Sampled {
+    /// The samples of one aspect of `texture`, read as itself.
+    fn aspect(name: String, texture: Handle, plane: Plane) -> Self {
+        Self {
+            name,
+            view: texture,
+            words: 1,
+            entry: sampling(plane),
+        }
+    }
+
     /// The samples of `texture`, whose texels hold `texel` bytes.
     fn of(side: &mut dyn Side, name: String, texture: Handle, texel: u32) -> Answer<Self> {
         let (format, words) = match texel {
@@ -1126,7 +1381,12 @@ impl Sampled {
         shape.texture_type = TextureType::Type2DMultisample;
         let request = ViewRequest::whole(ViewCall::PixelFormat, &shape, format);
         let view = side.texture_view(texture, &request)?;
-        Ok(Self { name, view, words })
+        Ok(Self {
+            name,
+            view,
+            words,
+            entry: sampling(Plane::Whole),
+        })
     }
 
     /// The dispatch that copies every sample of `drawn`'s target into a buffer, that buffer, and
@@ -1165,16 +1425,31 @@ struct Made {
 }
 
 impl Made {
-    /// The target of `format`, `drawn`'s size and samples, its first texels `start` blitted in.
+    /// The target of `format`, `drawn`'s size and samples, its first texels `start` blitted in, or
+    /// drawn by `fill`'s functions into one of several samples.
     fn of(
         side: &mut dyn Side,
         drawn: &Drawn,
         format: &str,
-        (start, resolved): (Option<&Texels>, bool),
+        (start, resolved, fill): (Option<&Texels>, bool, Option<Handle>),
         work: &mut Vec<RenderWork>,
     ) -> Answer<Self> {
         let format = names::pixel_format(format).map_err(stated)?;
         let samples = drawn.raster_sample_count;
+        if let (Some(Texels(bytes)), true) = (start, samples > 1) {
+            let filled = samples::Filled {
+                format,
+                size: drawn.size,
+                samples,
+                slices: None,
+            };
+            let fill = fill.ok_or_else(|| stated("no library fills a target".to_owned()))?;
+            return Ok(Self {
+                texture: filled.made(side, bytes, fill)?,
+                resolve: None,
+                format,
+            });
+        }
         let mut spec = TargetSpec::read(format, drawn.size);
         if let Some(layers) = drawn.layers {
             spec = spec.shaped(TargetShape::array(layers));
@@ -1218,7 +1493,9 @@ fn run(
     drawn: &Drawn,
 ) -> Answer<Vec<Node>> {
     let mut work = Vec::new();
+    let fill = libraries.get(SAMPLES).map(|bench| bench.library);
     let mut shown: Vec<(String, Handle, PixelFormat, Plane)> = Vec::new();
+    let mut sizes: BTreeMap<usize, [u32; 2]> = BTreeMap::new();
     let mut sampled: Vec<Sampled> = Vec::new();
     let mut interpolated = BTreeMap::new();
 
@@ -1229,7 +1506,11 @@ fn run(
             side,
             drawn,
             &target.format,
-            (target.bytes_b64.as_ref(), target.answer && !target.samples),
+            (
+                target.bytes_b64.as_ref(),
+                target.answer && !target.samples,
+                fill,
+            ),
             &mut work,
         )?;
         let mut color = match (&target.bytes_b64, target.clear) {
@@ -1255,6 +1536,7 @@ fn run(
             let texel = texel(made.format, Plane::Whole).map_err(stated)?;
             sampled.push(Sampled::of(side, name, made.texture, texel)?);
         } else if target.answer {
+            sizes.extend(target.answer_size.map(|size| (shown.len(), size)));
             shown.push((name, made.left(), made.format, Plane::Whole));
         }
     }
@@ -1265,12 +1547,13 @@ fn run(
             side,
             drawn,
             &target.format,
-            (target.bytes_b64.as_ref(), target.answer),
+            (target.start(drawn), target.answer && !target.samples, None),
             &mut work,
         )?;
         let both = target.clear_stencil.is_some();
-        let mut depth = PassDepth::cleared(made.texture, target.clear.unwrap_or(1.0));
-        if target.bytes_b64.is_some() {
+        let clear = target.cleared(drawn, 4).map_err(stated)?;
+        let mut depth = PassDepth::cleared(made.texture, clear.unwrap_or(1.0));
+        if target.start(drawn).is_some() {
             depth.load = LoadAction::Load;
         }
         if let Some(resolve) = made.resolve {
@@ -1281,7 +1564,10 @@ fn run(
         depth_format = Some(made.format);
         pass = pass.with_depth(depth);
         let plane = |of| if both { of } else { Plane::Whole };
-        if target.answer {
+        if target.answer && target.samples {
+            let name = "depth".to_owned();
+            sampled.push(Sampled::aspect(name, made.texture, Plane::Depth));
+        } else if target.answer {
             let name = "depth".to_owned();
             shown.push((name, made.left(), made.format, plane(Plane::Depth)));
         }
@@ -1305,11 +1591,12 @@ fn run(
             side,
             drawn,
             &target.format,
-            (target.bytes_b64.as_ref(), target.answer),
+            (target.start(drawn), target.answer && !target.samples, None),
             &mut work,
         )?;
-        let mut stencil = PassStencil::cleared(made.texture, target.clear.unwrap_or(0.0) as u32);
-        if target.bytes_b64.is_some() {
+        let clear = target.cleared(drawn, 1).map_err(stated)?;
+        let mut stencil = PassStencil::cleared(made.texture, clear.unwrap_or(0.0) as u32);
+        if target.start(drawn).is_some() {
             stencil.load = LoadAction::Load;
         }
         if let Some(resolve) = made.resolve {
@@ -1319,8 +1606,11 @@ fn run(
         }
         stencil_format = Some(made.format);
         pass = pass.with_stencil(stencil);
-        if target.answer {
-            shown.push(("stencil".to_owned(), made.left(), made.format, Plane::Whole));
+        let name = "stencil".to_owned();
+        if target.answer && target.samples {
+            sampled.push(Sampled::aspect(name, made.texture, Plane::Stencil));
+        } else if target.answer {
+            shown.push((name, made.left(), made.format, Plane::Whole));
         }
     }
     if pass.colors.is_empty() && pass.depth.is_none() && pass.stencil.is_none() {
@@ -1352,6 +1642,13 @@ fn run(
         reads: Vec::new(),
     };
     let mut steps = Vec::new();
+    if let Some([width, height]) = drawn.viewport {
+        let [width, height] = [width, height].map(f64::from);
+        steps.push(RenderStep::Viewport(ViewportRect::new(
+            [0.0, 0.0],
+            [width, height],
+        )));
+    }
     let (mut vertex, mut fragment): (Option<Standing<'_>>, Option<Standing<'_>>) = (None, None);
     for draw in &drawn.draws {
         for memory in &draw.threadgroup_memory {
@@ -1368,8 +1665,29 @@ fn run(
             let mut spec = TilePipelineSpec::new(&stage.entry, &targets, width * height);
             spec.threadgroup_size_matches_tile_size =
                 drawn.tiles.map(|of| of.size) == draw.threads_per_tile;
+            spec.constants = tile.constants.as_deref();
+            let names: Vec<&str> = (stage.visible.iter())
+                .flat_map(|of| of.functions.iter().map(String::as_str))
+                .collect();
+            let linked = (stage.visible.as_ref())
+                .map(|of| {
+                    let held = running.libraries.get(listed(&of.fixture));
+                    let held =
+                        held.ok_or_else(|| stated(format!("no library of {}", of.fixture)))?;
+                    Ok::<_, Failure>((held.library, of))
+                })
+                .transpose()?;
+            spec.linked = linked.map(|(library, _)| (library, names.as_slice()));
             let pipeline = running.side.tile_pipeline(tile.library, &spec)?;
             steps.push(RenderStep::Pipeline(pipeline));
+            if let Some((library, of)) = linked {
+                steps.push(RenderStep::TileFunctionTable {
+                    state: pipeline,
+                    library,
+                    names: of.functions.clone(),
+                    index: of.binding,
+                });
+            }
             steps.push(RenderStep::DispatchThreadsPerTile([width, height, 1]));
             continue;
         }
@@ -1412,13 +1730,13 @@ fn run(
         spec.amplification = (draw.amplification.len() as u32).max(1);
         // A pass of an array renders into the slice its vertex function names, which Metal takes of
         // a pipeline that states its topology's class alone.
-        if drawn.layers.is_some() {
-            spec = spec.topology_class(match draw.primitive()? {
-                PrimitiveType::Point => PrimitiveTopologyClass::Point,
-                PrimitiveType::Line | PrimitiveType::LineStrip => PrimitiveTopologyClass::Line,
-                _ => PrimitiveTopologyClass::Triangle,
-            });
+        if draw.topology || drawn.layers.is_some() {
+            spec = spec.topology_class(draw.class().map_err(stated)?);
         }
+        spec.tessellation = (draw.patches.as_ref())
+            .map(Patches::state)
+            .transpose()
+            .map_err(stated)?;
         spec.vertex_layout = layout.as_ref().map(|(attributes, layouts)| VertexLayout {
             attributes,
             layouts,
@@ -1428,6 +1746,19 @@ fn run(
         if let Some(state) = &draw.state {
             state.steps(running.side, &mut steps)?;
         }
+        for of in (draw.vertex_descriptor.iter()).flat_map(|of| &of.layouts) {
+            if of.dynamic {
+                steps.push(RenderStep::VertexBufferOffsetWithStride {
+                    offset: 0,
+                    stride: of.stride.into(),
+                    index: of.buffer,
+                });
+            }
+        }
+        if let Some(patches) = &draw.patches {
+            steps.extend(patches.steps(running.side)?);
+            continue;
+        }
         if !draw.amplification.is_empty() {
             steps.push(RenderStep::VertexAmplification(draw.amplification.clone()));
         }
@@ -1436,10 +1767,11 @@ fn run(
     work.push(RenderWork::Pass(pass.drawing(steps)));
 
     let mut read = Vec::new();
-    for (name, texture, format, plane) in shown {
+    for (at, (name, texture, format, plane)) in shown.into_iter().enumerate() {
         let texel = texel(format, plane).map_err(stated)?;
-        let row_pitch = drawn.size[0] * texel;
-        let length = (row_pitch * drawn.size[1]) as usize;
+        let size = sizes.get(&at).copied().unwrap_or(drawn.size);
+        let row_pitch = size[0] * texel;
+        let length = (row_pitch * size[1]) as usize;
         for slice in 0..drawn.layers.unwrap_or(1) {
             let into = running.side.zeroed_buffer(length)?;
             work.push(RenderWork::ReadTexture {
@@ -1447,7 +1779,7 @@ fn run(
                 into,
                 offset: 0,
                 row_pitch,
-                size: drawn.size,
+                size,
                 plane,
                 at: ReadAt::new(0, slice),
             });
@@ -1455,7 +1787,7 @@ fn run(
                 Some(_) => format!("{name} slice {slice}"),
                 None => name.clone(),
             };
-            read.push((name, into, length, texel));
+            read.push((name, into, size, texel));
         }
     }
     let Running {
@@ -1465,9 +1797,9 @@ fn run(
         ..
     } = running;
     let mut each_sample = Vec::new();
-    if let Some(bench) = libraries.get(SAMPLES.0).filter(|_| !sampled.is_empty()) {
-        let pipeline = side.compute_pipeline(bench.library, SAMPLES.1)?;
+    if let Some(bench) = libraries.get(SAMPLES).filter(|_| !sampled.is_empty()) {
         for of in &sampled {
+            let pipeline = side.compute_pipeline(bench.library, of.entry)?;
             let (dispatch, into, layout) = of.read(side, pipeline, drawn)?;
             work.push(dispatch);
             each_sample.push((of.name.clone(), into, layout));
@@ -1481,15 +1813,14 @@ fn run(
         return Err(Failure::named("CommandBufferError", format!("{error:?}")));
     }
     let mut answers = vec![Node::leaf("status", Observed::value(outcome.status))];
-    for (name, into, length, texel) in read {
-        let bytes = side.read_buffer(into, 0, length)?;
+    for (name, into, [width, height], texel) in read {
+        let bytes = side.read_buffer(into, 0, (width * height * texel) as usize)?;
         let element = match (interpolated.get(&name), texel) {
             (Some(element), _) => *element,
             (None, 1) => Element::U8,
             (None, 2) => Element::U16,
             (None, _) => Element::U32,
         };
-        let [width, height] = drawn.size;
         let (across, pitch) = (width * texel / element.size(), width * texel);
         let layout = ByteLayout::rows(height, element, across, pitch, Gaps::Compared);
         answers.push(Node::leaf(name, Observed::bytes(bytes, layout)));
@@ -1534,7 +1865,10 @@ impl Layout {
         let layouts = (self.layouts.iter()).map(|of| {
             Ok(VertexBufferLayout {
                 index: of.buffer,
-                stride: VertexStride::Bytes(of.stride),
+                stride: match of.dynamic {
+                    true => VertexStride::Dynamic,
+                    false => VertexStride::Bytes(of.stride),
+                },
                 step: match &of.step {
                     Some(step) => names::vertex_step(step)?,
                     None => VertexStepFunction::PerVertex,
@@ -1585,15 +1919,43 @@ impl Draw {
         self.vertex.iter().chain(&self.fragment).chain(&self.tile)
     }
 
-    fn primitive(&self) -> Answer<PrimitiveType> {
-        names::primitive_type(self.primitive.as_deref().unwrap_or("triangle")).map_err(stated)
+    fn primitive(&self) -> Result<PrimitiveType, String> {
+        names::primitive_type(self.primitive.as_deref().unwrap_or("triangle"))
+    }
+
+    /// The class of the draw's primitive.
+    fn class(&self) -> Result<PrimitiveTopologyClass, String> {
+        Ok(match self.primitive()? {
+            PrimitiveType::Point => PrimitiveTopologyClass::Point,
+            PrimitiveType::Line | PrimitiveType::LineStrip => PrimitiveTopologyClass::Line,
+            PrimitiveType::Triangle | PrimitiveType::TriangleStrip => {
+                PrimitiveTopologyClass::Triangle
+            }
+        })
     }
 
     fn step(&self, side: &mut dyn Side) -> Answer<RenderStep> {
-        let primitive = self.primitive()?;
+        let primitive = self.primitive().map_err(stated)?;
         let Some(indices) = &self.index_buffer else {
-            if self.base_instance != 0 || self.base_vertex != 0 {
-                return Err(stated("a base of a draw without indices".to_owned()));
+            if self.base_vertex != 0 {
+                return Err(stated("a base vertex of a draw without indices".to_owned()));
+            }
+            if self.base_instance != 0 {
+                // The suite's direct draw has no base instance, which an indirect one states.
+                let arguments: Vec<u8> = [
+                    self.vertex_count,
+                    self.instance_count,
+                    self.vertex_start,
+                    self.base_instance,
+                ]
+                .into_iter()
+                .flat_map(u32::to_le_bytes)
+                .collect();
+                return Ok(RenderStep::DrawIndirect {
+                    primitive,
+                    arguments: side.buffer(&arguments)?,
+                    offset: 0,
+                });
             }
             return Ok(RenderStep::Draw {
                 primitive,
@@ -1620,6 +1982,16 @@ impl Draw {
 }
 
 impl FixtureDraws {
+    /// Append the row `named` to the last of `cases`, or to a new one where that is another's.
+    pub(super) fn push(cases: &mut Vec<Self>, named: Named, text: Text) {
+        match cases.last_mut() {
+            Some(case) if case.rows[0].0.case == named.case => case.rows.push((named, text)),
+            _ => cases.push(Self {
+                rows: vec![(named, text)],
+            }),
+        }
+    }
+
     fn fixture(&self) -> &'static str {
         self.rows[0].0.fixture
     }
@@ -1627,8 +1999,9 @@ impl FixtureDraws {
     /// Every row, read.
     fn drawn(&self) -> Result<Vec<(Named, Drawn)>, String> {
         (self.rows.iter())
-            .map(|(named, line)| {
-                let drawn = Drawn::of(line).map_err(|why| format!("{}: {why}", named.row))?;
+            .map(|(named, text)| {
+                let drawn =
+                    Drawn::of(&text.line()?).map_err(|why| format!("{}: {why}", named.row))?;
                 Ok((*named, drawn))
             })
             .collect()
@@ -1675,8 +2048,14 @@ impl Case for FixtureDraws {
                 inputs.push(input);
             }
         }
-        for (named, line) in &self.rows {
-            inputs.push(Input::bytes(named.row, plain(line)?.to_string().as_bytes()));
+        for (named, text) in &self.rows {
+            let line = plain(&text.line()?)?.to_string();
+            // An authored case's title may begin as an AIR text's input does.
+            let name = match text {
+                Text::Authored(_) => format!("row {}", named.row),
+                _ => named.row.to_owned(),
+            };
+            inputs.push(Input::bytes(name, line.as_bytes()));
         }
         Ok(inputs)
     }
@@ -1692,7 +2071,7 @@ impl Case for FixtureDraws {
                 ))
             })
         });
-        (NOTICES.iter())
+        (NOTICES.iter().chain(super::authored_draws::NOTICES))
             .filter(|(_, cases)| cases.contains(&self.name()))
             .map(|(kind, _)| notice_allowance(kind.code()))
             .chain(interpolated.flatten())
@@ -1721,6 +2100,31 @@ impl Case for FixtureDraws {
 }
 
 #[cfg(test)]
+impl FixtureDraws {
+    /// Every row states a pass the family runs, under a name of its own and of fixtures that hold
+    /// the functions it names; the case's name begins with `prefix`.
+    pub(super) fn states_what_runs(&self, prefix: &str) {
+        assert!(self.name().starts_with(prefix), "{}", self.name());
+        let mut rows = std::collections::BTreeSet::new();
+        let drawn = self.drawn();
+        for (named, _) in drawn.unwrap_or_else(|why| panic!("{}: {why}", self.name())) {
+            assert!(rows.insert(named.row), "{named:?}");
+            assert_eq!(named.fixture, self.fixture(), "{named:?}");
+        }
+        for (fixture, entries) in self.functions().expect("read above") {
+            for text in [crate::fixture::RUNTIME_TEXT, crate::fixture::METAL_TEXT] {
+                let text = Fixture::new(fixture)
+                    .text(text)
+                    .expect("a committed fixture");
+                for entry in &entries {
+                    assert!(crate::fixture::defines(&text, entry), "{fixture}: {entry}");
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::super::programs::{undefined_reads, with_constants};
     use super::*;
@@ -1737,25 +2141,11 @@ mod tests {
                 "{} is in two places",
                 case.name()
             );
-            assert!(case.name().starts_with("drawn-"), "{}", case.name());
-            let mut rows = BTreeSet::new();
-            let drawn = case.drawn();
-            for (named, _) in drawn.unwrap_or_else(|why| panic!("{}: {why}", case.name())) {
-                assert!(rows.insert(named.row), "{named:?}");
-                assert_eq!(named.fixture, case.fixture(), "{named:?}");
-            }
-            for (fixture, entries) in case.functions().expect("read above") {
-                for text in [crate::fixture::RUNTIME_TEXT, crate::fixture::METAL_TEXT] {
-                    let text = Fixture::new(fixture)
-                        .text(text)
-                        .expect("a committed fixture");
-                    for entry in &entries {
-                        assert!(text.contains(&format!("@{entry}(")), "{fixture}: {entry}");
-                    }
-                }
-            }
+            case.states_what_runs("drawn-");
         }
-        for (kind, named) in NOTICES {
+        let authored = super::super::authored_draws::all();
+        cases.extend(authored.iter().map(|case| case.name()));
+        for (kind, named) in NOTICES.iter().chain(super::super::authored_draws::NOTICES) {
             for case in *named {
                 assert!(cases.contains(case), "{}: {case} is no case", kind.code());
             }

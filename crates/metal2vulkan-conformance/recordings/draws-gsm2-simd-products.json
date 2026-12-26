@@ -1,0 +1,284 @@
+{
+  "format": 1,
+  "case": "draws-gsm2-simd-products",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/gsm2_simd_products.ll",
+      "entry": "simd_products_in_a_vertex_function",
+      "source_sha256": "7f2a944ec4b3530d6ab721116be1f604398d516329a59999614c6c52308bf3f9"
+    },
+    {
+      "fixture": "engine/gsm2_simd_products.air.ll",
+      "entry": "simd_products_in_a_vertex_function",
+      "source_sha256": "a59588ba89f69b70814f04d5246267bb55a1525692838f143d38008883c88892"
+    },
+    {
+      "fixture": "engine/gsm2_simd_products.ll",
+      "entry": "simd_rotate_up_in_a_vertex_function",
+      "source_sha256": "7f2a944ec4b3530d6ab721116be1f604398d516329a59999614c6c52308bf3f9"
+    },
+    {
+      "fixture": "engine/gsm2_simd_products.air.ll",
+      "entry": "simd_rotate_up_in_a_vertex_function",
+      "source_sha256": "a59588ba89f69b70814f04d5246267bb55a1525692838f143d38008883c88892"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/gsm2_simd_products",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7f2a944ec4b3530d6ab721116be1f604398d516329a59999614c6c52308bf3f9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/gsm2_simd_products",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a59588ba89f69b70814f04d5246267bb55a1525692838f143d38008883c88892"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row simd-products-in-a-vertex-function-of-64-points",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "435edb5c71b1416dc1f12e2eb2d193345f5305b42125d545f20d50fb52a85348"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row simd-products-in-a-vertex-function-with-a-partial-simdgroup",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ac8a2d061fb0fde4c1009c9aa6bf1bd8d257a3bde1d3db9ae749b26d1a3599c3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row simd-shuffle-rotate-up-in-a-vertex-function-of-64-points",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "61c104cc315d80f56cc6d3c212e8b19fe1fa741c790982fee8927e3fcecdd542"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/gsm2_simd_products",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "simd-products-in-a-vertex-function-of-64-points",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAQAAAAEAAAIA/AACAQAAAgL8AAABAAACAQAAAgD8AAIC/AACAQAAAAL8AAIA/AACAQAAAgD8AAAC/AACAQAAAgD8AAIA/AACAQAAAgL8AAIA/AACAQAAAAEAAAIC/AACAQAAAgEAAAABAAACAQAAAgMAAAIBAAACAQAAAgMAAAIDAAACAQAAAAMEAAIDAAACAQAAAgMEAAADBAACAQAAAgMEAAIDBAACAQAAAAMEAAIDBAACAQAAAAMEAAADBAACAQAAAgMAAAADBAACAQAAAgEAAAIDAAACAQAAAgEAAAIBAAACAQAAAgEAAAIBAAACAQAAAgEAAAIBAAACAQAAAgEAAAIBAAACAQAAAAEAAAIBAAACAQAAAAMAAAABAAACAQAAAgMAAAADAAACAQAAAgMAAAIDAAACAQAAAgMAAAIDAAACAQAAAgMAAAIDAAACAQAAAAEEAAIDAAACAQAAAgEAAAABBAACAQAAAgEAAAIBAAACAQAAAgEAAAIBAAACAQAAAAEAAAIA/AACAQAAAgL8AAABAAACAQAAAgD8AAIC/AACAQAAAAL8AAIA/AACAQAAAgD8AAAC/AACAQAAAgD8AAIA/AACAQAAAgL8AAIA/AACAQAAAAEAAAIC/AACAQAAAgEAAAABAAACAQAAAgMAAAIBAAACAQAAAgMAAAIDAAACAQAAAAMEAAIDAAACAQAAAgMEAAADBAACAQAAAgMEAAIDBAACAQAAAAMEAAIDBAACAQAAAAMEAAADBAACAQAAAgMAAAADBAACAQAAAgEAAAIDAAACAQAAAgEAAAIBAAACAQAAAgEAAAIBAAACAQAAAgEAAAIBAAACAQAAAgEAAAIBAAACAQAAAAEAAAIBAAACAQAAAAMAAAABAAACAQAAAgMAAAADAAACAQAAAgMAAAIDAAACAQAAAgMAAAIDAAACAQAAAgMAAAIDAAACAQAAAAEEAAIDAAACAQAAAgEAAAABBAACAQAAAgEAAAIBAAACAQAAAgEAAAIBA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 768
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 192,
+                            "row_pitch": 768,
+                            "rows": 1,
+                            "image_pitch": 768,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "simd-products-in-a-vertex-function-with-a-partial-simdgroup",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAQAAAAEAAAIA/AACAQAAAgL8AAABAAACAQAAAgD8AAIC/AACAQAAAAL8AAIA/AACAQAAAgD8AAAC/AACAQAAAgD8AAIA/AACAQAAAgL8AAIA/AACAQAAAAEAAAIC/AACAQAAAgEAAAABAAACAQAAAgMAAAIBAAACAQAAAgMAAAIDAAACAQAAAAMEAAIDAAACAQAAAgMEAAADBAACAQAAAgMEAAIDBAACAQAAAAMEAAIDBAACAQAAAAMEAAADBAACAQAAAgMAAAADBAACAQAAAgEAAAIDAAACAQAAAgEAAAIBAAACAQAAAgEAAAIBAAACAQAAAgEAAAIBAAACAQAAAgEAAAIBAAACAQAAAAEAAAIBAAACAQAAAAMAAAABAAACAQAAAgMAAAADAAACAQAAAgMAAAIDAAACAQAAAgMAAAIDAAACAQAAAgMAAAIDAAACAQAAAAEEAAIDAAACAQAAAgEAAAABBAACAQAAAgEAAAIBAAACAQAAAgEAAAIBAAAAAQAAAAEAAAIA/AAAAQAAAgL8AAABAAAAAQAAAgD8AAIC/AAAAQAAAAL8AAIA/AAAAQAAAgD8AAAC/AAAAQAAAgD8AAIA/AAAAQAAAgL8AAIA/AAAAQAAAAEAAAIC/"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 480
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 120,
+                            "row_pitch": 480,
+                            "rows": 1,
+                            "image_pitch": 480,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "simd-shuffle-rotate-up-in-a-vertex-function-of-64-points",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAPwAAAD8AAIA/AACAPwAAgD8AAIA/AAAAQAAAAEAAAAC/AAAAvwAAgL8AAIC/AAAAvwAAAL8AAADAAAAAwAAAgD8AAIA/AACAvwAAgL8AAADAAAAAwAAAAEAAAABAAACAvwAAgL8AAIA/AACAPwAAAEAAAABAAAAAQAAAAEAAAIA/AACAPwAAAD8AAAA/AACAPwAAgD8AAAA/AAAAPwAAgL8AAIC/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAAA/AAAAPwAAgL8AAIC/AAAAQAAAAEAAAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAADAAAAAwAAAAD8AAAA/AACAPwAAgD8AAIA/AACAPwAAAEAAAABAAAAAvwAAAL8AAIC/AACAvwAAAL8AAAC/AAAAwAAAAMAAAIA/AACAPwAAgL8AAIC/AAAAwAAAAMAAAABAAAAAQAAAgL8AAIC/AACAPwAAgD8AAABAAAAAQAAAAEAAAABAAACAPwAAgD8AAAA/AAAAPwAAgD8AAIA/AAAAPwAAAD8AAIC/AACAvwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AAAAPwAAAD8AAIC/AACAvwAAAEAAAABAAACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AAAAwAAAAMA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 512,
+                            "rows": 1,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

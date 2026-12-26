@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-kernel-simdgroup-matrix-transposed-and-offset-block",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_simdgroup_matrix_transposed_and_offset_block.ll",
+      "entry": "kernel_simdgroup_matrix_transposed_and_offset_block",
+      "source_sha256": "f9a9d9b39a7e11d8334cc2526183e20e528c1c1a319317ad975e8fe31b8cfea5"
+    },
+    {
+      "fixture": "./kernel_simdgroup_matrix_transposed_and_offset_block.air.ll",
+      "entry": "kernel_simdgroup_matrix_transposed_and_offset_block",
+      "source_sha256": "d3a820e7a4cf52ce85dc36fd015d2f94c9878ea61ab56d6836ce43540c4c2542"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f9a9d9b39a7e11d8334cc2526183e20e528c1c1a319317ad975e8fe31b8cfea5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d3a820e7a4cf52ce85dc36fd015d2f94c9878ea61ab56d6836ce43540c4c2542"
+                        }
+                      }
+                    },
+                    {
+                      "name": "simdgroup-matrix-transpose-and-origin-on-both-sides",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7a0cd8a2f9a94e303a7b02cb2aba8de53fe8d5638773f04f589b7369caea069e"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "simdgroup-matrix-transpose-and-origin-on-both-sides",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAgD8AAABAAABAQAAAgEAAAKBAAADAQAAA4EAAAIBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAAEIAAARCAAAIQgAADEIAABBCAAAUQgAAGEIAABxCAABAQgAAREIAAEhCAABMQgAAUEIAAFRCAABYQgAAXEIAAIBCAACCQgAAhEIAAIZCAACIQgAAikIAAIxCAACOQgAAoEIAAKJCAACkQgAApkIAAKhCAACqQgAArEIAAK5CAADAQgAAwkIAAMRCAADGQgAAyEIAAMpCAADMQgAAzkIAAOBCAADiQgAA5EIAAOZCAADoQgAA6kIAAOxCAADuQgAAAAAAAIBBAAAAQgAAQEIAAIBCAACgQgAAwEIAAOBCAACAPwAAiEEAAARCAABEQgAAgkIAAKJCAADCQgAA4kIAAABAAACQQQAACEIAAEhCAACEQgAApEIAAMRCAADkQgAAQEAAAJhBAAAMQgAATEIAAIZCAACmQgAAxkIAAOZCAACAQAAAoEEAABBCAABQQgAAiEIAAKhCAADIQgAA6EIAAKBAAACoQQAAFEIAAFRCAACKQgAAqkIAAMpCAADqQgAAwEAAALBBAAAYQgAAWEIAAIxCAACsQgAAzEIAAOxCAADgQAAAuEEAABxCAABcQgAAjkIAAK5CAADOQgAA7kIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAATEIAAFBCAABUQgAAWEIAAFxCAABgQgAAZEIAAGhCAACGQgAAiEIAAIpCAACMQgAAjkIAAJBCAACSQgAAlEIAAKZCAACoQgAAqkIAAKxCAACuQgAAsEIAALJCAAC0QgAAxkIAAMhCAADKQgAAzEIAAM5CAADQQgAA0kIAANRCAADmQgAA6EIAAOpCAADsQgAA7kIAAPBCAADyQgAA9EIAAANDAAAEQwAABUMAAAZDAAAHQwAACEMAAAlDAAAKQwAAE0MAABRDAAAVQwAAFkMAABdDAAAYQwAAGUMAABpDAAAMQgAATEIAAIZCAACmQgAAxkIAAOZCAAADQwAAE0MAABBCAABQQgAAiEIAAKhCAADIQgAA6EIAAARDAAAUQwAAFEIAAFRCAACKQgAAqkIAAMpCAADqQgAABUMAABVDAAAYQgAAWEIAAIxCAACsQgAAzEIAAOxCAAAGQwAAFkMAABxCAABcQgAAjkIAAK5CAADOQgAA7kIAAAdDAAAXQwAAIEIAAGBCAACQQgAAsEIAANBCAADwQgAACEMAABhDAAAkQgAAZEIAAJJCAACyQgAA0kIAAPJCAAAJQwAAGUMAAChCAABoQgAAlEIAALRCAADUQgAA9EIAAApDAAAaQwAAAAAAAIBBAAAAQgAAQEIAAIBCAACgQgAAwEIAAOBC//////////////////////////////////////////8AAIA/AACIQQAABEIAAERCAACCQgAAokIAAMJCAADiQv//////////////////////////////////////////AAAAQAAAkEEAAAhCAABIQgAAhEIAAKRCAADEQgAA5EL//////////////////////////////////////////wAAQEAAAJhBAAAMQgAATEIAAIZCAACmQgAAxkIAAOZC//////////////////////////////////////////8AAIBAAACgQQAAEEIAAFBCAACIQgAAqEIAAMhCAADoQv//////////////////////////////////////////AACgQAAAqEEAABRCAABUQgAAikIAAKpCAADKQgAA6kL//////////////////////////////////////////wAAwEAAALBBAAAYQgAAWEIAAIxCAACsQgAAzEIAAOxC//////////////////////////////////////////8AAOBAAAC4QQAAHEIAAFxCAACOQgAArkIAAM5CAADuQv////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8AAAAAAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQP//////////////////////////////////////////AACAQQAAiEEAAJBBAACYQQAAoEEAAKhBAACwQQAAuEH//////////////////////////////////////////wAAAEIAAARCAAAIQgAADEIAABBCAAAUQgAAGEIAABxC//////////////////////////////////////////8AAEBCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQv//////////////////////////////////////////AACAQgAAgkIAAIRCAACGQgAAiEIAAIpCAACMQgAAjkL//////////////////////////////////////////wAAoEIAAKJCAACkQgAApkIAAKhCAACqQgAArEIAAK5C//////////////////////////////////////////8AAMBCAADCQgAAxEIAAMZCAADIQgAAykIAAMxCAADOQv//////////////////////////////////////////AADgQgAA4kIAAORCAADmQgAA6EIAAOpCAADsQgAA7kL//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////wAAAAAAAIBBAAAAQgAAQEIAAIBCAACgQgAAwEIAAOBC//////////////////////////////////////////8AAIA/AACIQQAABEIAAERCAACCQgAAokIAAMJCAADiQv//////////////////////////////////////////AAAAQAAAkEEAAAhCAABIQgAAhEIAAKRCAADEQgAA5EL//////////////////////////////////////////wAAQEAAAJhBAAAMQgAATEIAAIZCAACmQgAAxkIAAOZC//////////////////////////////////////////8AAIBAAACgQQAAEEIAAFBCAACIQgAAqEIAAMhCAADoQv//////////////////////////////////////////AACgQAAAqEEAABRCAABUQgAAikIAAKpCAADKQgAA6kL//////////////////////////////////////////wAAwEAAALBBAAAYQgAAWEIAAIxCAACsQgAAzEIAAOxC//////////////////////////////////////////8AAOBAAAC4QQAAHEIAAFxCAACOQgAArkIAAM5CAADuQv///////////////////////////////////////////////////////////////////////////////////////////////////////////////w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 3136
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 784,
+                            "row_pitch": 3136,
+                            "rows": 1,
+                            "image_pitch": 3136,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

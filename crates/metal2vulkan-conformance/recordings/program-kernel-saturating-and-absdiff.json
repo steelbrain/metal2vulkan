@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-kernel-saturating-and-absdiff",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_saturating_and_absdiff.ll",
+      "entry": "kernel_saturating_and_absdiff",
+      "source_sha256": "0216bffb503a9527a0ae9fe263eb1c08274a8960d1c9edb5803aa8af4589dae4"
+    },
+    {
+      "fixture": "./kernel_saturating_and_absdiff.air.ll",
+      "entry": "kernel_saturating_and_absdiff",
+      "source_sha256": "87746934c9bb8ca609deb281a34176bbd17b5cb830daab337034a1cb97d83709"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0216bffb503a9527a0ae9fe263eb1c08274a8960d1c9edb5803aa8af4589dae4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "87746934c9bb8ca609deb281a34176bbd17b5cb830daab337034a1cb97d83709"
+                        }
+                      }
+                    },
+                    {
+                      "name": "clamping-instead-of-wrapping-in-eight-families",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f6b8d3d191143129a3bedd8148c684a21e765b34247654590797a80a4094233e"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "clamping-instead-of-wrapping-in-eight-families",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "/wAAAG4AAAD/AAAAZAAAAAAAAAD+AAAABQAAAP7/AAAAAAAA//8AAAUAAAD+/wAABAAAAAUAAACWAAAAZAAAAAAAAAD/////////f6urq6s="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 80
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 20,
+                            "row_pitch": 80,
+                            "rows": 1,
+                            "image_pitch": 80,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

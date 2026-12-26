@@ -1,0 +1,441 @@
+{
+  "format": 1,
+  "case": "draws-tessellation",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/tessellation.ll",
+      "entry": "tess_whole_point",
+      "source_sha256": "6ef018757a5924dd35f70089f0509d0839023dba8dc1556741c0f63d1600bbfe"
+    },
+    {
+      "fixture": "engine/tessellation.air.ll",
+      "entry": "tess_whole_point",
+      "source_sha256": "025dc6c6d4c08579a0929c9049c55f3c4926411f2f327527619ea13bf6674976"
+    },
+    {
+      "fixture": "engine/tessellation.ll",
+      "entry": "tess_point_size",
+      "source_sha256": "6ef018757a5924dd35f70089f0509d0839023dba8dc1556741c0f63d1600bbfe"
+    },
+    {
+      "fixture": "engine/tessellation.air.ll",
+      "entry": "tess_point_size",
+      "source_sha256": "025dc6c6d4c08579a0929c9049c55f3c4926411f2f327527619ea13bf6674976"
+    },
+    {
+      "fixture": "engine/tessellation.ll",
+      "entry": "tess_dynamic_point",
+      "source_sha256": "6ef018757a5924dd35f70089f0509d0839023dba8dc1556741c0f63d1600bbfe"
+    },
+    {
+      "fixture": "engine/tessellation.air.ll",
+      "entry": "tess_dynamic_point",
+      "source_sha256": "025dc6c6d4c08579a0929c9049c55f3c4926411f2f327527619ea13bf6674976"
+    },
+    {
+      "fixture": "engine/tessellation.ll",
+      "entry": "tess_triangle_points",
+      "source_sha256": "6ef018757a5924dd35f70089f0509d0839023dba8dc1556741c0f63d1600bbfe"
+    },
+    {
+      "fixture": "engine/tessellation.air.ll",
+      "entry": "tess_triangle_points",
+      "source_sha256": "025dc6c6d4c08579a0929c9049c55f3c4926411f2f327527619ea13bf6674976"
+    },
+    {
+      "fixture": "stages/b55a8f67ca35d263.ll",
+      "entry": "metal2vulkan_observer_fragment",
+      "source_sha256": "b55a8f67ca35d2637c2295fb03bd1eb3ffe893076604815dbc686854fb53ca8b"
+    },
+    {
+      "fixture": "stages/b55a8f67ca35d263.air.ll",
+      "entry": "metal2vulkan_observer_fragment",
+      "source_sha256": "1ed5a8b4a409e79d056dc47970e7e779daed4144f2fa4029ad61760b685bedea"
+    },
+    {
+      "fixture": "stages/ed652efd607d5f6f.ll",
+      "entry": "metal2vulkan_observer_fragment",
+      "source_sha256": "ed652efd607d5f6f6ea9838a08749992ae912ed462aef3f146962a214029c0bb"
+    },
+    {
+      "fixture": "stages/ed652efd607d5f6f.air.ll",
+      "entry": "metal2vulkan_observer_fragment",
+      "source_sha256": "fb5697469773d9f4417453647867bcd78bdc947738c042fbee006a0a450e25f1"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/tessellation",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6ef018757a5924dd35f70089f0509d0839023dba8dc1556741c0f63d1600bbfe"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/tessellation",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "025dc6c6d4c08579a0929c9049c55f3c4926411f2f327527619ea13bf6674976"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:stages/b55a8f67ca35d263",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b55a8f67ca35d2637c2295fb03bd1eb3ffe893076604815dbc686854fb53ca8b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:stages/b55a8f67ca35d263",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1ed5a8b4a409e79d056dc47970e7e779daed4144f2fa4029ad61760b685bedea"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:stages/ed652efd607d5f6f",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ed652efd607d5f6f6ea9838a08749992ae912ed462aef3f146962a214029c0bb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:stages/ed652efd607d5f6f",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fb5697469773d9f4417453647867bcd78bdc947738c042fbee006a0a450e25f1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row a-control-point-used-whole-beside-a-uchar4-field-of-a-degenerate-triangle",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "92fb33b22a2fa6e51b099c6bee1328d2f312fc7e49aae5b7e39cf911dbda5f72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row a-quad-patch-whose-point-size-sizes-nothing",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "37d89f1ab1e3b0df9cd89f571a9b153394a3f7170ec7a4adc82f74516beaf54a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row a-uchar4-control-point-at-a-computed-index-of-a-degenerate-quad",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "96f13c399c573937608edd15717db0453cd0b7d3870e5e9f556f3ecf80f400d3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row an-unread-uchar4-control-point-beside-a-half2-shift-and-a-patch-tint",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6982995b97848b221aa7400c6d7d99ac3a2d1b5f7ca11931275a6adbd4f9a6d5"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/tessellation",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library stages/b55a8f67ca35d263",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library stages/ed652efd607d5f6f",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a-control-point-used-whole-beside-a-uchar4-field-of-a-degenerate-triangle",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "q6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urqw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a-quad-patch-whose-point-size-sizes-nothing",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "q6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6sAACBAAAAAPwAAAAAAAIA/AABgQAAAAD8AAAAAAACAP6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urAAAgQAAAwD8AAAAAAACAPwAAYEAAAMA/AAAAAAAAgD+rq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urqw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a-uchar4-control-point-at-a-computed-index-of-a-degenerate-quad",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "q6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urqw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "an-unread-uchar4-control-point-beside-a-half2-shift-and-a-patch-tint",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "q6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urqwAAoD8AAMA/AADgPwAAAECrq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6sAAKA/AADAPwAA4D8AAABAAACgPwAAwD8AAOA/AAAAQKurq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urAACgPwAAwD8AAOA/AAAAQAAAoD8AAMA/AADgPwAAAEAAAKA/AADAPwAA4D8AAABAq6urq6urq6urq6urq6urqw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

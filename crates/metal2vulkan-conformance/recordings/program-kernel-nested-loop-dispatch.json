@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-kernel-nested-loop-dispatch",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_nested_loop_dispatch.ll",
+      "entry": "nested_loop_dispatch",
+      "source_sha256": "22b9832e2285e56f3aa4e6b726acd9fb53f717bef3125410a8738fba0f065a67"
+    },
+    {
+      "fixture": "./kernel_nested_loop_dispatch.air.ll",
+      "entry": "nested_loop_dispatch",
+      "source_sha256": "1751a015210f809f38ff5d54e88ce29001ded1ee977f1cff4f2baa1133a4d905"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "22b9832e2285e56f3aa4e6b726acd9fb53f717bef3125410a8738fba0f065a67"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1751a015210f809f38ff5d54e88ce29001ded1ee977f1cff4f2baa1133a4d905"
+                        }
+                      }
+                    },
+                    {
+                      "name": "dispatch-a-nested-loop-with-two-exits-and-a-switch",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "43897f757811effe8daced9141d8d806f6c11b2518adcb6084f1efc5003a69ad"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "dispatch-a-nested-loop-with-two-exits-and-a-switch",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "5Q1IAVLwzgCn+gMAS8sHAN9yBABNvgIARi6LAMIQnv0UAAAAEwAAABEAAAARAAAAEgAAABIAAAASAAAAEAAAAAYAAAAGAAAABQAAAAUAAAAFAAAABgAAAAYAAAAGAAAAzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc0="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

@@ -1,0 +1,284 @@
+{
+  "format": 1,
+  "case": "draws-gsm2-vertex-votes-shifts",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/gsm2_vertex_votes_shifts.ll",
+      "entry": "simd_votes_in_a_vertex_function",
+      "source_sha256": "c1d5e6b42e67c0063e4af5ddc782fb9f5e3e396fd48e7d72b3dd1a7781222361"
+    },
+    {
+      "fixture": "engine/gsm2_vertex_votes_shifts.air.ll",
+      "entry": "simd_votes_in_a_vertex_function",
+      "source_sha256": "2818af82026de9ff332446a19d4b2da8f834e3e4b8ea3f2398ccbed536800be7"
+    },
+    {
+      "fixture": "engine/gsm2_vertex_votes_shifts.ll",
+      "entry": "simd_shifts_in_a_vertex_function",
+      "source_sha256": "c1d5e6b42e67c0063e4af5ddc782fb9f5e3e396fd48e7d72b3dd1a7781222361"
+    },
+    {
+      "fixture": "engine/gsm2_vertex_votes_shifts.air.ll",
+      "entry": "simd_shifts_in_a_vertex_function",
+      "source_sha256": "2818af82026de9ff332446a19d4b2da8f834e3e4b8ea3f2398ccbed536800be7"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/gsm2_vertex_votes_shifts",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c1d5e6b42e67c0063e4af5ddc782fb9f5e3e396fd48e7d72b3dd1a7781222361"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/gsm2_vertex_votes_shifts",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2818af82026de9ff332446a19d4b2da8f834e3e4b8ea3f2398ccbed536800be7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row simd-all-and-any-in-a-vertex-function-of-64-points",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9d9e755f361eebed9e3159b6be426ff00d4ba2232815578059a2f1cbc1757eb8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row simd-all-and-any-in-a-vertex-function-with-a-partial-simdgroup",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8b99555f595e532bc31e00d36e4fdca3f482f583689b1ea62937194ae38299f1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row simd-shuffle-up-down-and-fill-up-in-a-vertex-function-of-64-points",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a7505b4dd07fd9e72ee7373ad0838da923edbc990ba3288969266f49f968c1aa"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/gsm2_vertex_votes_shifts",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "simd-all-and-any-in-a-vertex-function-of-64-points",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AQAAAAEAAAAAAAAAAQAAAAEAAAABAAAAAAAAAAEAAAABAAAAAQAAAAAAAAABAAAAAQAAAAEAAAAAAAAAAQAAAAEAAAABAAAAAAAAAAEAAAABAAAAAQAAAAAAAAABAAAAAQAAAAEAAAAAAAAAAQAAAAEAAAABAAAAAAAAAAEAAAABAAAAAQAAAAAAAAABAAAAAQAAAAEAAAAAAAAAAQAAAAEAAAABAAAAAAAAAAEAAAABAAAAAQAAAAAAAAABAAAAAQAAAAEAAAAAAAAAAQAAAAEAAAABAAAAAAAAAAEAAAABAAAAAQAAAAAAAAABAAAAAQAAAAEAAAAAAAAAAQAAAAEAAAABAAAAAAAAAAEAAAABAAAAAQAAAAAAAAABAAAAAQAAAAEAAAAAAAAAAQAAAAEAAAABAAAAAAAAAAEAAAABAAAAAQAAAAAAAAABAAAAAQAAAAEAAAAAAAAAAQAAAAEAAAABAAAAAAAAAAEAAAABAAAAAQAAAAAAAAABAAAAAQAAAAEAAAAAAAAAAQAAAAEAAAABAAAAAAAAAAEAAAABAAAAAQAAAAAAAAABAAAAAQAAAAEAAAAAAAAAAQAAAAEAAAABAAAAAAAAAAEAAAABAAAAAQAAAAAAAAABAAAAAQAAAAEAAAAAAAAAAQAAAAEAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 256,
+                            "row_pitch": 1024,
+                            "rows": 1,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "simd-all-and-any-in-a-vertex-function-with-a-partial-simdgroup",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AQAAAAEAAAAAAAAAAQAAAAEAAAABAAAAAAAAAAEAAAABAAAAAQAAAAAAAAABAAAAAQAAAAEAAAAAAAAAAQAAAAEAAAABAAAAAAAAAAEAAAABAAAAAQAAAAAAAAABAAAAAQAAAAEAAAAAAAAAAQAAAAEAAAABAAAAAAAAAAEAAAABAAAAAQAAAAAAAAABAAAAAQAAAAEAAAAAAAAAAQAAAAEAAAABAAAAAAAAAAEAAAABAAAAAQAAAAAAAAABAAAAAQAAAAEAAAAAAAAAAQAAAAEAAAABAAAAAAAAAAEAAAABAAAAAQAAAAAAAAABAAAAAQAAAAEAAAAAAAAAAQAAAAEAAAABAAAAAAAAAAEAAAABAAAAAQAAAAAAAAABAAAAAQAAAAEAAAAAAAAAAQAAAAEAAAABAAAAAAAAAAEAAAABAAAAAQAAAAAAAAABAAAAAQAAAAEAAAAAAAAAAQAAAAEAAAABAAAAAAAAAAEAAAABAAAAAQAAAAAAAAABAAAAAQAAAAEAAAAAAAAAAQAAAAEAAAABAAAAAAAAAAEAAAABAAAAAQAAAAAAAAABAAAAAQAAAAEAAAAAAAAAAQAAAAEAAAABAAAAAAAAAAEAAAABAAAAAQAAAAAAAAABAAAAAQAAAAEAAAAAAAAAAQAAAAEAAAABAAAAAAAAAAEAAAABAAAAAQAAAAAAAAABAAAAAQAAAAEAAAAAAAAAAQAAAAEAAAABAAAAAAAAAAEAAAABAAAAAQAAAAAAAAABAAAAAQAAAAEAAAAAAAAAAQAAAAEAAAABAAAAAAAAAAEAAAABAAAAAQAAAAAAAAABAAAAAQAAAAEAAAAAAAAAAQAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 640
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 160,
+                            "row_pitch": 640,
+                            "rows": 1,
+                            "image_pitch": 640,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "simd-shuffle-up-down-and-fill-up-in-a-vertex-function-of-64-points",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAYEAAAIDBAADAPwAAgEAAAITBAAAAQAAAkEAAAIA/AACAPwAAoEAAAMA/AADAPwAAsEAAAABAAAAAQAAAwEAAAPBCAADwQgAA0EAAAEBAAABAQAAA4EAAAGBAAABgQAAA8EAAAIBAAACAQAAAAEEAAJBAAACQQAAACEEAAKBAAACgQAAAEEEAALBAAACwQAAAGEEAAMBAAADAQAAAIEEAANBAAADQQAAAKEEAAOBAAADgQAAAMEEAAPBAAADwQAAAOEEAAABBAAAAQQAAQEEAAAhBAAAIQQAASEEAABBBAAAQQQAAUEEAABhBAAAYQQAAWEEAACBBAAAgQQAAYEEAAChBAAAoQQAAaEEAADBBAAAwQQAAcEEAADhBAAA4QQAAeEEAAEBBAABAQQAAgEEAAEhBAABIQQAAhEEAAFBBAABQQQAAaEEAAFhBAABYQQAAcEEAAGBBAABgQQAAeEEAAGhBAABoQQAAgEEAAHBBAABwQQAAhEEAAHhBAACIQQAAnEEAAADCAACMQQAADEMAAALCAACQQQAApEEAAIhBAACIQQAAqEEAAIxBAACMQQAArEEAAJBBAACQQQAAsEEAAJRBAACUQQAAtEEAAJhBAACYQQAAuEEAAJxBAACcQQAASMIAAAxDAAAMQwAAwEEAAKRBAACkQQAAxEEAAKhBAACoQQAAyEEAAKxBAACsQQAAzEEAALBBAACwQQAA0EEAALRBAAC0QQAA1EEAALhBAAC4QQAA2EEAAEjCAABIwgAA3EEAAMBBAADAQQAA4EEAAMRBAADEQQAA5EEAAMhBAADIQQAA6EEAAMxBAADMQQAA7EEAANBBAADQQQAA8EEAANRBAADUQQAA9EEAANhBAADYQQAA+EEAANxBAADcQQAA/EEAAOBBAADgQQAAAEIAAORBAADkQQAAAkIAAOhBAADoQQAA9EEAAOxBAADsQQAA+EEAAPBBAADwQQAA/EEAAPRBAAD0QQAAAEIAAPhBAAD4QQAAAkIAAPxB"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 768
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 192,
+                            "row_pitch": 768,
+                            "rows": 1,
+                            "image_pitch": 768,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

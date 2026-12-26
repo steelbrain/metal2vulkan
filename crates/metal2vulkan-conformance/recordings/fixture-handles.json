@@ -1,0 +1,1061 @@
+{
+  "format": 1,
+  "case": "fixture-handles",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "handles.ll",
+      "entry": "select_read",
+      "source_sha256": "40ec705f9f7fd4b592f7c794d3741f14def2511b82a035a8cc68c1c6cdd31549"
+    },
+    {
+      "fixture": "handles.air.ll",
+      "entry": "select_read",
+      "source_sha256": "d2690a196e5889705575f056c559536ed6e1fc506e48305b907041e293c68723"
+    },
+    {
+      "fixture": "handles.ll",
+      "entry": "phi_read",
+      "source_sha256": "40ec705f9f7fd4b592f7c794d3741f14def2511b82a035a8cc68c1c6cdd31549"
+    },
+    {
+      "fixture": "handles.air.ll",
+      "entry": "phi_read",
+      "source_sha256": "d2690a196e5889705575f056c559536ed6e1fc506e48305b907041e293c68723"
+    },
+    {
+      "fixture": "handles.ll",
+      "entry": "select_null_write",
+      "source_sha256": "40ec705f9f7fd4b592f7c794d3741f14def2511b82a035a8cc68c1c6cdd31549"
+    },
+    {
+      "fixture": "handles.air.ll",
+      "entry": "select_null_write",
+      "source_sha256": "d2690a196e5889705575f056c559536ed6e1fc506e48305b907041e293c68723"
+    },
+    {
+      "fixture": "handles.ll",
+      "entry": "array_read",
+      "source_sha256": "40ec705f9f7fd4b592f7c794d3741f14def2511b82a035a8cc68c1c6cdd31549"
+    },
+    {
+      "fixture": "handles.air.ll",
+      "entry": "array_read",
+      "source_sha256": "d2690a196e5889705575f056c559536ed6e1fc506e48305b907041e293c68723"
+    },
+    {
+      "fixture": "handles.ll",
+      "entry": "sampler_select",
+      "source_sha256": "40ec705f9f7fd4b592f7c794d3741f14def2511b82a035a8cc68c1c6cdd31549"
+    },
+    {
+      "fixture": "handles.air.ll",
+      "entry": "sampler_select",
+      "source_sha256": "d2690a196e5889705575f056c559536ed6e1fc506e48305b907041e293c68723"
+    },
+    {
+      "fixture": "handles.ll",
+      "entry": "argument_buffer_read",
+      "source_sha256": "40ec705f9f7fd4b592f7c794d3741f14def2511b82a035a8cc68c1c6cdd31549"
+    },
+    {
+      "fixture": "handles.air.ll",
+      "entry": "argument_buffer_read",
+      "source_sha256": "d2690a196e5889705575f056c559536ed6e1fc506e48305b907041e293c68723"
+    },
+    {
+      "fixture": "handles.ll",
+      "entry": "argument_buffer_struct_array",
+      "source_sha256": "40ec705f9f7fd4b592f7c794d3741f14def2511b82a035a8cc68c1c6cdd31549"
+    },
+    {
+      "fixture": "handles.air.ll",
+      "entry": "argument_buffer_struct_array",
+      "source_sha256": "d2690a196e5889705575f056c559536ed6e1fc506e48305b907041e293c68723"
+    },
+    {
+      "fixture": "handles.ll",
+      "entry": "argument_buffer_sample_border",
+      "source_sha256": "40ec705f9f7fd4b592f7c794d3741f14def2511b82a035a8cc68c1c6cdd31549"
+    },
+    {
+      "fixture": "handles.air.ll",
+      "entry": "argument_buffer_sample_border",
+      "source_sha256": "d2690a196e5889705575f056c559536ed6e1fc506e48305b907041e293c68723"
+    },
+    {
+      "fixture": "handles.ll",
+      "entry": "argument_buffer_array_write",
+      "source_sha256": "40ec705f9f7fd4b592f7c794d3741f14def2511b82a035a8cc68c1c6cdd31549"
+    },
+    {
+      "fixture": "handles.air.ll",
+      "entry": "argument_buffer_array_write",
+      "source_sha256": "d2690a196e5889705575f056c559536ed6e1fc506e48305b907041e293c68723"
+    },
+    {
+      "fixture": "handles.ll",
+      "entry": "argument_buffer_depth_read",
+      "source_sha256": "40ec705f9f7fd4b592f7c794d3741f14def2511b82a035a8cc68c1c6cdd31549"
+    },
+    {
+      "fixture": "handles.air.ll",
+      "entry": "argument_buffer_depth_read",
+      "source_sha256": "d2690a196e5889705575f056c559536ed6e1fc506e48305b907041e293c68723"
+    },
+    {
+      "fixture": "handles.ll",
+      "entry": "argument_buffer_sample",
+      "source_sha256": "40ec705f9f7fd4b592f7c794d3741f14def2511b82a035a8cc68c1c6cdd31549"
+    },
+    {
+      "fixture": "handles.air.ll",
+      "entry": "argument_buffer_sample",
+      "source_sha256": "d2690a196e5889705575f056c559536ed6e1fc506e48305b907041e293c68723"
+    },
+    {
+      "fixture": "handles.ll",
+      "entry": "argument_buffer_sample_int",
+      "source_sha256": "40ec705f9f7fd4b592f7c794d3741f14def2511b82a035a8cc68c1c6cdd31549"
+    },
+    {
+      "fixture": "handles.air.ll",
+      "entry": "argument_buffer_sample_int",
+      "source_sha256": "d2690a196e5889705575f056c559536ed6e1fc506e48305b907041e293c68723"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "40ec705f9f7fd4b592f7c794d3741f14def2511b82a035a8cc68c1c6cdd31549"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d2690a196e5889705575f056c559536ed6e1fc506e48305b907041e293c68723"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a texture chosen between two by thread",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "05143e6bd40384ec6544c0a5300be2d6b0296a2745d5a7302f9359ef7220cd42"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a texture chosen in a branch",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3ae99bbce09554216d31068bc6d79b2d614e46f467f0c138dd001231c536e6e4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a write through the null texture is dropped",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d9cadce450e9538216139a39b86565ab83125da95510c97b7c4307189631d276"
+                        }
+                      }
+                    },
+                    {
+                      "name": "an array of four textures",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a69bfea38b7ed04c4c362146e9af0c8d263e9772a7856e613b3d66d361b477af"
+                        }
+                      }
+                    },
+                    {
+                      "name": "samplers of an array and chosen samplers over chosen textures",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b6a5972a74aa8287dd2a52c6fce1ebc9b599d2b95046fabbf77ff709095de53f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a texture of an argument buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6bc9db486548a970feefdd4027b155d9f3aaa4aa08e1f4c1f66ffff580c4c7bc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "textures of an array of argument buffers, every other one null",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "759d5118a22dcf1b9e1ad856c4ecd9a7000f752e430390133e6bdd3ebf60365e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a black border of a sampled texture of an argument buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ca124757dae04fd5f6ea5a43b6a5ea748366c167cf6d6bc12ac87cfa68bbf64a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "eight textures an argument buffer holds, one a thread",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cae8126b78eb98bb28181e33493f5f5da14c318a93aa15d3d3372c9fbbafee75"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a depth texture's texels, held beside the target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6fe111611a6d360bb36c4102f74ac6eab7fc3dbf05dc97cb7f10541b561b8ac8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "two samplers of the source's own over the texels' centres",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "aa0af95ae4288e2d0c38176533568df7806e42bbc26188dd4de46aa21dbce703"
+                        }
+                      }
+                    },
+                    {
+                      "name": "integers through a nearest sampler",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ca6912361b5a21309fc308fd419e05bf52ae921444f3bf78634e7d40e277a8ac"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a texture chosen between two by thread",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAB+RACAekQAgHpEAMB6RAAAQEEAAOBAAADAQAAA4EAAAIBEAIB8RACAfEQAwHxEAACgQQAAcEEAAGBBAABwQQAAgUQAgH5EAIB+RADAfkQAAOBBAAC4QQAAsEEAALhBAACCRABAgEQAQIBEAGCARAAAEEIAAPhBAADwQQAA+EE="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a texture chosen in a branch",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAgD8AAABAAABAQAAAgEAAAKBAAADAQAAA4EAAAABBAAAQQQAAIEEAADBBAAB9RABAfUQAgH1EAMB9RAAAfkQAQH5EAIB+RADAfkQAAH9EAEB/RACAf0QAwH9EAACARAAggEQAQIBEAGCARACAgEQAoIBEAMCARADggEQAAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1152
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 288,
+                            "row_pitch": 1152,
+                            "rows": 1,
+                            "image_pitch": 1152,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a write through the null texture is dropped",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACgQAAAwEAAAOBAAAAAQQAAgD8AAIA/AACAPwAAgD8AAFBBAABgQQAAcEEAAIBBAACAPwAAgD8AAIA/AACAPwAAqEEAALBBAAC4QQAAwEEAAIA/AACAPwAAgD8AAIA/AADoQQAA8EEAAPhBAAAAQgAAgD8AAIA/AACAPwAAgD8AABRCAAAYQgAAHEIAACBCAAAkQgAAKEIAACxCAAAwQgAANEIAADhCAAA8QgAAQEIAAERCAABIQgAATEIAAFBCAABUQgAAWEIAAFxCAABgQgAAZEIAAGhCAABsQgAAcEIAAHRCAAB4QgAAfEIAAIBCAACCQgAAhEIAAIZCAACIQg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 2,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "an array of four textures",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAQQAAEEEAACBBAAAwQQAA4EIAAOJCAADkQgAA5kIAAFhDAABZQwAAWkMAAFtDAACgQwCAoEMAAKFDAIChQwAAwEEAAMhBAADQQQAA2EEAAABDAAABQwAAAkMAAANDAABoQwAAaUMAAGpDAABrQwAAqEMAgKhDAACpQwCAqUM="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "samplers of an array and chosen samplers over chosen textures",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACdRAAAnkQAAJ9EAACgRAAAokQAAKNEAACkRAAApUQAAK9EAACwRAAAsUQAALJEAAC8RAAAvUQAAL5EAAC/RAAACEQAAApEAAAMRAAADkQAAKxDAACwQwAAtEMAALhDAAACRAAABEQAAAZEAAAIRAAA5EMAAOhDAADsQwAA8EM="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a texture of an argument buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAQAAAgEAAAKBAAADAQAAA4EAAAABBAAAQQQAAIEEAADBBAABAQQAAUEEAAGBBAABwQQAAgEEAAIhBAACQQQAAmEEAAKBBAACoQQAAsEEAALhBAADAQQAAyEEAANBBAADYQQAA4EEAAOhBAADwQQAA+EEAAABCAAAEQgAACEI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "textures of an array of argument buffers, every other one null",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAgD8AAABAAABAQAAAMEEAAKhBAAD4QQAAJEIAAFBDAABRQwAAUkMAAFNDAABQQQAAuEEAAARCAAAsQgAA0EMAgNBDAADRQwCA0UMAAHBBAADIQQAADEIAADRCAAAcRABAHEQAgBxEAMAcRAAAiEEAANhBAAAUQgAAPEI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a black border of a sampled texture of an argument buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAgD4AAIhAAAAEQQAAUEEAACFDAAAxQwAAQUMAAFFDAIDwQwCA+EMAQABEAEAERABASEQAQExEAEBQRABAVEQ="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "eight textures an argument buffer holds, one a thread",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPgAAgD8AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 3",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPgAAgD4AAIA/AACAPgAAgD4AAIA+AACAPgAAgD4="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 4",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPgAAgD4AAIA+AACAPwAAgD4AAIA+AACAPgAAgD4="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 5",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPgAAgD4AAIA+AACAPgAAgD8AAIA+AACAPgAAgD4="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 6",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPgAAgD4AAIA+AACAPgAAgD4AAIA/AACAPgAAgD4="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 7",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPwAAgD4="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 8",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a depth texture's texels, held beside the target",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAgD0AAAA+AABAPgAAgD4AAKA+AADAPgAA4D4AAAA/AAAQPwAAID8AADA/AABAPwAAUD8AAGA/AABwPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "two samplers of the source's own over the texels' centres",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAD8AAIA/AADAPwAAAEAAACBAAABAQAAAYEAAAIBAAACQQAAAoEAAALBAAADAQAAA0EAAAOBAAADwQAAAAEEAAAhBAAAQQQAAGEEAACBBAAAoQQAAMEEAADhBAABAQQAASEEAAFBBAABYQQAAYEEAAGhBAABwQQAAeEEAAIBBAACEQQAAiEEAAIxBAACQQQAAlEEAAJhBAACcQQAAoEEAAKRBAACoQQAArEEAALBBAAC0QQAAuEEAALxBAADAQQAAxEEAAMhBAADMQQAA0EEAANRBAADYQQAA3EEAAOBBAADkQQAA6EEAAOxBAADwQQAA9EEAAPhBAAD8QQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "integers through a nearest sampler",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "9/////r////9////AAAAAAMAAAAGAAAACQAAAAwAAAAPAAAAEgAAABUAAAAYAAAAGwAAAB4AAAAhAAAAJAAAACcAAAAqAAAALQAAADAAAAAzAAAANgAAADkAAAA8AAAAPwAAAEIAAABFAAAASAAAAEsAAABOAAAAUQAAAFQAAABXAAAAWgAAAF0AAABgAAAAYwAAAGYAAABpAAAAbAAAAG8AAAByAAAAdQAAAHgAAAB7AAAAfgAAAIEAAACEAAAAhwAAAIoAAACNAAAAkAAAAJMAAACWAAAAmQAAAJwAAACfAAAAogAAAKUAAACoAAAAqwAAAK4AAACxAAAAtAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

@@ -210,6 +210,16 @@ pub enum ComputeStep {
     /// `setImageblockWidth:height:`: the size of the explicit imageblock each threadgroup of a
     /// later dispatch takes, which the kernel itself does not declare.
     ImageblockSize { width: u32, height: u32 } => "setImageblockWidth",
+    /// `setVisibleFunctionTable:atBufferIndex:`: a table of
+    /// [`Side::function_table`](crate::case::Side::function_table), at a buffer argument's index.
+    FunctionTable { table: Handle, index: u32 } => "setVisibleFunctionTable",
+    /// `setAccelerationStructure:atBufferIndex:` of one of
+    /// [`Side::acceleration_structure`](crate::case::Side::acceleration_structure), and
+    /// `useResource:usage:` of the structures its instances name.
+    AccelerationStructure { structure: Handle, index: u32 } => "setAccelerationStructure",
+    /// `setIntersectionFunctionTable:atBufferIndex:` of one of
+    /// [`Side::intersection_table`](crate::case::Side::intersection_table).
+    IntersectionTable { table: Handle, index: u32 } => "setIntersectionFunctionTable",
     /// `useResource:usage:`.
     UseResource { resource: PassResource, usage: u64 } => "useResource",
     /// `useResources:count:usage:`.

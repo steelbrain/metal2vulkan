@@ -1,0 +1,229 @@
+{
+  "format": 1,
+  "case": "fixture-msl-sample-gradients",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/msl_sample_gradients.ll",
+      "entry": "msg_2d_array",
+      "source_sha256": "a0fee79fa963aedf5eaeb8dfc37582971e4d0586ada9003626ccd6f1719e0e79"
+    },
+    {
+      "fixture": "forms/msl_sample_gradients.air.ll",
+      "entry": "msg_2d_array",
+      "source_sha256": "67c56feda3bb6b30a9b9443c665a6c4becd92a66fb3af01239427e09b569e297"
+    },
+    {
+      "fixture": "forms/msl_sample_gradients.ll",
+      "entry": "msg_cube_array",
+      "source_sha256": "a0fee79fa963aedf5eaeb8dfc37582971e4d0586ada9003626ccd6f1719e0e79"
+    },
+    {
+      "fixture": "forms/msl_sample_gradients.air.ll",
+      "entry": "msg_cube_array",
+      "source_sha256": "67c56feda3bb6b30a9b9443c665a6c4becd92a66fb3af01239427e09b569e297"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a0fee79fa963aedf5eaeb8dfc37582971e4d0586ada9003626ccd6f1719e0e79"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "67c56feda3bb6b30a9b9443c665a6c4becd92a66fb3af01239427e09b569e297"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels of a layer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "760172e2fa7608792135ab53df9aa057dc1a6157bc6159c009805de6d71e9ef9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels of a cube of an array",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "73b738df8a023cb820a74c5e240a833b6fb21c0644b66b3265ac569900fa4224"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels of a layer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAACAPwAAQEAAAAAAAACWQwAAgD8AAIA/AAAAAAAAyEIAAIA/AACAPwAAgD8AAMpCAACAPwAAAEAAAIA/AABJQwAAgD8AAIA/AACAPwAAykIAAIA/AAAAQAAAAEAAAEpDAACAPwAAgD8AAABAAADMQgAAgD8AAABAAAAAQAAASkMAAIA/AABAQAAAgD8AgJZDAACAPwAAAAAAAIA/AACAPwAAgD8AAEBAAACAPwCAlkMAAIA/"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 192
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 48,
+                            "row_pitch": 192,
+                            "rows": 1,
+                            "image_pitch": 192,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "levels of a cube of an array",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAACAPwAAQEAAAAAAAACWQwAAgD8AAIA/AAAAAAAAyEIAAIA/AACAPwAAEEEAANpCAACAPwAAAEAAABBBAABRQwAAgD8AAIA/AAAQQQAA2kIAAIA/AAAAQAAAIEEAAFJDAACAPwAAgD8AACBBAADcQgAAgD8AAABAAAAgQQAAUkMAAIA/AABAQAAAgD8AgJZDAACAPwAAAAAAAIA/AACAPwAAgD8AAEBAAACAPwCAlkMAAIA/"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 192
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 48,
+                            "row_pitch": 192,
+                            "rows": 1,
+                            "image_pitch": 192,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

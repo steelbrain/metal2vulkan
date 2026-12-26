@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-kernel-wide-convert-and-math-leftovers",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_wide_convert_and_math_leftovers.ll",
+      "entry": "kernel_wide_convert_and_math_leftovers",
+      "source_sha256": "4acebd1e7345d25c24e3d7baf6eac934ba6dca576759a06e96381819d888de70"
+    },
+    {
+      "fixture": "./kernel_wide_convert_and_math_leftovers.air.ll",
+      "entry": "kernel_wide_convert_and_math_leftovers",
+      "source_sha256": "aa252dfb6081cb06cd4de2d004b8ffa50a74a9d14c779479304fdd07e3074749"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4acebd1e7345d25c24e3d7baf6eac934ba6dca576759a06e96381819d888de70"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "aa252dfb6081cb06cd4de2d004b8ffa50a74a9d14c779479304fdd07e3074749"
+                        }
+                      }
+                    },
+                    {
+                      "name": "wide-convert-and-math-leftovers",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d774d19215eaf40c2aaeb6a8829c52d213cbf771da243ba2a201ab352b2282fd"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "wide-convert-and-math-leftovers",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwCAgD8AgIE/AGCAPwCggD8A4P8/AABgwADgf0cAAAAAAAAAgAAAgH8AAID/AACAOAAAgDMAAEA0AMDMPYA/AACAPwAAgj8AAIA/AACBPwAAAEAAAGDAAACARwAAAAAAAACAAACAfwAAgP8AAIA4AACAMwAAQDQAAM09AACAPwAAgT8AAII/AACCPwAAAEAAAAC/AACARwAAADQAAAA8AAAAwQAAAHwAAAAAAAAABAAAEQAAAAD8AABIQgAAgD8AAII/AACAvwAAgEcAAAAAAAAAaAAAAugAAAB8AAAAQAAAAEgAAABAAAAARAAACQAAAP////8AAAAAAwAAAAcAAAAAAAAACQAAAAAAAAD///9//zsAAAA4AAAAAEBAAAAAQAAA8MAAAEBAAACgQAAAoEAAwgAAAEIAAAC8AAAAAIA/AACgQAAAgD8AAIC/AACAPwAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 344
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 86,
+                            "row_pitch": 344,
+                            "rows": 1,
+                            "image_pitch": 344,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

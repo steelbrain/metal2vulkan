@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-kernel-exact-anchored-math-and-simd",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_exact_anchored_math_and_simd.ll",
+      "entry": "kernel_exact_anchored_math_and_simd",
+      "source_sha256": "fb350896f8b5cfe856b6ab804f0e974b4ccf25252d2a3098535eb6b1f245e249"
+    },
+    {
+      "fixture": "./kernel_exact_anchored_math_and_simd.air.ll",
+      "entry": "kernel_exact_anchored_math_and_simd",
+      "source_sha256": "d51d2b8e1e8cbf9ef3c6ae4df1738efc7a033862ce85e776c4f01db45e3ebf40"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fb350896f8b5cfe856b6ab804f0e974b4ccf25252d2a3098535eb6b1f245e249"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d51d2b8e1e8cbf9ef3c6ae4df1738efc7a033862ce85e776c4f01db45e3ebf40"
+                        }
+                      }
+                    },
+                    {
+                      "name": "anchor-three-transcendentals-where-rounding-cannot-reach",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a3c5a479b4089c597a5dd2e990ae96aa823064e45356fb59b90225e74ba12e2b"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "anchor-three-transcendentals-where-rounding-cannot-reach",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAPwAAgD4AAABAAAAAAAC8AAAAPAAAAAAERAAAQEIAAAAAAACAPgAAAD4AAIA/ADwAAAC8AAAAvAAAAAAERAAAQEIAAAAAAAAAPgAAgD0AAAA/AEAAAAC8AAAAPAAAAAAERAAAQEIAAAAAAACAPQAAAD0AAIA+AEIAAAC8AAAAvAAAAAAERAAAQEJg8P//AAAAPQAAgDwAAAA+AEQAAAC8AAAAPAAAAAAERAAAQEKM8f//AACAPAAAADwAAIA9AEUAAAC8AAAAvAAAAAAERAAAQEK48v//AAAAPwAAgD4AAABAAEYAAAC8AAAAPAAAAAAERAAAQELk8///AACAPgAAAD4AAIA/AEcAAAC8AAAAvAAAAAAERAAAQEIQ9f//AAAAPgAAgD0AAAA/AEgAAAC8AAAAPAAAAAAERAAAQEI89v//AACAPQAAAD0AAIA+gEgAAAC8AAAAvAAAAAAERAAAQEJo9///AAAAPQAAgDwAAAA+AEkAAAC8AAAAPAAAAAAERAAAQEKU+P//AACAPAAAADwAAIA9AAAAAAC8AAAAvAAAAAAERAAAQELA+f//AAAAPwAAgD4AAABAADwAAAC8AAAAPAAAAAAERAAAQELs+v//AACAPgAAAD4AAIA/AEAAAAC8AAAAvAAAAAAERAAAQEIY/P//AAAAPgAAgD0AAAA/AEIAAAC8AAAAPAAAAAAERAAAQEJE/f//AACAPQAAAD0AAIA+AEQAAAC8AAAAvAAAAAAERAAAQEJw/v//AAAAPQAAgDwAAAA+AEUAAAC8AAAAPAAAAAAERAAAQEKc////AACAPAAAADwAAIA9AEYAAAC8AAAAvAAAAAAERAAAQELIAAAAAAAAPwAAgD4AAABAAEcAAAC8AAAAPAAAAAAERAAAQEL0AQAAAACAPgAAAD4AAIA/AEgAAAC8AAAAvAAAAAAERAAAQEIgAwAAAAAAPgAAgD0AAAA/gEgAAAC8AAAAPAAAAAAERAAAQEJMBAAAAACAPQAAAD0AAIA+AEkAAAC8AAAAvAAAAAAERAAAQEJ4BQAAAAAAPQAAgDwAAAA+AAAAAAC8AAAAPAAAAAAERAAAQEKkBgAAAACAPAAAADwAAIA9ADwAAAC8AAAAvAAAAAAERAAAQELQBwAAAAAAPwAAgD4AAABAAEAAAAC8AAAAPAAAAAAERAAAQEL8CAAAAACAPgAAAD4AAIA/AEIAAAC8AAAAvAAAAAAERAAAQEIoCgAAAAAAPgAAgD0AAAA/AEQAAAC8AAAAPAAAAAAERAAAQEJUCwAAAACAPQAAAD0AAIA+AEUAAAC8AAAAvAAAAAAERAAAQEKADAAAAAAAPQAAgDwAAAA+AEYAAAC8AAAAPAAAAAAERAAAQEKsDQAAAACAPAAAADwAAIA9AEcAAAC8AAAAvAAAAAAERAAAQELYDgAAAAAAPwAAgD4AAABAAEgAAAC8AAAAPAAAAAAERAAAQEIEEAAAAACAPgAAAD4AAIA/gEgAAAC8AAAAvAAAAAAERAAAQEIwEQAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1152
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 288,
+                            "row_pitch": 1152,
+                            "rows": 1,
+                            "image_pitch": 1152,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

@@ -12,6 +12,16 @@
       "fixture": "not_mipmapped_anisotropic.air.ll",
       "entry": "anisotropic_equal_filters",
       "source_sha256": "520c415c1ab79606ba3ab8f2fc54e4dfb94c9483eecbb9cbac2f392810d025a0"
+    },
+    {
+      "fixture": "not_mipmapped_anisotropic.ll",
+      "entry": "anisotropic_mipmapped_mixed",
+      "source_sha256": "c05e3c4252df745d541d67480f4aa157f6138ffa732e43a8472a6539e559a291"
+    },
+    {
+      "fixture": "not_mipmapped_anisotropic.air.ll",
+      "entry": "anisotropic_mipmapped_mixed",
+      "source_sha256": "520c415c1ab79606ba3ab8f2fc54e4dfb94c9483eecbb9cbac2f392810d025a0"
     }
   ],
   "answers": [
@@ -70,6 +80,16 @@
                           "hex": "14e5020177b5fd2423b4955282b9c0588c5f7212b62030aacde5ce5bb41a846e"
                         }
                       }
+                    },
+                    {
+                      "name": "equal gradients of one, two and four texels",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2002e7a41d0afee29ccdd0bc89b09949768fd88c828888eec2438442b7336b02"
+                        }
+                      }
                     }
                   ]
                 },
@@ -121,6 +141,51 @@
                             "row_pitch": 96,
                             "rows": 1,
                             "image_pitch": 96,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "equal gradients of one, two and four texels",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACQQwCAkEMAAJFDAICRQwAAAkUAAAJFACACRQBAAkUAAD1FAAA9RQAgPUUAQD1FAACQQwCAkEMAAJFDAICRQw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
                             "images": 1,
                             "gaps": "ignored"
                           }

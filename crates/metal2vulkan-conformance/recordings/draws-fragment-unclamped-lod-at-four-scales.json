@@ -1,0 +1,205 @@
+{
+  "format": 1,
+  "case": "draws-fragment-unclamped-lod-at-four-scales",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./fragment_unclamped_lod_at_four_scales.ll",
+      "entry": "fragment_unclamped_lod_at_four_scales",
+      "source_sha256": "77367ee3ea600f62fd5bc1422b73ce7dd5c02f7e3127a16b972e5e0c85a20bd7"
+    },
+    {
+      "fixture": "./fragment_unclamped_lod_at_four_scales.air.ll",
+      "entry": "fragment_unclamped_lod_at_four_scales",
+      "source_sha256": "d8f17b9b2da80dbedca6cd9b4a63b7be954511f64665f8e3164e9f2e2b2d90ac"
+    },
+    {
+      "fixture": "stages/8f21059cdfc74dcb.ll",
+      "entry": "metal2vulkan_passthrough_vertex",
+      "source_sha256": "8f21059cdfc74dcbf5484e8c73bc966cdbb814423ac235e51a8ac6eb67969ca8"
+    },
+    {
+      "fixture": "stages/8f21059cdfc74dcb.air.ll",
+      "entry": "metal2vulkan_passthrough_vertex",
+      "source_sha256": "d49addcfb37ecab626b1b23c8732507ef6040a4e6b494267b65af8abbc046e69"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:./fragment_unclamped_lod_at_four_scales",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "77367ee3ea600f62fd5bc1422b73ce7dd5c02f7e3127a16b972e5e0c85a20bd7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:./fragment_unclamped_lod_at_four_scales",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d8f17b9b2da80dbedca6cd9b4a63b7be954511f64665f8e3164e9f2e2b2d90ac"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:stages/8f21059cdfc74dcb",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8f21059cdfc74dcbf5484e8c73bc966cdbb814423ac235e51a8ac6eb67969ca8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:stages/8f21059cdfc74dcb",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d49addcfb37ecab626b1b23c8732507ef6040a4e6b494267b65af8abbc046e69"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row unclamped-lod-at-four-scales",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cef7545a5f88b3b3569a8d98d626abc7d806d6c6f20413c442a240adbb3234e3"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library ./fragment_unclamped_lod_at_four_scales",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library stages/8f21059cdfc74dcb",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "unclamped-lod-at-four-scales",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPwAAAAAAAABAAAAAwAAAgD8AAAAAAAAAQAAAAMAAAIA/AAAAAAAAAEAAAADAAACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 4096
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 16,
+                            "image_pitch": 4096,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

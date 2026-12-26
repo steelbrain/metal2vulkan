@@ -139,6 +139,15 @@ impl RtSide<'_> {
             ComputeStep::ImageblockSize { width, height } => {
                 (encoder.set_imageblock_size(*width, *height)).map_err(of_rt)
             }
+            ComputeStep::FunctionTable { table, index } => {
+                let table = (self.function_tables.get(table.0 as usize)).ok_or_else(|| {
+                    Failure::named("NoSuchHandle", format!("function table {}", table.0))
+                })?;
+                (encoder.set_visible_function_table(Some(table), *index)).map_err(of_rt)
+            }
+            ComputeStep::AccelerationStructure { .. } | ComputeStep::IntersectionTable { .. } => {
+                Err(Failure::unavailable(step.call()))
+            }
             ComputeStep::UseResource {
                 resource,
                 usage: bits,

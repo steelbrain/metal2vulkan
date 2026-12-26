@@ -62,12 +62,32 @@
                       }
                     },
                     {
+                      "name": "bicubic-sample-forms-and-texture-types-on-rgba16-float",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ff8d20e7e81fe596b38319fa9995685a479d2e92051a8d4a862633b826ff84cd"
+                        }
+                      }
+                    },
+                    {
                       "name": "bicubic-sample-forms-and-texture-types-on-rgba32-float",
                       "observed": {
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
                           "hex": "8c27f5a12e84f55f8cb0430554c10892f64890af0039dbeef611a6dac145077b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "bicubic-sample-forms-and-texture-types-on-rgba8-unorm",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "13fcc3d9890822d444a0fc33614e967c188841756cebd4506fe9df2795f37cdd"
                         }
                       }
                     }
@@ -83,6 +103,1073 @@
                       }
                     }
                   }
+                },
+                {
+                  "name": "bicubic-sample-forms-and-texture-types-on-rgba16-float",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "0-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAAAAAAAAAAAAAAACgfT8AgB49AADwugAA4bwAwHY/AAC6PQAA4LsAAES9AABsPwDgHT4AAGq8AIB9vQAAXj8AAGg+AADAvAAAkL0AQE0/AKCcPgCACb0AQJe9AEA6PwCAxz4AADS9AACWvQCgJT8AwPM+AIBcvQDAjb0AABA/AAAQPwAAgL0AAIC9AMDzPgCgJT8AwI29AIBcvQCAxz4AQDo/AACWvQAANL0AoJw+AEBNPwBAl70AgAm9AABoPgAAXj8AAJC9AADAvADgHT4AAGw/AIB9vQAAarwAALo9AMB2PwAARL0AAOC7AIAePQCgfT8AAOG8AADwug=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "4-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAACAPwCAHj0AAPC6AADhvACgfT8AALo9AADguwAARL0AwHY/AOAdPgAAarwAgH29AABsPwAAaD4AAMC8AACQvQAAXj8AoJw+AIAJvQBAl70AQE0/AIDHPgAANL0AAJa9AEA6PwDA8z4AgFy9AMCNvQCgJT8AABA/AACAvQAAgL0AABA/AKAlPwDAjb0AgFy9AMDzPgBAOj8AAJa9AAA0vQCAxz4AQE0/AECXvQCACb0AoJw+AABePwAAkL0AAMC8AABoPgAAbD8AgH29AABqvADgHT4AwHY/AABEvQAA4LsAALo9AKB9PwAA4bwAAPC6AIAePQ=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 4,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "8-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAIA/AAAAAAAA8LoAAOG8AKB9PwCAHj0AAOC7AABEvQDAdj8AALo9AABqvACAfb0AAGw/AOAdPgAAwLwAAJC9AABePwAAaD4AgAm9AECXvQBATT8AoJw+AAA0vQAAlr0AQDo/AIDHPgCAXL0AwI29AKAlPwDA8z4AAIC9AACAvQAAED8AABA/AMCNvQCAXL0AwPM+AKAlPwAAlr0AADS9AIDHPgBAOj8AQJe9AIAJvQCgnD4AQE0/AACQvQAAwLwAAGg+AABePwCAfb0AAGq8AOAdPgAAbD8AAES9AADguwAAuj0AwHY/AADhvAAA8LoAgB49AKB9Pw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 8,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "12-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAgD8AAAAAAAAAAAAA4bwAoH0/AIAePQAA8LoAAES9AMB2PwAAuj0AAOC7AIB9vQAAbD8A4B0+AABqvAAAkL0AAF4/AABoPgAAwLwAQJe9AEBNPwCgnD4AgAm9AACWvQBAOj8AgMc+AAA0vQDAjb0AoCU/AMDzPgCAXL0AAIC9AAAQPwAAED8AAIC9AIBcvQDA8z4AoCU/AMCNvQAANL0AgMc+AEA6PwAAlr0AgAm9AKCcPgBATT8AQJe9AADAvAAAaD4AAF4/AACQvQAAarwA4B0+AABsPwCAfb0AAOC7AAC6PQDAdj8AAES9AADwugCAHj0AoH0/AADhvA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 12,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "16-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAAAAAAAAAAAAAAACgfT8AgB49AADwugAA4bwAwHY/AAC6PQAA4LsAAES9AABsPwDgHT4AAGq8AIB9vQAAXj8AAGg+AADAvAAAkL0AQE0/AKCcPgCACb0AQJe9AEA6PwCAxz4AADS9AACWvQCgJT8AwPM+AIBcvQDAjb0AABA/AAAQPwAAgL0AAIC9AMDzPgCgJT8AwI29AIBcvQCAxz4AQDo/AACWvQAANL0AoJw+AEBNPwBAl70AgAm9AABoPgAAXj8AAJC9AADAvADgHT4AAGw/AIB9vQAAarwAALo9AMB2PwAARL0AAOC7AIAePQCgfT8AAOG8AADwug=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 16,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "20-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAACAPwCAHj0AAPC6AADhvACgfT8AALo9AADguwAARL0AwHY/AOAdPgAAarwAgH29AABsPwAAaD4AAMC8AACQvQAAXj8AoJw+AIAJvQBAl70AQE0/AIDHPgAANL0AAJa9AEA6PwDA8z4AgFy9AMCNvQCgJT8AABA/AACAvQAAgL0AABA/AKAlPwDAjb0AgFy9AMDzPgBAOj8AAJa9AAA0vQCAxz4AQE0/AECXvQCACb0AoJw+AABePwAAkL0AAMC8AABoPgAAbD8AgH29AABqvADgHT4AwHY/AABEvQAA4LsAALo9AKB9PwAA4bwAAPC6AIAePQ=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 20,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "24-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAIA/AAAAAAAA8LoAAOG8AKB9PwCAHj0AAOC7AABEvQDAdj8AALo9AABqvACAfb0AAGw/AOAdPgAAwLwAAJC9AABePwAAaD4AgAm9AECXvQBATT8AoJw+AAA0vQAAlr0AQDo/AIDHPgCAXL0AwI29AKAlPwDA8z4AAIC9AACAvQAAED8AABA/AMCNvQCAXL0AwPM+AKAlPwAAlr0AADS9AIDHPgBAOj8AQJe9AIAJvQCgnD4AQE0/AACQvQAAwLwAAGg+AABePwCAfb0AAGq8AOAdPgAAbD8AAES9AADguwAAuj0AwHY/AADhvAAA8LoAgB49AKB9Pw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 24,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "28-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAgD8AAAAAAAAAAAAA4bwAoH0/AIAePQAA8LoAAES9AMB2PwAAuj0AAOC7AIB9vQAAbD8A4B0+AABqvAAAkL0AAF4/AABoPgAAwLwAQJe9AEBNPwCgnD4AgAm9AACWvQBAOj8AgMc+AAA0vQDAjb0AoCU/AMDzPgCAXL0AAIC9AAAQPwAAED8AAIC9AIBcvQDA8z4AoCU/AMCNvQAANL0AgMc+AEA6PwAAlr0AgAm9AKCcPgBATT8AQJe9AADAvAAAaD4AAF4/AACQvQAAarwA4B0+AABsPwCAfb0AAOC7AAC6PQDAdj8AAES9AADwugCAHj0AoH0/AADhvA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 28,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "32-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAAAAAAAAAAAAAAACgfT8AgB49AADwugAA4bwAwHY/AAC6PQAA4LsAAES9AABsPwDgHT4AAGq8AIB9vQAAXj8AAGg+AADAvAAAkL0AQE0/AKCcPgCACb0AQJe9AEA6PwCAxz4AADS9AACWvQCgJT8AwPM+AIBcvQDAjb0AABA/AAAQPwAAgL0AAIC9AMDzPgCgJT8AwI29AIBcvQCAxz4AQDo/AACWvQAANL0AoJw+AEBNPwBAl70AgAm9AABoPgAAXj8AAJC9AADAvADgHT4AAGw/AIB9vQAAarwAALo9AMB2PwAARL0AAOC7AIAePQCgfT8AAOG8AADwug=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 32,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "36-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAACAPwCAHj0AAPC6AADhvACgfT8AALo9AADguwAARL0AwHY/AOAdPgAAarwAgH29AABsPwAAaD4AAMC8AACQvQAAXj8AoJw+AIAJvQBAl70AQE0/AIDHPgAANL0AAJa9AEA6PwDA8z4AgFy9AMCNvQCgJT8AABA/AACAvQAAgL0AABA/AKAlPwDAjb0AgFy9AMDzPgBAOj8AAJa9AAA0vQCAxz4AQE0/AECXvQCACb0AoJw+AABePwAAkL0AAMC8AABoPgAAbD8AgH29AABqvADgHT4AwHY/AABEvQAA4LsAALo9AKB9PwAA4bwAAPC6AIAePQ=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 36,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "40-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAIA/AAAAAAAA8LoAAOG8AKB9PwCAHj0AAOC7AABEvQDAdj8AALo9AABqvACAfb0AAGw/AOAdPgAAwLwAAJC9AABePwAAaD4AgAm9AECXvQBATT8AoJw+AAA0vQAAlr0AQDo/AIDHPgCAXL0AwI29AKAlPwDA8z4AAIC9AACAvQAAED8AABA/AMCNvQCAXL0AwPM+AKAlPwAAlr0AADS9AIDHPgBAOj8AQJe9AIAJvQCgnD4AQE0/AACQvQAAwLwAAGg+AABePwCAfb0AAGq8AOAdPgAAbD8AAES9AADguwAAuj0AwHY/AADhvAAA8LoAgB49AKB9Pw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 40,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "44-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAgD8AAAAAAAAAAAAA4bwAoH0/AIAePQAA8LoAAES9AMB2PwAAuj0AAOC7AIB9vQAAbD8A4B0+AABqvAAAkL0AAF4/AABoPgAAwLwAQJe9AEBNPwCgnD4AgAm9AACWvQBAOj8AgMc+AAA0vQDAjb0AoCU/AMDzPgCAXL0AAIC9AAAQPwAAED8AAIC9AIBcvQDA8z4AoCU/AMCNvQAANL0AgMc+AEA6PwAAlr0AgAm9AKCcPgBATT8AQJe9AADAvAAAaD4AAF4/AACQvQAAarwA4B0+AABsPwCAfb0AAOC7AAC6PQDAdj8AAES9AADwugCAHj0AoH0/AADhvA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 44,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "48-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAAAAAAAAAAAAAAACgfT8AgB49AADwugAA4bwAwHY/AAC6PQAA4LsAAES9AABsPwDgHT4AAGq8AIB9vQAAXj8AAGg+AADAvAAAkL0AQE0/AKCcPgCACb0AQJe9AEA6PwCAxz4AADS9AACWvQCgJT8AwPM+AIBcvQDAjb0AABA/AAAQPwAAgL0AAIC9AMDzPgCgJT8AwI29AIBcvQCAxz4AQDo/AACWvQAANL0AoJw+AEBNPwBAl70AgAm9AABoPgAAXj8AAJC9AADAvADgHT4AAGw/AIB9vQAAarwAALo9AMB2PwAARL0AAOC7AIAePQCgfT8AAOG8AADwug=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 48,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "52-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAACAPwCAHj0AAPC6AADhvACgfT8AALo9AADguwAARL0AwHY/AOAdPgAAarwAgH29AABsPwAAaD4AAMC8AACQvQAAXj8AoJw+AIAJvQBAl70AQE0/AIDHPgAANL0AAJa9AEA6PwDA8z4AgFy9AMCNvQCgJT8AABA/AACAvQAAgL0AABA/AKAlPwDAjb0AgFy9AMDzPgBAOj8AAJa9AAA0vQCAxz4AQE0/AECXvQCACb0AoJw+AABePwAAkL0AAMC8AABoPgAAbD8AgH29AABqvADgHT4AwHY/AABEvQAA4LsAALo9AKB9PwAA4bwAAPC6AIAePQ=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 52,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "56-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAIA/AAAAAAAA8LoAAOG8AKB9PwCAHj0AAOC7AABEvQDAdj8AALo9AABqvACAfb0AAGw/AOAdPgAAwLwAAJC9AABePwAAaD4AgAm9AECXvQBATT8AoJw+AAA0vQAAlr0AQDo/AIDHPgCAXL0AwI29AKAlPwDA8z4AAIC9AACAvQAAED8AABA/AMCNvQCAXL0AwPM+AKAlPwAAlr0AADS9AIDHPgBAOj8AQJe9AIAJvQCgnD4AQE0/AACQvQAAwLwAAGg+AABePwCAfb0AAGq8AOAdPgAAbD8AAES9AADguwAAuj0AwHY/AADhvAAA8LoAgB49AKB9Pw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 56,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "60-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAgD8AAAAAAAAAAAAA4bwAoH0/AIAePQAA8LoAAES9AMB2PwAAuj0AAOC7AIB9vQAAbD8A4B0+AABqvAAAkL0AAF4/AABoPgAAwLwAQJe9AEBNPwCgnD4AgAm9AACWvQBAOj8AgMc+AAA0vQDAjb0AoCU/AMDzPgCAXL0AAIC9AAAQPwAAED8AAIC9AIBcvQDA8z4AoCU/AMCNvQAANL0AgMc+AEA6PwAAlr0AgAm9AKCcPgBATT8AQJe9AADAvAAAaD4AAF4/AACQvQAAarwA4B0+AABsPwCAfb0AAOC7AAC6PQDAdj8AAES9AADwugCAHj0AoH0/AADhvA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 60,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "64-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAAAAAAAAAAAAAAACgfT8AgB49AADwugAA4bwAwHY/AAC6PQAA4LsAAES9AABsPwDgHT4AAGq8AIB9vQAAXj8AAGg+AADAvAAAkL0AQE0/AKCcPgCACb0AQJe9AEA6PwCAxz4AADS9AACWvQCgJT8AwPM+AIBcvQDAjb0AABA/AAAQPwAAgL0AAIC9AMDzPgCgJT8AwI29AIBcvQCAxz4AQDo/AACWvQAANL0AoJw+AEBNPwBAl70AgAm9AABoPgAAXj8AAJC9AADAvADgHT4AAGw/AIB9vQAAarwAALo9AMB2PwAARL0AAOC7AIAePQCgfT8AAOG8AADwug=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 64,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "68-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAACAPwCAHj0AAPC6AADhvACgfT8AALo9AADguwAARL0AwHY/AOAdPgAAarwAgH29AABsPwAAaD4AAMC8AACQvQAAXj8AoJw+AIAJvQBAl70AQE0/AIDHPgAANL0AAJa9AEA6PwDA8z4AgFy9AMCNvQCgJT8AABA/AACAvQAAgL0AABA/AKAlPwDAjb0AgFy9AMDzPgBAOj8AAJa9AAA0vQCAxz4AQE0/AECXvQCACb0AoJw+AABePwAAkL0AAMC8AABoPgAAbD8AgH29AABqvADgHT4AwHY/AABEvQAA4LsAALo9AKB9PwAA4bwAAPC6AIAePQ=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 68,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "72-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAIA/AAAAAAAA8LoAAOG8AKB9PwCAHj0AAOC7AABEvQDAdj8AALo9AABqvACAfb0AAGw/AOAdPgAAwLwAAJC9AABePwAAaD4AgAm9AECXvQBATT8AoJw+AAA0vQAAlr0AQDo/AIDHPgCAXL0AwI29AKAlPwDA8z4AAIC9AACAvQAAED8AABA/AMCNvQCAXL0AwPM+AKAlPwAAlr0AADS9AIDHPgBAOj8AQJe9AIAJvQCgnD4AQE0/AACQvQAAwLwAAGg+AABePwCAfb0AAGq8AOAdPgAAbD8AAES9AADguwAAuj0AwHY/AADhvAAA8LoAgB49AKB9Pw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 72,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "76-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAgD8AAAAAAAAAAAAA4bwAoH0/AIAePQAA8LoAAES9AMB2PwAAuj0AAOC7AIB9vQAAbD8A4B0+AABqvAAAkL0AAF4/AABoPgAAwLwAQJe9AEBNPwCgnD4AgAm9AACWvQBAOj8AgMc+AAA0vQDAjb0AoCU/AMDzPgCAXL0AAIC9AAAQPwAAED8AAIC9AIBcvQDA8z4AoCU/AMCNvQAANL0AgMc+AEA6PwAAlr0AgAm9AKCcPgBATT8AQJe9AADAvAAAaD4AAF4/AACQvQAAarwA4B0+AABsPwCAfb0AAOC7AAC6PQDAdj8AAES9AADwugCAHj0AoH0/AADhvA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 76,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "80-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAAAAAAAAAAAAAAACgfT8AgB49AADwugAA4bwAwHY/AAC6PQAA4LsAAES9AABsPwDgHT4AAGq8AIB9vQAAXj8AAGg+AADAvAAAkL0AQE0/AKCcPgCACb0AQJe9AEA6PwCAxz4AADS9AACWvQCgJT8AwPM+AIBcvQDAjb0AABA/AAAQPwAAgL0AAIC9AMDzPgCgJT8AwI29AIBcvQCAxz4AQDo/AACWvQAANL0AoJw+AEBNPwBAl70AgAm9AABoPgAAXj8AAJC9AADAvADgHT4AAGw/AIB9vQAAarwAALo9AMB2PwAARL0AAOC7AIAePQCgfT8AAOG8AADwug=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 80,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "84-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAACAPwCAHj0AAPC6AADhvACgfT8AALo9AADguwAARL0AwHY/AOAdPgAAarwAgH29AABsPwAAaD4AAMC8AACQvQAAXj8AoJw+AIAJvQBAl70AQE0/AIDHPgAANL0AAJa9AEA6PwDA8z4AgFy9AMCNvQCgJT8AABA/AACAvQAAgL0AABA/AKAlPwDAjb0AgFy9AMDzPgBAOj8AAJa9AAA0vQCAxz4AQE0/AECXvQCACb0AoJw+AABePwAAkL0AAMC8AABoPgAAbD8AgH29AABqvADgHT4AwHY/AABEvQAA4LsAALo9AKB9PwAA4bwAAPC6AIAePQ=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 84,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "88-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAIA/AAAAAAAA8LoAAOG8AKB9PwCAHj0AAOC7AABEvQDAdj8AALo9AABqvACAfb0AAGw/AOAdPgAAwLwAAJC9AABePwAAaD4AgAm9AECXvQBATT8AoJw+AAA0vQAAlr0AQDo/AIDHPgCAXL0AwI29AKAlPwDA8z4AAIC9AACAvQAAED8AABA/AMCNvQCAXL0AwPM+AKAlPwAAlr0AADS9AIDHPgBAOj8AQJe9AIAJvQCgnD4AQE0/AACQvQAAwLwAAGg+AABePwCAfb0AAGq8AOAdPgAAbD8AAES9AADguwAAuj0AwHY/AADhvAAA8LoAgB49AKB9Pw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 88,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "92-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAgD8AAAAAAAAAAAAA4bwAoH0/AIAePQAA8LoAAES9AMB2PwAAuj0AAOC7AIB9vQAAbD8A4B0+AABqvAAAkL0AAF4/AABoPgAAwLwAQJe9AEBNPwCgnD4AgAm9AACWvQBAOj8AgMc+AAA0vQDAjb0AoCU/AMDzPgCAXL0AAIC9AAAQPwAAED8AAIC9AIBcvQDA8z4AoCU/AMCNvQAANL0AgMc+AEA6PwAAlr0AgAm9AKCcPgBATT8AQJe9AADAvAAAaD4AAF4/AACQvQAAarwA4B0+AABsPwCAfb0AAOC7AAC6PQDAdj8AAES9AADwugCAHj0AoH0/AADhvA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 92,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "96-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAAAAAAAAAAAAAAACgfT8AgB49AADwugAA4bwAwHY/AAC6PQAA4LsAAES9AABsPwDgHT4AAGq8AIB9vQAAXj8AAGg+AADAvAAAkL0AQE0/AKCcPgCACb0AQJe9AEA6PwCAxz4AADS9AACWvQCgJT8AwPM+AIBcvQDAjb0AABA/AAAQPwAAgL0AAIC9AMDzPgCgJT8AwI29AIBcvQCAxz4AQDo/AACWvQAANL0AoJw+AEBNPwBAl70AgAm9AABoPgAAXj8AAJC9AADAvADgHT4AAGw/AIB9vQAAarwAALo9AMB2PwAARL0AAOC7AIAePQCgfT8AAOG8AADwug=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 96,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "100-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAACAPwCAHj0AAPC6AADhvACgfT8AALo9AADguwAARL0AwHY/AOAdPgAAarwAgH29AABsPwAAaD4AAMC8AACQvQAAXj8AoJw+AIAJvQBAl70AQE0/AIDHPgAANL0AAJa9AEA6PwDA8z4AgFy9AMCNvQCgJT8AABA/AACAvQAAgL0AABA/AKAlPwDAjb0AgFy9AMDzPgBAOj8AAJa9AAA0vQCAxz4AQE0/AECXvQCACb0AoJw+AABePwAAkL0AAMC8AABoPgAAbD8AgH29AABqvADgHT4AwHY/AABEvQAA4LsAALo9AKB9PwAA4bwAAPC6AIAePQ=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 100,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "104-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAIA/AAAAAAAA8LoAAOG8AKB9PwCAHj0AAOC7AABEvQDAdj8AALo9AABqvACAfb0AAGw/AOAdPgAAwLwAAJC9AABePwAAaD4AgAm9AECXvQBATT8AoJw+AAA0vQAAlr0AQDo/AIDHPgCAXL0AwI29AKAlPwDA8z4AAIC9AACAvQAAED8AABA/AMCNvQCAXL0AwPM+AKAlPwAAlr0AADS9AIDHPgBAOj8AQJe9AIAJvQCgnD4AQE0/AACQvQAAwLwAAGg+AABePwCAfb0AAGq8AOAdPgAAbD8AAES9AADguwAAuj0AwHY/AADhvAAA8LoAgB49AKB9Pw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 104,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "108-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAgD8AAAAAAAAAAAAA4bwAoH0/AIAePQAA8LoAAES9AMB2PwAAuj0AAOC7AIB9vQAAbD8A4B0+AABqvAAAkL0AAF4/AABoPgAAwLwAQJe9AEBNPwCgnD4AgAm9AACWvQBAOj8AgMc+AAA0vQDAjb0AoCU/AMDzPgCAXL0AAIC9AAAQPwAAED8AAIC9AIBcvQDA8z4AoCU/AMCNvQAANL0AgMc+AEA6PwAAlr0AgAm9AKCcPgBATT8AQJe9AADAvAAAaD4AAF4/AACQvQAAarwA4B0+AABsPwCAfb0AAOC7AAC6PQDAdj8AAES9AADwugCAHj0AoH0/AADhvA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 108,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "112-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAAAAAAAAAAAAAAACgfT8AgB49AADwugAA4bwAwHY/AAC6PQAA4LsAAES9AABsPwDgHT4AAGq8AIB9vQAAXj8AAGg+AADAvAAAkL0AQE0/AKCcPgCACb0AQJe9AEA6PwCAxz4AADS9AACWvQCgJT8AwPM+AIBcvQDAjb0AABA/AAAQPwAAgL0AAIC9AMDzPgCgJT8AwI29AIBcvQCAxz4AQDo/AACWvQAANL0AoJw+AEBNPwBAl70AgAm9AABoPgAAXj8AAJC9AADAvADgHT4AAGw/AIB9vQAAarwAALo9AMB2PwAARL0AAOC7AIAePQCgfT8AAOG8AADwug=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 112,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "116-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAACAPwCAHj0AAPC6AADhvACgfT8AALo9AADguwAARL0AwHY/AOAdPgAAarwAgH29AABsPwAAaD4AAMC8AACQvQAAXj8AoJw+AIAJvQBAl70AQE0/AIDHPgAANL0AAJa9AEA6PwDA8z4AgFy9AMCNvQCgJT8AABA/AACAvQAAgL0AABA/AKAlPwDAjb0AgFy9AMDzPgBAOj8AAJa9AAA0vQCAxz4AQE0/AECXvQCACb0AoJw+AABePwAAkL0AAMC8AABoPgAAbD8AgH29AABqvADgHT4AwHY/AABEvQAA4LsAALo9AKB9PwAA4bwAAPC6AIAePQ=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 116,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "120-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAIA/AAAAAAAA8LoAAOG8AKB9PwCAHj0AAOC7AABEvQDAdj8AALo9AABqvACAfb0AAGw/AOAdPgAAwLwAAJC9AABePwAAaD4AgAm9AECXvQBATT8AoJw+AAA0vQAAlr0AQDo/AIDHPgCAXL0AwI29AKAlPwDA8z4AAIC9AACAvQAAED8AABA/AMCNvQCAXL0AwPM+AKAlPwAAlr0AADS9AIDHPgBAOj8AQJe9AIAJvQCgnD4AQE0/AACQvQAAwLwAAGg+AABePwCAfb0AAGq8AOAdPgAAbD8AAES9AADguwAAuj0AwHY/AADhvAAA8LoAgB49AKB9Pw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 120,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "124-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAgD8AAAAAAAAAAAAA4bwAoH0/AIAePQAA8LoAAES9AMB2PwAAuj0AAOC7AIB9vQAAbD8A4B0+AABqvAAAkL0AAF4/AABoPgAAwLwAQJe9AEBNPwCgnD4AgAm9AACWvQBAOj8AgMc+AAA0vQDAjb0AoCU/AMDzPgCAXL0AAIC9AAAQPwAAED8AAIC9AIBcvQDA8z4AoCU/AMCNvQAANL0AgMc+AEA6PwAAlr0AgAm9AKCcPgBATT8AQJe9AADAvAAAaD4AAF4/AACQvQAAarwA4B0+AABsPwCAfb0AAOC7AAC6PQDAdj8AAES9AADwugCAHj0AoH0/AADhvA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 124,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "128-texel",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAgD8AAIA/AACAPwAAcD8AAHA/AABwPwAAcD8AAGA/AABgPwAAYD8AAGA/AABQPwAAUD8AAFA/AABQPwAAQD8AAEA/AABAPwAAQD8AADA/AAAwPwAAMD8AADA/AAAgPwAAID8AACA/AAAgPwAAED8AABA/AAAQPwAAED8AAAA/AAAAPwAAAD8AAAA/AADgPgAA4D4AAOA+AADgPgAAwD4AAMA+AADAPgAAwD4AAKA+AACgPgAAoD4AAKA+AACAPgAAgD4AAIA+AACAPgAAQD4AAEA+AABAPgAAQD4AAAA+AAAAPgAAAD4AAAA+AACAPQAAgD0AAIA9AACAPQ=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 128,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "132-texel",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAgD0AAIA9AACAPQAAgD0AAAA+AAAAPgAAAD4AAAA+AABAPgAAQD4AAEA+AABAPgAAgD4AAIA+AACAPgAAgD4AAKA+AACgPgAAoD4AAKA+AADAPgAAwD4AAMA+AADAPgAA4D4AAOA+AADgPgAA4D4AAAA/AAAAPwAAAD8AAAA/AAAQPwAAED8AABA/AAAQPwAAID8AACA/AAAgPwAAID8AADA/AAAwPwAAMD8AADA/AABAPwAAQD8AAEA/AABAPwAAUD8AAFA/AABQPwAAUD8AAGA/AABgPwAAYD8AAGA/AABwPwAAcD8AAHA/AABwPw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 132,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "136-texel",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 136,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "140-texel",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 140,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "144-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAIA/AAAAAAAA8LoAAOG8AKB9PwCAHj0AAOC7AABEvQDAdj8AALo9AABqvACAfb0AAGw/AOAdPgAAwLwAAJC9AABePwAAaD4AgAm9AECXvQBATT8AoJw+AAA0vQAAlr0AQDo/AIDHPgCAXL0AwI29AKAlPwDA8z4AAIC9AACAvQAAED8AABA/AMCNvQCAXL0AwPM+AKAlPwAAlr0AADS9AIDHPgBAOj8AQJe9AIAJvQCgnD4AQE0/AACQvQAAwLwAAGg+AABePwCAfb0AAGq8AOAdPgAAbD8AAES9AADguwAAuj0AwHY/AADhvAAA8LoAgB49AKB9Pw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 144,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "148-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAgD8AAAAAAAAAAAAA4bwAoH0/AIAePQAA8LoAAES9AMB2PwAAuj0AAOC7AIB9vQAAbD8A4B0+AABqvAAAkL0AAF4/AABoPgAAwLwAQJe9AEBNPwCgnD4AgAm9AACWvQBAOj8AgMc+AAA0vQDAjb0AoCU/AMDzPgCAXL0AAIC9AAAQPwAAED8AAIC9AIBcvQDA8z4AoCU/AMCNvQAANL0AgMc+AEA6PwAAlr0AgAm9AKCcPgBATT8AQJe9AADAvAAAaD4AAF4/AACQvQAAarwA4B0+AABsPwCAfb0AAOC7AAC6PQDAdj8AAES9AADwugCAHj0AoH0/AADhvA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 148,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "152-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAAAAAAAAAAAAAAACgfT8AgB49AADwugAA4bwAwHY/AAC6PQAA4LsAAES9AABsPwDgHT4AAGq8AIB9vQAAXj8AAGg+AADAvAAAkL0AQE0/AKCcPgCACb0AQJe9AEA6PwCAxz4AADS9AACWvQCgJT8AwPM+AIBcvQDAjb0AABA/AAAQPwAAgL0AAIC9AMDzPgCgJT8AwI29AIBcvQCAxz4AQDo/AACWvQAANL0AoJw+AEBNPwBAl70AgAm9AABoPgAAXj8AAJC9AADAvADgHT4AAGw/AIB9vQAAarwAALo9AMB2PwAARL0AAOC7AIAePQCgfT8AAOG8AADwug=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 152,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "156-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAACAPwCAHj0AAPC6AADhvACgfT8AALo9AADguwAARL0AwHY/AOAdPgAAarwAgH29AABsPwAAaD4AAMC8AACQvQAAXj8AoJw+AIAJvQBAl70AQE0/AIDHPgAANL0AAJa9AEA6PwDA8z4AgFy9AMCNvQCgJT8AABA/AACAvQAAgL0AABA/AKAlPwDAjb0AgFy9AMDzPgBAOj8AAJa9AAA0vQCAxz4AQE0/AECXvQCACb0AoJw+AABePwAAkL0AAMC8AABoPgAAbD8AgH29AABqvADgHT4AwHY/AABEvQAA4LsAALo9AKB9PwAA4bwAAPC6AIAePQ=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 156,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 },
                 {
                   "name": "bicubic-sample-forms-and-texture-types-on-rgba32-float",
@@ -126,6 +1213,1073 @@
                           }
                         }
                       }
+                    }
+                  ]
+                },
+                {
+                  "name": "bicubic-sample-forms-and-texture-types-on-rgba8-unorm",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "0-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAAAAAAAAAAAAAAJ6dfT+fnh49AAAAAAAAAADHxnY/Ojq6PQAAAAAAAAAADAxsP97dHT4AAAAAAAAAAP79XT/o52c+AAAAAAAAAAA9PU0/nZycPgAAAAAAAAAAOjo6P4iHxz4AAAAAAAAAAKalJT+0s/M+AAAAAAAAAAAAABA/AAAQPwAAAAAAAAAAtLPzPqalJT8AAAAAAAAAAIiHxz46Ojo/AAAAAAAAAACdnJw+PT1NPwAAAAAAAAAA6OdnPv79XT8AAAAAAAAAAN7dHT4MDGw/AAAAAAAAAAA6Oro9x8Z2PwAAAAAAAAAAn54ePZ6dfT8AAAAAAAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "4-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAACAP5+eHj0AAAAAAAAAAJ6dfT86Oro9AAAAAAAAAADHxnY/3t0dPgAAAAAAAAAADAxsP+jnZz4AAAAAAAAAAP79XT+dnJw+AAAAAAAAAAA9PU0/iIfHPgAAAAAAAAAAOjo6P7Sz8z4AAAAAAAAAAKalJT8AABA/AAAAAAAAAAAAABA/pqUlPwAAAAAAAAAAtLPzPjo6Oj8AAAAAAAAAAIiHxz49PU0/AAAAAAAAAACdnJw+/v1dPwAAAAAAAAAA6OdnPgwMbD8AAAAAAAAAAN7dHT7HxnY/AAAAAAAAAAA6Oro9np19PwAAAAAAAAAAn54ePQ=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 4,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "8-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAnp19P5+eHj0AAAAAAAAAAMfGdj86Oro9AAAAAAAAAAAMDGw/3t0dPgAAAAAAAAAA/v1dP+jnZz4AAAAAAAAAAD09TT+dnJw+AAAAAAAAAAA6Ojo/iIfHPgAAAAAAAAAApqUlP7Sz8z4AAAAAAAAAAAAAED8AABA/AAAAAAAAAAC0s/M+pqUlPwAAAAAAAAAAiIfHPjo6Oj8AAAAAAAAAAJ2cnD49PU0/AAAAAAAAAADo52c+/v1dPwAAAAAAAAAA3t0dPgwMbD8AAAAAAAAAADo6uj3HxnY/AAAAAAAAAACfnh49np19Pw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 8,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "12-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAgD8AAAAAAAAAAAAAAACenX0/n54ePQAAAAAAAAAAx8Z2Pzo6uj0AAAAAAAAAAAwMbD/e3R0+AAAAAAAAAAD+/V0/6OdnPgAAAAAAAAAAPT1NP52cnD4AAAAAAAAAADo6Oj+Ih8c+AAAAAAAAAACmpSU/tLPzPgAAAAAAAAAAAAAQPwAAED8AAAAAAAAAALSz8z6mpSU/AAAAAAAAAACIh8c+Ojo6PwAAAAAAAAAAnZycPj09TT8AAAAAAAAAAOjnZz7+/V0/AAAAAAAAAADe3R0+DAxsPwAAAAAAAAAAOjq6PcfGdj8AAAAAAAAAAJ+eHj2enX0/AAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 12,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "16-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAAAAAAAAAAAAAAJ6dfT+fnh49AAAAAAAAAADHxnY/Ojq6PQAAAAAAAAAADAxsP97dHT4AAAAAAAAAAP79XT/o52c+AAAAAAAAAAA9PU0/nZycPgAAAAAAAAAAOjo6P4iHxz4AAAAAAAAAAKalJT+0s/M+AAAAAAAAAAAAABA/AAAQPwAAAAAAAAAAtLPzPqalJT8AAAAAAAAAAIiHxz46Ojo/AAAAAAAAAACdnJw+PT1NPwAAAAAAAAAA6OdnPv79XT8AAAAAAAAAAN7dHT4MDGw/AAAAAAAAAAA6Oro9x8Z2PwAAAAAAAAAAn54ePZ6dfT8AAAAAAAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 16,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "20-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAACAP5+eHj0AAAAAAAAAAJ6dfT86Oro9AAAAAAAAAADHxnY/3t0dPgAAAAAAAAAADAxsP+jnZz4AAAAAAAAAAP79XT+dnJw+AAAAAAAAAAA9PU0/iIfHPgAAAAAAAAAAOjo6P7Sz8z4AAAAAAAAAAKalJT8AABA/AAAAAAAAAAAAABA/pqUlPwAAAAAAAAAAtLPzPjo6Oj8AAAAAAAAAAIiHxz49PU0/AAAAAAAAAACdnJw+/v1dPwAAAAAAAAAA6OdnPgwMbD8AAAAAAAAAAN7dHT7HxnY/AAAAAAAAAAA6Oro9np19PwAAAAAAAAAAn54ePQ=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 20,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "24-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAnp19P5+eHj0AAAAAAAAAAMfGdj86Oro9AAAAAAAAAAAMDGw/3t0dPgAAAAAAAAAA/v1dP+jnZz4AAAAAAAAAAD09TT+dnJw+AAAAAAAAAAA6Ojo/iIfHPgAAAAAAAAAApqUlP7Sz8z4AAAAAAAAAAAAAED8AABA/AAAAAAAAAAC0s/M+pqUlPwAAAAAAAAAAiIfHPjo6Oj8AAAAAAAAAAJ2cnD49PU0/AAAAAAAAAADo52c+/v1dPwAAAAAAAAAA3t0dPgwMbD8AAAAAAAAAADo6uj3HxnY/AAAAAAAAAACfnh49np19Pw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 24,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "28-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAgD8AAAAAAAAAAAAAAACenX0/n54ePQAAAAAAAAAAx8Z2Pzo6uj0AAAAAAAAAAAwMbD/e3R0+AAAAAAAAAAD+/V0/6OdnPgAAAAAAAAAAPT1NP52cnD4AAAAAAAAAADo6Oj+Ih8c+AAAAAAAAAACmpSU/tLPzPgAAAAAAAAAAAAAQPwAAED8AAAAAAAAAALSz8z6mpSU/AAAAAAAAAACIh8c+Ojo6PwAAAAAAAAAAnZycPj09TT8AAAAAAAAAAOjnZz7+/V0/AAAAAAAAAADe3R0+DAxsPwAAAAAAAAAAOjq6PcfGdj8AAAAAAAAAAJ+eHj2enX0/AAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 28,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "32-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAAAAAAAAAAAAAAJ6dfT+fnh49AAAAAAAAAADHxnY/Ojq6PQAAAAAAAAAADAxsP97dHT4AAAAAAAAAAP79XT/o52c+AAAAAAAAAAA9PU0/nZycPgAAAAAAAAAAOjo6P4iHxz4AAAAAAAAAAKalJT+0s/M+AAAAAAAAAAAAABA/AAAQPwAAAAAAAAAAtLPzPqalJT8AAAAAAAAAAIiHxz46Ojo/AAAAAAAAAACdnJw+PT1NPwAAAAAAAAAA6OdnPv79XT8AAAAAAAAAAN7dHT4MDGw/AAAAAAAAAAA6Oro9x8Z2PwAAAAAAAAAAn54ePZ6dfT8AAAAAAAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 32,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "36-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAACAP5+eHj0AAAAAAAAAAJ6dfT86Oro9AAAAAAAAAADHxnY/3t0dPgAAAAAAAAAADAxsP+jnZz4AAAAAAAAAAP79XT+dnJw+AAAAAAAAAAA9PU0/iIfHPgAAAAAAAAAAOjo6P7Sz8z4AAAAAAAAAAKalJT8AABA/AAAAAAAAAAAAABA/pqUlPwAAAAAAAAAAtLPzPjo6Oj8AAAAAAAAAAIiHxz49PU0/AAAAAAAAAACdnJw+/v1dPwAAAAAAAAAA6OdnPgwMbD8AAAAAAAAAAN7dHT7HxnY/AAAAAAAAAAA6Oro9np19PwAAAAAAAAAAn54ePQ=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 36,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "40-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAnp19P5+eHj0AAAAAAAAAAMfGdj86Oro9AAAAAAAAAAAMDGw/3t0dPgAAAAAAAAAA/v1dP+jnZz4AAAAAAAAAAD09TT+dnJw+AAAAAAAAAAA6Ojo/iIfHPgAAAAAAAAAApqUlP7Sz8z4AAAAAAAAAAAAAED8AABA/AAAAAAAAAAC0s/M+pqUlPwAAAAAAAAAAiIfHPjo6Oj8AAAAAAAAAAJ2cnD49PU0/AAAAAAAAAADo52c+/v1dPwAAAAAAAAAA3t0dPgwMbD8AAAAAAAAAADo6uj3HxnY/AAAAAAAAAACfnh49np19Pw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 40,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "44-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAgD8AAAAAAAAAAAAAAACenX0/n54ePQAAAAAAAAAAx8Z2Pzo6uj0AAAAAAAAAAAwMbD/e3R0+AAAAAAAAAAD+/V0/6OdnPgAAAAAAAAAAPT1NP52cnD4AAAAAAAAAADo6Oj+Ih8c+AAAAAAAAAACmpSU/tLPzPgAAAAAAAAAAAAAQPwAAED8AAAAAAAAAALSz8z6mpSU/AAAAAAAAAACIh8c+Ojo6PwAAAAAAAAAAnZycPj09TT8AAAAAAAAAAOjnZz7+/V0/AAAAAAAAAADe3R0+DAxsPwAAAAAAAAAAOjq6PcfGdj8AAAAAAAAAAJ+eHj2enX0/AAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 44,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "48-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAAAAAAAAAAAAAAJ6dfT+fnh49AAAAAAAAAADHxnY/Ojq6PQAAAAAAAAAADAxsP97dHT4AAAAAAAAAAP79XT/o52c+AAAAAAAAAAA9PU0/nZycPgAAAAAAAAAAOjo6P4iHxz4AAAAAAAAAAKalJT+0s/M+AAAAAAAAAAAAABA/AAAQPwAAAAAAAAAAtLPzPqalJT8AAAAAAAAAAIiHxz46Ojo/AAAAAAAAAACdnJw+PT1NPwAAAAAAAAAA6OdnPv79XT8AAAAAAAAAAN7dHT4MDGw/AAAAAAAAAAA6Oro9x8Z2PwAAAAAAAAAAn54ePZ6dfT8AAAAAAAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 48,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "52-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAACAP5+eHj0AAAAAAAAAAJ6dfT86Oro9AAAAAAAAAADHxnY/3t0dPgAAAAAAAAAADAxsP+jnZz4AAAAAAAAAAP79XT+dnJw+AAAAAAAAAAA9PU0/iIfHPgAAAAAAAAAAOjo6P7Sz8z4AAAAAAAAAAKalJT8AABA/AAAAAAAAAAAAABA/pqUlPwAAAAAAAAAAtLPzPjo6Oj8AAAAAAAAAAIiHxz49PU0/AAAAAAAAAACdnJw+/v1dPwAAAAAAAAAA6OdnPgwMbD8AAAAAAAAAAN7dHT7HxnY/AAAAAAAAAAA6Oro9np19PwAAAAAAAAAAn54ePQ=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 52,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "56-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAnp19P5+eHj0AAAAAAAAAAMfGdj86Oro9AAAAAAAAAAAMDGw/3t0dPgAAAAAAAAAA/v1dP+jnZz4AAAAAAAAAAD09TT+dnJw+AAAAAAAAAAA6Ojo/iIfHPgAAAAAAAAAApqUlP7Sz8z4AAAAAAAAAAAAAED8AABA/AAAAAAAAAAC0s/M+pqUlPwAAAAAAAAAAiIfHPjo6Oj8AAAAAAAAAAJ2cnD49PU0/AAAAAAAAAADo52c+/v1dPwAAAAAAAAAA3t0dPgwMbD8AAAAAAAAAADo6uj3HxnY/AAAAAAAAAACfnh49np19Pw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 56,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "60-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAgD8AAAAAAAAAAAAAAACenX0/n54ePQAAAAAAAAAAx8Z2Pzo6uj0AAAAAAAAAAAwMbD/e3R0+AAAAAAAAAAD+/V0/6OdnPgAAAAAAAAAAPT1NP52cnD4AAAAAAAAAADo6Oj+Ih8c+AAAAAAAAAACmpSU/tLPzPgAAAAAAAAAAAAAQPwAAED8AAAAAAAAAALSz8z6mpSU/AAAAAAAAAACIh8c+Ojo6PwAAAAAAAAAAnZycPj09TT8AAAAAAAAAAOjnZz7+/V0/AAAAAAAAAADe3R0+DAxsPwAAAAAAAAAAOjq6PcfGdj8AAAAAAAAAAJ+eHj2enX0/AAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 60,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "64-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAAAAAAAAAAAAAAJ6dfT+fnh49AAAAAAAAAADHxnY/Ojq6PQAAAAAAAAAADAxsP97dHT4AAAAAAAAAAP79XT/o52c+AAAAAAAAAAA9PU0/nZycPgAAAAAAAAAAOjo6P4iHxz4AAAAAAAAAAKalJT+0s/M+AAAAAAAAAAAAABA/AAAQPwAAAAAAAAAAtLPzPqalJT8AAAAAAAAAAIiHxz46Ojo/AAAAAAAAAACdnJw+PT1NPwAAAAAAAAAA6OdnPv79XT8AAAAAAAAAAN7dHT4MDGw/AAAAAAAAAAA6Oro9x8Z2PwAAAAAAAAAAn54ePZ6dfT8AAAAAAAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 64,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "68-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAACAP5+eHj0AAAAAAAAAAJ6dfT86Oro9AAAAAAAAAADHxnY/3t0dPgAAAAAAAAAADAxsP+jnZz4AAAAAAAAAAP79XT+dnJw+AAAAAAAAAAA9PU0/iIfHPgAAAAAAAAAAOjo6P7Sz8z4AAAAAAAAAAKalJT8AABA/AAAAAAAAAAAAABA/pqUlPwAAAAAAAAAAtLPzPjo6Oj8AAAAAAAAAAIiHxz49PU0/AAAAAAAAAACdnJw+/v1dPwAAAAAAAAAA6OdnPgwMbD8AAAAAAAAAAN7dHT7HxnY/AAAAAAAAAAA6Oro9np19PwAAAAAAAAAAn54ePQ=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 68,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "72-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAnp19P5+eHj0AAAAAAAAAAMfGdj86Oro9AAAAAAAAAAAMDGw/3t0dPgAAAAAAAAAA/v1dP+jnZz4AAAAAAAAAAD09TT+dnJw+AAAAAAAAAAA6Ojo/iIfHPgAAAAAAAAAApqUlP7Sz8z4AAAAAAAAAAAAAED8AABA/AAAAAAAAAAC0s/M+pqUlPwAAAAAAAAAAiIfHPjo6Oj8AAAAAAAAAAJ2cnD49PU0/AAAAAAAAAADo52c+/v1dPwAAAAAAAAAA3t0dPgwMbD8AAAAAAAAAADo6uj3HxnY/AAAAAAAAAACfnh49np19Pw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 72,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "76-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAgD8AAAAAAAAAAAAAAACenX0/n54ePQAAAAAAAAAAx8Z2Pzo6uj0AAAAAAAAAAAwMbD/e3R0+AAAAAAAAAAD+/V0/6OdnPgAAAAAAAAAAPT1NP52cnD4AAAAAAAAAADo6Oj+Ih8c+AAAAAAAAAACmpSU/tLPzPgAAAAAAAAAAAAAQPwAAED8AAAAAAAAAALSz8z6mpSU/AAAAAAAAAACIh8c+Ojo6PwAAAAAAAAAAnZycPj09TT8AAAAAAAAAAOjnZz7+/V0/AAAAAAAAAADe3R0+DAxsPwAAAAAAAAAAOjq6PcfGdj8AAAAAAAAAAJ+eHj2enX0/AAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 76,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "80-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAAAAAAAAAAAAAAJ6dfT+fnh49AAAAAAAAAADHxnY/Ojq6PQAAAAAAAAAADAxsP97dHT4AAAAAAAAAAP79XT/o52c+AAAAAAAAAAA9PU0/nZycPgAAAAAAAAAAOjo6P4iHxz4AAAAAAAAAAKalJT+0s/M+AAAAAAAAAAAAABA/AAAQPwAAAAAAAAAAtLPzPqalJT8AAAAAAAAAAIiHxz46Ojo/AAAAAAAAAACdnJw+PT1NPwAAAAAAAAAA6OdnPv79XT8AAAAAAAAAAN7dHT4MDGw/AAAAAAAAAAA6Oro9x8Z2PwAAAAAAAAAAn54ePZ6dfT8AAAAAAAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 80,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "84-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAACAP5+eHj0AAAAAAAAAAJ6dfT86Oro9AAAAAAAAAADHxnY/3t0dPgAAAAAAAAAADAxsP+jnZz4AAAAAAAAAAP79XT+dnJw+AAAAAAAAAAA9PU0/iIfHPgAAAAAAAAAAOjo6P7Sz8z4AAAAAAAAAAKalJT8AABA/AAAAAAAAAAAAABA/pqUlPwAAAAAAAAAAtLPzPjo6Oj8AAAAAAAAAAIiHxz49PU0/AAAAAAAAAACdnJw+/v1dPwAAAAAAAAAA6OdnPgwMbD8AAAAAAAAAAN7dHT7HxnY/AAAAAAAAAAA6Oro9np19PwAAAAAAAAAAn54ePQ=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 84,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "88-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAnp19P5+eHj0AAAAAAAAAAMfGdj86Oro9AAAAAAAAAAAMDGw/3t0dPgAAAAAAAAAA/v1dP+jnZz4AAAAAAAAAAD09TT+dnJw+AAAAAAAAAAA6Ojo/iIfHPgAAAAAAAAAApqUlP7Sz8z4AAAAAAAAAAAAAED8AABA/AAAAAAAAAAC0s/M+pqUlPwAAAAAAAAAAiIfHPjo6Oj8AAAAAAAAAAJ2cnD49PU0/AAAAAAAAAADo52c+/v1dPwAAAAAAAAAA3t0dPgwMbD8AAAAAAAAAADo6uj3HxnY/AAAAAAAAAACfnh49np19Pw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 88,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "92-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAgD8AAAAAAAAAAAAAAACenX0/n54ePQAAAAAAAAAAx8Z2Pzo6uj0AAAAAAAAAAAwMbD/e3R0+AAAAAAAAAAD+/V0/6OdnPgAAAAAAAAAAPT1NP52cnD4AAAAAAAAAADo6Oj+Ih8c+AAAAAAAAAACmpSU/tLPzPgAAAAAAAAAAAAAQPwAAED8AAAAAAAAAALSz8z6mpSU/AAAAAAAAAACIh8c+Ojo6PwAAAAAAAAAAnZycPj09TT8AAAAAAAAAAOjnZz7+/V0/AAAAAAAAAADe3R0+DAxsPwAAAAAAAAAAOjq6PcfGdj8AAAAAAAAAAJ+eHj2enX0/AAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 92,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "96-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAAAAAAAAAAAAAAJ6dfT+fnh49AAAAAAAAAADHxnY/Ojq6PQAAAAAAAAAADAxsP97dHT4AAAAAAAAAAP79XT/o52c+AAAAAAAAAAA9PU0/nZycPgAAAAAAAAAAOjo6P4iHxz4AAAAAAAAAAKalJT+0s/M+AAAAAAAAAAAAABA/AAAQPwAAAAAAAAAAtLPzPqalJT8AAAAAAAAAAIiHxz46Ojo/AAAAAAAAAACdnJw+PT1NPwAAAAAAAAAA6OdnPv79XT8AAAAAAAAAAN7dHT4MDGw/AAAAAAAAAAA6Oro9x8Z2PwAAAAAAAAAAn54ePZ6dfT8AAAAAAAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 96,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "100-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAACAP5+eHj0AAAAAAAAAAJ6dfT86Oro9AAAAAAAAAADHxnY/3t0dPgAAAAAAAAAADAxsP+jnZz4AAAAAAAAAAP79XT+dnJw+AAAAAAAAAAA9PU0/iIfHPgAAAAAAAAAAOjo6P7Sz8z4AAAAAAAAAAKalJT8AABA/AAAAAAAAAAAAABA/pqUlPwAAAAAAAAAAtLPzPjo6Oj8AAAAAAAAAAIiHxz49PU0/AAAAAAAAAACdnJw+/v1dPwAAAAAAAAAA6OdnPgwMbD8AAAAAAAAAAN7dHT7HxnY/AAAAAAAAAAA6Oro9np19PwAAAAAAAAAAn54ePQ=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 100,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "104-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAnp19P5+eHj0AAAAAAAAAAMfGdj86Oro9AAAAAAAAAAAMDGw/3t0dPgAAAAAAAAAA/v1dP+jnZz4AAAAAAAAAAD09TT+dnJw+AAAAAAAAAAA6Ojo/iIfHPgAAAAAAAAAApqUlP7Sz8z4AAAAAAAAAAAAAED8AABA/AAAAAAAAAAC0s/M+pqUlPwAAAAAAAAAAiIfHPjo6Oj8AAAAAAAAAAJ2cnD49PU0/AAAAAAAAAADo52c+/v1dPwAAAAAAAAAA3t0dPgwMbD8AAAAAAAAAADo6uj3HxnY/AAAAAAAAAACfnh49np19Pw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 104,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "108-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAgD8AAAAAAAAAAAAAAACenX0/n54ePQAAAAAAAAAAx8Z2Pzo6uj0AAAAAAAAAAAwMbD/e3R0+AAAAAAAAAAD+/V0/6OdnPgAAAAAAAAAAPT1NP52cnD4AAAAAAAAAADo6Oj+Ih8c+AAAAAAAAAACmpSU/tLPzPgAAAAAAAAAAAAAQPwAAED8AAAAAAAAAALSz8z6mpSU/AAAAAAAAAACIh8c+Ojo6PwAAAAAAAAAAnZycPj09TT8AAAAAAAAAAOjnZz7+/V0/AAAAAAAAAADe3R0+DAxsPwAAAAAAAAAAOjq6PcfGdj8AAAAAAAAAAJ+eHj2enX0/AAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 108,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "112-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAAAAAAAAAAAAAAJ6dfT+fnh49AAAAAAAAAADHxnY/Ojq6PQAAAAAAAAAADAxsP97dHT4AAAAAAAAAAP79XT/o52c+AAAAAAAAAAA9PU0/nZycPgAAAAAAAAAAOjo6P4iHxz4AAAAAAAAAAKalJT+0s/M+AAAAAAAAAAAAABA/AAAQPwAAAAAAAAAAtLPzPqalJT8AAAAAAAAAAIiHxz46Ojo/AAAAAAAAAACdnJw+PT1NPwAAAAAAAAAA6OdnPv79XT8AAAAAAAAAAN7dHT4MDGw/AAAAAAAAAAA6Oro9x8Z2PwAAAAAAAAAAn54ePZ6dfT8AAAAAAAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 112,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "116-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAACAP5+eHj0AAAAAAAAAAJ6dfT86Oro9AAAAAAAAAADHxnY/3t0dPgAAAAAAAAAADAxsP+jnZz4AAAAAAAAAAP79XT+dnJw+AAAAAAAAAAA9PU0/iIfHPgAAAAAAAAAAOjo6P7Sz8z4AAAAAAAAAAKalJT8AABA/AAAAAAAAAAAAABA/pqUlPwAAAAAAAAAAtLPzPjo6Oj8AAAAAAAAAAIiHxz49PU0/AAAAAAAAAACdnJw+/v1dPwAAAAAAAAAA6OdnPgwMbD8AAAAAAAAAAN7dHT7HxnY/AAAAAAAAAAA6Oro9np19PwAAAAAAAAAAn54ePQ=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 116,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "120-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAnp19P5+eHj0AAAAAAAAAAMfGdj86Oro9AAAAAAAAAAAMDGw/3t0dPgAAAAAAAAAA/v1dP+jnZz4AAAAAAAAAAD09TT+dnJw+AAAAAAAAAAA6Ojo/iIfHPgAAAAAAAAAApqUlP7Sz8z4AAAAAAAAAAAAAED8AABA/AAAAAAAAAAC0s/M+pqUlPwAAAAAAAAAAiIfHPjo6Oj8AAAAAAAAAAJ2cnD49PU0/AAAAAAAAAADo52c+/v1dPwAAAAAAAAAA3t0dPgwMbD8AAAAAAAAAADo6uj3HxnY/AAAAAAAAAACfnh49np19Pw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 120,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "124-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAgD8AAAAAAAAAAAAAAACenX0/n54ePQAAAAAAAAAAx8Z2Pzo6uj0AAAAAAAAAAAwMbD/e3R0+AAAAAAAAAAD+/V0/6OdnPgAAAAAAAAAAPT1NP52cnD4AAAAAAAAAADo6Oj+Ih8c+AAAAAAAAAACmpSU/tLPzPgAAAAAAAAAAAAAQPwAAED8AAAAAAAAAALSz8z6mpSU/AAAAAAAAAACIh8c+Ojo6PwAAAAAAAAAAnZycPj09TT8AAAAAAAAAAOjnZz7+/V0/AAAAAAAAAADe3R0+DAxsPwAAAAAAAAAAOjq6PcfGdj8AAAAAAAAAAJ+eHj2enX0/AAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 124,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "128-texel",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAgD8AAIA/AACAPwAAcD8AAHA/AABwPwAAcD8AAGA/AABgPwAAYD8AAGA/AABQPwAAUD8AAFA/AABQPwAAQD8AAEA/AABAPwAAQD8AADA/AAAwPwAAMD8AADA/AAAgPwAAID8AACA/AAAgPwAAED8AABA/AAAQPwAAED8AAAA/AAAAPwAAAD8AAAA/AADgPgAA4D4AAOA+AADgPgAAwD4AAMA+AADAPgAAwD4AAKA+AACgPgAAoD4AAKA+AACAPgAAgD4AAIA+AACAPgAAQD4AAEA+AABAPgAAQD4AAAA+AAAAPgAAAD4AAAA+AACAPQAAgD0AAIA9AACAPQ=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 128,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "132-texel",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAgD0AAIA9AACAPQAAgD0AAAA+AAAAPgAAAD4AAAA+AABAPgAAQD4AAEA+AABAPgAAgD4AAIA+AACAPgAAgD4AAKA+AACgPgAAoD4AAKA+AADAPgAAwD4AAMA+AADAPgAA4D4AAOA+AADgPgAA4D4AAAA/AAAAPwAAAD8AAAA/AAAQPwAAED8AABA/AAAQPwAAID8AACA/AAAgPwAAID8AADA/AAAwPwAAMD8AADA/AABAPwAAQD8AAEA/AABAPwAAUD8AAFA/AABQPwAAUD8AAGA/AABgPwAAYD8AAGA/AABwPwAAcD8AAHA/AABwPw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 132,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "136-texel",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 136,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "140-texel",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 140,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "144-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAnp19P5+eHj0AAAAAAAAAAMfGdj86Oro9AAAAAAAAAAAMDGw/3t0dPgAAAAAAAAAA/v1dP+jnZz4AAAAAAAAAAD09TT+dnJw+AAAAAAAAAAA6Ojo/iIfHPgAAAAAAAAAApqUlP7Sz8z4AAAAAAAAAAAAAED8AABA/AAAAAAAAAAC0s/M+pqUlPwAAAAAAAAAAiIfHPjo6Oj8AAAAAAAAAAJ2cnD49PU0/AAAAAAAAAADo52c+/v1dPwAAAAAAAAAA3t0dPgwMbD8AAAAAAAAAADo6uj3HxnY/AAAAAAAAAACfnh49np19Pw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 144,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "148-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAgD8AAAAAAAAAAAAAAACenX0/n54ePQAAAAAAAAAAx8Z2Pzo6uj0AAAAAAAAAAAwMbD/e3R0+AAAAAAAAAAD+/V0/6OdnPgAAAAAAAAAAPT1NP52cnD4AAAAAAAAAADo6Oj+Ih8c+AAAAAAAAAACmpSU/tLPzPgAAAAAAAAAAAAAQPwAAED8AAAAAAAAAALSz8z6mpSU/AAAAAAAAAACIh8c+Ojo6PwAAAAAAAAAAnZycPj09TT8AAAAAAAAAAOjnZz7+/V0/AAAAAAAAAADe3R0+DAxsPwAAAAAAAAAAOjq6PcfGdj8AAAAAAAAAAJ+eHj2enX0/AAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 148,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "152-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAAAAAAAAAAAAAAJ6dfT+fnh49AAAAAAAAAADHxnY/Ojq6PQAAAAAAAAAADAxsP97dHT4AAAAAAAAAAP79XT/o52c+AAAAAAAAAAA9PU0/nZycPgAAAAAAAAAAOjo6P4iHxz4AAAAAAAAAAKalJT+0s/M+AAAAAAAAAAAAABA/AAAQPwAAAAAAAAAAtLPzPqalJT8AAAAAAAAAAIiHxz46Ojo/AAAAAAAAAACdnJw+PT1NPwAAAAAAAAAA6OdnPv79XT8AAAAAAAAAAN7dHT4MDGw/AAAAAAAAAAA6Oro9x8Z2PwAAAAAAAAAAn54ePZ6dfT8AAAAAAAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 152,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "156-bicubic",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAACAP5+eHj0AAAAAAAAAAJ6dfT86Oro9AAAAAAAAAADHxnY/3t0dPgAAAAAAAAAADAxsP+jnZz4AAAAAAAAAAP79XT+dnJw+AAAAAAAAAAA9PU0/iIfHPgAAAAAAAAAAOjo6P7Sz8z4AAAAAAAAAAKalJT8AABA/AAAAAAAAAAAAABA/pqUlPwAAAAAAAAAAtLPzPjo6Oj8AAAAAAAAAAIiHxz49PU0/AAAAAAAAAACdnJw+/v1dPwAAAAAAAAAA6OdnPgwMbD8AAAAAAAAAAN7dHT7HxnY/AAAAAAAAAAA6Oro9np19PwAAAAAAAAAAn54ePQ=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 156,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        }
+                      ]
                     }
                   ]
                 },

@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "fixture-kernel-dispatch-threads-region-facts",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_dispatch_threads_region_facts.ll",
+      "entry": "kernel_dispatch_threads_region_facts",
+      "source_sha256": "a3c663cae65d7f89da19585e4d17a5a79c4aba4926349fc8203526d2a1cf97b6"
+    },
+    {
+      "fixture": "./kernel_dispatch_threads_region_facts.air.ll",
+      "entry": "kernel_dispatch_threads_region_facts",
+      "source_sha256": "9443693712aa383ee0d887fe9b0fca76c5390f772bd30199cd879ca9afb28399"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a3c663cae65d7f89da19585e4d17a5a79c4aba4926349fc8203526d2a1cf97b6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9443693712aa383ee0d887fe9b0fca76c5390f772bd30199cd879ca9afb28399"
+                        }
+                      }
+                    },
+                    {
+                      "name": "threads in a grid its groups do not fill",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7d53011585c7ac92d0f57d2a0570ec0921e21553df245dc333028dbbcea89e44"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "threads in a grid its groups do not fill",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAGkAAAAgAAAAAAAAAAEAAABpAAAAIAAAAAAAAAACAAAAaQAAACAAAAAAAAAAAwAAAGkAAAAgAAAAAAAAAAAAAABpAAAAIAAAAAoAAAABAAAAaQAAACAAAAAKAAAAAgAAAGkAAAAgAAAACgAAAAMAAABpAAAAIAAAAAoAAAAAAAAAaQAAACAAAAAUAAAAAQAAAGkAAAAgAAAAFAAAAAQAAABpAAAAIAAAAAAAAAAFAAAAaQAAACAAAAAAAAAABgAAAGkAAAAgAAAAAAAAAAcAAABpAAAAIAAAAAAAAAAEAAAAaQAAACAAAAAKAAAABQAAAGkAAAAgAAAACgAAAAYAAABpAAAAIAAAAAoAAAAHAAAAaQAAACAAAAAKAAAAAgAAAGkAAAAgAAAAFAAAAAMAAABpAAAAIAAAABQAAAAIAAAAaQAAACAAAAAAAAAACQAAAGkAAAAgAAAAAAAAAAoAAABpAAAAIAAAAAAAAAALAAAAaQAAACAAAAAAAAAACAAAAGkAAAAgAAAACgAAAAkAAABpAAAAIAAAAAoAAAAKAAAAaQAAACAAAAAKAAAACwAAAGkAAAAgAAAACgAAAAQAAABpAAAAIAAAABQAAAAFAAAAaQAAACAAAAAUAAAAAAAAAGkAAAAgAAAAAQAAAAEAAABpAAAAIAAAAAEAAAACAAAAaQAAACAAAAABAAAAAwAAAGkAAAAgAAAAAQAAAAAAAABpAAAAIAAAAAsAAAABAAAAaQAAACAAAAALAAAAAgAAAGkAAAAgAAAACwAAAAMAAABpAAAAIAAAAAsAAAAAAAAAaQAAACAAAAAVAAAAAQAAAGkAAAAgAAAAFQAAAAQAAABpAAAAIAAAAAEAAAAFAAAAaQAAACAAAAABAAAABgAAAGkAAAAgAAAAAQAAAAcAAABpAAAAIAAAAAEAAAAEAAAAaQAAACAAAAALAAAABQAAAGkAAAAgAAAACwAAAAYAAABpAAAAIAAAAAsAAAAHAAAAaQAAACAAAAALAAAAAgAAAGkAAAAgAAAAFQAAAAMAAABpAAAAIAAAABUAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 800
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 200,
+                            "row_pitch": 800,
+                            "rows": 1,
+                            "image_pitch": 800,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

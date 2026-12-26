@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-kernel-union-member-store",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_union_member_store.ll",
+      "entry": "kernel_union_member_store",
+      "source_sha256": "4b2c7f1a71135d5237f6ffca14c0f971f15f6cf8b2dbb6befb794e8cb6d67544"
+    },
+    {
+      "fixture": "./kernel_union_member_store.air.ll",
+      "entry": "kernel_union_member_store",
+      "source_sha256": "8da92041db44e044ca2e6268fe5f99db3a20f80320646671e65e09ac44c80a74"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4b2c7f1a71135d5237f6ffca14c0f971f15f6cf8b2dbb6befb794e8cb6d67544"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8da92041db44e044ca2e6268fe5f99db3a20f80320646671e65e09ac44c80a74"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-union-member-store-lands-on-the-slot-it-names",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "147d5320d01a89972b0f67339dd7d70e4a9f5fda273b69f91e19bb9ffad2ae8e"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a-union-member-store-lands-on-the-slot-it-names",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAP+++rd4AAMA/776t3gAAIEDvvq3eAABgQO++rd4HAAAAzvrt/ggAAADO+u3+CQAAAM767f4KAAAAzvrt/g=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-kernel-exp10-hits-the-round-powers",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_exp10_hits_the_round_powers.ll",
+      "entry": "kernel_exp10_hits_the_round_powers",
+      "source_sha256": "2726e08978de8640f3fb6d0326613a5da9671f24a2d6c67101a47ebb7ea46a1e"
+    },
+    {
+      "fixture": "./kernel_exp10_hits_the_round_powers.air.ll",
+      "entry": "kernel_exp10_hits_the_round_powers",
+      "source_sha256": "b9e904e468084f37c1ee4acd8dc28cef7ce2bbce1b2bf8923cd8281cfacb8304"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2726e08978de8640f3fb6d0326613a5da9671f24a2d6c67101a47ebb7ea46a1e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b9e904e468084f37c1ee4acd8dc28cef7ce2bbce1b2bf8923cd8281cfacb8304"
+                        }
+                      }
+                    },
+                    {
+                      "name": "exp10-hits-the-round-powers-of-ten",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "22137b876ade2e1d550145a222dbb30504a34dc9d332d969b6bb41ade47cd3ce"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "exp10-hits-the-round-powers-of-ten",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "///HQv7/eUQAAIA/AAAAAAAAgH8AAABAmyCavgAAgP8AAIA/"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 36
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 9,
+                            "row_pitch": 36,
+                            "rows": 1,
+                            "image_pitch": 36,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

@@ -70,6 +70,36 @@
                           "hex": "1c3b27bebae50a98406fac8023b6702fb3a2a1d75473c8e61c30df67381bb826"
                         }
                       }
+                    },
+                    {
+                      "name": "residency-of-accesses-of-a-sparse-texture-in-its-mip-tail",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b0cbf38ec2372e6b69d20ad0149fe8885cdcb2f0b7184f75a78794f7d36f384d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "residency-of-filtered-accesses-across-the-edge-of-a-mapped-tile",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d6f3d76b2d55b7b3b8ece3109dcd1d93e199352149975cb276e6136d50a0fd7f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "residency-of-reads-of-mapped-and-unmapped-tiles-of-a-sparse-texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1d6b4711cecc4aab25abc8b09aa8d3b2930e458ffa429ceaf7bda7c871df5eb4"
+                        }
+                      }
                     }
                   ]
                 },
@@ -106,6 +136,141 @@
                       "observed": {
                         "value": {
                           "bytes": "AED6RAAAAAAAAAAAAACAPwEAAAAAAAAAAAAAAKUFAAAAAAAAAAAAAAAAAAAAAIA/AQAAAAAAAAABAAAApQUAAAAAAAAAAAAAAAAAAAAAgD8BAAAAAAAAAAIAAAClBQAAAAAAAAAAAAAAAAAAAACAPwEAAAAAAAAAAwAAAKUFAAAAsDvFAAAAAAAAAAAAAIA/AQAAAAEAAAAEAAAApQUAAAAAAAAAAAAAAAAAAAAAgD8BAAAAAQAAAAUAAAClBQAAAED6RAAAAAAAAAAAAACAPwEAAAACAAAABgAAAKUFAAAAAAAAAAAAAAAAAAAAAIA/AQAAAAIAAAAHAAAApQUAAAAAAAAAAAAAAAAAAAAAgD8BAAAAAgAAAAgAAAClBQAAAFD6RAAAAAAAAAAAAACAPwEAAAADAAAACQAAAKUFAAAAgHpEAAAAAAAAAAAAAIA/AQAAAAMAAAAKAAAApQUAAAAAAAAAAAAAAAAAAAAAgD8BAAAAAwAAAAsAAAClBQAAAED6RABg+kQAwHpEAIB6RAEAAAAEAAAADAAAAKUFAAAAgPpEAAAAAAAAAAAAAHtEAQAAAAQAAAANAAAApQUAAAAAAAAAAAAAAAAAAAAAAAABAAAABAAAAA4AAAClBQAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 480
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 120,
+                            "row_pitch": 480,
+                            "rows": 1,
+                            "image_pitch": 480,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "residency-of-accesses-of-a-sparse-texture-in-its-mip-tail",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AGCcRQAAAAAAAAAAAACAPwEAAAAAAAAAAAAAAKUFAAAAAAAAAAAAAAAAAAAAAIA/AQAAAAAAAAABAAAApQUAAAAAAAAAAAAAAAAAAAAAgD8AAAAAAQAAAAIAAAClBQAAAAAAAAAAAAAAAAAAAACAPwEAAAABAAAAAwAAAKUFAAAAYJxFAAAAAAAAAAAAAIA/AQAAAAIAAAAEAAAApQUAAACk6kUAAAAAAAAAAAAAgD8BAAAAAwAAAAUAAAClBQAAAED6RQBI+kUACNtFAADbRQEAAAAEAAAABgAAAKUFAAAAAAAAAAAAAAAAAAAAAIA/AQAAAAIAAAAHAAAApQUAAABoakUAAAAAAAAAAAAAgD8BAAAAAwAAAAgAAAClBQAAAILqRQAAAAAAAAAAAACAPwEAAAADAAAACQAAAKUFAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 320
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 80,
+                            "row_pitch": 320,
+                            "rows": 1,
+                            "image_pitch": 320,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "residency-of-filtered-accesses-across-the-edge-of-a-mapped-tile",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AGTsRQAAAAAAAAAAAACAPwEAAAADAAAAAAAAAKUFAAAAYG5FAAAAAAAAAAAAAIA/AAAAAAMAAAABAAAApQUAAAAA/kUAAAAAAAAAAAAAgD8BAAAAAwAAAAIAAAClBQAAAPj9RQAAAAAAAAAAAACAPwEAAAADAAAAAwAAAKUFAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAMAAAAEAAAApQUAAACAvkUAAAAAAAAAAAAAgD8AAAAAAwAAAAUAAAClBQAAAAD+RQAAAAAAAAAAAMDeRQAAAAAEAAAABgAAAKUFAAAA+P1FAAD+RQDA3kUAuN5FAQAAAAQAAAAHAAAApQUAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAgAAAClBQAAAAD+RQAAAAAAAAAAAACAPwEAAAACAAAACQAAAKUFAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAIAAAAKAAAApQUAAABoakUAAAAAAAAAAAAAgD8BAAAAAwAAAAsAAAClBQAAAAAAAAAAAAAAAAAAAACAPwAAAAADAAAADAAAAKUFAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 416
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 104,
+                            "row_pitch": 416,
+                            "rows": 1,
+                            "image_pitch": 416,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "residency-of-reads-of-mapped-and-unmapped-tiles-of-a-sparse-texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "APDaRQAAAAAAAAAAAACAPwEAAAAAAAAAAAAAAKUFAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAABAAAApQUAAACAekcAAAAAAAAAAAAAgD8BAAAAAAAAAAIAAAClBQAAAAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAwAAAKUFAAAAAAAAAAAAAAAAAAAAAIA/AQAAAAAAAAAEAAAApQUAAAAAAAAAAAAAAAAAAAAAgD8BAAAAAAAAAAUAAAClBQAAAPDaxQAAAAAAAAAAAACAPwEAAAABAAAABgAAAKUFAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAEAAAAHAAAApQUAAAAAAAAAAAAAAAAAAAAAgD8BAAAAAQAAAAgAAAClBQAAAAAAAAAAAAAAAAAAAACAPwEAAAABAAAACQAAAKUFAAAA8NpFAAAAAAAAAAAAAIA/AQAAAAIAAAAKAAAApQUAAAAAAAAAAAAAAAAAAAAAgD8AAAAAAgAAAAsAAAClBQAAAMDeRQAAAAAAAAAAAACAPwEAAAACAAAADAAAAKUFAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAIAAAANAAAApQUAAAAAAAAAAAAAAAAAAAAAgD8BAAAAAgAAAA4AAAClBQAA"
                         },
                         "shape": {
                           "bytes": {

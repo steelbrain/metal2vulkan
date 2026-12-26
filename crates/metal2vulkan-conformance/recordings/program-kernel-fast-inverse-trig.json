@@ -1,0 +1,261 @@
+{
+  "format": 1,
+  "case": "program-kernel-fast-inverse-trig",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_fast_inverse_trig.ll",
+      "entry": "kernel_fast_inverse_trig",
+      "source_sha256": "b851f125c9e3716f863571ba77afb92a3df67ca8a1ee802339c1ee322481d55d"
+    },
+    {
+      "fixture": "./kernel_fast_inverse_trig.air.ll",
+      "entry": "kernel_fast_inverse_trig",
+      "source_sha256": "6f459a5d4e9b4f730b97f63dd7940f9a87ce695e5ce6360d3406c91da5b1444e"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b851f125c9e3716f863571ba77afb92a3df67ca8a1ee802339c1ee322481d55d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6f459a5d4e9b4f730b97f63dd7940f9a87ce695e5ce6360d3406c91da5b1444e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "fast-tangent-arctangent-and-arcsine-at-thirty-six-points",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b9a9ec271d043cddecb20b491e11cc9d7d0061e0cd476bdaff8fe40abfc24290"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "fast-tangent-arctangent-and-arcsine-at-thirty-six-points",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "0-tan",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAHraCz8jWcc/I1nHvyy8gj562gu/vasAPh19bj8="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 32
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 8,
+                                "row_pitch": 32,
+                                "rows": 1,
+                                "image_pitch": 32,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "48-atan",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAANoPST/aD0m/OmPtPgy3jT+84J+/sdt6PupNvD8wyMc/1q3+vWW0qT99vCQ/"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 48,
+                                    "length": 48
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 12,
+                                "row_pitch": 48,
+                                "rows": 1,
+                                "image_pitch": 48,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "96-asin",
+                          "observed": {
+                            "value": {
+                              "bytes": "kgoGP5IKBr9PX4E+mBpZP/BVAD5PX4G+nFSPP5gaWb+oz8Q+"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 96,
+                                    "length": 36
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 9,
+                                "row_pitch": 36,
+                                "rows": 1,
+                                "image_pitch": 36,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "the rest",
+                          "observed": {
+                            "value": {
+                              "bytes": "q6urqw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "u8",
+                                "row_offset": 0,
+                                "row_elements": 4,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "left out",
+                          "observed": {
+                            "value": {
+                              "lines": [
+                                "0-tan: 4 of 12: an operand outside the range the bound is stated for",
+                                "96-asin: 3 of 12: an operand outside the range the bound is stated for"
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

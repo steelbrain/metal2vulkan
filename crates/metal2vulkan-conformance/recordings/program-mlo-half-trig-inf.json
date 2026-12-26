@@ -1,0 +1,302 @@
+{
+  "format": 1,
+  "case": "program-mlo-half-trig-inf",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/mlo_half_trig_inf.ll",
+      "entry": "mlo_half_trig_inf",
+      "source_sha256": "36452fb3ff791289f5f7456603fc0b600106aee061ca6f893f4b1ba5186d1cf0"
+    },
+    {
+      "fixture": "engine/mlo_half_trig_inf.air.ll",
+      "entry": "mlo_half_trig_inf",
+      "source_sha256": "ecb1081f7f60bde60ee6029a01faf3af7e7bb7c28d0718179431aba2b51c199b"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "36452fb3ff791289f5f7456603fc0b600106aee061ca6f893f4b1ba5186d1cf0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ecb1081f7f60bde60ee6029a01faf3af7e7bb7c28d0718179431aba2b51c199b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "half-sin-cos-tan-and-sincos-of-the-infinities-without-fast-math",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "aec7869eb392009a9c27910bf2ed7ad215df6e19f83991f7d79b7c22b3cc8476"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "half-sin-cos-tan-and-sincos-of-the-infinities-without-fast-math",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "0-sin",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAB+AH4="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 4,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "2-cos",
+                          "observed": {
+                            "value": {
+                              "bytes": "ADwAPAB+AH4="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 2,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 4,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "4-tan",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAB+AH4="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 4,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 4,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "6-sin",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAB+AH4="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 6,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 4,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "8-cos",
+                          "observed": {
+                            "value": {
+                              "bytes": "ADwAPAB+AH4="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 8,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 4,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "the rest",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAgAAAAAAAfAAAAAAA/AAA"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 24
+                                  }
+                                },
+                                "element": "u8",
+                                "row_offset": 0,
+                                "row_elements": 24,
+                                "row_pitch": 24,
+                                "rows": 1,
+                                "image_pitch": 24,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

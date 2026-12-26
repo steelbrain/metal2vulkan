@@ -1,0 +1,471 @@
+{
+  "format": 1,
+  "case": "program-nan-arith",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/nan_arith.ll",
+      "entry": "nan_arith",
+      "source_sha256": "6913215d85c16971c1f2c52756c98dc7cd15c0221b7f8607fdbaff279557d432"
+    },
+    {
+      "fixture": "engine/nan_arith.air.ll",
+      "entry": "nan_arith",
+      "source_sha256": "2a61a334719e38338a0bae7f3422df96c3feb009b0c859172fa7af1e66ea76c0"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6913215d85c16971c1f2c52756c98dc7cd15c0221b7f8607fdbaff279557d432"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2a61a334719e38338a0bae7f3422df96c3feb009b0c859172fa7af1e66ea76c0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "nan-model-arithmetic-of-nan-operands",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "11695064a32940d4aa5876de2af137ea68e079590ac093ed60af43b24d6cbfc6"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nan-model-arithmetic-of-nan-operands",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "0-add",
+                          "observed": {
+                            "value": {
+                              "bytes": "AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAABAAAAAQAAAAEAAAABAAADAfwAAwH8AAMB/AADAfwAAgH8AAIB/AACA/wAAwH8AAMB/AACAfwAAgP8AAAAAAAAAAAAAgH8AAAAAAACAPwAAgH8AAMA/AAAAAAAAAIAAAIB/AACA////f38AACBBAABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 508
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 127,
+                                "row_pitch": 508,
+                                "rows": 1,
+                                "image_pitch": 508,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "0-add-denormal",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 1,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "4-sub",
+                          "observed": {
+                            "value": {
+                              "bytes": "AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAAAAAAAAAAAAAAAAAAAAAADAfwAAwH8AAMB/AADAfwAAgP8AAIB/AACAfwAAgH8AAID/AADAfwAAwH8AAAAAAAAAgAAAgH8AAADAAACgwAAAgH8AAGBAAAAAAAAAAAAAAIB/AACA////f38AAIDAAAAQQAAAEEAAABBAAAAQQAAAEEAAABBAAAAQQAAAEEAAABBAAAAQQAAAEEAAABBAAAAQQAAAEEAAABBAAAAQQAAAEEAAABBAAAAQQAAAEEAAABBAAAAQQAAAEEAAABBAAAAQQAAAEEAAABBAAAAQQAAAEEAAABBAAAAQQA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 4,
+                                    "length": 508
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 127,
+                                "row_pitch": 508,
+                                "rows": 1,
+                                "image_pitch": 508,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "4-sub-denormal",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAvw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 4,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 1,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "8-mul",
+                          "observed": {
+                            "value": {
+                              "bytes": "AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAIA/AACAPwAAgD8AAIA/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAgP8AAID/AACAfwAAgH8AAAAAAAAAgAAAgH8AAIC/AADAwAAAgH8AACDAAAAAgAAAAAAAAIB/AACA/wAAgH8AAKhBAACQvwAAkL8AAJC/AACQvwAAkL8AAJC/AACQvwAAkL8AAJC/AACQvwAAkL8AAJC/AACQvwAAkL8AAJC/AACQvwAAkL8AAJC/AACQvwAAkL8AAJC/AACQvwAAkL8AAJC/AACQvwAAkL8AAJC/AACQvwAAkL8AAJC/AACQvw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 8,
+                                    "length": 508
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 127,
+                                "row_pitch": 508,
+                                "rows": 1,
+                                "image_pitch": 508,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "8-mul-denormal",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 8,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 1,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "12-div",
+                          "observed": {
+                            "value": {
+                              "bytes": "AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAIA/AACAPwAAgD8AAIA/AADAfwAAwH8AAMB/AADAfwAAAAAAAIB/AAAAAAAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAgH8AAIC/q6oqvwAAgH8AACDAAADAfwAAwH8AAIB/AACA/////363bds+AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 12,
+                                    "length": 508
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 127,
+                                "row_pitch": 508,
+                                "rows": 1,
+                                "image_pitch": 508,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "12-div-denormal",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 12,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 1,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "16-fma",
+                          "observed": {
+                            "value": {
+                              "bytes": "AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAgP8AAID/AACAfwAAgH8AAAAAAAAAAAAAwH8AAIC/AADAwAAAgH8AAADAAAAAAAAAAAAAAIB/AACA/wAAgH8AAIBBAABgvwAAYL8AAGC/AABgvwAAYL8AAGC/AABgvwAAYL8AAGC/AABgvwAAYL8AAGC/AABgvwAAYL8AAGC/AABgvwAAYL8AAGC/AABgvwAAYL8AAGC/AABgvwAAYL8AAGC/AABgvwAAYL8AAGC/AABgvwAAYL8AAGC/AABgvw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 16,
+                                    "length": 508
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 127,
+                                "row_pitch": 508,
+                                "rows": 1,
+                                "image_pitch": 508,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "20-muladd",
+                          "observed": {
+                            "value": {
+                              "bytes": "AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAgP8AAID/AACAfwAAgH8AAAAAAAAAAAAAwH8AAIC/AADAwAAAgH8AAADAAAAAAAAAAAAAAIB/AACA/wAAgH8AAIBBAABgvwAAYL8AAGC/AABgvwAAYL8AAGC/AABgvwAAYL8AAGC/AABgvwAAYL8AAGC/AABgvwAAYL8AAGC/AABgvwAAYL8AAGC/AABgvwAAYL8AAGC/AABgvwAAYL8AAGC/AABgvwAAYL8AAGC/AABgvwAAYL8AAGC/AABgvw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 20,
+                                    "length": 508
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 127,
+                                "row_pitch": 508,
+                                "rows": 1,
+                                "image_pitch": 508,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "24-sqrt",
+                          "observed": {
+                            "value": {
+                              "bytes": "AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAIA/AACAPwAAgD8AAIA/AADAfwAAwH8AAAAAAAAAAAAAAAAAAIB/AAAAgAAAgH8AAMB/AACAfwAAwH8AAAAAAAAAgAAAgH8AAMB/AADAfwAAgH/CYso/AAAAAAAAAIAAAIB/AADAf///f1/Xs90/ccScP3HEnD9xxJw/ccScP3HEnD9xxJw/ccScP3HEnD9xxJw/ccScP3HEnD9xxJw/ccScP3HEnD9xxJw/ccScP3HEnD9xxJw/ccScP3HEnD9xxJw/ccScP3HEnD9xxJw/ccScP3HEnD9xxJw/ccScP3HEnD9xxJw/ccScPw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 24,
+                                    "length": 508
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 127,
+                                "row_pitch": 508,
+                                "rows": 1,
+                                "image_pitch": 508,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "28-fmod",
+                          "observed": {
+                            "value": {
+                              "bytes": "AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAAAAAAAAAAAAAAAAAAAAAADAfwAAwH8AAMB/AADAfwAAAAAAAMB/AAAAgAAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAACAAAAAwAAAwH8AAAA/AADAfwAAwH8AAMB/AADAfwAAAAAAAEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 28,
+                                    "length": 508
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 127,
+                                "row_pitch": 508,
+                                "rows": 1,
+                                "image_pitch": 508,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "left out",
+                          "observed": {
+                            "value": {
+                              "lines": [
+                                "16-fma: 1 of 128: a denormal operand that decides the answer",
+                                "20-muladd: 1 of 128: a denormal operand that decides the answer",
+                                "24-sqrt: 1 of 128: a denormal operand that decides the answer",
+                                "28-fmod: 1 of 128: a denormal operand that decides the answer"
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

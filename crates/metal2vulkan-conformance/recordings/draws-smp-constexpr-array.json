@@ -1,0 +1,205 @@
+{
+  "format": 1,
+  "case": "draws-smp-constexpr-array",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/smp_constexpr_array.ll",
+      "entry": "smp_constexpr_array",
+      "source_sha256": "c3e50f268232a5cfb83b93c10a054e6e27de49bdc8831ea6a52a7aa3dbac8ef4"
+    },
+    {
+      "fixture": "engine/smp_constexpr_array.air.ll",
+      "entry": "smp_constexpr_array",
+      "source_sha256": "983cb9b4865ab86f4361c898bdcfcb841be9439a9ce106430cc49d82c86768fc"
+    },
+    {
+      "fixture": "stages/8f21059cdfc74dcb.ll",
+      "entry": "metal2vulkan_passthrough_vertex",
+      "source_sha256": "8f21059cdfc74dcbf5484e8c73bc966cdbb814423ac235e51a8ac6eb67969ca8"
+    },
+    {
+      "fixture": "stages/8f21059cdfc74dcb.air.ll",
+      "entry": "metal2vulkan_passthrough_vertex",
+      "source_sha256": "d49addcfb37ecab626b1b23c8732507ef6040a4e6b494267b65af8abbc046e69"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/smp_constexpr_array",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c3e50f268232a5cfb83b93c10a054e6e27de49bdc8831ea6a52a7aa3dbac8ef4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/smp_constexpr_array",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "983cb9b4865ab86f4361c898bdcfcb841be9439a9ce106430cc49d82c86768fc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:stages/8f21059cdfc74dcb",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8f21059cdfc74dcbf5484e8c73bc966cdbb814423ac235e51a8ac6eb67969ca8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:stages/8f21059cdfc74dcb",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d49addcfb37ecab626b1b23c8732507ef6040a4e6b494267b65af8abbc046e69"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row sample-one-of-32-textures-per-fragment-through-one-constexpr-sampler",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "639b461d8d3ff6a456eb8a9aa02493be0d9f37470a86677e93497d33c0b10311"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/smp_constexpr_array",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library stages/8f21059cdfc74dcb",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sample-one-of-32-textures-per-fragment-through-one-constexpr-sampler",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAVgBMADgAPFBWgEsAOABAYFYASwA4AEJwVoBKADgARIBWAEoAOABFkFaASQA4AEagVgBJADgAR7BWgEgAOABIwFYASAA4gEjQVgBHADgASeBWAEYAOIBJ8FYARQA4AEoAVwBEADiAShBXAEIAOABLIFcAQAA4gEswVwA8ADgATEBXAAAAOEBMUFcAvAA4gExgVwDAADjATHBXAMIAOABNgFcAxAA4QE2QVwDFADiATaBXAMYAOMBNsFcAxwA4AE7AVwDIADhATtBXgMgAOIBO4FcAyQA4wE7wV4DJADgATwBYAMoAOEBPCFiAygA4gE8QWADLADjATxhYgMsAOA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

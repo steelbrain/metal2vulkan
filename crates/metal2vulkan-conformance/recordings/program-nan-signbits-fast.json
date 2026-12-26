@@ -1,0 +1,554 @@
+{
+  "format": 1,
+  "case": "program-nan-signbits-fast",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/nan_signbits_fast.ll",
+      "entry": "nan_signbits_fast",
+      "source_sha256": "383c7b400790b8ce21687784348b98287802c4200e1f45a95c5e423518023eda"
+    },
+    {
+      "fixture": "engine/nan_signbits_fast.air.ll",
+      "entry": "nan_signbits_fast",
+      "source_sha256": "43674cd2dcc424854e2b380eaf34bfe52caf2e93912095ac5c88a0b2f76bcb48"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "383c7b400790b8ce21687784348b98287802c4200e1f45a95c5e423518023eda"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "43674cd2dcc424854e2b380eaf34bfe52caf2e93912095ac5c88a0b2f76bcb48"
+                        }
+                      }
+                    },
+                    {
+                      "name": "nan-model-sign-operations-on-nan-operands-under-fast-math",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cd82a1e1e183240b5d718cfca3020c90ec6e13084c2851ba6a87f9174f09082b"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nan-model-sign-operations-on-nan-operands-under-fast-math",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "0-fabs",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgD8AAABAAAAgQAAAAAAAAAAA//9/fwAAQEAAAMA/AADAPwAAwD8AAMA/AADAPwAAwD8AAMA/AADAPwAAwD8AAMA/AADAPwAAwD8AAMA/AADAPwAAwD8AAMA/AADAPwAAwD8AAMA/AADAPwAAwD8AAMA/AADAPwAAwD8AAMA/AADAPwAAwD8AAMA/AADAPwAAwD8AAMA/"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 312
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 78,
+                                "row_pitch": 312,
+                                "rows": 1,
+                                "image_pitch": 312,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "0-fabs-denormal",
+                          "observed": {
+                            "value": {
+                              "bytes": "AQAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 1,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "4-neg",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAAIAAAACAAAAAgAAAAAAAAACAAAAAAAAAgD8AAABAAAAgwAAAAIAAAAAA//9//wAAQMAAAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 4,
+                                    "length": 312
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 78,
+                                "row_pitch": 312,
+                                "rows": 1,
+                                "image_pitch": 312,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "4-neg-denormal",
+                          "observed": {
+                            "value": {
+                              "bytes": "AQAAgA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 4,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 1,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "8-copysign",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAgD8AAIA/AACAPwAAAAAAAAAAAACAPwAAAEAAACDAAAAAgAAAAID//39/AABAQAAAwL8AAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/AADAvwAAwL8="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 8,
+                                    "length": 176
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 44,
+                                "row_pitch": 176,
+                                "rows": 1,
+                                "image_pitch": 176,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "8-copysign-denormal",
+                          "observed": {
+                            "value": {
+                              "bytes": "AQAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 8,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 1,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "12-copysign",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAgD8AAIA/AACAPwAAAAAAAACAAACAvwAAQMAAAIA/AAAAAAAAAIAAAABAAADgQAAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 12,
+                                    "length": 176
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 44,
+                                "row_pitch": 176,
+                                "rows": 1,
+                                "image_pitch": 176,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "12-copysign-denormal",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 12,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 1,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "16-sub",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAAIAAAACAAAAAgAAAAAAAAACAAAAAAAAAgD8AAABAAAAgwAAAAIAAAAAA//9//wAAQMAAAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 16,
+                                    "length": 312
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 78,
+                                "row_pitch": 312,
+                                "rows": 1,
+                                "image_pitch": 312,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "16-sub-denormal",
+                          "observed": {
+                            "value": {
+                              "bytes": "AQAAgA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 16,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 1,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "20-neg",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAAIAAAACAAAAAgAAAAAAAAACAAAAAAAAAgD8AAABAAAAgwAAAAIAAAAAA//9//wAAQMAAAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/AADAvwAAwL8AAMC/"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 20,
+                                    "length": 312
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 78,
+                                "row_pitch": 312,
+                                "rows": 1,
+                                "image_pitch": 312,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "20-neg-denormal",
+                          "observed": {
+                            "value": {
+                              "bytes": "AQAAgA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 20,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 1,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "24-sign",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgL8AAIC/AACAPwAAAAAAAAAAAACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 24,
+                                    "length": 312
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 78,
+                                "row_pitch": 312,
+                                "rows": 1,
+                                "image_pitch": 312,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "28-saturate",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 28,
+                                    "length": 312
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 78,
+                                "row_pitch": 312,
+                                "rows": 1,
+                                "image_pitch": 312,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "28-saturate-denormal",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 28,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 1,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "left out",
+                          "observed": {
+                            "value": {
+                              "lines": [
+                                "0-fabs: 49 of 128: a NaN or an infinity as an operand under fast math",
+                                "4-neg: 49 of 128: a NaN or an infinity as an operand under fast math",
+                                "8-copysign: 83 of 128: a NaN or an infinity as an operand under fast math",
+                                "12-copysign: 83 of 128: a NaN or an infinity as an operand under fast math",
+                                "16-sub: 49 of 128: a NaN or an infinity as an operand under fast math",
+                                "20-neg: 49 of 128: a NaN or an infinity as an operand under fast math",
+                                "24-sign: 49 of 128: a NaN or an infinity as an operand under fast math",
+                                "24-sign: 1 of 128: a denormal operand that decides the answer",
+                                "28-saturate: 49 of 128: a NaN or an infinity as an operand under fast math"
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

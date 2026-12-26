@@ -292,6 +292,22 @@ impl SparseTextureSpec {
     }
 }
 
+/// What is mapped of a one-level sparse texture before the work: an authored case's `mappings`, in
+/// texels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum MappedTexels {
+    /// `size` texels at `origin` of slice `slice`: whole tiles, or tiles up to the level's edge.
+    Region {
+        level: u32,
+        slice: u32,
+        origin: [u32; 3],
+        size: [u32; 3],
+    },
+    /// Slice `slice`'s mip tail, which holds its one level whole.
+    MipTail { slice: u32 },
+}
+
 /// What a sparse texture answers of its tiles: the three getters Metal gives one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SparseTextureFacts {

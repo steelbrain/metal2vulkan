@@ -55,6 +55,16 @@
     },
     {
       "fixture": "engine/gsm2_quad_ops.ll",
+      "entry": "quad_half_scans",
+      "source_sha256": "d0c8dd3126097d3aaa136937cca069614aa015670b3c0debe97e7de85b766cec"
+    },
+    {
+      "fixture": "engine/gsm2_quad_ops.air.ll",
+      "entry": "quad_half_scans",
+      "source_sha256": "235e8b671320f45b7ce0be75361a849455be254bf71a7efe25500c5f5828dd98"
+    },
+    {
+      "fixture": "engine/gsm2_quad_ops.ll",
       "entry": "quad_int_scans",
       "source_sha256": "d0c8dd3126097d3aaa136937cca069614aa015670b3c0debe97e7de85b766cec"
     },
@@ -208,6 +218,26 @@
                         "digest": {
                           "kind": "sha256",
                           "hex": "554aeb8201df74d2eb2d88308e15e747ab2c7599a51fb2df44c939716df0506d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quad-half-products-and-prefixes-in-full-quads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5315bfca22a8e6fd60be346b92ec5b6c48f9b042ee0742e4200e2bcc9dd8c40a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quad-half-products-and-prefixes-in-partial-quads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "319bfa3723b2a7118ed33218e451437552278fed98205227a10beea0d9e659af"
                         }
                       }
                     },
@@ -631,6 +661,372 @@
                           }
                         }
                       }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-half-products-and-prefixes-in-full-quads",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "0-product",
+                          "observed": {
+                            "value": {
+                              "bytes": "ALgAuAC4ALgAxADEAMQAxADEAMQAxADEADwAPAA8ADwAuAC4ALgAuAC4ALgAuAC4AEAAQABAAEAAvAC8ALwAvAC4ALgAuAC4AMQAxADEAMQAxADEAMQAxAA8ADwAPAA8ALgAuAC4ALgAuAC4ALgAuABAAEAAQABAALwAvAC8ALw="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 128
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 128,
+                                "rows": 1,
+                                "image_pitch": 128,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "6-product",
+                          "observed": {
+                            "value": {
+                              "bytes": "AEAAvAA8ALgAwADAAEAAxABAAMAAwADEAEAAQAA8ADwAOAC4ALgAuAA8ADwAOAC4AEAAQABAAEAAwAC8ALwAvABAALwAPAC4AMAAwABAAMQAQADAAMAAxABAAEAAPAA8ADgAuAC4ALgAPAA8ADgAuABAAEAAQABAAMAAvAC8ALw="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 6,
+                                    "length": 128
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 128,
+                                "rows": 1,
+                                "image_pitch": 128,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "8-product",
+                          "observed": {
+                            "value": {
+                              "bytes": "ADwAQAC8ADwAPADAAMAAQAA8AEAAwADAADwAQABAADwAPAA4ALgAuAA8ADwAPAA4ADwAQABAAEAAPADAALwAvAA8AEAAvAA8ADwAwADAAEAAPABAAMAAwAA8AEAAQAA8ADwAOAC4ALgAPAA8ADwAOAA8AEAAQABAADwAwAC8ALw="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 8,
+                                    "length": 128
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 128,
+                                "rows": 1,
+                                "image_pitch": 128,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "10-product",
+                          "observed": {
+                            "value": {
+                              "bytes": "ALgAuAC4ALgAxADEAMQAxADEAMQAxADEADwAPAA8ADwAuAC4ALgAuAC4ALgAuAC4AEAAQABAAEAAvAC8ALwAvAC4ALgAuAC4AMQAxADEAMQAxADEAMQAxAA8ADwAPAA8ALgAuAC4ALgAuAC4ALgAuABAAEAAQABAALwAvAC8ALw="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 10,
+                                    "length": 128
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 128,
+                                "rows": 1,
+                                "image_pitch": 128,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "2-sum",
+                          "observed": {
+                            "value": {
+                              "bytes": "AEAAPgA4AAAAwAC8AMAAxABAADwAQABEAEAAQgBDgEQAOAC4ADgAPgA8AEAAQQA+AEAAQgBEAEUAwAC+ALgAOABAAD4AOAAAAMAAvADAAMQAQAA8AEAARABAAEIAQ4BEADgAuAA4AD4APABAAEEAPgBAAEIARABFAMAAvgC4ADg="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 2,
+                                    "length": 128
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 128,
+                                "rows": 1,
+                                "image_pitch": 128,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "4-sum",
+                          "observed": {
+                            "value": {
+                              "bytes": "AIAAQAA+ADgAgADAALwAwACAAEAAPABAAIAAQABCAEMAgAA4ALgAOACAADwAQABBAIAAQABCAEQAgADAAL4AuACAAEAAPgA4AIAAwAC8AMAAgABAADwAQACAAEAAQgBDAIAAOAC4ADgAgAA8AEAAQQCAAEAAQgBEAIAAwAC+ALg="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 4,
+                                    "length": 128
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 64,
+                                "row_pitch": 128,
+                                "rows": 1,
+                                "image_pitch": 128,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-half-products-and-prefixes-in-partial-quads",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "0-product",
+                          "observed": {
+                            "value": {
+                              "bytes": "ALgAuAC4ALgAxADEAMQAxADEAMQAxADEADwAPAA8ADwAuAC4ALgAuAC4ALgAuAC4AEAAQABAAEAAvAC8ALwAvAC4ALgAuAC4AMQAxADEAMQAwADAAEQARABEAEQAtAC0ALQAtAA8ADwAPAA8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAxADEAMQAxABEAEQARABEALQAtAC0ALQAPAA8"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 168
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 84,
+                                "row_pitch": 168,
+                                "rows": 1,
+                                "image_pitch": 168,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "6-product",
+                          "observed": {
+                            "value": {
+                              "bytes": "AEAAvAA8ALgAwADAAEAAxABAAMAAwADEAEAAQAA8ADwAOAC4ALgAuAA8ADwAOAC4AEAAQABAAEAAwAC8ALwAvABAALwAPAC4AMAAwABAAMQAQADAADwAQABEAEQAOAA4ADQAtAA8ADwAPAA8ADgAuAC8ALwAPAA8AMAAvAA8ADwAQAC8ALwAOAC8ALwAvABAAEQAxAA8AEAARABEADgAOAA0ALQAPAA8"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 6,
+                                    "length": 168
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 84,
+                                "row_pitch": 168,
+                                "rows": 1,
+                                "image_pitch": 168,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "8-product",
+                          "observed": {
+                            "value": {
+                              "bytes": "ADwAQAC8ADwAPADAAMAAQAA8AEAAwADAADwAQABAADwAPAA4ALgAuAA8ADwAPAA4ADwAQABAAEAAPADAALwAvAA8AEAAvAA8ADwAwADAAEAAPABAADwAPABAAEQAPAA4ADgANAA8ADwAPAA8ADwAOAC4ALwAPAA8ADwAwAA8ADwAPABAADwAvAA4ALwAPAC8AEAARAA8ADwAQABEADwAOAA4ADQAPAA8"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 8,
+                                    "length": 168
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 84,
+                                "row_pitch": 168,
+                                "rows": 1,
+                                "image_pitch": 168,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "10-product",
+                          "observed": {
+                            "value": {
+                              "bytes": "ALgAuAC4ALgAxADEAMQAxADEAMQAxADEADwAPAA8ADwAuAC4ALgAuAC4ALgAuAC4AEAAQABAAEAAvAC8ALwAvAC4ALgAuAC4AMQAxADEAMQAwADAAEQARABEAEQAtAC0ALQAtAA8ADwAPAA8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAxADEAMQAxABEAEQARABEALQAtAC0ALQAPAA8"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 10,
+                                    "length": 168
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 84,
+                                "row_pitch": 168,
+                                "rows": 1,
+                                "image_pitch": 168,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "2-sum",
+                          "observed": {
+                            "value": {
+                              "bytes": "AEAAPgA4AAAAwAC8AMAAxABAADwAQABEAEAAQgBDgEQAOAC4ADgAPgA8AEAAQQA+AEAAQgBEAEUAwAC+ALgAOABAAD4AOAAAAMAAvADAAMQAQAA8ADwAQgBFAEYAOAA+AEAAPAA8AEAAQgBEADgAuAA+AEEAPABAAAAAOAA8AEAARABDALwAvgDDAMEAvADCALwAwAA8AEIARQBGADgAPgBAADwAPABA"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 2,
+                                    "length": 168
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 84,
+                                "row_pitch": 168,
+                                "rows": 1,
+                                "image_pitch": 168,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "4-sum",
+                          "observed": {
+                            "value": {
+                              "bytes": "AIAAQAA+ADgAgADAALwAwACAAEAAPABAAIAAQABCAEMAgAA4ALgAOACAADwAQABBAIAAQABCAEQAgADAAL4AuACAAEAAPgA4AIAAwAC8AMAAgABAAIAAPABCAEUAgAA4AD4AQACAADwAQABCAIAAOAC4AD4AgAA8AEAAAACAADwAQABEAIAAvAC+AMMAgAC8AMIAvACAADwAQgBFAIAAOAA+AEAAgAA8"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 4,
+                                    "length": 168
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 84,
+                                "row_pitch": 168,
+                                "rows": 1,
+                                "image_pitch": 168,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        }
+                      ]
                     }
                   ]
                 },

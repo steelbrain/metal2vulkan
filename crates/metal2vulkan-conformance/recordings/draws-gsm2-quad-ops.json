@@ -1,0 +1,935 @@
+{
+  "format": 1,
+  "case": "draws-gsm2-quad-ops",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/gsm2_quad_ops.ll",
+      "entry": "fragment_quad_bitwise",
+      "source_sha256": "d0c8dd3126097d3aaa136937cca069614aa015670b3c0debe97e7de85b766cec"
+    },
+    {
+      "fixture": "engine/gsm2_quad_ops.air.ll",
+      "entry": "fragment_quad_bitwise",
+      "source_sha256": "235e8b671320f45b7ce0be75361a849455be254bf71a7efe25500c5f5828dd98"
+    },
+    {
+      "fixture": "engine/gsm2_quad_ops.ll",
+      "entry": "fragment_quad_first_in_a_speculated_arm",
+      "source_sha256": "d0c8dd3126097d3aaa136937cca069614aa015670b3c0debe97e7de85b766cec"
+    },
+    {
+      "fixture": "engine/gsm2_quad_ops.air.ll",
+      "entry": "fragment_quad_first_in_a_speculated_arm",
+      "source_sha256": "235e8b671320f45b7ce0be75361a849455be254bf71a7efe25500c5f5828dd98"
+    },
+    {
+      "fixture": "engine/gsm2_quad_ops.ll",
+      "entry": "fragment_quad_fills",
+      "source_sha256": "d0c8dd3126097d3aaa136937cca069614aa015670b3c0debe97e7de85b766cec"
+    },
+    {
+      "fixture": "engine/gsm2_quad_ops.air.ll",
+      "entry": "fragment_quad_fills",
+      "source_sha256": "235e8b671320f45b7ce0be75361a849455be254bf71a7efe25500c5f5828dd98"
+    },
+    {
+      "fixture": "engine/gsm2_quad_ops.ll",
+      "entry": "fragment_quad_fills_and_rotations",
+      "source_sha256": "d0c8dd3126097d3aaa136937cca069614aa015670b3c0debe97e7de85b766cec"
+    },
+    {
+      "fixture": "engine/gsm2_quad_ops.air.ll",
+      "entry": "fragment_quad_fills_and_rotations",
+      "source_sha256": "235e8b671320f45b7ce0be75361a849455be254bf71a7efe25500c5f5828dd98"
+    },
+    {
+      "fixture": "engine/gsm2_quad_ops.ll",
+      "entry": "quad_ops_in_a_vertex_function",
+      "source_sha256": "d0c8dd3126097d3aaa136937cca069614aa015670b3c0debe97e7de85b766cec"
+    },
+    {
+      "fixture": "engine/gsm2_quad_ops.air.ll",
+      "entry": "quad_ops_in_a_vertex_function",
+      "source_sha256": "235e8b671320f45b7ce0be75361a849455be254bf71a7efe25500c5f5828dd98"
+    },
+    {
+      "fixture": "engine/gsm2_quad_ops.ll",
+      "entry": "fragment_quad_ops_divergent",
+      "source_sha256": "d0c8dd3126097d3aaa136937cca069614aa015670b3c0debe97e7de85b766cec"
+    },
+    {
+      "fixture": "engine/gsm2_quad_ops.air.ll",
+      "entry": "fragment_quad_ops_divergent",
+      "source_sha256": "235e8b671320f45b7ce0be75361a849455be254bf71a7efe25500c5f5828dd98"
+    },
+    {
+      "fixture": "engine/gsm2_quad_ops.ll",
+      "entry": "fragment_quad_scans",
+      "source_sha256": "d0c8dd3126097d3aaa136937cca069614aa015670b3c0debe97e7de85b766cec"
+    },
+    {
+      "fixture": "engine/gsm2_quad_ops.air.ll",
+      "entry": "fragment_quad_scans",
+      "source_sha256": "235e8b671320f45b7ce0be75361a849455be254bf71a7efe25500c5f5828dd98"
+    },
+    {
+      "fixture": "engine/gsm2_quad_ops.ll",
+      "entry": "quad_reductions_in_a_vertex_function",
+      "source_sha256": "d0c8dd3126097d3aaa136937cca069614aa015670b3c0debe97e7de85b766cec"
+    },
+    {
+      "fixture": "engine/gsm2_quad_ops.air.ll",
+      "entry": "quad_reductions_in_a_vertex_function",
+      "source_sha256": "235e8b671320f45b7ce0be75361a849455be254bf71a7efe25500c5f5828dd98"
+    },
+    {
+      "fixture": "stages/8f21059cdfc74dcb.ll",
+      "entry": "metal2vulkan_passthrough_vertex",
+      "source_sha256": "8f21059cdfc74dcbf5484e8c73bc966cdbb814423ac235e51a8ac6eb67969ca8"
+    },
+    {
+      "fixture": "stages/8f21059cdfc74dcb.air.ll",
+      "entry": "metal2vulkan_passthrough_vertex",
+      "source_sha256": "d49addcfb37ecab626b1b23c8732507ef6040a4e6b494267b65af8abbc046e69"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/gsm2_quad_ops",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d0c8dd3126097d3aaa136937cca069614aa015670b3c0debe97e7de85b766cec"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/gsm2_quad_ops",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "235e8b671320f45b7ce0be75361a849455be254bf71a7efe25500c5f5828dd98"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:stages/8f21059cdfc74dcb",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8f21059cdfc74dcbf5484e8c73bc966cdbb814423ac235e51a8ac6eb67969ca8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:stages/8f21059cdfc74dcb",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d49addcfb37ecab626b1b23c8732507ef6040a4e6b494267b65af8abbc046e69"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row quad-and-or-xor-and-prefix-sum-in-a-fragment-function-over-cut-quads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1df55529111efcab03bf80524c7c0da8f94bbe1f866959cc43201dd419c9991c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row quad-and-or-xor-and-prefix-sum-in-a-fragment-function-over-full-quads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e22f689f8d151462f6cb5a933c9af6d7fbe7d92b9b9606e3f8ae0f0c17e22956"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row quad-broadcast-first-in-a-fragment-arm-metal-speculates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "88627865d78bcbea8014834973bb15b924a0ac77f918c7e0b3a07f89b596e17a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row quad-fills-in-a-fragment-function-over-cut-quads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "006ff0f3607522547988daaa9c57fc63c99409711e677bd1a7ca2c979e40fcc4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row quad-fills-in-a-fragment-function-over-full-quads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c0af4b404ecf6cea6f163ad5d2610d27b70e26beacbc6bd7ba43e6a8fa0f1705"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row quad-fills-modulo-and-rotations-in-a-fragment-function-over-cut-quads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3c1f9d2ddc815fffbc633d32f9211610b52654380b8dffc1510fedcc3019332c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row quad-fills-modulo-and-rotations-in-a-fragment-function-over-full-quads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e844a9244b4c56da449c6236ad32d121319fed3f1a2724b8bd8a991788767ade"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row quad-operations-in-a-vertex-function-of-64-points",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ead33389fc78930d6ab9bac9d3f5e1062b4b70d47b241efaa1f550f799793870"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row quad-operations-on-pixels-a-branch-selects-in-a-fragment-function",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "36c3b0e5890a4bd46e33341e27206e85be2603cda1f5b785107bdf95a6d13f62"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row quad-products-and-prefixes-in-a-fragment-function-over-cut-quads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9c2f075c6d19480f506228af8b932f031ad153c2719ab167a733cf6932f4fdcb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row quad-products-and-prefixes-in-a-fragment-function-over-full-quads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "854804f2c98bdb3b8a60330aa8651e59732f7cd6753d417662ab041c99d5ac7e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row quad-reductions-in-a-vertex-function-of-64-points",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "baea87d1917c3537c1046fce0898a573c25da26a51ffa644320749734176ceae"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row quad-reductions-in-a-vertex-function-with-a-partial-quad",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "72e3cde27a75e10c27c068a5ada4507a72c3c27767a8fda1d105aff377fb8fd2"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/gsm2_quad_ops",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library stages/8f21059cdfc74dcb",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "quad-and-or-xor-and-prefix-sum-in-a-fragment-function-over-cut-quads",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "QAEAAF8AAAAeAAAAWgAAAEABAABfAAAAHgAAALcAAABAAQAAfwAAACIAAABUAAAAQAEAAH8AAAAiAAAAowAAAEABAAB/AAAAJgAAAEYAAABAAQAAfwAAACYAAAC/AAAAYAEAAH8AAAASAAAAcAAAAEABAABfAAAAHgAAAA4BAABAAQAAXwAAAB4AAABcAQAAQAEAAH8AAAAiAAAA5AAAAEABAAB/AAAAIgAAAFwBAABAAQAAfwAAACYAAAAyAQAAQAEAAH8AAAAmAAAAnAEAAGABAAB/AAAAEgAAAEgBAABAAQAAfwAAADIAAABAAAAAQAEAAH8AAAAyAAAAuwAAAGABAAB/AAAADgAAAHIAAABgAQAAfwAAAA4AAADnAAAAAAEAAH8AAAACAAAAbAAAAAABAAB/AAAAAgAAANMAAAAAAQAAHwAAAAYAAAAeAAAAQAEAAH8AAAAyAAAAOAEAAEABAAB/AAAAMgAAAKwBAABgAQAAfwAAAA4AAABWAQAAYAEAAH8AAAAOAAAAvAEAAAABAAB/AAAAAgAAAOwAAAAAAQAAfwAAAAIAAAD8AAAAAAEAAB8AAAAGAAAAOgAAAAABAAB/AAAABgAAAG4AAAAAAQAAfwAAAAYAAADPAAAAAAEAAB8AAAASAAAAGAAAAAABAAAfAAAAEgAAACsAAAAAAQAAPwAAAD4AAAAKAAAAAAEAAD8AAAA+AAAAFwAAAAABAAA/AAAAIgAAAAQAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 560
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 28,
+                            "row_pitch": 112,
+                            "rows": 5,
+                            "image_pitch": 560,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-and-or-xor-and-prefix-sum-in-a-fragment-function-over-full-quads",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "QAEAAF8AAAAeAAAAWgAAAEABAABfAAAAHgAAALcAAABAAQAAfwAAACIAAABUAAAAQAEAAH8AAAAiAAAAowAAAEABAAB/AAAAJgAAAEYAAABAAQAAfwAAACYAAAC/AAAAYAEAAH8AAAASAAAAcAAAAGABAAB/AAAAEgAAANsAAABAAQAAXwAAAB4AAAAOAQAAQAEAAF8AAAAeAAAAXAEAAEABAAB/AAAAIgAAAOQAAABAAQAAfwAAACIAAABcAQAAQAEAAH8AAAAmAAAAMgEAAEABAAB/AAAAJgAAAJwBAABgAQAAfwAAABIAAABIAQAAYAEAAH8AAAASAAAArAEAAEABAAB/AAAAMgAAAEAAAABAAQAAfwAAADIAAAC7AAAAYAEAAH8AAAAOAAAAcgAAAGABAAB/AAAADgAAAOcAAAAAAQAAfwAAAAIAAABsAAAAAAEAAH8AAAACAAAA0wAAAAABAAAfAAAABgAAAB4AAAAAAQAAHwAAAAYAAAAvAAAAQAEAAH8AAAAyAAAAOAEAAEABAAB/AAAAMgAAAKwBAABgAQAAfwAAAA4AAABWAQAAYAEAAH8AAAAOAAAAvAEAAAABAAB/AAAAAgAAAOwAAAAAAQAAfwAAAAIAAAD8AAAAAAEAAB8AAAAGAAAAOgAAAAABAAAfAAAABgAAADwAAAAAAQAAfwAAAAYAAABuAAAAAAEAAH8AAAAGAAAAzwAAAAABAAAfAAAAEgAAABgAAAAAAQAAHwAAABIAAAArAAAAAAEAAD8AAAA+AAAACgAAAAABAAA/AAAAPgAAABcAAAAAAQAAPwAAACIAAAAEAAAAAAEAAD8AAAAiAAAAQwAAAAABAAB/AAAABgAAAOoAAAAAAQAAfwAAAAYAAAD8AAAAAAEAAB8AAAASAAAAQAAAAAABAAAfAAAAEgAAAEwAAAAAAQAAPwAAAD4AAAAeAAAAAAEAAD8AAAA+AAAAXAAAAAABAAA/AAAAIgAAAHQAAAAAAQAAPwAAACIAAACcAAAAAAEAAD8AAAAiAAAAFAAAAAABAAA/AAAAIgAAACMAAAAAAQAAPwAAACYAAAAGAAAAAAEAAD8AAAAmAAAAPwAAACABAAA/AAAAEgAAADAAAAAgAQAAPwAAABIAAABbAAAAAAEAAP8AAAAOAAAAIgAAAAABAAD/AAAADgAAAEcAAAAAAQAAPwAAACIAAAAkAAAAAAEAAD8AAAAiAAAAXAAAAAABAAA/AAAAJgAAAHIAAAAAAQAAPwAAACYAAACcAAAAIAEAAD8AAAASAAAAiAAAACABAAA/AAAAEgAAAKwAAAAAAQAA/wAAAA4AAAAmAQAAAAEAAP8AAAAOAAAA/AEAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 8,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-broadcast-first-in-a-fragment-arm-metal-speculates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADgwAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAABAAAAAAAAAAAAAAIA/AADgwAAAAAAAAAAAAACAPwAAgEAAAAAAAAAAAAAAgD8AAIBAAAAAAAAAAAAAAIA/AADgwAAAAAAAAAAAAACAPwAAwEAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AADgwAAAAAAAAAAAAACAPwAAAEAAAAAAAAAAAAAAgD8AAABAAAAAAAAAAAAAAIA/AADgwAAAAAAAAAAAAACAPwAAgEAAAAAAAAAAAAAAgD8AAMBAAAAAAAAAAAAAAIA/AADgwAAAAAAAAAAAAACAPwAAAEMAAAAAAAAAAAAAgD8AAABDAAAAAAAAAAAAAIA/AADgwAAAAAAAAAAAAACAPwAAAkMAAAAAAAAAAAAAgD8AAARDAAAAAAAAAAAAAIA/AADgwAAAAAAAAAAAAACAPwAABkMAAAAAAAAAAAAAgD8AAAZDAAAAAAAAAAAAAIA/AADgwAAAAAAAAAAAAACAPwAAAEMAAAAAAAAAAAAAgD8AAAJDAAAAAAAAAAAAAIA/AADgwAAAAAAAAAAAAACAPwAABEMAAAAAAAAAAAAAgD8AAARDAAAAAAAAAAAAAIA/AADgwAAAAAAAAAAAAACAPwAABkMAAAAAAAAAAAAAgD8AAIBDAAAAAAAAAAAAAIA/AADgwAAAAAAAAAAAAACAPwAAgUMAAAAAAAAAAAAAgD8AAIFDAAAAAAAAAAAAAIA/AADgwAAAAAAAAAAAAACAPwAAgkMAAAAAAAAAAAAAgD8AAINDAAAAAAAAAAAAAIA/AADgwAAAAAAAAAAAAACAPwAAgEMAAAAAAAAAAAAAgD8AAIBDAAAAAAAAAAAAAIA/AADgwAAAAAAAAAAAAACAPwAAgUMAAAAAAAAAAAAAgD8AAIJDAAAAAAAAAAAAAIA/AADgwAAAAAAAAAAAAACAPwAAg0MAAAAAAAAAAAAAgD8AAINDAAAAAAAAAAAAAIA/AADgwAAAAAAAAAAAAACAPwAAwEMAAAAAAAAAAAAAgD8AAMFDAAAAAAAAAAAAAIA/AADgwAAAAAAAAAAAAACAPwAAwkMAAAAAAAAAAAAAgD8AAMJDAAAAAAAAAAAAAIA/AADgwAAAAAAAAAAAAACAPwAAw0MAAAAAAAAAAAAAgD8AAMBDAAAAAAAAAAAAAIA/AADgwAAAAAAAAAAAAACAPwAAwUMAAAAAAAAAAAAAgD8AAMFDAAAAAAAAAAAAAIA/AADgwAAAAAAAAAAAAACAPwAAwkMAAAAAAAAAAAAAgD8AAMNDAAAAAAAAAAAAAIA/AADgwAAAAAAAAAAAAACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 8,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-fills-in-a-fragment-function-over-cut-quads",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AEQdRgAAgEIARBxGAACAPwAAAAAAAIJCAAAAAABAHEYATB1GAACEQgBMHEYAAEBAAAAAQAAAhkIAAABAAEgcRgBUHUYAAIhCAFQcRgAAoEAAAIBAAACKQgAAgEAAUBxGAFwdRgAAjEIAXBxGAADgQAAAgD8AQBxGAEQdRgAAgkIAAIBCAEQcRgAAgEIAQB1GAABAQABIHEYATB1GAACGQgAAhEIATBxGAACEQgBIHUYAAKBAAFAcRgBUHUYAAIpCAACIQgBUHEYAAIhCAFAdRgAA4EAAWBxGAFwdRgAAjkIARB9GAABAQwBEHkYAAAFDAAAAQwAAQUMAAABDAEAeRgBMH0YAAEJDAEweRgAAA0MAAAJDAABDQwAAAkMASB5GAFQfRgAAREMAVB5GAAAFQwAABEMAAEVDAAAEQwBQHkYAXB9GAABGQwBcHkYAAAdDAAABQwBAHkYARB9GAABBQwAAQEMARB5GAABAQwBAH0YAAANDAEgeRgBMH0YAAENDAABCQwBMHkYAAEJDAEgfRgAABUMAUB5GAFQfRgAARUMAAERDAFQeRgAAREMAUB9GAAAHQwBYHkYAXB9GAABHQwBEIUYAAKBDAEQgRgCAgEMAAIBDAICgQwAAgEMAQCBGAEwhRgAAoUMATCBGAICBQwAAgUMAgKFDAACBQwBIIEYAVCFGAACiQwBUIEYAgIJDAACCQwCAokMAAIJDAFAgRgBcIUYAAKNDAFwgRgCAg0M="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 560
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 28,
+                            "row_pitch": 112,
+                            "rows": 5,
+                            "image_pitch": 560,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-fills-in-a-fragment-function-over-full-quads",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AEQdRgAAgEIARBxGAACAPwAAAAAAAIJCAAAAAABAHEYATB1GAACEQgBMHEYAAEBAAAAAQAAAhkIAAABAAEgcRgBUHUYAAIhCAFQcRgAAoEAAAIBAAACKQgAAgEAAUBxGAFwdRgAAjEIAXBxGAADgQAAAwEAAAI5CAADAQABYHEYAAIA/AEAcRgBEHUYAAIJCAACAQgBEHEYAAIBCAEAdRgAAQEAASBxGAEwdRgAAhkIAAIRCAEwcRgAAhEIASB1GAACgQABQHEYAVB1GAACKQgAAiEIAVBxGAACIQgBQHUYAAOBAAFgcRgBcHUYAAI5CAACMQgBcHEYAAIxCAFgdRgBEH0YAAEBDAEQeRgAAAUMAAABDAABBQwAAAEMAQB5GAEwfRgAAQkMATB5GAAADQwAAAkMAAENDAAACQwBIHkYAVB9GAABEQwBUHkYAAAVDAAAEQwAARUMAAARDAFAeRgBcH0YAAEZDAFweRgAAB0MAAAZDAABHQwAABkMAWB5GAAABQwBAHkYARB9GAABBQwAAQEMARB5GAABAQwBAH0YAAANDAEgeRgBMH0YAAENDAABCQwBMHkYAAEJDAEgfRgAABUMAUB5GAFQfRgAARUMAAERDAFQeRgAAREMAUB9GAAAHQwBYHkYAXB9GAABHQwAARkMAXB5GAABGQwBYH0YARCFGAACgQwBEIEYAgIBDAACAQwCAoEMAAIBDAEAgRgBMIUYAAKFDAEwgRgCAgUMAAIFDAIChQwAAgUMASCBGAFQhRgAAokMAVCBGAICCQwAAgkMAgKJDAACCQwBQIEYAXCFGAACjQwBcIEYAgINDAACDQwCAo0MAAINDAFggRgCAgEMAQCBGAEQhRgCAoEMAAKBDAEQgRgAAoEMAQCFGAICBQwBIIEYATCFGAIChQwAAoUMATCBGAAChQwBIIUYAgIJDAFAgRgBUIUYAgKJDAACiQwBUIEYAAKJDAFAhRgCAg0MAWCBGAFwhRgCAo0MAAKNDAFwgRgAAo0MAWCFGAEQjRgAA4EMARCJGAIDAQwAAwEMAgOBDAADAQwBAIkYATCNGAADhQwBMIkYAgMFDAADBQwCA4UMAAMFDAEgiRgBUI0YAAOJDAFQiRgCAwkMAAMJDAIDiQwAAwkMAUCJGAFwjRgAA40MAXCJGAIDDQwAAw0MAgONDAADDQwBYIkYAgMBDAEAiRgBEI0YAgOBDAADgQwBEIkYAAOBDAEAjRgCAwUMASCJGAEwjRgCA4UMAAOFDAEwiRgAA4UMASCNGAIDCQwBQIkYAVCNGAIDiQwAA4kMAVCJGAADiQwBQI0YAgMNDAFgiRgBcI0YAgONDAADjQwBcIkYAAONDAFgjRg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 8,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-fills-modulo-and-rotations-in-a-fragment-function-over-cut-quads",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AEQcRgAAgkIAAIJCAACAPwBAHUYAQBxGAAAAAAAAgEIATBxGAACGQgAAhkIAAEBAAEgdRgBIHEYAAABAAACEQgBUHEYAAIpCAACKQgAAoEAAUB1GAFAcRgAAgEAAAIhCAFwcRgAAjkIAAI5CAADgQABEHUYARBxGAACAPwAAgkIAAAAAAEAdRgAAgEIAAAAAAEwdRgBMHEYAAEBAAACGQgAAAEAASB1GAACEQgAAAEAAVB1GAFQcRgAAoEAAAIpCAACAQABQHUYAAIhCAACAQABcHUYAXBxGAADgQAAAjkIARB5GAABBQwAAQUMAAAFDAEAfRgBAHkYAAABDAABAQwBMHkYAAENDAABDQwAAA0MASB9GAEgeRgAAAkMAAEJDAFQeRgAARUMAAEVDAAAFQwBQH0YAUB5GAAAEQwAAREMAXB5GAABHQwAAR0MAAAdDAEQfRgBEHkYAAAFDAABBQwAAAEMAQB9GAABAQwAAAEMATB9GAEweRgAAA0MAAENDAAACQwBIH0YAAEJDAAACQwBUH0YAVB5GAAAFQwAARUMAAARDAFAfRgAAREMAAARDAFwfRgBcHkYAAAdDAABHQwBEIEYAgKBDAICgQwCAgEMAQCFGAEAgRgAAgEMAAKBDAEwgRgCAoUMAgKFDAICBQwBIIUYASCBGAACBQwAAoUMAVCBGAICiQwCAokMAgIJDAFAhRgBQIEYAAIJDAACiQwBcIEYAgKNDAICjQwCAg0M="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 560
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 28,
+                            "row_pitch": 112,
+                            "rows": 5,
+                            "image_pitch": 560,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-fills-modulo-and-rotations-in-a-fragment-function-over-full-quads",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AEQcRgAAgkIAAIJCAACAPwBAHUYAQBxGAAAAAAAAgEIATBxGAACGQgAAhkIAAEBAAEgdRgBIHEYAAABAAACEQgBUHEYAAIpCAACKQgAAoEAAUB1GAFAcRgAAgEAAAIhCAFwcRgAAjkIAAI5CAADgQABYHUYAWBxGAADAQAAAjEIARB1GAEQcRgAAgD8AAIJCAAAAAABAHUYAAIBCAAAAAABMHUYATBxGAABAQAAAhkIAAABAAEgdRgAAhEIAAABAAFQdRgBUHEYAAKBAAACKQgAAgEAAUB1GAACIQgAAgEAAXB1GAFwcRgAA4EAAAI5CAADAQABYHUYAAIxCAADAQABEHkYAAEFDAABBQwAAAUMAQB9GAEAeRgAAAEMAAEBDAEweRgAAQ0MAAENDAAADQwBIH0YASB5GAAACQwAAQkMAVB5GAABFQwAARUMAAAVDAFAfRgBQHkYAAARDAABEQwBcHkYAAEdDAABHQwAAB0MAWB9GAFgeRgAABkMAAEZDAEQfRgBEHkYAAAFDAABBQwAAAEMAQB9GAABAQwAAAEMATB9GAEweRgAAA0MAAENDAAACQwBIH0YAAEJDAAACQwBUH0YAVB5GAAAFQwAARUMAAARDAFAfRgAAREMAAARDAFwfRgBcHkYAAAdDAABHQwAABkMAWB9GAABGQwAABkMARCBGAICgQwCAoEMAgIBDAEAhRgBAIEYAAIBDAACgQwBMIEYAgKFDAIChQwCAgUMASCFGAEggRgAAgUMAAKFDAFQgRgCAokMAgKJDAICCQwBQIUYAUCBGAACCQwAAokMAXCBGAICjQwCAo0MAgINDAFghRgBYIEYAAINDAACjQwBEIUYARCBGAICAQwCAoEMAAIBDAEAhRgAAoEMAAIBDAEwhRgBMIEYAgIFDAIChQwAAgUMASCFGAAChQwAAgUMAVCFGAFQgRgCAgkMAgKJDAACCQwBQIUYAAKJDAACCQwBcIUYAXCBGAICDQwCAo0MAAINDAFghRgAAo0MAAINDAEQiRgCA4EMAgOBDAIDAQwBAI0YAQCJGAADAQwAA4EMATCJGAIDhQwCA4UMAgMFDAEgjRgBIIkYAAMFDAADhQwBUIkYAgOJDAIDiQwCAwkMAUCNGAFAiRgAAwkMAAOJDAFwiRgCA40MAgONDAIDDQwBYI0YAWCJGAADDQwAA40MARCNGAEQiRgCAwEMAgOBDAADAQwBAI0YAAOBDAADAQwBMI0YATCJGAIDBQwCA4UMAAMFDAEgjRgAA4UMAAMFDAFQjRgBUIkYAgMJDAIDiQwAAwkMAUCNGAADiQwAAwkMAXCNGAFwiRgCAw0MAgONDAADDQwBYI0YAAONDAADDQw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 8,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-operations-in-a-vertex-function-of-64-points",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AOB5RAAAAL8AAAC/AAAAQAAAAL8AAACAAAAAQAAAAEAAAABAAIB6RAAAAEAAAABAAAAAvwAAAEAAAIC/AAAAQAAAAL8AAAC/AAAAvwAAAEAAAAC/AADAPwAAgD8AAABAAACAvwDAeUQAAIC/AAAAQAAAAL8AAAA/AAAAvwAAAEAAgHlEAACAPwAAAMAAAADAAACAwAAAAIAAAADABAAAQAAAAMAAgHlEAAAAwAAAAMAAAIDAAAAAwAAAAMAEAABAAACAPwAAAMAAAIA/AAAAwAAAgMAAAIC/AAAAQAQAAEAAAIC/AMB5RAAAgL8AAADAAACAwAAAAMAAAIDABAAAQACAekQAAIC/AAAAQAAAAEAAAIDAAAAAgAAAAEAIAABAAAAAQACAekQAAABAAAAAQAAAgMAAAABAAAAAwAgAAEAAAIC/AAAAQAAAgL8AAABAAACAwAAAgD8AAADACAAAQAAAgD8AQHpEAACAPwAAAEAAAIDAAAAAQAAAgMAIAABAAEB6RAAAgD8AAIA/AAAAQAAAgD8AAACAAAAAQAwAAEAAAABAAIB6RAAAAEAAAABAAACAPwAAAEAAAABADAAAQAAAgD8AAIA/AACAPwAAAEAAAIA/AABAQAAAgD8MAABAAAAAPwAgekQAAAA/AAAAQAAAgD8AAGBAAACAPwwAAEAAQHpEAACAvwAAgD8AAAA/AAAAvwAAAIAAAAA/EAAAQAAAAD8AIHpEAAAAPwAAAD8AAAC/AAAAPwAAAL8QAABAAACAvwAAgD8AAIC/AAAAPwAAAL8AAAC/AAAAvxAAAEAAAIA/AEB6RAAAgD8AAAA/AAAAvwAAAD8AAAC/EAAAQADAeUQAAIA/AACAvwAAgD8AAAC/AAAAgAAAgD8UAABAAACAPwBAekQAAIA/AACAPwAAAL8AAIA/AACAPxQAAEAAAIA/AACAvwAAgD8AAIA/AAAAvwAAAEAAAAA/FAAAQAAAAD8AIHpEAAAAPwAAgD8AAAC/AAAgQAAAAL8UAABAAEB6RAAAgD8AAIA/AAAAQAAAAEAAAACAAAAAQBgAAEAAAABAAIB6RAAAAEAAAABAAAAAQAAAAEAAAABAGAAAQAAAgD8AAIA/AACAPwAAAEAAAABAAABAQAAAAEAYAABAAACAPwBAekQAAIA/AAAAQAAAAEAAAIBAAAAAQBgAAEAAQHpEAAAAPwAAgD8AAADAAACAvwAAAIAAAADAHAAAQAAAAMAAgHlEAAAAwAAAAMAAAIC/AAAAwAAAgL8cAABAAAAAPwAAgD8AAAA/AAAAwAAAgL8AAMC/AACAvxwAAEAAAIA/AEB6RAAAgD8AAADAAACAvwAAAL8AAIC/HAAAQADgeUQAAAC/AAAAvwAAAEAAAAC/AAAAgAAAAEAgAABAAAAAQACAekQAAABAAAAAQAAAAL8AAABAAACAvyAAAEAAAAC/AAAAvwAAAL8AAABAAAAAvwAAwD8AAIA/IAAAQAAAgL8AwHlEAACAvwAAAEAAAAC/AAAAPwAAAL8gAABAAIB5RAAAgD8AAADAAAAAwAAAgMAAAACAAAAAwCQAAEAAAADAAIB5RAAAAMAAAADAAACAwAAAAMAAAADAJAAAQAAAgD8AAADAAACAPwAAAMAAAIDAAACAvwAAAEAkAABAAACAvwDAeUQAAIC/AAAAwAAAgMAAAADAAACAwCQAAEAAgHpEAACAvwAAAEAAAABAAACAwAAAAIAAAABAKAAAQAAAAEAAgHpEAAAAQAAAAEAAAIDAAAAAQAAAAMAoAABAAACAvwAAAEAAAIC/AAAAQAAAgMAAAIA/AAAAwCgAAEAAAIA/AEB6RAAAgD8AAABAAACAwAAAAEAAAIDAKAAAQABAekQAAIA/AACAPwAAAEAAAIA/AAAAgAAAAEAsAABAAAAAQACAekQAAABAAAAAQAAAgD8AAABAAAAAQCwAAEAAAIA/AACAPwAAgD8AAABAAACAPwAAQEAAAIA/LAAAQAAAAD8AIHpEAAAAPwAAAEAAAIA/AABgQAAAgD8sAABAAEB6RAAAgL8AAIA/AAAAPwAAAL8AAACAAAAAPzAAAEAAAAA/ACB6RAAAAD8AAAA/AAAAvwAAAD8AAAC/MAAAQAAAgL8AAIA/AACAvwAAAD8AAAC/AAAAvwAAAL8wAABAAACAPwBAekQAAIA/AAAAPwAAAL8AAAA/AAAAvzAAAEAAwHlEAACAPwAAgL8AAIA/AAAAvwAAAIAAAIA/NAAAQAAAgD8AQHpEAACAPwAAgD8AAAC/AACAPwAAgD80AABAAACAPwAAgL8AAIA/AACAPwAAAL8AAABAAAAAPzQAAEAAAAA/ACB6RAAAAD8AAIA/AAAAvwAAIEAAAAC/NAAAQABAekQAAIA/AACAPwAAAEAAAABAAAAAgAAAAEA4AABAAAAAQACAekQAAABAAAAAQAAAAEAAAABAAAAAQDgAAEAAAIA/AACAPwAAgD8AAABAAAAAQAAAQEAAAABAOAAAQAAAgD8AQHpEAACAPwAAAEAAAABAAACAQAAAAEA4AABAAEB6RAAAAD8AAIA/AAAAwAAAgL8AAACAAAAAwDwAAEAAAADAAIB5RAAAAMAAAADAAACAvwAAAMAAAIC/PAAAQAAAAD8AAIA/AAAAPwAAAMAAAIC/AADAvwAAgL88AABAAACAPwBAekQAAIA/AAAAwAAAgL8AAAC/AACAvzwAAEA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 512,
+                            "row_pitch": 2048,
+                            "rows": 1,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-operations-on-pixels-a-branch-selects-in-a-fragment-function",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADgwAAA4MAAAODAAADgwAAAgD8AAACAAAAAwAABAEAAAIC/AAAAgAAAgD8AAwBAAADgwAAA4MAAAODAAADgwAAAgMAAAACAAACAPwAFAEAAAIDAAACAPwAAAMAABQBAAADgwAAA4MAAAODAAADgwAAAgD8AAACAAAAAwAAHAEAAAIA/AAAAwAAAgD8AAQBAAADgwAAA4MAAAODAAADgwAAAgL8AAIA/AAAAvwADAEAAAIC/AAAAPwAAgL8AAwBAAADgwAAA4MAAAODAAADgwAAAgMAAAIC/AACAwAAFAEAAAIA/AAAAwAAAgD8ABwBAAADgwAAA4MAAAODAAADgwAAAAL8AAACAAAAAPwABAEAAAAC/AAAAPwAAAL8AAQBAAADgwAAA4MAAAODAAADgwAAAAEAAAACAAACAvwADAEAAAIC/AAAAgAAAAD8ABQBAAADgwAAA4MAAAODAAADgwAAAAL8AAACAAAAAPwAHAEAAAAC/AAAAPwAAAL8ABwBAAADgwAAA4MAAAODAAADgwAAAAL8AAAC/AAAAvwABAEAAAABAAACAvwAAAEAAAwBAAADgwAAA4MAAAODAAADgwAAAgL8AAAA/AACAvwAFAEAAAIC/AADAvwAAgL8ABQBAAADgwAAA4MAAAODAAADgwAAAAL8AAAC/AAAAvwAHAEAAAIC/AAAAgAAAAEAAAQBAAADgwAAA4MAAAODAAADgwAAAAL8AAACAAAAAQAADAEAAAAC/AAAAQAAAgL8AAwBAAADgwAAA4MAAAODAAADgwAAAAD8AAACAAAAAvwAFAEAAAIC/AAAAgAAAAEAABwBAAADgwAAA4MAAAODAAADgwAAAgL8AAABAAAAAwAABAEAAAIC/AACAPwAAgL8AAQBAAADgwAAA4MAAAODAAADgwAAAAL8AAMA/AAAAvwADAEAAAAA/AAAAvwAAAD8ABQBAAADgwAAA4MAAAODAAADgwAAAgL8AAABAAAAAwAAHAEAAAIC/AACAPwAAgL8ABwBAAADgwAAA4MAAAODAAADgwAAAgD8AAACAAAAAwAABAEAAAIC/AAAAgAAAgD8AAwBAAADgwAAA4MAAAODAAADgwAAAgMAAAACAAACAPwAFAEAAAIDAAACAPwAAAMAABQBAAADgwAAA4MAAAODAAADgwAAAgD8AAACAAAAAwAAHAEAAAIA/AAAAwAAAgD8AAQBAAADgwAAA4MAAAODAAADgwAAAgL8AAIA/AAAAvwADAEAAAIC/AAAAPwAAgL8AAwBAAADgwAAA4MAAAODAAADgwAAAgMAAAIC/AACAwAAFAEAAAIA/AAAAwAAAgD8ABwBAAADgwAAA4MAAAODAAADgwA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 8,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-products-and-prefixes-in-a-fragment-function-over-cut-quads",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAQAAAAIAAAIA/AAAAAAAAAEAAAIA/AAAAwAAAAAAAAABAAAAAgAAAgD8AAABAAAAAQAAAgD8AAADAAAAAQAAAAEAAAACAAACAPwAAgEAAAABAAACAPwAAAMAAAIBAAAAAQAAAAIAAAIA/AADAQAAAAEAAAIC/AACAPwAAAAAAAABAAADAvwAAAEAAAAAAAAAAQAAAgL8AAIA/AAAAQAAAAEAAAMC/AAAAQAAAAEAAAABAAACAvwAAgD8AAIBAAAAAQAAAwL8AAABAAACAQAAAAEAAAIC/AACAPwAAwEAAAIA/AAAAgAAAAD8AAABDAACAPwAAAD8AAAC/AAAAQwAAgD8AAACAAAAAPwAAAkMAAIA/AAAAPwAAAL8AAAJDAACAPwAAAIAAAAA/AAAEQwAAgD8AAAA/AAAAvwAABEMAAIA/AAAAgAAAAD8AAAZDAACAPwAAAL8AAIA/AAAAQwAAgD8AACDAAACAPwAAAEMAAIA/AAAAvwAAgD8AAAJDAACAPwAAIMAAAIA/AAACQwAAgD8AAAC/AACAPwAABEMAAIA/AAAgwAAAgD8AAARDAACAPwAAAL8AAIA/AAAGQwAAAD8AAACAAAAAQAAAgEMAAAA/AAAAQAAAgL8AAIBDAAAAPwAAAIAAAABAAACBQwAAAD8AAABAAACAvwAAgUMAAAA/AAAAgAAAAEAAAIJDAAAAPwAAAEAAAIC/AACCQwAAAD8AAACAAAAAQAAAg0M="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 560
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 28,
+                            "row_pitch": 112,
+                            "rows": 5,
+                            "image_pitch": 560,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-products-and-prefixes-in-a-fragment-function-over-full-quads",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAQAAAAIAAAIA/AAAAAAAAAEAAAIA/AAAAwAAAAAAAAABAAAAAgAAAgD8AAABAAAAAQAAAgD8AAADAAAAAQAAAAEAAAACAAACAPwAAgEAAAABAAACAPwAAAMAAAIBAAAAAQAAAAIAAAIA/AADAQAAAAEAAAIA/AAAAwAAAwEAAAABAAACAvwAAgD8AAAAAAAAAQAAAwL8AAABAAAAAAAAAAEAAAIC/AACAPwAAAEAAAABAAADAvwAAAEAAAABAAAAAQAAAgL8AAIA/AACAQAAAAEAAAMC/AAAAQAAAgEAAAABAAACAvwAAgD8AAMBAAAAAQAAAwL8AAABAAADAQAAAgD8AAACAAAAAPwAAAEMAAIA/AAAAPwAAAL8AAABDAACAPwAAAIAAAAA/AAACQwAAgD8AAAA/AAAAvwAAAkMAAIA/AAAAgAAAAD8AAARDAACAPwAAAD8AAAC/AAAEQwAAgD8AAACAAAAAPwAABkMAAIA/AAAAPwAAAL8AAAZDAACAPwAAAL8AAIA/AAAAQwAAgD8AACDAAACAPwAAAEMAAIA/AAAAvwAAgD8AAAJDAACAPwAAIMAAAIA/AAACQwAAgD8AAAC/AACAPwAABEMAAIA/AAAgwAAAgD8AAARDAACAPwAAAL8AAIA/AAAGQwAAgD8AACDAAACAPwAABkMAAAA/AAAAgAAAAEAAAIBDAAAAPwAAAEAAAIC/AACAQwAAAD8AAACAAAAAQAAAgUMAAAA/AAAAQAAAgL8AAIFDAAAAPwAAAIAAAABAAACCQwAAAD8AAABAAACAvwAAgkMAAAA/AAAAgAAAAEAAAINDAAAAPwAAAEAAAIC/AACDQwAAAD8AAMA/AACAPwAAgEMAAAA/AAAAPwAAAD8AAIBDAAAAPwAAwD8AAIA/AACBQwAAAD8AAAA/AAAAPwAAgUMAAAA/AADAPwAAgD8AAIJDAAAAPwAAAD8AAAA/AACCQwAAAD8AAMA/AACAPwAAg0MAAAA/AAAAPwAAAD8AAINDAAAAQAAAAIAAAIA/AADAQwAAAEAAAIA/AAAAwAAAwEMAAABAAAAAgAAAgD8AAMFDAAAAQAAAgD8AAADAAADBQwAAAEAAAACAAACAPwAAwkMAAABAAACAPwAAAMAAAMJDAAAAQAAAAIAAAIA/AADDQwAAAEAAAIA/AAAAwAAAw0MAAABAAACAvwAAgD8AAMBDAAAAQAAAwL8AAABAAADAQwAAAEAAAIC/AACAPwAAwUMAAABAAADAvwAAAEAAAMFDAAAAQAAAgL8AAIA/AADCQwAAAEAAAMC/AAAAQAAAwkMAAABAAACAvwAAgD8AAMNDAAAAQAAAwL8AAABAAADDQw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 8,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-reductions-in-a-vertex-function-of-64-points",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AOB5RAAAAEAAAAC/AAAAgAAAAEAAAABAAAAAQAAAAEAAAAC/AAAAQAAAgL8AAABAAOB5RAAAAEAAAAC/AADAPwAAgD8AAABAAACAvwAAAEAAAAC/AAAAPwAAAL8AAABAAEB6RAAAAMAAAIDAAAAAgAAAAMAEAABAAAAAwAAAAMAAAIDAAAAAwAAAAMAEAABAAIB5RAAAAMAAAIDAAACAvwAAAEAEAABAAACAvwAAAMAAAIDAAAAAwAAAgMAEAABAAMB5RAAAAEAAAIDAAAAAgAAAAEAIAABAAAAAQAAAAEAAAIDAAAAAQAAAAMAIAABAAIB6RAAAAEAAAIDAAACAPwAAAMAIAABAAACAPwAAAEAAAIDAAAAAQAAAgMAIAABAAEB6RAAAAEAAAIA/AAAAgAAAAEAMAABAAAAAQAAAAEAAAIA/AAAAQAAAAEAMAABAAEB6RAAAAEAAAIA/AABAQAAAgD8MAABAAAAAPwAAAEAAAIA/AABgQAAAgD8MAABAAMB5RAAAAD8AAAC/AAAAgAAAAD8QAABAAAAAPwAAAD8AAAC/AAAAPwAAAL8QAABAAEB6RAAAAD8AAAC/AAAAvwAAAL8QAABAAACAPwAAAD8AAAC/AAAAPwAAAL8QAABAAEB6RAAAgD8AAAC/AAAAgAAAgD8UAABAAACAPwAAgD8AAAC/AACAPwAAgD8UAABAAMB5RAAAgD8AAAC/AAAAQAAAAD8UAABAAAAAPwAAgD8AAAC/AAAgQAAAAL8UAABAAEB6RAAAAEAAAABAAAAAgAAAAEAYAABAAAAAQAAAAEAAAABAAAAAQAAAAEAYAABAAEB6RAAAAEAAAABAAABAQAAAAEAYAABAAACAPwAAAEAAAABAAACAQAAAAEAYAABAACB6RAAAAMAAAIC/AAAAgAAAAMAcAABAAAAAwAAAAMAAAIC/AAAAwAAAgL8cAABAAEB6RAAAAMAAAIC/AADAvwAAgL8cAABAAACAPwAAAMAAAIC/AAAAvwAAgL8cAABAAOB5RAAAAEAAAAC/AAAAgAAAAEAgAABAAAAAQAAAAEAAAAC/AAAAQAAAgL8gAABAAOB5RAAAAEAAAAC/AADAPwAAgD8gAABAAACAvwAAAEAAAAC/AAAAPwAAAL8gAABAAEB6RAAAAMAAAIDAAAAAgAAAAMAkAABAAAAAwAAAAMAAAIDAAAAAwAAAAMAkAABAAIB5RAAAAMAAAIDAAACAvwAAAEAkAABAAACAvwAAAMAAAIDAAAAAwAAAgMAkAABAAMB5RAAAAEAAAIDAAAAAgAAAAEAoAABAAAAAQAAAAEAAAIDAAAAAQAAAAMAoAABAAIB6RAAAAEAAAIDAAACAPwAAAMAoAABAAACAPwAAAEAAAIDAAAAAQAAAgMAoAABAAEB6RAAAAEAAAIA/AAAAgAAAAEAsAABAAAAAQAAAAEAAAIA/AAAAQAAAAEAsAABAAEB6RAAAAEAAAIA/AABAQAAAgD8sAABAAAAAPwAAAEAAAIA/AABgQAAAgD8sAABAAMB5RAAAAD8AAAC/AAAAgAAAAD8wAABAAAAAPwAAAD8AAAC/AAAAPwAAAL8wAABAAEB6RAAAAD8AAAC/AAAAvwAAAL8wAABAAACAPwAAAD8AAAC/AAAAPwAAAL8wAABAAEB6RAAAgD8AAAC/AAAAgAAAgD80AABAAACAPwAAgD8AAAC/AACAPwAAgD80AABAAMB5RAAAgD8AAAC/AAAAQAAAAD80AABAAAAAPwAAgD8AAAC/AAAgQAAAAL80AABAAEB6RAAAAEAAAABAAAAAgAAAAEA4AABAAAAAQAAAAEAAAABAAAAAQAAAAEA4AABAAEB6RAAAAEAAAABAAABAQAAAAEA4AABAAACAPwAAAEAAAABAAACAQAAAAEA4AABAACB6RAAAAMAAAIC/AAAAgAAAAMA8AABAAAAAwAAAAMAAAIC/AAAAwAAAgL88AABAAEB6RAAAAMAAAIC/AADAvwAAgL88AABAAACAPwAAAMAAAIC/AAAAvwAAgL88AABA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1536
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 384,
+                            "row_pitch": 1536,
+                            "rows": 1,
+                            "image_pitch": 1536,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-reductions-in-a-vertex-function-with-a-partial-quad",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AOB5RAAAAEAAAAC/AAAAgAAAAEAAAABAAAAAQAAAAEAAAAC/AAAAQAAAgL8AAABAAOB5RAAAAEAAAAC/AADAPwAAgD8AAABAAACAvwAAAEAAAAC/AAAAPwAAAL8AAABAAEB6RAAAAMAAAIDAAAAAgAAAAMAEAABAAAAAwAAAAMAAAIDAAAAAwAAAAMAEAABAAIB5RAAAAMAAAIDAAACAvwAAAEAEAABAAACAvwAAAMAAAIDAAAAAwAAAgMAEAABAAMB5RAAAAEAAAIDAAAAAgAAAAEAIAABAAAAAQAAAAEAAAIDAAAAAQAAAAMAIAABAAIB6RAAAAEAAAIDAAACAPwAAAMAIAABAAACAPwAAAEAAAIDAAAAAQAAAgMAIAABAAEB6RAAAAEAAAIA/AAAAgAAAAEAMAABAAAAAQAAAAEAAAIA/AAAAQAAAAEAMAABAAEB6RAAAAEAAAIA/AABAQAAAgD8MAABAAAAAPwAAAEAAAIA/AABgQAAAgD8MAABAAMB5RAAAAD8AAAC/AAAAgAAAAD8QAABAAAAAPwAAAD8AAAC/AAAAPwAAAL8QAABAAEB6RAAAAD8AAAC/AAAAvwAAAL8QAABAAACAPwAAAD8AAAC/AAAAPwAAAL8QAABAAEB6RAAAgD8AAAC/AAAAgAAAgD8UAABAAACAPwAAgD8AAAC/AACAPwAAgD8UAABAAMB5RAAAgD8AAAC/AAAAQAAAAD8UAABAAAAAPwAAgD8AAAC/AAAgQAAAAL8UAABAAEB6RAAAAEAAAABAAAAAgAAAAEAYAABAAAAAQAAAAEAAAABAAAAAQAAAAEAYAABAAEB6RAAAAEAAAABAAABAQAAAAEAYAABAAACAPwAAAEAAAABAAACAQAAAAEAYAABAACB6RAAAAMAAAIC/AAAAgAAAAMAcAABAAAAAwAAAAMAAAIC/AAAAwAAAgL8cAABAAEB6RAAAAMAAAIC/AADAvwAAgL8cAABAAACAPwAAAMAAAIC/AAAAvwAAgL8cAABAAOB5RAAAAEAAAAC/AAAAgAAAAEAgAABAAAAAQAAAAEAAAAC/AAAAQAAAgL8gAABAAOB5RAAAAEAAAAC/AADAPwAAgD8gAABAAACAvwAAAEAAAAC/AAAAPwAAAL8gAABAAEB6RAAAAMAAAIDAAAAAgAAAAMAkAABAAAAAwAAAAMAAAIDAAAAAwAAAAMAkAABAAIB5RAAAAMAAAIDAAACAvwAAAEAkAABAAACAvwAAAMAAAIDAAAAAwAAAgMAkAABAAMB5RAAAAEAAAADAAAAAgAAAAEApAABAAAAAQAAAAEAAAADAAAAAQAAAAMApAABA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1008
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 252,
+                            "row_pitch": 1008,
+                            "rows": 1,
+                            "image_pitch": 1008,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

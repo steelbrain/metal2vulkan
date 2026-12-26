@@ -1,0 +1,322 @@
+{
+  "format": 1,
+  "case": "program-fmx-atan2-fast",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/fmx_atan2_fast.ll",
+      "entry": "fmx_atan2_fast",
+      "source_sha256": "ac75eaa3474f9e0488800fd20412b2edb83e8c225fb5bd2ad1e7fc0aac2a184d"
+    },
+    {
+      "fixture": "engine/fmx_atan2_fast.air.ll",
+      "entry": "fmx_atan2_fast",
+      "source_sha256": "0416a58db12a6ada943cc9d61e5e0a1cdd8699dd362ab36e6381d164c98464bf"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ac75eaa3474f9e0488800fd20412b2edb83e8c225fb5bd2ad1e7fc0aac2a184d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0416a58db12a6ada943cc9d61e5e0a1cdd8699dd362ab36e6381d164c98464bf"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atan2-at-every-pair-of-special-operands-under-fast-math",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7aa58ac83d9456e4ac45cbd497e2d84ba28619c9e19221301e0b53c5f92fbc09"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "atan2-at-every-pair-of-special-operands-under-fast-math",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "0-atan2",
+                          "observed": {
+                            "value": {
+                              "bytes": "2g9JP+TLFkB9vKQ+DbcNQNoPSb/kyxbAfbykvg23DcC84J8/+j7yP9oPST9Ra+g/fbwkv7zgH8Cx23q+5MsWwA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 64
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 16,
+                                "row_pitch": 64,
+                                "rows": 1,
+                                "image_pitch": 64,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "4-atan2",
+                          "observed": {
+                            "value": {
+                              "bytes": "2g9JP+TLFkB9vKQ+DbcNQNoPSb/kyxbAfbykvg23DcC84J8/+j7yP9oPST9Ra+g/fbwkv7zgH8Cx23q+5MsWwA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 4,
+                                    "length": 64
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 16,
+                                "row_pitch": 64,
+                                "rows": 1,
+                                "image_pitch": 64,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "8-atan2",
+                          "observed": {
+                            "value": {
+                              "bytes": "SDpIOrZAJjVuQEi6tsAmtW7A/zySP0g6Qz8muf/A17O2wEg6tkBIurbA"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 8,
+                                    "length": 42
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 21,
+                                "row_pitch": 42,
+                                "rows": 1,
+                                "image_pitch": 42,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "12-atan2",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAANsPSUAAAMB/AADAfwAAwH8AAACA2w9JwAAAwH8AAMB/AADAfwAAAADbD0lAAADAfwAAwH8AAMB/2w9JP+TLFkB+vKQ+DbcNQAAAAADbD0lAAADAfwAAwH8AAMB/2w9Jv+TLFsB+vKS+DbcNwAAAAIDbD0nAAADAfwAAwH8AAMB/vOCfP/o+8j/bD0k/UWvoPwAAAADbD0lAAADAfwAAwH8AAMB/fbwkv7zgH8Cv23q+5MsWwAAAAIDbD0nAAADAfwAAwH8AAMB/AAAAANsPSUAAAMB/AADAfwAAwH8AAACA2w9JwAAAwH8AAMB/AADAf9sPyT/bD8k/2w/JP9sPyT/bD8k/2w/JP9sPyT/bD8k/2w/JP9sPST/kyxZAAADAfwAAwH8AAMB/2w/Jv9sPyb/bD8m/2w/Jv9sPyb/bD8m/2w/Jv9sPyb/bD8m/2w9Jv+TLFsAAAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 12,
+                                    "length": 524
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 131,
+                                "row_pitch": 524,
+                                "rows": 1,
+                                "image_pitch": 524,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "12-atan2-denormal",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAANsPSUAAAMB/AADAfwAAwH8AAACA2w9JwAAAwH8AAMB/AADAf9sPyT/bD8k/2w/Jv9sPyb8AAMB/AADAfwAAwH8AAMB/AADAfwAAwH8="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 12,
+                                    "length": 80
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 20,
+                                "row_pitch": 80,
+                                "rows": 1,
+                                "image_pitch": 80,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "the rest",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 512
+                                  }
+                                },
+                                "element": "u8",
+                                "row_offset": 0,
+                                "row_elements": 512,
+                                "row_pitch": 512,
+                                "rows": 1,
+                                "image_pitch": 512,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "left out",
+                          "observed": {
+                            "value": {
+                              "lines": [
+                                "0-atan2: 135 of 256: a NaN or an infinity as an operand under fast math",
+                                "0-atan2: 12 of 256: a denormal operand that decides the answer",
+                                "0-atan2: 93 of 256: an operand outside the range the bound is stated for",
+                                "4-atan2: 135 of 256: a NaN or an infinity as an operand under fast math",
+                                "4-atan2: 12 of 256: a denormal operand that decides the answer",
+                                "4-atan2: 93 of 256: an operand outside the range the bound is stated for",
+                                "8-atan2: 135 of 256: a NaN or an infinity as an operand under fast math",
+                                "8-atan2: 12 of 256: a denormal operand that decides the answer",
+                                "8-atan2: 88 of 256: an operand outside the range the bound is stated for",
+                                "12-atan2: 12 of 256: a denormal operand that decides the answer",
+                                "12-atan2: 93 of 256: an operand outside the range the bound is stated for"
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

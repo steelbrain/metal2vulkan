@@ -1,0 +1,294 @@
+{
+  "format": 1,
+  "case": "program-tib-imageblock-slices",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/tib_imageblock_slices.ll",
+      "entry": "tib_slot_half_slice",
+      "source_sha256": "e00dc828bc21cb59ff668559851fa8347208d36224e01e453c86090ab2b02609"
+    },
+    {
+      "fixture": "engine/tib_imageblock_slices.air.ll",
+      "entry": "tib_slot_half_slice",
+      "source_sha256": "312d30f0c139ef278848e46bd114721c293f696ea15e331c555d73cce7204f2d"
+    },
+    {
+      "fixture": "engine/tib_imageblock_slices.ll",
+      "entry": "tib_argument_half_slice",
+      "source_sha256": "e00dc828bc21cb59ff668559851fa8347208d36224e01e453c86090ab2b02609"
+    },
+    {
+      "fixture": "engine/tib_imageblock_slices.air.ll",
+      "entry": "tib_argument_half_slice",
+      "source_sha256": "312d30f0c139ef278848e46bd114721c293f696ea15e331c555d73cce7204f2d"
+    },
+    {
+      "fixture": "engine/tib_imageblock_slices.ll",
+      "entry": "tib_slot_short2_slice",
+      "source_sha256": "e00dc828bc21cb59ff668559851fa8347208d36224e01e453c86090ab2b02609"
+    },
+    {
+      "fixture": "engine/tib_imageblock_slices.air.ll",
+      "entry": "tib_slot_short2_slice",
+      "source_sha256": "312d30f0c139ef278848e46bd114721c293f696ea15e331c555d73cce7204f2d"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e00dc828bc21cb59ff668559851fa8347208d36224e01e453c86090ab2b02609"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "312d30f0c139ef278848e46bd114721c293f696ea15e331c555d73cce7204f2d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-one-lane-half-slice-fills-an-rgba16float-texel-with-zeros",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "94e35f03936626436a71efaaf1599b7ec743e58c337b7ffdcdb5db3f0ec15061"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-one-lane-half-slice-lands-in-the-rg16float-texture-an-argument-buffer-names",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7eade60a71589ef74972b932cea788d72d2bfa2e29f8bd9a73b32e034ad95469"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-two-lane-short-slice-fills-an-rgba16sint-texel-with-zeros",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "aa2d2e863ce8a6cc826f6b940ef8ee81b91edc6085f44b16cebd16387a1cd63d"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a-one-lane-half-slice-fills-an-rgba16float-texel-with-zeros",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ACQAAAAAAAAAKAAAAAAAAAAqAAAAAAAAACwAAAAAAAAALQAAAAAAAAAuAAAAAAAAAC8AAAAAAAAAMAAAAAAAAIAwAAAAAAAAADEAAAAAAACAMQAAAAAAAAAyAAAAAAAAgDIAAAAAAAAAMwAAAAAAAIAzAAAAAAAAADQAAAAAAABANAAAAAAAAIA0AAAAAAAAwDQAAAAAAAAANQAAAAAAAEA1AAAAAAAAgDUAAAAAAADANQAAAAAAAAA2AAAAAAAAQDYAAAAAAACANgAAAAAAAMA2AAAAAAAAADcAAAAAAABANwAAAAAAAIA3AAAAAAAAwDcAAAAAAAAAOAAAAAAAACA4AAAAAAAAQDgAAAAAAABgOAAAAAAAAIA4AAAAAAAAoDgAAAAAAADAOAAAAAAAAOA4AAAAAAAAADkAAAAAAAAgOQAAAAAAAEA5AAAAAAAAYDkAAAAAAACAOQAAAAAAAKA5AAAAAAAAwDkAAAAAAADgOQAAAAAAAAA6AAAAAAAAIDoAAAAAAABAOgAAAAAAAGA6AAAAAAAAgDoAAAAAAACgOgAAAAAAAMA6AAAAAAAA4DoAAAAAAAAAOwAAAAAAACA7AAAAAAAAQDsAAAAAAABgOwAAAAAAAIA7AAAAAAAAoDsAAAAAAADAOwAAAAAAAOA7AAAAAAAAADwAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 8,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a-one-lane-half-slice-lands-in-the-rg16float-texture-an-argument-buffer-names",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ACQAAAAoAAAAKgAAACwAAAAtAAAALgAAAC8AAAAwAACAMAAAADEAAIAxAAAAMgAAgDIAAAAzAACAMwAAADQAAEA0AACANAAAwDQAAAA1AABANQAAgDUAAMA1AAAANgAAQDYAAIA2AADANgAAADcAAEA3AACANwAAwDcAAAA4AAAgOAAAQDgAAGA4AACAOAAAoDgAAMA4AADgOAAAADkAACA5AABAOQAAYDkAAIA5AACgOQAAwDkAAOA5AAAAOgAAIDoAAEA6AABgOgAAgDoAAKA6AADAOgAA4DoAAAA7AAAgOwAAQDsAAGA7AACAOwAAoDsAAMA7AADgOwAAADwAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a-two-lane-short-slice-fills-an-rgba16sint-texel-with-zeros",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "/f/5/wAAAAD+//n/AAAAAP//+f8AAAAAAAD5/wAAAAABAPn/AAAAAAIA+f8AAAAAAwD5/wAAAAAEAPn/AAAAAP3/lf8AAAAA/v+V/wAAAAD//5X/AAAAAAAAlf8AAAAAAQCV/wAAAAACAJX/AAAAAAMAlf8AAAAABACV/wAAAAD9/zH/AAAAAP7/Mf8AAAAA//8x/wAAAAAAADH/AAAAAAEAMf8AAAAAAgAx/wAAAAADADH/AAAAAAQAMf8AAAAA/f/N/gAAAAD+/83+AAAAAP//zf4AAAAAAADN/gAAAAABAM3+AAAAAAIAzf4AAAAAAwDN/gAAAAAEAM3+AAAAAP3/af4AAAAA/v9p/gAAAAD//2n+AAAAAAAAaf4AAAAAAQBp/gAAAAACAGn+AAAAAAMAaf4AAAAABABp/gAAAAD9/wX+AAAAAP7/Bf4AAAAA//8F/gAAAAAAAAX+AAAAAAEABf4AAAAAAgAF/gAAAAADAAX+AAAAAAQABf4AAAAA/f+h/QAAAAD+/6H9AAAAAP//of0AAAAAAACh/QAAAAABAKH9AAAAAAIAof0AAAAAAwCh/QAAAAAEAKH9AAAAAP3/Pf0AAAAA/v89/QAAAAD//z39AAAAAAAAPf0AAAAAAQA9/QAAAAACAD39AAAAAAMAPf0AAAAABAA9/QAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 8,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "fixture-kernel-dispatch-threads-short-group-simd",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_dispatch_threads_short_group_simd.ll",
+      "entry": "kernel_dispatch_threads_short_group_simd",
+      "source_sha256": "0505c7d29d3d003c22ab4eaa0446ca2771dc064cb6db9142ceaad8449862128a"
+    },
+    {
+      "fixture": "./kernel_dispatch_threads_short_group_simd.air.ll",
+      "entry": "kernel_dispatch_threads_short_group_simd",
+      "source_sha256": "07e4c1db0ee3995b15fc0818982c08cffacdfd7871f405a53c76c8e5f7776bc5"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0505c7d29d3d003c22ab4eaa0446ca2771dc064cb6db9142ceaad8449862128a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "07e4c1db0ee3995b15fc0818982c08cffacdfd7871f405a53c76c8e5f7776bc5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "simdgroups of cut groups",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4781828a9e3db7ce898b6086c1ee6e738bf52b87fd638ed395e1ff6978e21064"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "simdgroups of cut groups",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAIQAAAAAAAAAAQAAAIQAAAAAAAAAAgAAAIQAAAAAAAAAAwAAAIQAAAAAAAAAAAAAAIQAAAAAAAAAAQAAAIQAAAAAAAAAAgAAAIQAAAAAAAAAAwAAAIQAAAAAAAAAAAAAAIQAAAAAAAAAAQAAAIQAAAAAAAAABAAAAIQAAAAAAAAABQAAAIQAAAAAAAAABgAAAIQAAAAAAAAABwAAAIQAAAAAAAAABAAAAIQAAAAAAAAABQAAAIQAAAAAAAAABgAAAIQAAAAAAAAABwAAAIQAAAAAAAAAAgAAAIQAAAAAAAAAAwAAAIQAAAAAAAAACAAAAIQAAAAAAAAACQAAAIQAAAAAAAAACgAAAIQAAAAAAAAACwAAAIQAAAAAAAAACAAAAIQAAAAAAAAACQAAAIQAAAAAAAAACgAAAIQAAAAAAAAACwAAAIQAAAAAAAAABAAAAIQAAAAAAAAABQAAAIQAAAAAAAAAAAAAAIQAAAAAAAAAAQAAAIQAAAAAAAAAAgAAAIQAAAAAAAAAAwAAAIQAAAAAAAAAAAAAAIQAAAAAAAAAAQAAAIQAAAAAAAAAAgAAAIQAAAAAAAAAAwAAAIQAAAAAAAAAAAAAAIQAAAAAAAAAAQAAAIQAAAAAAAAABAAAAIQAAAAAAAAABQAAAIQAAAAAAAAABgAAAIQAAAAAAAAABwAAAIQAAAAAAAAABAAAAIQAAAAAAAAABQAAAIQAAAAAAAAABgAAAIQAAAAAAAAABwAAAIQAAAAAAAAAAgAAAIQAAAAAAAAAAwAAAIQAAAAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 600
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 150,
+                            "row_pitch": 600,
+                            "rows": 1,
+                            "image_pitch": 600,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

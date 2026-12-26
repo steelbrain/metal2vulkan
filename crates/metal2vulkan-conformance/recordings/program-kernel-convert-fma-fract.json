@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-kernel-convert-fma-fract",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_convert_fma_fract.ll",
+      "entry": "kernel_convert_fma_fract",
+      "source_sha256": "eb63e0b01292897e0423fe08b1cd471948ddb1ff4c9b19afac63763f343e6421"
+    },
+    {
+      "fixture": "./kernel_convert_fma_fract.air.ll",
+      "entry": "kernel_convert_fma_fract",
+      "source_sha256": "158809efef5c6678cc4a9b7346e0aaf51698b609fe6033d758e7436af1332bdf"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eb63e0b01292897e0423fe08b1cd471948ddb1ff4c9b19afac63763f343e6421"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "158809efef5c6678cc4a9b7346e0aaf51698b609fe6033d758e7436af1332bdf"
+                        }
+                      }
+                    },
+                    {
+                      "name": "truncating-zero-extending-fusing-and-clamping-at-once",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "54b5caf264f9783b5c9efca943cb740b8248eeb97a0fc304e94ace9a34477656"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "truncating-zero-extending-fusing-and-clamping-at-once",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAMAAAD+AAAAyAAAAAAAAAD//wAAQJwAAAA8AAAAAAAAAJQAAAAYAAAARwAAADgAAAA6AAD/OwAAq6urqw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

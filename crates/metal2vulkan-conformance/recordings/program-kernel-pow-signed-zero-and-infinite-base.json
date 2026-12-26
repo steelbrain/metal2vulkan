@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-kernel-pow-signed-zero-and-infinite-base",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_pow_signed_zero_and_infinite_base.ll",
+      "entry": "kernel_pow_signed_zero_and_infinite_base",
+      "source_sha256": "2be96695031c05ef7d5b1ecd12a56d9254ea7345a844da129e624e030f56e61f"
+    },
+    {
+      "fixture": "./kernel_pow_signed_zero_and_infinite_base.air.ll",
+      "entry": "kernel_pow_signed_zero_and_infinite_base",
+      "source_sha256": "2d1558880c09c753097865905268d420232d3db60da20324b5281dba95fff7a5"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2be96695031c05ef7d5b1ecd12a56d9254ea7345a844da129e624e030f56e61f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2d1558880c09c753097865905268d420232d3db60da20324b5281dba95fff7a5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pow-reapplies-the-sign-the-exponent-parity-earns",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "49644762a246bc2fa905a91c6888c24ff16dfc97684a91ebd1b13db67c6c792b"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pow-reapplies-the-sign-the-exponent-parity-earns",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAgH8AAIB/AACAfwAAAAAAAAAAAAAAAAAAAAAAAAAAAACAfwAAgH8AAIB/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAPwAAgD8AAIA/AAAAAAAAgD8AAIA/AACAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAACAfwAAgH8AAIB/AAAAAAAAwH8AAMB/AADAfwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAIAAAACAAAAAAAAAgP8AAID/AACA/wAAAAAAAAAAAAAAAAAAAAAAAAAAAACAfwAAgH8AAIB/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAPwAAgD8AAIA/AAAAAAAAgD8AAIA/AACAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAACAfwAAgH8AAIB/AAAAAAAAwH8AAMB/AADAfwAAAAAAAACAAAAAgAAAAIAAAAAAAAAAwQAAAMEAAADBAAAAAAAAAL4AAAC+AAAAvgAAAAAAAIBAAACAQAAAgEAAAAAAAACAPgAAgD4AAIA+AAAAAAAAwH8AAMB/AADAfwAAAAAAAMB/AADAfwAAwH8AAAAAAACAPwAAgD8AAIA/AAAAAAAAgD8AAIA/AACAPwAAAAAAAIB/AACAfwAAgH8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAwH8AAMB/AADAfwAAAAAAAADAAAAAwAAAAMAAAAAAAACAvwAAgL8AAIC/AAAAAAAAgL8AAIC/AACAvwAAAAAAAIA/AACAPwAAgD8AAAAAAACAPwAAgD8AAIA/AAAAAAAAwH8AAMB/AADAfwAAAAAAAMB/AADAfwAAwH8AAAAAAACAPwAAgD8AAIA/AAAAAAAAgD8AAIA/AACAPwAAAAAAAIA/AACAPwAAgD8AAAAAAACAPwAAgD8AAIA/AAAAAAAAwH8AAMB/AADAfwAAAAAAAIC/AACAvwAAgL8AAAAAAACA/wAAgP8AAID/AAAAAAAAAIAAAACAAAAAgAAAAAAAAIB/AACAfwAAgH8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAgH8AAIB/AACAfwAAAAAAAIB/AACAfwAAgH8AAAAAAACAPwAAgD8AAIA/AAAAAAAAgD8AAIA/AACAPwAAAAAAAIB/AACAfwAAgH8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAwH8AAMB/AADAfwAAAAAAAID/AACA/wAAgP8AAAAAAACAfwAAgH8AAIB/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAIB/AACAfwAAgH8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAgH8AAIB/AACAfwAAAAAAAIB/AACAfwAAgH8AAAAAAACAPwAAgD8AAIA/AAAAAAAAgD8AAIA/AACAPwAAAAAAAIB/AACAfwAAgH8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAwH8AAMB/AADAfwAAAAAAAIB/AACAfwAAgH8AAAAAAAAAQQAAAEEAAABBAAAAAAAAAD4AAAA+AAAAPgAAAAAAAIBAAACAQAAAgEAAAAAAAACAPgAAgD4AAIA+AAAAAAAAgEEAAIBBAACAQQAAAAAAAAA/AAAAPwAAAD8AAAAAAACAPwAAgD8AAIA/AAAAAAAAgD8AAIA/AACAPwAAAAAAAIB/AACAfwAAgH8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAwH8AAMB/AADAfwAAAAAAAABAAAAAQAAAAEAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1344
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 336,
+                            "row_pitch": 1344,
+                            "rows": 1,
+                            "image_pitch": 1344,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

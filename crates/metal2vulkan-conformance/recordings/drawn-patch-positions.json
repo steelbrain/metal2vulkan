@@ -1,0 +1,205 @@
+{
+  "format": 1,
+  "case": "drawn-patch-positions",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./fragment_constant_color.ll",
+      "entry": "fragment_constant_color",
+      "source_sha256": "fc9a22414c7e59d718344e8e5c96e17e62dc6d674a018c2674fc27cff6d00e34"
+    },
+    {
+      "fixture": "./fragment_constant_color.air.ll",
+      "entry": "fragment_constant_color",
+      "source_sha256": "ff2203a683677bd6c329f40ae5b4607881ae74a18577657ced2577c4485fefc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "post_tess_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "post_tess_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:./fragment_constant_color",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fc9a22414c7e59d718344e8e5c96e17e62dc6d674a018c2674fc27cff6d00e34"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:./fragment_constant_color",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ff2203a683677bd6c329f40ae5b4607881ae74a18577657ced2577c4485fefc0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:examples/icb_linked_arguments",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:examples/icb_linked_arguments",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a post-tessellation function that writes its position alone",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5d9478722daa228245335bb2b83dcca48720d66877f0b4ed34e650eeab4869ab"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library ./fragment_constant_color",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library examples/icb_linked_arguments",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a post-tessellation function that writes its position alone",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANAA4ADoAPAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADQAOAA6ADwANAA4ADoAPAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA0ADgAOgA8ADQAOAA6ADwANAA4ADoAPAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 384
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 6,
+                            "image_pitch": 384,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

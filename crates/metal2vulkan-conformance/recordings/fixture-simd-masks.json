@@ -1,0 +1,294 @@
+{
+  "format": 1,
+  "case": "fixture-simd-masks",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "simd_masks.ll",
+      "entry": "mask_quad_ballot_k",
+      "source_sha256": "5dbe15fb1fdf57a48bcbcddd19923d85d3f95760b6241b9bb40ff9dc7fa2cefe"
+    },
+    {
+      "fixture": "simd_masks.air.ll",
+      "entry": "mask_quad_ballot_k",
+      "source_sha256": "c64fc7458a6e98af795ed1d6bb41c7720e6de722f3901ead95f70358e5e71a42"
+    },
+    {
+      "fixture": "simd_masks.ll",
+      "entry": "mask_simd_active_k",
+      "source_sha256": "5dbe15fb1fdf57a48bcbcddd19923d85d3f95760b6241b9bb40ff9dc7fa2cefe"
+    },
+    {
+      "fixture": "simd_masks.air.ll",
+      "entry": "mask_simd_active_k",
+      "source_sha256": "c64fc7458a6e98af795ed1d6bb41c7720e6de722f3901ead95f70358e5e71a42"
+    },
+    {
+      "fixture": "simd_masks.ll",
+      "entry": "mask_simd_active_divergent_k",
+      "source_sha256": "5dbe15fb1fdf57a48bcbcddd19923d85d3f95760b6241b9bb40ff9dc7fa2cefe"
+    },
+    {
+      "fixture": "simd_masks.air.ll",
+      "entry": "mask_simd_active_divergent_k",
+      "source_sha256": "c64fc7458a6e98af795ed1d6bb41c7720e6de722f3901ead95f70358e5e71a42"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5dbe15fb1fdf57a48bcbcddd19923d85d3f95760b6241b9bb40ff9dc7fa2cefe"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c64fc7458a6e98af795ed1d6bb41c7720e6de722f3901ead95f70358e5e71a42"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a quad ballot",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7d23395cfbafbee6a8951bd15116749a60a89edccb802f7abc647af4ba09ebf5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the active lanes of whole simdgroups",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8f1bb9e9c1a2a252008645211cdf7c2e8acd97577d4b8c10b6d7d7418ac15b19"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the active lanes of an arm",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f236a791f2cfa215a5f670d9918e9b155033b369d07343bf3284af1fb16ab105"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a quad ballot",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "CQAAAAkAAAAJAAAACQAAAAQAAAAEAAAABAAAAAQAAAACAAAAAgAAAAIAAAACAAAACQAAAAkAAAAJAAAACQAAAAQAAAAEAAAABAAAAAQAAAACAAAAAgAAAAIAAAACAAAACQAAAAkAAAAJAAAACQAAAAQAAAAEAAAABAAAAAQAAAACAAAAAgAAAAIAAAACAAAACQAAAAkAAAAJAAAACQAAAAQAAAAEAAAABAAAAAQAAAACAAAAAgAAAAIAAAACAAAACQAAAAkAAAAJAAAACQAAAAQAAAAEAAAABAAAAAQAAAACAAAAAgAAAAIAAAACAAAACQAAAAkAAAAJAAAACQAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the active lanes of whole simdgroups",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the active lanes of an arm",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AQAAAAEAAAABAAAA+P////j////4////+P////j////4////+P////j////4////+P////j////4////+P////j////4////+P////j////4////+P////j////4////+P////j////4////+P////j////4////+P////j///8BAAAAAQAAAAEAAAD4////+P////j////4////+P////j////4////+P////j////4////+P////j////4////+P////j////4////+P////j////4////+P////j////4////+P////j////4////+P////j////4////+P///w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

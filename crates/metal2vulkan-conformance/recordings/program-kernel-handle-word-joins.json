@@ -1,0 +1,359 @@
+{
+  "format": 1,
+  "case": "program-kernel-handle-word-joins",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_handle_word_joins.ll",
+      "entry": "texture_word_join",
+      "source_sha256": "022c00d4ae17a605e0d4801efa5db4ca2370d6536bbd645b7f310880d399110b"
+    },
+    {
+      "fixture": "./kernel_handle_word_joins.air.ll",
+      "entry": "texture_word_join",
+      "source_sha256": "88f77b000224b9da160c7012014c1c6f53f2093e358c608a37c79839aa4de4ba"
+    },
+    {
+      "fixture": "./kernel_handle_word_joins.ll",
+      "entry": "sampler_word_join",
+      "source_sha256": "022c00d4ae17a605e0d4801efa5db4ca2370d6536bbd645b7f310880d399110b"
+    },
+    {
+      "fixture": "./kernel_handle_word_joins.air.ll",
+      "entry": "sampler_word_join",
+      "source_sha256": "88f77b000224b9da160c7012014c1c6f53f2093e358c608a37c79839aa4de4ba"
+    },
+    {
+      "fixture": "./kernel_handle_word_joins.ll",
+      "entry": "sampler_word_select",
+      "source_sha256": "022c00d4ae17a605e0d4801efa5db4ca2370d6536bbd645b7f310880d399110b"
+    },
+    {
+      "fixture": "./kernel_handle_word_joins.air.ll",
+      "entry": "sampler_word_select",
+      "source_sha256": "88f77b000224b9da160c7012014c1c6f53f2093e358c608a37c79839aa4de4ba"
+    },
+    {
+      "fixture": "./kernel_handle_word_joins.ll",
+      "entry": "sampler_pointer_join",
+      "source_sha256": "022c00d4ae17a605e0d4801efa5db4ca2370d6536bbd645b7f310880d399110b"
+    },
+    {
+      "fixture": "./kernel_handle_word_joins.air.ll",
+      "entry": "sampler_pointer_join",
+      "source_sha256": "88f77b000224b9da160c7012014c1c6f53f2093e358c608a37c79839aa4de4ba"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "022c00d4ae17a605e0d4801efa5db4ca2370d6536bbd645b7f310880d399110b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "88f77b000224b9da160c7012014c1c6f53f2093e358c608a37c79839aa4de4ba"
+                        }
+                      }
+                    },
+                    {
+                      "name": "read-an-array-element-or-a-texture-merged-as-integers-at-a-phi",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6e2cfdd6f187da4257d3f15b50d3e29d4fb4b567ea0ff358a4177340a06f993b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sample-through-an-element-or-constexpr-sampler-merged-as-integers-at-a-phi",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3c25dce9562df06825a4662e545f2f0918ad8f2a9da9197620e53cc83e150385"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sample-through-an-element-or-constexpr-sampler-merged-as-integers-by-select",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6e332c31b95de9412a7f33dbf5447e72d792cc0b954efd5856b691f0efeec4cb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sample-through-an-element-or-constexpr-sampler-merged-as-pointers-at-a-phi",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8739e1bee10f4d62f417a891b5e1eaed6ee2081dfbea18e36e408336c4eaa335"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-an-array-element-or-a-texture-merged-as-integers-at-a-phi",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAQQQAAAAAAAAAAAADIQgAAgD8AAIA/AAAAAAAAgD8AABBBAAAAQAAAAAAAAMxCAAAAQAAAQEAAAAAAAACYQQAAEEEAAAAAAACAPwAA0EIAAEBAAACAPwAAgD8AABRCAAAQQQAAAEAAAIA/AADUQgAAgEAAAEBAAACAPwAAXEIAABBBAAAAAAAAAEAAANhCAACAPwAAgD8AAABAAAAQQQAAEEEAAABAAAAAQAAA3EIAAABAAABAQAAAAEAAANhBAAAQQQAAAAAAAEBAAADgQgAAQEAAAIA/AABAQAAANEIAABBBAAAAQAAAQEAAAORCAACAQAAAQEAAAEBAAAB8Qg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "sample-through-an-element-or-constexpr-sampler-merged-as-integers-at-a-phi",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAgEAAAFBBAACAPwAAQEAAAABAAADgQAAAgD8AAIBAAACAPwAAgEAAAIA/AAAAQAAAAEAAAMBAAACAPwAAgEAAAIA/AACAQAAAgD8AAEBAAABAQAAAMEEAAIA/AACAPwAAgEAAAFBBAACAPwAAAEAAAEBAAAAgQQAAgD8AAABAAABAQAAAIEEAAIA/AABAQAAAQEAAADBBAACAPwAAgEAAAABAAAAAQQAAgD8AAEBAAAAAQAAA4EAAAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAEBAAACAPwAAQEAAAIA/AAAAQAAAAEAAAMBAAACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "sample-through-an-element-or-constexpr-sampler-merged-as-integers-by-select",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAgEAAAFBBAACAPwAAQEAAAABAAADgQAAAgD8AAIBAAACAPwAAgEAAAIA/AAAAQAAAAEAAAMBAAACAPwAAgEAAAIA/AACAQAAAgD8AAEBAAABAQAAAMEEAAIA/AACAPwAAgEAAAFBBAACAPwAAAEAAAEBAAAAgQQAAgD8AAABAAABAQAAAIEEAAIA/AABAQAAAQEAAADBBAACAPwAAgEAAAABAAAAAQQAAgD8AAEBAAAAAQAAA4EAAAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAEBAAACAPwAAQEAAAIA/AAAAQAAAAEAAAMBAAACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "sample-through-an-element-or-constexpr-sampler-merged-as-pointers-at-a-phi",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAgEAAAFBBAACAPwAAQEAAAABAAADgQAAAgD8AAIBAAACAPwAAgEAAAIA/AAAAQAAAAEAAAMBAAACAPwAAgEAAAIA/AACAQAAAgD8AAEBAAABAQAAAMEEAAIA/AACAPwAAgEAAAFBBAACAPwAAAEAAAEBAAAAgQQAAgD8AAABAAABAQAAAIEEAAIA/AABAQAAAQEAAADBBAACAPwAAgEAAAABAAAAAQQAAgD8AAEBAAAAAQAAA4EAAAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAEBAAACAPwAAQEAAAIA/AAAAQAAAAEAAAMBAAACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

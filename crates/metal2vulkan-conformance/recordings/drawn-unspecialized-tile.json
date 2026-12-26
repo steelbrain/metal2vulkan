@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "drawn-unspecialized-tile",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/unspecialized_stage_functions.ll",
+      "entry": "unspecialized_tile",
+      "source_sha256": "0a2b2b6f9e9b585caa0c0964a9aae1ab3a2d3082aa5907dacdb837f99925de78"
+    },
+    {
+      "fixture": "engine/unspecialized_stage_functions.air.ll",
+      "entry": "unspecialized_tile",
+      "source_sha256": "23a968a33f36708cdfdd5b713de33c7e594495db223ce331914abea0746f70b0"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/unspecialized_stage_functions",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0a2b2b6f9e9b585caa0c0964a9aae1ab3a2d3082aa5907dacdb837f99925de78"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/unspecialized_stage_functions",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "23a968a33f36708cdfdd5b713de33c7e594495db223ce331914abea0746f70b0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a color scaled by a constant's value",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f082e324b56d97871d53590a230df96acde5257b00a146f5c3d1bba5356cd28d"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/unspecialized_stage_functions",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a color scaled by a constant's value",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADw="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

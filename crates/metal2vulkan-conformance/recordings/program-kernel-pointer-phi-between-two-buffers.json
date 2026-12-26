@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-kernel-pointer-phi-between-two-buffers",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_pointer_phi_between_two_buffers.ll",
+      "entry": "pointer_phi_between_two_buffers",
+      "source_sha256": "532533bf2cd2792a21cbfa7b85f38118d24cda323f6656696f0aecb58a52942b"
+    },
+    {
+      "fixture": "./kernel_pointer_phi_between_two_buffers.air.ll",
+      "entry": "pointer_phi_between_two_buffers",
+      "source_sha256": "20ddc59b80e963bf6ecad828f82f8f2e0c3dd030c65a6cc5e2e8f147dbd61f4b"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "532533bf2cd2792a21cbfa7b85f38118d24cda323f6656696f0aecb58a52942b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "20ddc59b80e963bf6ecad828f82f8f2e0c3dd030c65a6cc5e2e8f147dbd61f4b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "merge-two-descriptors-at-a-phi-and-index-both-arms",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "206d724a5243901c5bdce21f50228f572ceec6ae65e09e6228b87bc959ba5c99"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "merge-two-descriptors-at-a-phi-and-index-both-arms",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAGUAAABmAAAAZwAAAMwAAADNAAAAzgAAAM8AAADIAAAAyQAAAMoAAADLAAAAaAAAAGkAAABqAAAAawAAAGsAAABqAAAAaQAAAGgAAADLAAAAygAAAMkAAADIAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 96
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 24,
+                            "row_pitch": 96,
+                            "rows": 1,
+                            "image_pitch": 96,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

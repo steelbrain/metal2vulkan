@@ -1516,7 +1516,9 @@ fn the_native_notes_hold_every_native_kind_once() {
 /// for every case, so a case's own declaration states the suite's rule a second time; and a value
 /// loosened by one is a tolerance the note's own documentation says validation derives from none.
 /// A value the device's native answer moves is a `known-gaps-rt.tsv` row instead, scoped to the
-/// venue whose device answers so.
+/// venue whose device answers so. The one tolerance that rests on native notes is a bound the
+/// specifications state for the operation itself ([`crate::float_columns`]), which names every note
+/// that records the operation (`Justification::AnyDegradation`) and is no case's own.
 #[test]
 fn no_case_names_a_native_note() {
     use crate::replay::NATIVE_NOTES;
@@ -4042,11 +4044,19 @@ const RX_550_ALONE: [&str; 20] = [
 /// the `half` unpacked from an 8-bit code, jobs 123648 and 123903, and from a ten-bit one, which the
 /// RTX 2080 (NVIDIA 620.85.02) does not: job 136608. It alone loses stencil beside a
 /// depth level that was written: jobs 130078, 130220 and 130439. It answers every function of `ulong`
-/// as Metal, where the RTX 2080 (NVIDIA 620.85.02) does not: jobs 136771 and 138833.
-const AS_METAL: [(&str, &str); 6] = [
+/// as Metal, where the RTX 2080 (NVIDIA 620.85.02) does not: jobs 136771 and 138833. In six more
+/// cases it keeps the rounding of a conversion to `half` and back, sums a dot product as Metal does,
+/// and packs Metal's sRGB code, where the RTX 2080 does not: jobs 132191 and 131757.
+const AS_METAL: [(&str, &str); 12] = [
     ("fixture-forms-integer-functions", "RTX 5080"),
     ("texture-routes-slots", "RTX 5080"),
     ("program-kernel-pixel-types-narrow-wide", "RTX 5080"),
+    ("program-hlf-half-buffer", "RTX 5080"),
+    ("program-kernel-convert-rounding-modes", "RTX 5080"),
+    ("program-kernel-srgb-pack-roundtrip", "RTX 5080"),
+    ("program-nan-dot", "RTX 5080"),
+    ("program-nan-dot-fast", "RTX 5080"),
+    ("program-nan-narrow", "RTX 5080"),
     ("ten-bit-codes-unpacked", "RTX 5080"),
     (STENCIL_BESIDE_DEPTH, "RTX 3090"),
     (STENCIL_BESIDE_DEPTH, "RTX 2080"),

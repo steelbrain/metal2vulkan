@@ -1,0 +1,342 @@
+{
+  "format": 1,
+  "case": "program-a1-sign-and-division-precise",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/a1_sign_and_division_precise.ll",
+      "entry": "a1_sign_and_division_precise",
+      "source_sha256": "f62eaf1b3d0b77861107ed58ff68de75e212380807fc3866a467f3572139e08a"
+    },
+    {
+      "fixture": "engine/a1_sign_and_division_precise.air.ll",
+      "entry": "a1_sign_and_division_precise",
+      "source_sha256": "72c2c64ffcf8c508e52c80abb9399f4e8b554676053f738a80e03b8b53621823"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f62eaf1b3d0b77861107ed58ff68de75e212380807fc3866a467f3572139e08a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "72c2c64ffcf8c508e52c80abb9399f4e8b554676053f738a80e03b8b53621823"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sign-of-zero-and-division-range-without-fast-math",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bc9538ffd999a2262c9a5701f96e7e38fe7d4f10d9da8e0a1342afb445b53223"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sign-of-zero-and-division-range-without-fast-math",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "0-sign",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAIA/AACAvwAAgD8AAIC/AACAPwAAgL8AAAAAAAAAAAAAgD8AAIC/AACAPwAAgL8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAgD8AAAAAAACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 180
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 45,
+                                "row_pitch": 180,
+                                "rows": 1,
+                                "image_pitch": 180,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "4-signstep",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAIAAAAA/AAAAvwAAAAAAAAAAAACAfwAAgP8AAMB/AADAf///f3///3//AAAAvwAAAD8AAACAAAAAgAAAAIAAAAAAAAAAAAAAoD8AAAC/AADAPwAAwD8AAMA/AADAPwAAwD8AAMA/AADAPwAAwD8AAMA/AADAPwAAwD8AAMA/AADAPwAAwD8AAMA/AADAPwAAwD8AAMA/AADAPwAAwD8AAMA/AADAPwAAwD8AAMA/"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 4,
+                                    "length": 180
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 45,
+                                "row_pitch": 180,
+                                "rows": 1,
+                                "image_pitch": 180,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "8-div",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAAAAAQAH//39A////PwAAgD8AAIC/////vwAAgD8AAABAAADAPwAAgAAAAAABAAAAAQAAAAEAAAAAAACAfgAAgD8AAEBAAACAPwAAgH8AAID/AACA/wAAwH8AAMB/AAAAAAAAAIAAAIB/AAAAAAAAAIAAAMB/AAAAAAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 8,
+                                    "length": 172
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 43,
+                                "row_pitch": 172,
+                                "rows": 1,
+                                "image_pitch": 172,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "8-div-denormal",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAfw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 8,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 1,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "12-sign",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAA8ALwAPAC8ADwAvAAAAAAAPAC8ADwAvAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADw="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 12,
+                                    "length": 92
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 46,
+                                "row_pitch": 92,
+                                "rows": 1,
+                                "image_pitch": 92,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "14-div",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAQACgACAAT/PwA8ALz/QwA8AEAAdAA8AEIAfAD8AH4AfgAAAIAAfAB+/78AQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 14,
+                                    "length": 88
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 44,
+                                "row_pitch": 88,
+                                "rows": 1,
+                                "image_pitch": 88,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "14-div-denormal",
+                          "observed": {
+                            "value": {
+                              "bytes": "AHw="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 14,
+                                    "length": 2
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 1,
+                                "row_pitch": 2,
+                                "rows": 1,
+                                "image_pitch": 2,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "left out",
+                          "observed": {
+                            "value": {
+                              "lines": [
+                                "0-sign: 3 of 48: a denormal operand that decides the answer",
+                                "4-signstep: 3 of 48: a denormal operand that decides the answer",
+                                "8-div: 4 of 48: a denormal operand that decides the answer",
+                                "12-sign: 2 of 48: a denormal operand that decides the answer",
+                                "14-div: 3 of 48: a denormal operand that decides the answer"
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

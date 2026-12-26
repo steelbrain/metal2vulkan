@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-spse-address-probes",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/spse_address_probes.ll",
+      "entry": "spse_address_probes",
+      "source_sha256": "fab2ef1d83d73ed8a2604ede5dd2e189babba23537511c9ea3a2a30282be252e"
+    },
+    {
+      "fixture": "engine/spse_address_probes.air.ll",
+      "entry": "spse_address_probes",
+      "source_sha256": "81dbb055e3be11bcb2bd5871d38ea2bc2a2d345ca611a685fd155f69f8255805"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fab2ef1d83d73ed8a2604ede5dd2e189babba23537511c9ea3a2a30282be252e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "81dbb055e3be11bcb2bd5871d38ea2bc2a2d345ca611a685fd155f69f8255805"
+                        }
+                      }
+                    },
+                    {
+                      "name": "residency-of-samples-whose-addressing-clamps-to-or-replaces-an-unmapped-edge",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "961b32919f6e723c85f45de1733f38490ebb78cf9de3aa5d183518e90e3591e9"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "residency-of-samples-whose-addressing-clamps-to-or-replaces-an-unmapped-edge",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAKUFAAAAAAFGAAAAAAAAAAAAAIA/AQAAAAAAAAABAAAApQUAAAAAQUMAAAAAAAAAAAAAgD8BAAAAAAAAAAIAAAClBQAAgGz4RwAAAAAAAAAAAACAPwEAAAAAAAAAAwAAAKUFAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAEAAAAEAAAApQUAAAAAAUYAAAAAAAAAAAAAgD8BAAAAAQAAAAUAAAClBQAAAIBAQwAAAAAAAAAAAACAPwEAAAABAAAABgAAAKUFAAAACP5FAAAAAAAAAAAAAIA/AQAAAAEAAAAHAAAApQUAAACGvkUAAAAAAAAAAAAAgD8AAAAAAQAAAAgAAAClBQAAAAAAAAAAAAAAAAAAAACAPwAAAAABAAAACQAAAKUFAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAEAAAAKAAAApQUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAsAAAClBQAAAKAQRgCgEEYAAAFGAAABRgEAAAACAAAADAAAAKUFAAAAoBBGAKAQRgAAAUYAAAFGAQAAAAIAAAANAAAApQUAAAAAgD8AAAAAAAAAAAAAgD8BAAAAAwAAAA4AAAClBQAAAAAAAAAAAAAAAAAAAACAPwAAAAADAAAADwAAAKUFAAAAAIA/AAAAAAAAAAAAAIA/AQAAAAMAAAAQAAAApQUAAAAAgD8AAAAAAAAAAAAAgD8BAAAABAAAABEAAAClBQAAAACAPgAAAAAAAAAAAACAPwAAAAAEAAAAEgAAAKUFAAAAAEA/AAAAAAAAAAAAAIA/AAAAAAQAAAATAAAApQUAAAAAgD8AAAAAAAAAAAAAgD8BAAAABAAAABQAAAClBQAAAACAPwAAAAAAAAAAAACAPwEAAAAEAAAAFQAAAKUFAAAAAIA/AACAPwAAgD8AAIA/AQAAAAUAAAAWAAAApQUAAAAAgD8AAAAAAAAAAAAAgD8AAAAABQAAABcAAAClBQAAAACAPwAAgD8AAIA/AACAPwEAAAAFAAAAGAAAAKUFAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 800
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 200,
+                            "row_pitch": 800,
+                            "rows": 1,
+                            "image_pitch": 800,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

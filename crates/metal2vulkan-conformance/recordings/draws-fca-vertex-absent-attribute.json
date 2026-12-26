@@ -1,0 +1,260 @@
+{
+  "format": 1,
+  "case": "draws-fca-vertex-absent-attribute",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/fca_vertex_absent_attribute.ll",
+      "entry": "fca_vertex_absent_attribute",
+      "source_sha256": "de1a318deeefcc1f8d4278cee89a793070642e967395699d70e9f02c94e67a29"
+    },
+    {
+      "fixture": "engine/fca_vertex_absent_attribute.air.ll",
+      "entry": "fca_vertex_absent_attribute",
+      "source_sha256": "ecbeaa77d07e4f2a00c8e4687fc5b066a0b583accd9720211e815c80f7d379ae"
+    },
+    {
+      "fixture": "stages/b9a45ee7e9d3ec19.ll",
+      "entry": "metal2vulkan_observer_fragment",
+      "source_sha256": "b9a45ee7e9d3ec19e684aafb8a73f09d39fa2b8d8dc503c956d0fb15dba8a18f"
+    },
+    {
+      "fixture": "stages/b9a45ee7e9d3ec19.air.ll",
+      "entry": "metal2vulkan_observer_fragment",
+      "source_sha256": "a2fdc862e0b6ebb3ea5b575a1b2afc377e616d4bb227f4aa484ec637edaafdf4"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/fca_vertex_absent_attribute",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "de1a318deeefcc1f8d4278cee89a793070642e967395699d70e9f02c94e67a29"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/fca_vertex_absent_attribute",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ecbeaa77d07e4f2a00c8e4687fc5b066a0b583accd9720211e815c80f7d379ae"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:stages/b9a45ee7e9d3ec19",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b9a45ee7e9d3ec19e684aafb8a73f09d39fa2b8d8dc503c956d0fb15dba8a18f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:stages/b9a45ee7e9d3ec19",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a2fdc862e0b6ebb3ea5b575a1b2afc377e616d4bb227f4aa484ec637edaafdf4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row pass-on-a-vertex-attribute-the-pipeline-declares",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "84ae412b95ec2f24417154e391cc768d49d9505bb0080574df34d1b406c50d0f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row pass-on-a-vertex-attribute-the-pipeline-does-not-declare",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1ff06d0f5e889c6b3e08b82a7f6c3d49fbec880b75998e33022eb56bb36963fc"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/fca_vertex_absent_attribute",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library stages/b9a45ee7e9d3ec19",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pass-on-a-vertex-attribute-the-pipeline-declares",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAPwAAgD4AAAA+AACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "pass-on-a-vertex-attribute-the-pipeline-does-not-declare",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

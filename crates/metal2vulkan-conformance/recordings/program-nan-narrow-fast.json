@@ -1,0 +1,345 @@
+{
+  "format": 1,
+  "case": "program-nan-narrow-fast",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/nan_narrow_fast.ll",
+      "entry": "nan_narrow_fast",
+      "source_sha256": "e88cb273d2046e471724ea3536677ae6917ed41b5b2e5232d2d1789d80f6b590"
+    },
+    {
+      "fixture": "engine/nan_narrow_fast.air.ll",
+      "entry": "nan_narrow_fast",
+      "source_sha256": "34ec2f52f689859b3eb3282c8f47f1294e33c7d76812a425905d2e173a995892"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e88cb273d2046e471724ea3536677ae6917ed41b5b2e5232d2d1789d80f6b590"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "34ec2f52f689859b3eb3282c8f47f1294e33c7d76812a425905d2e173a995892"
+                        }
+                      }
+                    },
+                    {
+                      "name": "nan-model-float-to-half-narrowing-and-half-arithmetic-under-fast-math",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c81a1a7f29b3c57220b2481e4e3fbccd73343998ab1204163a406fac62801250"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nan-model-float-to-half-narrowing-and-half-arithmetic-under-fast-math",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "0-half",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAgAA8/3v/ewEAAAAAgAEAAD4APgA+AD4APgA+AD4APgA+AD4APgA+AD4APgA+AD4APgA+AD4APgA+AD4="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 62
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 31,
+                                "row_pitch": 62,
+                                "rows": 1,
+                                "image_pitch": 62,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "4-half",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAIAAAIA/AOB/RwDgf0cAAIAzAAAAAAAAAIAAAIAzAADAPwAAwD8AAMA/AADAPwAAwD8AAMA/AADAPwAAwD8AAMA/AADAPwAAwD8AAMA/AADAPwAAwD8AAMA/AADAPwAAwD8AAMA/AADAPwAAwD8AAMA/AADAPw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 4,
+                                    "length": 124
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 31,
+                                "row_pitch": 124,
+                                "rows": 1,
+                                "image_pitch": 124,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "8-add",
+                          "observed": {
+                            "value": {
+                              "bytes": "AEAAQAAAADgAPA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 8,
+                                    "length": 10
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 5,
+                                "row_pitch": 10,
+                                "rows": 1,
+                                "image_pitch": 10,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "10-mul",
+                          "observed": {
+                            "value": {
+                              "bytes": "ADwAPAC8AMUAug=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 10,
+                                    "length": 10
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 5,
+                                "row_pitch": 10,
+                                "rows": 1,
+                                "image_pitch": 10,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "12-fma",
+                          "observed": {
+                            "value": {
+                              "bytes": "ALyAxAC4"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 12,
+                                    "length": 6
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 3,
+                                "row_pitch": 6,
+                                "rows": 1,
+                                "image_pitch": 6,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "14-neg",
+                          "observed": {
+                            "value": {
+                              "bytes": "ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAgACAALwAwQC+"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 14,
+                                    "length": 66
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 33,
+                                "row_pitch": 66,
+                                "rows": 1,
+                                "image_pitch": 66,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "the rest",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 128
+                                  }
+                                },
+                                "element": "u8",
+                                "row_offset": 0,
+                                "row_elements": 128,
+                                "row_pitch": 128,
+                                "rows": 1,
+                                "image_pitch": 128,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "left out",
+                          "observed": {
+                            "value": {
+                              "lines": [
+                                "0-half: 32 of 64: a NaN or an infinity as an operand under fast math",
+                                "0-half: 1 of 64: a NaN or an infinity as the answer under fast math",
+                                "4-half: 32 of 64: a NaN or an infinity as an operand under fast math",
+                                "4-half: 1 of 64: a NaN or an infinity as the answer under fast math",
+                                "8-add: 59 of 64: a NaN or an infinity as an operand under fast math",
+                                "10-mul: 59 of 64: a NaN or an infinity as an operand under fast math",
+                                "12-fma: 61 of 64: a NaN or an infinity as an operand under fast math",
+                                "14-neg: 31 of 64: a NaN or an infinity as an operand under fast math"
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "draws-men2-eight-bit-points",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/men2_eight_bit_points.ll",
+      "entry": "men2_eight_bit_points",
+      "source_sha256": "7c56cf9ca9fe53d57eb81feddb0e4dd073e57693d5d70881d75a5d7fc1eef2bf"
+    },
+    {
+      "fixture": "engine/men2_eight_bit_points.air.ll",
+      "entry": "men2_eight_bit_points",
+      "source_sha256": "2a295d08310359bc75e69f4332baa8d63560ef439f0ba76051d5084fccd3ba0e"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/men2_eight_bit_points",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7c56cf9ca9fe53d57eb81feddb0e4dd073e57693d5d70881d75a5d7fc1eef2bf"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/men2_eight_bit_points",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2a295d08310359bc75e69f4332baa8d63560ef439f0ba76051d5084fccd3ba0e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row eight-bit-control-point-and-patch-attributes-widened-to-words",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a2d091fac85fb1be4d018e5d1891e547d32d19a5b9044d80335e0fb96b7e2bc1"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/men2_eight_bit_points",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "eight-bit-control-point-and-patch-attributes-widened-to-words",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 5",
+                      "observed": {
+                        "value": {
+                          "bytes": "AYD+fxAgMED/AIECgP//////////AAAAnP///xAgMECgscLTAAAAgH//Af5/AAAAgf///4AAAABkAAAAAAAAgA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

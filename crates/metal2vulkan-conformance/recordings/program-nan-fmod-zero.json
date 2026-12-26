@@ -1,0 +1,235 @@
+{
+  "format": 1,
+  "case": "program-nan-fmod-zero",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/nan_fmod_zero.ll",
+      "entry": "nan_fmod_zero",
+      "source_sha256": "5ef2010ab6197056ed17b8a1e7ed2977882a32dd7c2bea76900e08bc861f483b"
+    },
+    {
+      "fixture": "engine/nan_fmod_zero.air.ll",
+      "entry": "nan_fmod_zero",
+      "source_sha256": "332e815cab484f9e714c0daf7835ca4fb4bdd3b8404200184254d00d3a1a9729"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5ef2010ab6197056ed17b8a1e7ed2977882a32dd7c2bea76900e08bc861f483b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "332e815cab484f9e714c0daf7835ca4fb4bdd3b8404200184254d00d3a1a9729"
+                        }
+                      }
+                    },
+                    {
+                      "name": "nan-model-fmod-zero-remainders-and-infinite-divisors",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d562772ca3676cb27eb19e4d4e16eb6b8f49dd9c04692a310f238f16f31af0ed"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nan-model-fmod-zero-remainders-and-infinite-divisors",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "0-fmod",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAIAAAAAAAAAAgAAAAAAAAACAAAAAAAAAAIAAAAAAAAAAgAAAAAAAAACAAAAAAAAAAIAAAAAAAAAAgAAAAAAAAACAAAAAAAAAAIAAAAAAAAAAgAAAAAAAAACAAAAAAAAAAIAAAAAAAAAAgAAAAAAAAACAAAAAAAAAAIAAAAAAAAAAgAAAAAAAAACAAACAPwAAgL8AAIA/AACAvwDgf0cA4H/HAAAAPwAAAL8AAIA/AACAvwAAAEAAAADAAACAPwAAgL8AAMB/AADAfwAAAAAAAACAAACAMwAAgLMAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAIAAAACAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAACAAAAAgAAAAIAAAACAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAACAAAAAgAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAIAAAACAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAACAAAAAgAAAAIAAAACAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAACAAAAAgAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAIAAAACAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAACAAAAAgAAAAIAAAACA"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 480
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 120,
+                                "row_pitch": 480,
+                                "rows": 1,
+                                "image_pitch": 480,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "4-fmod",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAACAAAAAgAAAAIAAAACAADwAvAA8ALz/e//7ADgAuAA8ALwAQADAADwAvAB+AH4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 4,
+                                    "length": 248
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 124,
+                                "row_pitch": 248,
+                                "rows": 1,
+                                "image_pitch": 248,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "the rest",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAABAAAAAPwAAAAAAwAAAAD8AAAAAAEAAAAC/AAAAAADAAAAAvwAAAADAPwAAQD8AAAAAwL8AAEA/AAAAAMA/AABAvwAAAADAvwAAQL8AAAAAQEAAAMA/AAAAAEDAAADAPwAAAADAQAAAAEAAAAAAwMAAAABAAAAAAKBAAAAgQAAAAACgwAAAIEAAAAAA4EAAAGBAAAAAAODAAABgwAAAAACAPwAAgD4AAAAAgL8AAIA+AAAAAEA/AACAPgAAAABAvwAAgD4AAADgf0cA4H9HAAAA4H/HAOB/RwAAAOB/RwDgf8cAAADgf8cA4H/HAAAA4H9HAAAAQAAAAOB/xwAAAEAAAAAAAAAAAIA/AAAAAACAAACAPwAAAAAAAAAAgL8AAAAAAIAAAIC/AAAAAAAAAAAAPwAAAAAAgAAAAD8AAAAAAAAAAIB/AAAAAACAAACAfwAAAAAAAAAAgP8AAAAAAIAAAID/AAAAAIA/AACAfwAAAACAvwAAgH8AAAAAgD8AAID/AAAAAIC/AACA/wAAAOB/RwAAgH8AAADgf8cAAID/AAAAAAA/AACAfwAAAAAAvwAAgP8AAAAAgD8AAEBAAAAAAIC/AABAQAAAAACgQAAAQEAAAAAAoMAAAEBAAAAAACBBAABAQAAAAAAgwQAAQMAAAAAAgD8AAAAAAAAAAIB/AACAPwAAAAAANAAAgDMAAAAAALQAAIAzAAAAAIAzAACAPwAAAACAswAAgD8AAAAAgD8AAIA/AAAAAIA/AAAAPgAAAACAPwAAAL8AAAAAgD8AAIA+AAAAAIC/AACAPwAAAACAvwAAAD4AAAAAgL8AAAC/AAAAAIC/AACAPgAAAAAAQAAAgD8AAAAAAEAAAAA+AAAAAABAAAAAvwAAAAAAQAAAgD4AAAAAAMAAAIA/AAAAAADAAAAAPgAAAAAAwAAAAL8AAAAAAMAAAIA+AAAAAEBAAACAPwAAAABAQAAAAD4AAAAAQEAAAAC/AAAAAEBAAACAPgAAAABAwAAAgD8AAAAAQMAAAAA+AAAAAEDAAAAAvwAAAABAwAAAgD4AAAAAgEAAAIA/AAAAAIBAAAAAPgAAAACAQAAAAL8AAAAAgEAAAIA+AAAAAIDAAACAPwAAAACAwAAAAD4AAAAAgMAAAAC/AAAAAIDAAACAPgAAAAAAQQAAgD8AAAAAAEEAAAA+AAAAAABBAAAAvwAAAAAAQQAAgD4AAAAAAMEAAIA/AAAAAADBAAAAPgAAAAAAwQAAAL8AAAAAAMEAAIA+AAAAAIBBAACAPwAAAACAQQAAAD4AAAAAgEEAAAC/AAAAAIBBAACAPgAAAACAwQAAgD8AAAAAgMEAAAA+AAAAAIDBAAAAvwAAAACAwQAAgD4AAAAAyEIAAIA/AAAAAMhCAAAAPgAAAADIQgAAAL8AAAAAyEIAAIA+AAAAAMjCAACAPwAAAADIwgAAAD4AAAAAyMIAAAC/AAAAAMjCAACAPgAAAACARAAAgD8AAAAAgEQAAAA+AAAAAIBEAAAAvwAAAACARAAAgD4AAAAAgMQAAIA/AAAAAIDEAAAAPgAAAACAxAAAAL8AAAAAgMQAAIA+AAACAAAAAQAAAAAAAgAAgAEAAAAAAAEAAAAAAIA/AAABAACAAACAPwAAAwAAAAEAAAAAAAMAAIABAACAAAAAAEBAAQAAAAAAAABAwAEAAAA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 1280
+                                  }
+                                },
+                                "element": "u8",
+                                "row_offset": 0,
+                                "row_elements": 1280,
+                                "row_pitch": 1280,
+                                "rows": 1,
+                                "image_pitch": 1280,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "left out",
+                          "observed": {
+                            "value": {
+                              "lines": [
+                                "0-fmod: 8 of 128: a denormal operand that decides the answer",
+                                "4-fmod: 4 of 128: a denormal operand that decides the answer"
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

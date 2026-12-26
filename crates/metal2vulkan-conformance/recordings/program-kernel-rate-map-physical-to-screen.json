@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-kernel-rate-map-physical-to-screen",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_rate_map_physical_to_screen.ll",
+      "entry": "kernel_rate_map_physical_to_screen",
+      "source_sha256": "d5a693e47f28cb6c7ddf6bae934e04f3822e411f8f3d145d56dd4f60590a034c"
+    },
+    {
+      "fixture": "./kernel_rate_map_physical_to_screen.air.ll",
+      "entry": "kernel_rate_map_physical_to_screen",
+      "source_sha256": "a81f1cd6f9b77547a43d34054708751d759117d3bc9f28e7e08d3f626736b39e"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d5a693e47f28cb6c7ddf6bae934e04f3822e411f8f3d145d56dd4f60590a034c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a81f1cd6f9b77547a43d34054708751d759117d3bc9f28e7e08d3f626736b39e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "map-a-physical-coordinate-through-a-uniform-rate-map",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d6f50037215cda0071e418acf8404bef9831e491f718d40eebba97ca4f93ff4c"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "map-a-physical-coordinate-through-a-uniform-rate-map",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAMA/AAAgQAAA+kEAAD9CAAB+QgAAfkIAAIBCAACAQgAAoEIAAOhAAABgwAAAAEAAAAJBAIBfQg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

@@ -24,7 +24,7 @@ feature	SimdgroupMatrix	rare	simdgroup matrix kernels
 feature	SimdgroupMatrix16x16x16	rare	16x16x16 simdgroup matrix products (Metal: Apple10 GPUs and later)
 feature	ArgumentBufferTextures	app	argument buffers holding textures and samplers (bindless)
 feature	ArgumentBufferObjects	rare	pipeline states and ICBs in argument buffers
-feature	DereferenceLoadedPointer	app	pointers loaded from argument buffers
+feature	DereferenceLoadedPointer	rare	a threadgroup address made of an integer literal
 feature	HandleAsPointer	rare	resource handles used as byte pointers
 feature	ConstantGlobalEscaping	rare	a program-scope constant that holds a function's address beside data a function reads
 feature	ThreadgroupMemorySize	rare	threadgroup memory past a smaller device's limit
@@ -35,7 +35,7 @@ feature	ImageAtomics	rare	texture atomics beyond 32-bit integers
 feature	DescriptorCount	app	many textures or buffers in one stage on a smaller device
 feature	Float64Arithmetic	rare	doubles (MSL has none outside Apple's own code)
 feature	Format	system	pixel formats a device lacks for a use (CoreVideo's 4:2:x and 10-bit formats among them)
-feature	DivergentImplicitLod	app	implicit-LOD sampling through a dynamically chosen texture
+feature	DivergentImplicitLod	rare	a level query (`calculate_*_lod`) over more than 128 pairs of textures and samplers chosen at run time
 feature	MinLodClamp	rare	min_lod_clamp on a device without shaderResourceMinLod
 feature	TexelOffset	app	texel offsets a device cannot apply
 feature	GatherExtended	rare	gathers with dynamic offsets or components

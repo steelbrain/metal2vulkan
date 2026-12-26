@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-kernel-threadgroup-float-bbox-atomics",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_threadgroup_float_bbox_atomics.ll",
+      "entry": "kernel_threadgroup_float_bbox_atomics",
+      "source_sha256": "2dfd415ecc44f35fbed72e9ce71d05fdc5450898486df571cf2f495f04cce5a0"
+    },
+    {
+      "fixture": "./kernel_threadgroup_float_bbox_atomics.air.ll",
+      "entry": "kernel_threadgroup_float_bbox_atomics",
+      "source_sha256": "33968efc259fe63e83fa23c3c67c5881b41fbd9efbba10ec4ac39c0999b7265e"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2dfd415ecc44f35fbed72e9ce71d05fdc5450898486df571cf2f495f04cce5a0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "33968efc259fe63e83fa23c3c67c5881b41fbd9efbba10ec4ac39c0999b7265e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "reduce-eight-points-to-a-bounding-box-through-threadgroup-float-bit-atomics",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f83d85adf9c4262d14128d8162ef2964d11de70289058af6fd312a81e50839db"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "reduce-eight-points-to-a-bounding-box-through-threadgroup-float-bit-atomics",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAwAAAEMEAAEBAAABAQAAAoEAAACBB"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 24
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 6,
+                            "row_pitch": 24,
+                            "rows": 1,
+                            "image_pitch": 24,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

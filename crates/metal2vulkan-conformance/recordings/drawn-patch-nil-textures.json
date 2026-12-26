@@ -1,0 +1,231 @@
+{
+  "format": 1,
+  "case": "drawn-patch-nil-textures",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./fragment_constant_color.ll",
+      "entry": "fragment_constant_color",
+      "source_sha256": "fc9a22414c7e59d718344e8e5c96e17e62dc6d674a018c2674fc27cff6d00e34"
+    },
+    {
+      "fixture": "./fragment_constant_color.air.ll",
+      "entry": "fragment_constant_color",
+      "source_sha256": "ff2203a683677bd6c329f40ae5b4607881ae74a18577657ced2577c4485fefc0"
+    },
+    {
+      "fixture": "engine/nil_slots.ll",
+      "entry": "nil_post_tess",
+      "source_sha256": "f70e9d1175470586035c89cff54b838722905f013d6a845d82369da5a0e07f62"
+    },
+    {
+      "fixture": "engine/nil_slots.air.ll",
+      "entry": "nil_post_tess",
+      "source_sha256": "d16140fba507fc5a4499063f500618a3c9824707c29212c6cfc980ae85fe8d68"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:./fragment_constant_color",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fc9a22414c7e59d718344e8e5c96e17e62dc6d674a018c2674fc27cff6d00e34"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:./fragment_constant_color",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ff2203a683677bd6c329f40ae5b4607881ae74a18577657ced2577c4485fefc0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:engine/nil_slots",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f70e9d1175470586035c89cff54b838722905f013d6a845d82369da5a0e07f62"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/nil_slots",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d16140fba507fc5a4499063f500618a3c9824707c29212c6cfc980ae85fe8d68"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a post-tessellation function over slots that hold no texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "abe75ca7214e0b2ff5f9ad96a6ce481d42ce72b97c98825da264b261b55a3540"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library ./fragment_constant_color",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library engine/nil_slots",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a post-tessellation function over slots that hold no texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADQAOAA6ADwANAA4ADoAPAA0ADgAOgA8ADQAOAA6ADwANAA4ADoAPAA0ADgAOgA8ADQAOAA6ADwANAA4ADoAPAA0ADgAOgA8ADQAOAA6ADwANAA4ADoAPAA0ADgAOgA8ADQAOAA6ADwANAA4ADoAPAA0ADgAOgA8ADQAOAA6ADw="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAgD4AAAA/AABAPwAAgD8EAAAABAAAAAEAAAAAAAAAAACAvwAAgL8AAAAAAACAPwAAQEAAAIC/AAAAAAAAgD8AAIC/AABAQAAAAAAAAIA/AAAAPgAAgD4AAAA/AABAPwIAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 176,
+                                "length": 116
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 29,
+                            "row_pitch": 116,
+                            "rows": 1,
+                            "image_pitch": 116,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

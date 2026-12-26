@@ -1,0 +1,205 @@
+{
+  "format": 1,
+  "case": "draws-air-1-8-sampling",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/air_1_8_sampling.ll",
+      "entry": "a18_sample_fs",
+      "source_sha256": "50555a23ff675f7b92209737ac81e1f81680e417cae805f44af3a57353d9a75a"
+    },
+    {
+      "fixture": "engine/air_1_8_sampling.air.ll",
+      "entry": "a18_sample_fs",
+      "source_sha256": "04c7b7a57f296e4f15949bda4815dcd5e842fadb9f0f5cec094dfa1fcfa5f8e5"
+    },
+    {
+      "fixture": "stages/8f21059cdfc74dcb.ll",
+      "entry": "metal2vulkan_passthrough_vertex",
+      "source_sha256": "8f21059cdfc74dcbf5484e8c73bc966cdbb814423ac235e51a8ac6eb67969ca8"
+    },
+    {
+      "fixture": "stages/8f21059cdfc74dcb.air.ll",
+      "entry": "metal2vulkan_passthrough_vertex",
+      "source_sha256": "d49addcfb37ecab626b1b23c8732507ef6040a4e6b494267b65af8abbc046e69"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/air_1_8_sampling",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "50555a23ff675f7b92209737ac81e1f81680e417cae805f44af3a57353d9a75a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/air_1_8_sampling",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "04c7b7a57f296e4f15949bda4815dcd5e842fadb9f0f5cec094dfa1fcfa5f8e5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:stages/8f21059cdfc74dcb",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8f21059cdfc74dcbf5484e8c73bc966cdbb814423ac235e51a8ac6eb67969ca8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:stages/8f21059cdfc74dcb",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d49addcfb37ecab626b1b23c8732507ef6040a4e6b494267b65af8abbc046e69"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row air-1-8-fragment-samples-plainly-and-by-gradient-through-an-argument-sampler",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b6bdf714c831be311ea815c4e2ae62c58944e024309de420fc730da4a861082d"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/air_1_8_sampling",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library stages/8f21059cdfc74dcb",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "air-1-8-fragment-samples-plainly-and-by-gradient-through-an-argument-sampler",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAgD8AAAAAAAAAPwAAAEAAAIA/AACAPwAAAD8AAEBAAACAPwAAAEAAAAA/AACAQAAAgD8AAEBAAAAAPwAAgD8AAABAAACAQAAAAD8AAABAAAAAQAAAoEAAAAA/AABAQAAAAEAAAMBAAAAAPwAAgEAAAABAAADgQAAAAD8AAIA/AABAQAAAAEEAAAA/AAAAQAAAQEAAABBBAAAAPwAAQEAAAEBAAAAgQQAAAD8AAIBAAABAQAAAMEEAAAA/AACAPwAAgEAAAEBBAAAAPwAAAEAAAIBAAABQQQAAAD8AAEBAAACAQAAAYEEAAAA/AACAQAAAgEAAAHBBAAAAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

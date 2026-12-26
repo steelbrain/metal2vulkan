@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-kernel-integer-width-conversions",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_integer_width_conversions.ll",
+      "entry": "kernel_integer_width_conversions",
+      "source_sha256": "cddcf3dc10ade8d6005da0f0fc88cd58ee55fe0916c9d6d59493d69318d90c0d"
+    },
+    {
+      "fixture": "./kernel_integer_width_conversions.air.ll",
+      "entry": "kernel_integer_width_conversions",
+      "source_sha256": "66552aa979512dc3c7966a5c9488c276e4b7c831a920e53db4f2667956c8a71a"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cddcf3dc10ade8d6005da0f0fc88cd58ee55fe0916c9d6d59493d69318d90c0d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "66552aa979512dc3c7966a5c9488c276e4b7c831a920e53db4f2667956c8a71a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "convert-integers-across-every-width",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f64b5eb71757d2aa0b97efb85b6c6a35f851849f68a17962533bdaf3fbbc4c58"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "convert-integers-across-every-width",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAMgAAAAAAAAAAAAAAMgAAAD9////xP////3/AAAM/gAAADwAAAAAAAAAAAAA+HsAAP0AAAAMAAAABQAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA////AAAAAP3/////////DP7///////8FAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADIAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAD9AAAADAAAAAUAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAOgDAAAAAAAAAAAAAAAY/P/9////xP///wAAAAABAAAAQDnS/wCbMuJAS0wAAAAAAPz///8AAAAAAAAAAAkAAAD9/wAADP4AAAUAAAAAAAAAAAAAAAAAAAAAPAAAAAAAAABAAACASAAAAAAAAAAAAAAAAAAAAQAAAAEAAAACAAAACAAAAMkAAAABAAAAHgAAAMkAAAD+////yf////7/AAA4/wAAAEAAALBcAABcbAAA+HsAAP4AAAA4AAAAlQAAAAcAAAACAAAAAAAAACwBAAAAAAAAcBEBAAAAAAAB////AAAAAP7/////////OP////////+V7v7//////wcAAAAAAAAAAQAAAAIAAAAIAAAAAQAAAB4AAADJAAAAAQAAAAIAAAAIAAAAAgAAAAAAAAAsAQAAAAAAAAIAAAAsAAAAcAAAAAEAAAD+AAAAOAAAAJUAAAAHAAAAAgAAACwAAABwAAAAAQAAANAHAADgkwQAgB0sBOgb/P/+////yf////n///8CAAAAgHvh/wA+FPRAD/mzwM9qAP3///9kAAAA1P7//woAAAD+/wAAOP8AAJXuAAAHAAAAAAAAAAAAAAAAQAAAAEIAAABHAAAATAAAAAAAAAEAAAAAAAAAAQAAAAIAAAAEAAAAEAAAAMoAAAACAAAAPAAAAMoAAAD/////zv//////AABkAAAAAEIAALBgAABccAAA+HsAAP8AAABkAAAAJQAAAA4AAAADAAAAAAAAAFgCAAAAAAAA4CICAAAAAAAC////AAAAAP//////////ZAAAAAAAAAAl3f3//////w4AAAAAAAAAAgAAAAQAAAAQAAAAAgAAADwAAADKAAAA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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2880
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 720,
+                            "row_pitch": 2880,
+                            "rows": 1,
+                            "image_pitch": 2880,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

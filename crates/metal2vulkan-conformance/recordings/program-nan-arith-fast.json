@@ -1,0 +1,486 @@
+{
+  "format": 1,
+  "case": "program-nan-arith-fast",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/nan_arith_fast.ll",
+      "entry": "nan_arith_fast",
+      "source_sha256": "e0f32c7bb470eaa0c6c8039cdab925e447d10ea2c005f1a3788ded820095d106"
+    },
+    {
+      "fixture": "engine/nan_arith_fast.air.ll",
+      "entry": "nan_arith_fast",
+      "source_sha256": "10028b97fed2dfe5b009500f2059b4e52c62c89de602860dd51186de1635b8de"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e0f32c7bb470eaa0c6c8039cdab925e447d10ea2c005f1a3788ded820095d106"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "10028b97fed2dfe5b009500f2059b4e52c62c89de602860dd51186de1635b8de"
+                        }
+                      }
+                    },
+                    {
+                      "name": "nan-model-arithmetic-of-nan-operands-under-fast-math",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d4e39dea4809635cdff5868d9f1b5298d8c91585e29f7af4e149e38e02f830d9"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nan-model-arithmetic-of-nan-operands-under-fast-math",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "0-add",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAQAAAAEAAAABAAAAAQAAAAAAAAAAAAAAAAAAAgD8AAMA/AAAAAAAAAID//39/AAAgQQAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 176
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 44,
+                                "row_pitch": 176,
+                                "rows": 1,
+                                "image_pitch": 176,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "0-add-denormal",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 1,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "4-sub",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAAAwAAAoMAAAGBAAAAAAAAAAAD//39/AACAwAAAEEAAABBAAAAQQAAAEEAAABBAAAAQQAAAEEAAABBAAAAQQAAAEEAAABBAAAAQQAAAEEAAABBAAAAQQAAAEEAAABBAAAAQQAAAEEAAABBAAAAQQAAAEEAAABBAAAAQQAAAEEAAABBAAAAQQAAAEEAAABBAAAAQQAAAEEA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 4,
+                                    "length": 176
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 44,
+                                "row_pitch": 176,
+                                "rows": 1,
+                                "image_pitch": 176,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "4-sub-denormal",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAvw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 4,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 1,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "8-mul",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAgD8AAIA/AACAPwAAAAAAAACAAACAvwAAwMAAACDAAAAAgAAAAAAAAKhBAACQvwAAkL8AAJC/AACQvwAAkL8AAJC/AACQvwAAkL8AAJC/AACQvwAAkL8AAJC/AACQvwAAkL8AAJC/AACQvwAAkL8AAJC/AACQvwAAkL8AAJC/AACQvwAAkL8AAJC/AACQvwAAkL8AAJC/AACQvwAAkL8AAJC/AACQvw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 8,
+                                    "length": 172
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 43,
+                                "row_pitch": 172,
+                                "rows": 1,
+                                "image_pitch": 172,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "8-mul-denormal",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 8,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 1,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "12-div",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAgD8AAIA/AACAPwAAgL+rqiq/AAAgwP///364bds+AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 12,
+                                    "length": 160
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 40,
+                                "row_pitch": 160,
+                                "rows": 1,
+                                "image_pitch": 160,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "12-div-denormal",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 12,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 1,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "16-fma",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAIC/AADAwAAAAMAAAAAAAAAAAAAAgEEAAGC/AABgvwAAYL8AAGC/AABgvwAAYL8AAGC/AABgvwAAYL8AAGC/AABgvwAAYL8AAGC/AABgvwAAYL8AAGC/AABgvwAAYL8AAGC/AABgvwAAYL8AAGC/AABgvwAAYL8AAGC/AABgvwAAYL8AAGC/AABgvwAAYL8AAGC/"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 16,
+                                    "length": 156
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 39,
+                                "row_pitch": 156,
+                                "rows": 1,
+                                "image_pitch": 156,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "20-muladd",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAIC/AADAwAAAAMAAAAAAAAAAAAAAgEEAAGC/AABgvwAAYL8AAGC/AABgvwAAYL8AAGC/AABgvwAAYL8AAGC/AABgvwAAYL8AAGC/AABgvwAAYL8AAGC/AABgvwAAYL8AAGC/AABgvwAAYL8AAGC/AABgvwAAYL8AAGC/AABgvwAAYL8AAGC/AABgvwAAYL8AAGC/"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 20,
+                                    "length": 156
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 39,
+                                "row_pitch": 156,
+                                "rows": 1,
+                                "image_pitch": 156,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "24-sqrt",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAgMJiyj8AAAAAAAAAgP//f1/Xs90/cMScP3DEnD9wxJw/cMScP3DEnD9wxJw/cMScP3DEnD9wxJw/cMScP3DEnD9wxJw/cMScP3DEnD9wxJw/cMScP3DEnD9wxJw/cMScP3DEnD9wxJw/cMScP3DEnD9wxJw/cMScP3DEnD9wxJw/cMScP3DEnD9wxJw/cMScPw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 24,
+                                    "length": 304
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 76,
+                                "row_pitch": 304,
+                                "rows": 1,
+                                "image_pitch": 304,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "28-fmod",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAwAAAAD8AAEBA"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 28,
+                                    "length": 12
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 3,
+                                "row_pitch": 12,
+                                "rows": 1,
+                                "image_pitch": 12,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "left out",
+                          "observed": {
+                            "value": {
+                              "lines": [
+                                "0-add: 83 of 128: a NaN or an infinity as an operand under fast math",
+                                "4-sub: 83 of 128: a NaN or an infinity as an operand under fast math",
+                                "8-mul: 83 of 128: a NaN or an infinity as an operand under fast math",
+                                "8-mul: 1 of 128: a NaN or an infinity as the answer under fast math",
+                                "12-div: 83 of 128: a NaN or an infinity as an operand under fast math",
+                                "12-div: 4 of 128: a NaN or an infinity as the answer under fast math",
+                                "16-fma: 87 of 128: a NaN or an infinity as an operand under fast math",
+                                "16-fma: 1 of 128: a NaN or an infinity as the answer under fast math",
+                                "16-fma: 1 of 128: a denormal operand that decides the answer",
+                                "20-muladd: 87 of 128: a NaN or an infinity as an operand under fast math",
+                                "20-muladd: 1 of 128: a NaN or an infinity as the answer under fast math",
+                                "20-muladd: 1 of 128: a denormal operand that decides the answer",
+                                "24-sqrt: 49 of 128: a NaN or an infinity as an operand under fast math",
+                                "24-sqrt: 2 of 128: a NaN or an infinity as the answer under fast math",
+                                "24-sqrt: 1 of 128: a denormal operand that decides the answer",
+                                "28-fmod: 83 of 128: a NaN or an infinity as an operand under fast math",
+                                "28-fmod: 5 of 128: a NaN or an infinity as the answer under fast math",
+                                "28-fmod: 1 of 128: a denormal operand that decides the answer",
+                                "28-fmod: 36 of 128: allowed orders, fusings and roundings that give unlike answers"
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

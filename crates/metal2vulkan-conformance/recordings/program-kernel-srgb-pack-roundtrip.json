@@ -1,0 +1,302 @@
+{
+  "format": 1,
+  "case": "program-kernel-srgb-pack-roundtrip",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_srgb_pack_roundtrip.ll",
+      "entry": "kernel_srgb_pack_roundtrip",
+      "source_sha256": "d28b313cb9d98fbe9727990d9ecf391e7f368dee957510a26a04503c99e55d3a"
+    },
+    {
+      "fixture": "./kernel_srgb_pack_roundtrip.air.ll",
+      "entry": "kernel_srgb_pack_roundtrip",
+      "source_sha256": "c244a7a7099549e9dd43bdece8c2fb42168348261c30da570ae04e2b0c97a4be"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d28b313cb9d98fbe9727990d9ecf391e7f368dee957510a26a04503c99e55d3a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c244a7a7099549e9dd43bdece8c2fb42168348261c30da570ae04e2b0c97a4be"
+                        }
+                      }
+                    },
+                    {
+                      "name": "srgb-transfer-and-its-twelve-bit-table",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0403fee4e99daee34a955f4137f07c4e78fadd54b5c41e1638a275618f4365d9"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "srgb-transfer-and-its-twelve-bit-table",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "0-srgb-code",
+                          "observed": {
+                            "value": {
+                              "bytes": "AA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 1
+                                  }
+                                },
+                                "element": "u8",
+                                "row_offset": 0,
+                                "row_elements": 1,
+                                "row_pitch": 1,
+                                "rows": 1,
+                                "image_pitch": 1,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "1-srgb-code",
+                          "observed": {
+                            "value": {
+                              "bytes": "vA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 1,
+                                    "length": 1
+                                  }
+                                },
+                                "element": "u8",
+                                "row_offset": 0,
+                                "row_elements": 1,
+                                "row_pitch": 1,
+                                "rows": 1,
+                                "image_pitch": 1,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "2-srgb-code",
+                          "observed": {
+                            "value": {
+                              "bytes": "/w=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 2,
+                                    "length": 1
+                                  }
+                                },
+                                "element": "u8",
+                                "row_offset": 0,
+                                "row_elements": 1,
+                                "row_pitch": 1,
+                                "rows": 1,
+                                "image_pitch": 1,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "4-srgb-unpack",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAGOAA8"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 4,
+                                    "length": 6
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 3,
+                                "row_pitch": 6,
+                                "rows": 1,
+                                "image_pitch": 6,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "20-srgb-unpack",
+                          "observed": {
+                            "value": {
+                              "bytes": "AQiAOQEIgD4AAIA/"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 20,
+                                    "length": 12
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 3,
+                                "row_pitch": 12,
+                                "rows": 1,
+                                "image_pitch": 12,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "the rest",
+                          "observed": {
+                            "value": {
+                              "bytes": "gAAAAAAAAAQ4AACBgAA/"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 15
+                                  }
+                                },
+                                "element": "u8",
+                                "row_offset": 0,
+                                "row_elements": 15,
+                                "row_pitch": 15,
+                                "rows": 1,
+                                "image_pitch": 15,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

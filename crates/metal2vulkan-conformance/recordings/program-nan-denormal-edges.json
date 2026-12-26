@@ -1,0 +1,369 @@
+{
+  "format": 1,
+  "case": "program-nan-denormal-edges",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/nan_denormal_edges.ll",
+      "entry": "nan_denormal_edges",
+      "source_sha256": "78de513eb65638e8cb60ef6a69087d0a5e6e07092505d28a6bef0b685a8ce020"
+    },
+    {
+      "fixture": "engine/nan_denormal_edges.air.ll",
+      "entry": "nan_denormal_edges",
+      "source_sha256": "5fcf251659bc7a6940de3c9e617f81ad775534a1aed23d00e1eba0679ec86858"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "78de513eb65638e8cb60ef6a69087d0a5e6e07092505d28a6bef0b685a8ce020"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5fcf251659bc7a6940de3c9e617f81ad775534a1aed23d00e1eba0679ec86858"
+                        }
+                      }
+                    },
+                    {
+                      "name": "nan-model-float-flush-at-the-tininess-boundary",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3417a122de710c7301987fa7ef772f0797f6eefe852a702d146ebd4da7ddcf5a"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nan-model-float-flush-at-the-tininess-boundary",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "0-mul",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAQCAAAIAgAAAAAAAAACAAAAAAAABAIAAAQCAAAEAgAAAAICAAQCAgAEAgIAAAICAAAAAgAAAAIABAICAAgCAgHi/FwGnjakBEOHhACUxGAHDV24Bje4jAXQMHgELgugAKOIDAXj7BgFG2AgBESIOAWKYRAE0T0EB/nwAARkMTgFxCGsBai5gAZ4oUwGdANEA09yCgXANQIFki6GBawAdgaDPJoGgVYyBdk4XgUxPjIHkUSKByDVCgSZwIIG4nD+B4lYsgRrOOoHH6iiBit5xgV8hVoHcYiCBtnFDgZVLBYHZDRcBotM7AQs2kgGa/xsB9BskAVSRHwF39EQBfSWKAeXJCAFU0oUBBzkpASjfRgGIDEcBNlcoAVvQPgECK5QBEZgpAZrhSAE/ciABzENsAQYQFIHK3xaBj3UKgSr9SoGGMQWBejkMgZPFHYF/1J2BrNlfgf0FS4GI0j6BAaNmgUI1IoGQ+D6BvJtwgXYIK4FZBAKBj3eQgRrbPoFSQOiAPBjXAIbzmwGR5gIBTfIeAcI11gCTpXoBgH4iAdCGHwGIRzaBTJqygcWPkIFIKWmBgNUbgdIUYYHpAViBYyb7gEgZIQJtmBYBnmAWAk0OHgL3cUQBdiRHAk1tnAC5vhACz8B6gskHRIK2OjiBcslcgWE42YAdhjmCoqXvgHF4coL//38B//9/gQAAgAEAAICB//9/Av//f4IAAIACAACAgv//fwP//3+DAACAAwAAgIP//38E//9/hAAAgAQAAICE//9/P///fz/+/3+//f9/v/3/fz/7/38//P9/v/n/f7/7/38/9/9/P/r/f7/1/3+/+f9/P/P/fz/4/3+/8f9/vw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 1024
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 256,
+                                "row_pitch": 1024,
+                                "rows": 1,
+                                "image_pitch": 1024,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "4-div",
+                          "observed": {
+                            "value": {
+                              "bytes": "feRifr3hcH4f5Z59JXrXfWaTd37wnoJ9GghqfiPvfn5iSYV9Y6GhfQj74X0puc199kfqffvdMn68abZ9A6hafkgBNn5VMy9+Fl8HfufEgn2qLQh+QQ4oflq1kH1zXkB+0vtl/rB2OP4foSD+mltW/ns00f31/pb93b0c/k4zmf2m+o39KeeO/eXIKP4sEhn+psEg/hyHrf1iZKD91bM6/sjY2P3NgYv920ia/doSJv5sUrv9o0UE/mS2tf2rM5z92uUzfjqLYX4Dca199EzRfTmwhn0xZ9R9FX0kfp32BX5Um+Z9aDA/fhHO4H2P5LV9KcpGfn5/5X1Vpcl9rZaLfTkoj331bW5+XvQufmKIjn1qKXl+4KebfVPlgX0MVQF++YnO/VfU0/1K2Tv+mI1k/rBkwf1ed+f9bnXd/TJUtP3Q9nT+qoes/VsPyf0mfVP+NP8D/qYpvf1Hdef9ChTX/degzv3e5oT9qa0G/qPgF/6if7/9uMt2/gFD3/3QJxb+fn2hfRPlWH6GYOd9ibFBfse2tn1yTKJ9W1IAflZjo31lIRX+j0Fj/ry0sf1M9Yf9isow/p7yCP62yaD9fqJM/sVa+n1xEUF+ufohfjgYe36vsid+yzk3fpXHGH6+qUd+5CU2flHaG36OMR9+IAVlfvvJl37Go6R+D/s6fkFgmn70FAl+vpmBfh2Shn7tLDN+feVG/iDAdP7MyTH+IgBA/g/qR/6+USn+/Pcl/sC4A/75ITn+vH7I/U0FGv5aqXz+NL6+/fQ5Iv7vmzX+AcDy/YMUSP6hnnP+GDNG/tcTAP5oSDB+OV6IfiMnCH7XLzN+nFqRflebdX4wQ3t+E7gSfkaG/n1hmSt+WbrRfQahG35n1ul9K5gafk0gUH47gz9+zuhnfg68533VwjR+Grw8fo/raP5dDID+GGtS/oy4uP0wjiv+mokA/gL0BP6paUT+Ov5D/kTnlv4ePgT+4Ug//rSV6f26PSD+coBQ/ryiZ/5/I2D+AsBV/rdGzv1F+RH+h5EuflW/T35nPid+HAPqfYAKPX6L1nx++xJtfiAVJH48dA/+/LIo/hafBf5Qpf/9DU8v/sKvRv4vtZX+a6ME/gAAAAAAAAAAAQCAAAEAgAABAIAAAQCAAAEAgAABAIAAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAACAgAEAgIAAAAAAAAAAgAAAgAAAAICAAAAAAAAAAIAAAIAAAACAgAAAAAAAAACAAACAAAAAgIAAAAAAAAAAgAAAgAAAAICA//9/P///fz/+/3+//f9/v/3/fz/7/38//P9/v/n/f7/7/38/9/9/P/r/f7/1/3+/+f9/P/P/fz/4/3+/8f9/vw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 4,
+                                    "length": 1024
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 256,
+                                "row_pitch": 1024,
+                                "rows": 1,
+                                "image_pitch": 1024,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "8-fma",
+                          "observed": {
+                            "value": {
+                              "bytes": "AQCAAAIAgAABAIAAAQCAAAEAgAABAICAAQCAgAEAgIACAICAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAAABAIAAAACAAAAAAAAAAACAAACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD///38///9/P/7/f7/9/3+//f9/P/v/fz/8/3+/+f9/v/v/fz/3/38/+v9/v/X/f7/5/38/8/9/P/j/f7/x/3+/"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 8,
+                                    "length": 444
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 111,
+                                "row_pitch": 444,
+                                "rows": 1,
+                                "image_pitch": 444,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "12-muladd",
+                          "observed": {
+                            "value": {
+                              "bytes": "AQCAAAIAgAABAIAAAQCAAAEAgAABAICAAQCAgAEAgIACAICAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAAABAIAAAACAAAAAAAAAAACAAACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD///38///9/P/7/f7/9/3+//f9/P/v/fz/8/3+/+f9/v/v/fz/3/38/+v9/v/X/f7/5/38/8/9/P/j/f7/x/3+/"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 12,
+                                    "length": 444
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 111,
+                                "row_pitch": 444,
+                                "rows": 1,
+                                "image_pitch": 444,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "16-ldexp",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgOPSiT9W3/8/QEGHP0p8wz+M7Mc/fk+tP01kmz+HWpg/xv2aP+sKkT/ImJM/e2u0P4lM9D+LS/w/2/+aP6A5/D/vfrM/XQ7xP8pk7j/71Yg/hijkv2XO2L9fq++/FZ+tvzadtr84/9m/1neev2hCwL/4Wa2/GoiLv1gynb+UB9y/OTSAvx4Vrr/vJa+/qVarv278zr9jq8W/K9HEvwupgr9/LqM/h1XiP+eIxz/uMKc/1mvaP4n3xT8ldd4/zlbJP4Pwgz+BTtY/NTaFPzztrz+vjZg/OVKhPzlIxz8aOu4/rVHGPzaQmD8QTao/ryrTP8S0ub8CkcS/GrCqv4PsiL+QKZe/AEGGv/LUkL9R//i/hnXRvxiJ97/W2p6/hwrSv76jib+87q6/Afvfv4UKx7+1taq/0YP4vzBNjL92MoK/BQWJP2uN/j/l9ZM/l1+IP/RKjj9zvfs/70XEP93JoT+mtKG/ynr1v42NxL/uoqy/6Uilv/h407+SUP6/8A6Bv1kUywAAAAAAoDTEAAYnyQAAAAAA3snhAAAAAAD9fsAA7Vz9gHIE4IAAAACAAAAAgAAAAIBy7tmAAAAAgLgk+YAAAAAAAAAAgAAAgAAAAICA////AP///4AAAAABAAAAgf//fwH//3+BAACAAQAAgIH///8B////gQAAAAIAAACCAAAAAAAAAAAAAACAAAAAgAAAAAAAAAAAAAAAgAAAAIAAAAAAAAAAAAAAAIAAAACAAAAAAAAAAAAAAACAAAAAgA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 16,
+                                    "length": 1024
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 256,
+                                "row_pitch": 1024,
+                                "rows": 1,
+                                "image_pitch": 1024,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "20-negmul",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQCAgAIAgIAAAACAAACAgAAAAIABAICAAQCAgAEAgIAAAIAAAQCAAAEAgAAAAIAAAAAAAAAAAAABAIAAAgCAAHi/F4GnjamBEOHhgCUxGIHDV26Bje4jgXQMHoELguiAKOIDgXj7BoFG2AiBESIOgWKYRIE0T0GB/nwAgRkMToFxCGuBai5ggZ4oU4GdANGA09yCAXANQAFki6EBawAdAaDPJgGgVYwBdk4XAUxPjAHkUSIByDVCASZwIAG4nD8B4lYsARrOOgHH6igBit5xAV8hVgHcYiABtnFDAZVLBQHZDReBotM7gQs2koGa/xuB9BskgVSRH4F39ESBfSWKgeXJCIFU0oWBBzkpgSjfRoGIDEeBNlcogVvQPoECK5SBEZgpgZrhSIE/ciCBzENsgQYQFAHK3xYBj3UKASr9SgGGMQUBejkMAZPFHQF/1J0BrNlfAf0FSwGI0j4BAaNmAUI1IgGQ+D4BvJtwAXYIKwFZBAIBj3eQARrbPgFSQOgAPBjXgIbzm4GR5gKBTfIegcI11oCTpXqBgH4igdCGH4GIRzYBTJqyAcWPkAFIKWkBgNUbAdIUYQHpAVgBYyb7AEgZIYJtmBaBnmAWgk0OHoL3cUSBdiRHgk1tnIC5vhCCz8B6AskHRAK2OjgBcslcAWE42QAdhjkCoqXvAHF4cgL//3+B//9/AQAAgIEAAIAB//9/gv//fwIAAICCAACAAv//f4P//38DAACAgwAAgAP//3+E//9/BAAAgIQAAIAE//9/v///f7/+/38//f9/P/3/f7/7/3+//P9/P/n/fz/7/3+/9/9/v/r/fz/1/38/+f9/v/P/f7/4/38/8f9/Pw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 20,
+                                    "length": 1024
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 256,
+                                "row_pitch": 1024,
+                                "rows": 1,
+                                "image_pitch": 1024,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "24-negdiv",
+                          "observed": {
+                            "value": {
+                              "bytes": "feRi/r3hcP4f5Z79JXrX/WaTd/7wnoL9Gghq/iPvfv5iSYX9Y6Gh/Qj74f0puc399kfq/fvdMv68abb9A6ha/kgBNv5VMy/+Fl8H/ufEgv2qLQj+QQ4o/lq1kP1zXkD+0vtlfrB2OH4foSB+mltWfns00X31/pZ93b0cfk4zmX2m+o19KeeOfeXIKH4sEhl+psEgfhyHrX1iZKB91bM6fsjY2H3NgYt920iafdoSJn5sUrt9o0UEfmS2tX2rM5x92uUz/jqLYf4Dca399EzR/Tmwhv0xZ9T9FX0k/p32Bf5Um+b9aDA//hHO4P2P5LX9KcpG/n5/5f1Vpcn9rZaL/Tkoj/31bW7+XvQu/mKIjv1qKXn+4Keb/VPlgf0MVQH++YnOfVfU031K2Tt+mI1kfrBkwX1ed+d9bnXdfTJUtH3Q9nR+qoesfVsPyX0mfVN+NP8DfqYpvX1Hded9ChTXfdegzn3e5oR9qa0GfqPgF36if799uMt2fgFD333QJxZ+fn2h/RPlWP6GYOf9ibFB/se2tv1yTKL9W1IA/lZjo/1lIRV+j0Fjfry0sX1M9Yd9isowfp7yCH62yaB9fqJMfsVa+v1xEUH+ufoh/jgYe/6vsif+yzk3/pXHGP6+qUf+5CU2/lHaG/6OMR/+IAVl/vvJl/7Go6T+D/s6/kFgmv70FAn+vpmB/h2Shv7tLDP+feVGfiDAdH7MyTF+IgBAfg/qR36+USl+/PclfsC4A375ITl+vH7IfU0FGn5aqXx+NL6+ffQ5In7vmzV+AcDyfYMUSH6hnnN+GDNGftcTAH5oSDD+OV6I/iMnCP7XLzP+nFqR/lebdf4wQ3v+E7gS/kaG/v1hmSv+WbrR/QahG/5n1un9K5ga/k0gUP47gz/+zuhn/g685/3VwjT+Grw8/o/raH5dDIB+GGtSfoy4uH0wjit+mokAfgL0BH6paUR+Ov5DfkTnln4ePgR+4Ug/frSV6X26PSB+coBQfryiZ35/I2B+AsBVfrdGzn1F+RF+h5Eu/lW/T/5nPif+HAPq/YAKPf6L1nz++xJt/iAVJP48dA9+/LIofhafBX5Qpf99DU8vfsKvRn4vtZV+a6MEfgAAAIAAAACAAQCAgAEAgIABAICAAQCAgAEAgIABAICAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAEAgAAAAACAAAAAAAAAgIAAAIAAAAAAgAAAAAAAAICAAACAAAAAAIAAAAAAAACAgAAAgAAAAACAAAAAAAAAgIAAAIAA//9/v///f7/+/38//f9/P/3/f7/7/3+//P9/P/n/fz/7/3+/9/9/v/r/fz/1/38/+f9/v/P/f7/4/38/8f9/Pw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 24,
+                                    "length": 1024
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 256,
+                                "row_pitch": 1024,
+                                "rows": 1,
+                                "image_pitch": 1024,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "28-negfma",
+                          "observed": {
+                            "value": {
+                              "bytes": "AQCAgAIAgIABAICAAQCAgAEAgIABAIAAAQCAAAEAgAACAIAAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIABAICAAACAgAAAAIAAAAAAAACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL///3+///9/v/7/fz/9/38//f9/v/v/f7/8/38/+f9/P/v/f7/3/3+/+v9/P/X/fz/5/3+/8/9/v/j/fz/x/38/"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 28,
+                                    "length": 444
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 111,
+                                "row_pitch": 444,
+                                "rows": 1,
+                                "image_pitch": 444,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "left out",
+                          "observed": {
+                            "value": {
+                              "lines": [
+                                "8-fma: 7 of 256: a denormal operand that decides the answer",
+                                "8-fma: 138 of 256: allowed orders, fusings and roundings that give unlike answers",
+                                "12-muladd: 7 of 256: a denormal operand that decides the answer",
+                                "12-muladd: 138 of 256: allowed orders, fusings and roundings that give unlike answers",
+                                "28-negfma: 7 of 256: a denormal operand that decides the answer",
+                                "28-negfma: 138 of 256: allowed orders, fusings and roundings that give unlike answers"
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-kernel-integer-saturating-grid",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_integer_saturating_grid.ll",
+      "entry": "kernel_integer_saturating_grid",
+      "source_sha256": "168e9f37999ab530d6a082d513471977915994999d738997ba62b4da51f9ad53"
+    },
+    {
+      "fixture": "./kernel_integer_saturating_grid.air.ll",
+      "entry": "kernel_integer_saturating_grid",
+      "source_sha256": "28e128b2861953bfb816a9f2b5cca114f6269247c292ef1166f5316bfcdfd7ba"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "168e9f37999ab530d6a082d513471977915994999d738997ba62b4da51f9ad53"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "28e128b2861953bfb816a9f2b5cca114f6269247c292ef1166f5316bfcdfd7ba"
+                        }
+                      }
+                    },
+                    {
+                      "name": "saturating-halving-and-wide-product-integers-at-their-edges",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "47e4998db5b1d7cc1fc6c5ad999d919b7081b2d57023c72ae6b0a6128f516615"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "saturating-halving-and-wide-product-integers-at-their-edges",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAIAAAACAAAAAgAAAAAAAAAAAAAAAQAAAAEAAAABAAAA/////wEAAAAAAAAAAQAAAP//AgABAgEAAAAAAP///////////////wEAAAABAAAAAgAAAAIAAAADAAAA/////wMAAAABAAAAAgAAAP8D/gACAQAA//////7//38AAACA/////wAAAAAAAACAAQAAAAEAAIABAAAAAwAAAAEAAAAAAAAAAQAAAAMA/QAB/wEA/////////3/+/////////////z////+/////P////7/+//9/AAAAgP7/AAD//wAA//8AAAD/AQD/AAAAAAAAwAEAAEAAAADA//////////////9/AAAAAAAAAID/////////f///AAD//wAAAAAAAP//AgAAAQAA////P/3//7/+//+//////wAAAIAAAACAAQAAgAEAAIAAAACA/////wEAAAAAAAAAAQAAAP8D/gABAP8AAQAAwAEAAAD///9///////////////9/AAAAAAAAAID/////AAAAgP//AAD//wAAAAAAAAP+/wAA/wEA////H////9/////f/////////1////9f////X////1////9//v//P/7/AAD//wAA//8AAP4AAgD/AP8AAAAA8IB///CAf/8w/////wAAAAAAAACAAAAAAAAAAIAAAAAA////fwAAAAAAAAAAAAAAAAB/gAAAwMAAICDA/yEfQX+hnkCA/////8C/f+DAv39gwL9/4MC/f2CAf//AgIAAv4B/AADAPwAAwD8AAH+AAQDAwQEA/kB/AP5AfwD+QH8A/////0A/QEBAP0BAQT9AQEE/QED///9/f4B+gYF+AABAPwAAQT8AAIABfwDBAcAAAAAAAAEAAAABAAAAAQAAAIB/wD+Af8A/gX/AP4F/wD8B/4B/Af+AfwH/AACA/wAAgf8AAAH/AAABAQEA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 720
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 180,
+                            "row_pitch": 720,
+                            "rows": 1,
+                            "image_pitch": 720,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

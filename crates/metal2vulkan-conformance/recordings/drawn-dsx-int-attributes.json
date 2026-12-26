@@ -80,6 +80,16 @@
                           "hex": "4246e707864cab2ace1379f3239fa2fd6bf5ecc19c91e83d3c0c20211c19783b"
                         }
                       }
+                    },
+                    {
+                      "name": "nine varyings of eight attributes, each near what its buffer holds",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bbf1b42095dec2e398a1f432758aee4f0ddf67333071b80639f04c4fa827b1b2"
+                        }
+                      }
                     }
                   ]
                 },
@@ -116,6 +126,51 @@
                       "observed": {
                         "value": {
                           "bytes": "ADwAAAAAADwAPAAAADwAPAA8AAAAQAA8ADwAAABCADwAPAAAAEQAPAA8AAAARQA8ADwAAABGADwAPAAAAEcAPAA8AAAASAA8ADwAAIBIADwAPAAAAEkAPAA8AACASQA8ADwAAABKADwAPAAAgEoAPAA8AAAASwA8ADwAAIBLADw="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "nine varyings of eight attributes, each near what its buffer holds",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADwAAAA8ADwAPAAAADwAPAA8AAAAPAA8ADwAAAA8ADwAPAAAADwAPAA8AAAAPAA8ADwAAAA8ADwAPAAAADwAPAA8AAAAPAA8ADwAAAA8ADwAPAAAADwAPAA8AAAAPAA8ADwAAAA8ADwAPAAAADwAPAA8AAAAPAA8ADwAAAA8ADw="
                         },
                         "shape": {
                           "bytes": {

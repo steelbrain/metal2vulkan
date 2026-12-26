@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-kernel-copy-a-float-run",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_copy_a_float_run.ll",
+      "entry": "copy_a_float_run",
+      "source_sha256": "6dcdcbe82fc7d7d4ecf83806b27ff883e4e9320dfc51ca25098c4738ef55e7ad"
+    },
+    {
+      "fixture": "./kernel_copy_a_float_run.air.ll",
+      "entry": "copy_a_float_run",
+      "source_sha256": "c3f5773a9f9d85f6ebb3829ea103279d73c65f5a46d78f917a0a7d6de3b33236"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6dcdcbe82fc7d7d4ecf83806b27ff883e4e9320dfc51ca25098c4738ef55e7ad"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c3f5773a9f9d85f6ebb3829ea103279d73c65f5a46d78f917a0a7d6de3b33236"
+                        }
+                      }
+                    },
+                    {
+                      "name": "copy-twelve-bytes-through-a-four-byte-element-pointer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ee7bde4f45ae8cfa9cd5c8b25d8b30392605094e8bdfa7bb24afdde1e270d40d"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "copy-twelve-bytes-through-a-four-byte-element-pointer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "BwAAAAAAgD8AAABAAACAQAkAAAAAAIA/AAAAQAAAgEA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

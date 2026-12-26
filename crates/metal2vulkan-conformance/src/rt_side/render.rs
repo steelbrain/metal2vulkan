@@ -407,6 +407,8 @@ impl RtSide<'_> {
             *slot = Some(super::fields::color_descriptor(color));
         }
         descriptor.max_vertex_amplification_count = spec.max_amplification;
+        descriptor.rasterization_enabled = spec.rasterization;
+        descriptor.support_indirect_command_buffers = spec.indirect_commands;
         let on = self.on;
         let state = (on.device)
             .new_mesh_render_pipeline_state(&descriptor, |samplers| Ok(on.sampler_ids(samplers)))
@@ -1212,6 +1214,9 @@ impl RtSide<'_> {
                 offset,
                 index,
             } => (encoder.set_mesh_buffer(Some(buffer(*held)?), *offset, *index)).map_err(of_rt),
+            RenderStep::ObjectThreadgroupMemory { length, index } => {
+                (encoder.set_object_threadgroup_memory_length(*length, *index)).map_err(of_rt)
+            }
             RenderStep::ObjectTexture { texture, index } => {
                 let texture = self.held_texture(*texture)?;
                 (encoder.set_object_texture(Some(texture), *index)).map_err(of_rt)
@@ -1656,6 +1661,7 @@ impl RtSide<'_> {
             }
             RenderStep::TileBuffer { .. }
             | RenderStep::TileTexture { .. }
+            | RenderStep::TileFunctionTable { .. }
             | RenderStep::TileThreadgroupMemory { .. }
             | RenderStep::VertexAmplification(_)
             | RenderStep::DispatchThreadsPerTile(_) => Err(Failure::unavailable(step.call())),

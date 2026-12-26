@@ -216,3 +216,11 @@ impl Loaded {
         }
     }
 }
+
+/// Whether `text` names `function`, which a writer of AIR texts may put in quotes.
+#[cfg(test)]
+pub(crate) fn defines(text: &str, function: &str) -> bool {
+    [format!("@{function}("), format!("@\"{function}\"(")]
+        .iter()
+        .any(|name| text.contains(name))
+}

@@ -1,0 +1,586 @@
+{
+  "format": 1,
+  "case": "program-a1-fract-saturate-median3-specials",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/a1_fract_saturate_median3_specials.ll",
+      "entry": "a1_fract_saturate_median3_specials",
+      "source_sha256": "b95df4e905f06b8275340824719a07125fa924c8518b914901f7d811ab4fdb12"
+    },
+    {
+      "fixture": "engine/a1_fract_saturate_median3_specials.air.ll",
+      "entry": "a1_fract_saturate_median3_specials",
+      "source_sha256": "934837272107d8379877ec0746476461c7f0f64cb966b4bd555605130d69c696"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b95df4e905f06b8275340824719a07125fa924c8518b914901f7d811ab4fdb12"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "934837272107d8379877ec0746476461c7f0f64cb966b4bd555605130d69c696"
+                        }
+                      }
+                    },
+                    {
+                      "name": "fract-saturate-and-median3-at-nan-infinity-and-signed-zero",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "862ffe7b4924b1ab57b070a26fd5c51e41f78fe8bf81fe5fea51a86ec15e74f4"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "fract-saturate-and-median3-at-nan-infinity-and-signed-zero",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "0-fract",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAIAA//9/P///fz///38///9/PwAAAD8AAAA/AAAAPwAAAD8AAAAAAAAAAP//fz8AAIAzAAAANP7/fz8AAAA/AAAAPwAAAAAAAAAAAADAfwAAwH8AAMB/AADAfwAAwH8AAEA/AACAPtDMzD0AAAAAAACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 224
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 56,
+                                "row_pitch": 224,
+                                "rows": 1,
+                                "image_pitch": 224,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "0-fract-denormal",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "4-fract",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAIAAAACAPwAAgD///38/AACAPwAAAD8AAAA/AAAAPwAAAD8AAAAAAAAAAP//fz8AAIAzAAAANP7/fz8AAAA/AAAAPwAAAAAAAAAAAABAPwAAgD7QzMw9AAAAAAAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 4,
+                                    "length": 204
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 51,
+                                "row_pitch": 204,
+                                "rows": 1,
+                                "image_pitch": 204,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "4-fract-denormal",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 4,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "8-saturate",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAD8AAAAAAACAPwAAAAAAAIA/AAAAAP//fz8AAAAAAACAPwAAAAAAAIA/AAAAAAAAgD8AAAAAAACAPwAAAAAAAIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAPwAAAAAAAIA/AACAPwAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 8,
+                                    "length": 240
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 60,
+                                "row_pitch": 240,
+                                "rows": 1,
+                                "image_pitch": 240,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "8-saturate-denormal",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 8,
+                                    "length": 16
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 4,
+                                "row_pitch": 16,
+                                "rows": 1,
+                                "image_pitch": 16,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "12-saturate",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAD8AAAAAAACAPwAAAAAAAIA/AAAAAP//fz8AAAAAAACAPwAAAAAAAIA/AAAAAAAAgD8AAAAAAACAPwAAAAAAAIA/AAAAAAAAgD8AAIA/AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 12,
+                                    "length": 212
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 53,
+                                "row_pitch": 212,
+                                "rows": 1,
+                                "image_pitch": 212,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "12-saturate-denormal",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 12,
+                                    "length": 16
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 4,
+                                "row_pitch": 16,
+                                "rows": 1,
+                                "image_pitch": 16,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "16-median3",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAgD8AAIA/AACAPwAAwH8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAAAAAAAAgAAAAIAAAAAAAAAAgAAAAAAAAAAAAAAAgAAAAIAAAAAAAAAAAAAAAIAAAACAAAAAAAAAAAAAAACAAAAAAAAAAIAAAAAAAAAAAAAAAIAAAIA/AACAPwAAgD8AAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 16,
+                                    "length": 200
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 50,
+                                "row_pitch": 200,
+                                "rows": 1,
+                                "image_pitch": 200,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "20-median3",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAIAAAACAAAAAAAAAAIAAAAAAAAAAAAAAAIAAAACAAAAAAAAAAAAAAACAAAAAgAAAAAAAAAAAAACAPwAAgD8AAIA/AAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABA"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 20,
+                                    "length": 132
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 33,
+                                "row_pitch": 132,
+                                "rows": 1,
+                                "image_pitch": 132,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "24-fract",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAE/zv/O/87/zsAOAA4ADgAOAAAAAD/OwAQABT+OwA4ADgAAAAAAAAAAAB+AP4BfAH8/30AOgA0YC4AAAA0ADQANAA0ADQANAA0ADQANAA0ADQANAA0ADQANAA0ADQANAA0ADQANAA0ADQANAA0ADQ="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 24,
+                                    "length": 116
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 58,
+                                "row_pitch": 116,
+                                "rows": 1,
+                                "image_pitch": 116,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "24-fract-denormal",
+                          "observed": {
+                            "value": {
+                              "bytes": "AQD/Aw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 24,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "26-saturate",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAEAAAAAAAAAAAAOAAAADwAAAA8AAD/OwAAADwAAAA8AAAAPAAAADwAAAA8AAAAAAAAAAAAAAAAADwAAAA8ADwANAA0ADQANAA0ADQANAA0ADQANAA0ADQANAA0ADQANAA0ADQANAA0ADQANAA0ADQANAA0"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 26,
+                                    "length": 120
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 60,
+                                "row_pitch": 120,
+                                "rows": 1,
+                                "image_pitch": 120,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "26-saturate-denormal",
+                          "observed": {
+                            "value": {
+                              "bytes": "AQAAAP8DAAA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 26,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 4,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "28-median3",
+                          "observed": {
+                            "value": {
+                              "bytes": "ADwAPAA8ADwAfgA8ADwAPAA8ADwAPAAAAIAAgAAAAIAAAAAAAIAAgAAAAAAAgACAAAAAAACAAAAAgAAAAAAAgAA8ADwAPABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 28,
+                                    "length": 100
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 50,
+                                "row_pitch": 100,
+                                "rows": 1,
+                                "image_pitch": 100,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "the rest",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 384
+                                  }
+                                },
+                                "element": "u8",
+                                "row_offset": 0,
+                                "row_elements": 384,
+                                "row_pitch": 384,
+                                "rows": 1,
+                                "image_pitch": 384,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "left out",
+                          "observed": {
+                            "value": {
+                              "lines": [
+                                "0-fract: 2 of 64: a denormal operand that decides the answer",
+                                "0-fract: 2 of 64: an operand outside the range the bound is stated for",
+                                "0-fract: 2 of 64: fract of an infinity: +0 on Metal, a NaN of the device's Fract",
+                                "4-fract: 7 of 64: a NaN or an infinity as an operand under fast math",
+                                "4-fract: 2 of 64: a denormal operand that decides the answer",
+                                "4-fract: 2 of 64: an operand outside the range the bound is stated for",
+                                "12-saturate: 7 of 64: a NaN or an infinity as an operand under fast math",
+                                "16-median3: 2 of 64: a denormal operand that decides the answer",
+                                "16-median3: 12 of 64: one NaN of median3's three operands, where either number may be the answer",
+                                "20-median3: 29 of 64: a NaN or an infinity as an operand under fast math",
+                                "20-median3: 2 of 64: a denormal operand that decides the answer",
+                                "24-fract: 2 of 64: a denormal operand that decides the answer",
+                                "24-fract: 2 of 64: fract of an infinity: +0 on Metal, a NaN of the device's Fract",
+                                "28-median3: 2 of 64: a denormal operand that decides the answer",
+                                "28-median3: 12 of 64: one NaN of median3's three operands, where either number may be the answer"
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

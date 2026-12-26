@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-kernel-three-way-and-shuffle-math",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_three_way_and_shuffle_math.ll",
+      "entry": "kernel_three_way_and_shuffle_math",
+      "source_sha256": "7cfc771296eb868c4866c7b500482463f2d28634b3cb03334b240c6e40fc7740"
+    },
+    {
+      "fixture": "./kernel_three_way_and_shuffle_math.air.ll",
+      "entry": "kernel_three_way_and_shuffle_math",
+      "source_sha256": "027aff0de1db3eb29a7f4d7a32654302da6573b43aa0f907305a65c229da42e1"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7cfc771296eb868c4866c7b500482463f2d28634b3cb03334b240c6e40fc7740"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "027aff0de1db3eb29a7f4d7a32654302da6573b43aa0f907305a65c229da42e1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "select-three-ways-and-shuffle-a-quad",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d8b8f6c017faa854285e069bd217cbceeda48a41b398ebb9d33b6c57beef0404"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "select-three-ways-and-shuffle-a-quad",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACgwAAAgD8AAEDAAACAQQAAAEEAABBBAACAvwAAwMAAADBBAADgQABDAACARgAAwEgAAAA4AACARAAAAAAAAABBAAAFAAAAAAAAAAAAAAACAAAAAMIAAACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAgD8AAIBAAACAPgAAAEAAAMxCAADIQgAAgD8AAABAAABAQAAAgEAAAEDAAAAAQAAAgL8AAIhBAADgQAAAAEEAAABAAAAAwAAAIEEAAKBAAEMAAIBFAABASAAAAEAAAIBFAAAAPgAAAEEAAAQAAAABAAAAAQAAAAMAAAAAwAAAALwAAAAAAAAAAAAAAAAAAAAAgD8AAEBAAAAAQAAAgEAAAIA+AAAAQAAAzEIAAMhCAACAPwAAAEAAAEBAAACAQAAAgL8AAIA/AACAPwAAkEEAAMBAAAAAQQAAgEAAAABAAAAQQQAAQEAARAAAgEYAAIBHAAAAQwAAgEQAAABCAAAAQQAAAwAAAAIAAAACAAAABAAAAAC8AAAAwgAAAAAAAAAAAAAAAAAAAAAAQAAAgEAAAIBAAACAQAAAgD4AAABAAADMQgAAyEIAAIA/AAAAQAAAQEAAAIBAAACAPwAAAAAAAEBAAACYQQAAoEAAAEBBAACgQAAAgD8AAABBAADAQABGAACARwAAgEYAAABDAAAAQwAAgEQAAABBAAACAAAAAwAAAAMAAAAEAAAAAIAAAADEAAAAAAAAAAAAAAAAAAAAAEBAAACgQAAAAEEAAIBAAACAPgAAAEAAAMxCAADIQgAAgD8AAABAAABAQAAAgEAAAEBAAACAvwAAoEAAAKBBAACgQAAAgEEAAMBAAACAvwAAMEEAACBBAEgAAEBIAAAARgAAgEQAAABBAACARQAAAEEAAAEAAAAEAAAAAwAAAAQAAAAAAAAAAMYAAAAAAAAAAAAAAAAAAAAAgEAAAMBAAACAQQAAgEAAAIA+AAAAQAAA1EIAANBCAACgQAAAIEEAAHBBAACgQQAAoEAAAADAAACAQAAAqEEAAMBAAACgQQAAwEAAAEDAAABgQQAAYEEASQAAwEgAAIBHAACARQAAAD4AAIBEAAAAQQAAAgAAAAUAAAADAAAABAAAAAA8AAAAxwAAAAAAAAAAAAAAAAAAAACgQAAA4EAAAABCAACAQAAAgD4AAABAAADUQgAA0EIAAKBAAAAgQQAAcEEAAKBBAADAQAAAQMAAAEBAAACwQQAA4EAAAMBBAACgQAAAoMAAAIhBAACQQQBKAABASQAAgEgAAIBGAAAAPgAAAEMAAABBAAADAAAABgAAAAMAAAAEAAAAAEAAAIDIAAAAAAAAAAAAAAAAAAAAAMBAAAAAQQAAgEIAAIBAAACAPgAAAEAAANRCAADQQgAAoEAAACBBAABwQQAAoEEAAOBAAACAwAAAAEAAALhBAAAAQQAA4EEAAIBAAADgwAAAoEEAALBBAEsAAMBJAABASQAAgEcAAAA+AACARAAAAEEAAAQAAAAHAAAAAwAAAAQAAAAAQgAAAMkAAAAAAAAAAAAAAAAAAAAA4EAAABBBAAAAQwAAgEAAAIA+AAAAQAAA1EIAANBCAACgQAAAIEEAAHBBAACgQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1216
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 304,
+                            "row_pitch": 1216,
+                            "rows": 1,
+                            "image_pitch": 1216,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

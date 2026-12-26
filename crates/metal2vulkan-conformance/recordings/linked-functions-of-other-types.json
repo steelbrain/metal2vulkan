@@ -124,6 +124,16 @@
       "source_sha256": "377ec41ddd048ae6be4942b3f04405ac93adf07cca70eeaf732cd52c895f0ba1"
     },
     {
+      "fixture": "linked_signature_caller.ll",
+      "entry": "k_void_for_value",
+      "source_sha256": "7734d6afdc9e3977e5534ddc24fcd39fa59335d7e8028036e55ecdbaf574ae5e"
+    },
+    {
+      "fixture": "linked_signature_caller.air.ll",
+      "entry": "k_void_for_value",
+      "source_sha256": "377ec41ddd048ae6be4942b3f04405ac93adf07cca70eeaf732cd52c895f0ba1"
+    },
+    {
       "fixture": "linked_signature_functions.ll",
       "entry": "linked_signature_functions",
       "source_sha256": "c51313f853f0f6fd61fb0335acbbcdd8718a8192d0d5b1f7b1ea203bbedaa48d"
@@ -318,6 +328,16 @@
                         "digest": {
                           "kind": "sha256",
                           "hex": "57a7db618cca85d95139eef6440f2dfced2c7991c9f78d3fb0ddbc3548c3249a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "run:void_for_value",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5835b20010c2b871f85a80e2eff96e53977e854862b368e6e40a59b12c667dd9"
                         }
                       }
                     }
@@ -1114,6 +1134,70 @@
                   ]
                 },
                 {
+                  "name": "void_for_value/run",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "void_for_value",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "creation-refused",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "words",
+                      "observed": {
+                        "value": {
+                          "bytes": "BwAAAEdeAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 8
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 2,
+                            "row_pitch": 8,
+                            "rows": 1,
+                            "image_pitch": 8,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
                   "name": "notices",
                   "observed": {
                     "value": "absent"
@@ -1142,7 +1226,12 @@
           }
         }
       ],
-      "validated": "ran"
+      "validated": {
+        "stopped": {
+          "call": "linked_run",
+          "message": "unused binding in compute encoder at Buffer index 1."
+        }
+      }
     }
   ]
 }

@@ -14,7 +14,7 @@ use crate::allowance::Allowance;
 use crate::buffer_texture::BufferTextureRequest;
 use crate::case::{
     Abort, Answer, ArgumentSlot, Case, Handle, Input, MeshFunctions, MetalSource, PlaneTexture,
-    SamplerSpec, Side, SurfaceTexture, TargetUsage,
+    SamplerSpec, Side, StageInput, SurfaceTexture, TargetUsage,
 };
 use crate::compute_pass::{ComputePass, ComputeStep, Dispatching};
 use crate::degradation::Degradation;
@@ -537,6 +537,22 @@ impl Bench<'_> {
         let what = "compute-pipeline-for-commands";
         self.make(what, entry.as_bytes(), Handle(0), |side| {
             side.compute_pipeline_for_commands(library, entry, None)
+        })
+    }
+
+    /// [`Bench::kernel_for_commands`] whose `[[stage_in]]` attributes `stage_input` lays out.
+    pub fn kernel_for_commands_fetching(
+        &mut self,
+        fixture: &'static str,
+        entry: &str,
+        stage_input: &StageInput,
+    ) -> Result<Handle, Abort> {
+        let library = self.library(fixture)?;
+        self.runs(fixture, entry.to_owned());
+        let words = format!("{entry} {stage_input:?}");
+        let what = "compute-pipeline-for-commands";
+        self.make(what, words.as_bytes(), Handle(0), |side| {
+            side.compute_pipeline_for_commands(library, entry, Some(stage_input))
         })
     }
 

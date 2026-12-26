@@ -1,0 +1,205 @@
+{
+  "format": 1,
+  "case": "draws-abt-descriptor-sets",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/abt_descriptor_sets.ll",
+      "entry": "abt_frag_texel_buffer",
+      "source_sha256": "de5a8da9256b958ce2cfa0ed3d180dd5de4ebe52517e3c8e4e500beae66f873c"
+    },
+    {
+      "fixture": "engine/abt_descriptor_sets.air.ll",
+      "entry": "abt_frag_texel_buffer",
+      "source_sha256": "b2437b194f275baab46212497a97cb393e35fc8798ed283d66247b2303211c4e"
+    },
+    {
+      "fixture": "stages/8b935aeeb18e2101.ll",
+      "entry": "metal2vulkan_passthrough_vertex",
+      "source_sha256": "8b935aeeb18e2101854b363d723c998ad3e8443cca443540303802b4a5ca7ca7"
+    },
+    {
+      "fixture": "stages/8b935aeeb18e2101.air.ll",
+      "entry": "metal2vulkan_passthrough_vertex",
+      "source_sha256": "e1eb4981c3efa3516b4a50181da878afb5e6bd31bbbf29748c3c4396e986d24f"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/abt_descriptor_sets",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "de5a8da9256b958ce2cfa0ed3d180dd5de4ebe52517e3c8e4e500beae66f873c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/abt_descriptor_sets",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b2437b194f275baab46212497a97cb393e35fc8798ed283d66247b2303211c4e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:stages/8b935aeeb18e2101",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8b935aeeb18e2101854b363d723c998ad3e8443cca443540303802b4a5ca7ca7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:stages/8b935aeeb18e2101",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e1eb4981c3efa3516b4a50181da878afb5e6bd31bbbf29748c3c4396e986d24f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row read-a-texture-buffer-an-argument-buffer-holds-at-a-flat-index",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5ad455a13dca4c615e558ac04488c47ed2af5e9c64c496229b43370f41a9b95c"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/abt_descriptor_sets",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library stages/8b935aeeb18e2101",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-a-texture-buffer-an-argument-buffer-holds-at-a-flat-index",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAQAAA8EEAAJZDAAAAPwAAQEAAAPBBAACWQwAAAD8AAEBAAADwQQAAlkMAAAA/AABAQAAA8EEAAJZDAAAAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 2,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

@@ -82,12 +82,32 @@
                       }
                     },
                     {
+                      "name": "ubh-typed-read-write-texture-written-through-device-argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "399db5ee9094c8bfbdaab756df7adf182bd395d814a7522ef42c55d2a1a28316"
+                        }
+                      }
+                    },
+                    {
                       "name": "ubh-typed-sample-read-query-null-and-a-sampler-member-from-constant-argument-buffer",
                       "observed": {
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
                           "hex": "010155cf096aa17b570a31e9b6c6dbdd500a214df3d1c401da27d124a453f6db"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ubh-typed-write-only-texture-written-through-device-argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b3bf2040d65e554cd9a6e8a165e4bd782ec5e98c7bd750a878f1dc8a02a0ae03"
                         }
                       }
                     }
@@ -150,6 +170,51 @@
                   ]
                 },
                 {
+                  "name": "ubh-typed-read-write-texture-written-through-device-argument-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAQQQAAIEEAADBBAABAQQAAoEAAAMBAAADgQAAAAEE="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
                   "name": "ubh-typed-sample-read-query-null-and-a-sampler-member-from-constant-argument-buffer",
                   "observed": {
                     "value": "absent"
@@ -188,6 +253,51 @@
                             "image_pitch": 64,
                             "images": 1,
                             "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ubh-typed-write-only-texture-written-through-device-argument-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "q6urq6urq6urq6urq6urqwAAUEEAAGBBAABwQQAAgEE="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "compared"
                           }
                         }
                       }

@@ -1,0 +1,205 @@
+{
+  "format": 1,
+  "case": "draws-vertex-varying-triangle",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./vertex_varying_triangle.ll",
+      "entry": "vertex_varying_triangle",
+      "source_sha256": "75962aa5be877e4ae4cd063cf79b74971957848ed3b0a4945e4de81b89914e72"
+    },
+    {
+      "fixture": "./vertex_varying_triangle.air.ll",
+      "entry": "vertex_varying_triangle",
+      "source_sha256": "d2396b5db3ff3fb1507087d5415fbf8a9b926447896d4c88113fec91e6d5b4a6"
+    },
+    {
+      "fixture": "stages/96cf1ac1275d670c.ll",
+      "entry": "metal2vulkan_observer_fragment",
+      "source_sha256": "96cf1ac1275d670c13db64bb5b422ac24153ac4b42160856a450a19c0cf04690"
+    },
+    {
+      "fixture": "stages/96cf1ac1275d670c.air.ll",
+      "entry": "metal2vulkan_observer_fragment",
+      "source_sha256": "f7ebce932b3714f7740c6daf14c55bf917ae5c2fcf4295be7df2a9e5d1ccb54a"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:./vertex_varying_triangle",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "75962aa5be877e4ae4cd063cf79b74971957848ed3b0a4945e4de81b89914e72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:./vertex_varying_triangle",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d2396b5db3ff3fb1507087d5415fbf8a9b926447896d4c88113fec91e6d5b4a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:stages/96cf1ac1275d670c",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "96cf1ac1275d670c13db64bb5b422ac24153ac4b42160856a450a19c0cf04690"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:stages/96cf1ac1275d670c",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f7ebce932b3714f7740c6daf14c55bf917ae5c2fcf4295be7df2a9e5d1ccb54a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row authored-vertex-varying-triangle",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7bb95c1cf4fd0585890b8762d4157fad8f9f3897326c49dedb236337b3210c17"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library ./vertex_varying_triangle",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library stages/96cf1ac1275d670c",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "authored-vertex-varying-triangle",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPgAAQD8AAAAAAACAPwAAQD8AAEA/AAAAAAAAgD8AAIA+AACAPgAAAAAAAIA/AABAPwAAgD4AAAAAAACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 2,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

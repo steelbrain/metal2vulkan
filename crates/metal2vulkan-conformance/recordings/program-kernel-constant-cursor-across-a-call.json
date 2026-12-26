@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-kernel-constant-cursor-across-a-call",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_constant_cursor_across_a_call.ll",
+      "entry": "kernel_constant_cursor_across_a_call",
+      "source_sha256": "6b0dabd6c4ccea35a2f9f92b2d100136a90601ae200275cbe7816a5f1a244396"
+    },
+    {
+      "fixture": "./kernel_constant_cursor_across_a_call.air.ll",
+      "entry": "kernel_constant_cursor_across_a_call",
+      "source_sha256": "c6ece560b2c5b4fe9e979335691c20ba9e53e31a7e043e18d0e29dc8d6c3e3f7"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6b0dabd6c4ccea35a2f9f92b2d100136a90601ae200275cbe7816a5f1a244396"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c6ece560b2c5b4fe9e979335691c20ba9e53e31a7e043e18d0e29dc8d6c3e3f7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "write-slot-two-through-a-constant-cursor-that-crosses-a-helper-call",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6ad917c0a60f22744d34a4535b8f97ba17e718b35a11e2dac38b464b746c12fa"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "write-slot-two-through-a-constant-cursor-that-crosses-a-helper-call",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACgQAAAAAAAAAAAAAAAAAAAgL8AAIC/AACAvwAAgL8AAKBAAADAQAAA4EAAAABBAACAvwAAgL8AAIC/AACAvw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

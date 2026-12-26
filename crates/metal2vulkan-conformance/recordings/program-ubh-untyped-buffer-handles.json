@@ -22,6 +22,56 @@
       "fixture": "engine/ubh_untyped_buffer_handles.air.ll",
       "entry": "ubh_sampled",
       "source_sha256": "09e5461e68c5093c2ebc5200ec2e1a88d8dd6434cbaff8562e4cb5bf5aca399a"
+    },
+    {
+      "fixture": "engine/ubh_untyped_buffer_handles.ll",
+      "entry": "ubh_table_sampled",
+      "source_sha256": "988e1362cff3c19c1a16f7b48a142655ad4dbd3121291df6a98eaaa363d4546e"
+    },
+    {
+      "fixture": "engine/ubh_untyped_buffer_handles.air.ll",
+      "entry": "ubh_table_sampled",
+      "source_sha256": "09e5461e68c5093c2ebc5200ec2e1a88d8dd6434cbaff8562e4cb5bf5aca399a"
+    },
+    {
+      "fixture": "engine/ubh_untyped_buffer_handles.ll",
+      "entry": "ubh_visible_storage",
+      "source_sha256": "988e1362cff3c19c1a16f7b48a142655ad4dbd3121291df6a98eaaa363d4546e"
+    },
+    {
+      "fixture": "engine/ubh_untyped_buffer_handles.air.ll",
+      "entry": "ubh_visible_storage",
+      "source_sha256": "09e5461e68c5093c2ebc5200ec2e1a88d8dd6434cbaff8562e4cb5bf5aca399a"
+    },
+    {
+      "fixture": "engine/ubh_untyped_buffer_handles.ll",
+      "entry": "ubh_visible_sampled",
+      "source_sha256": "988e1362cff3c19c1a16f7b48a142655ad4dbd3121291df6a98eaaa363d4546e"
+    },
+    {
+      "fixture": "engine/ubh_untyped_buffer_handles.air.ll",
+      "entry": "ubh_visible_sampled",
+      "source_sha256": "09e5461e68c5093c2ebc5200ec2e1a88d8dd6434cbaff8562e4cb5bf5aca399a"
+    },
+    {
+      "fixture": "linked/ubh_visible_handles.ll",
+      "entry": "ubh_shade",
+      "source_sha256": "2459aaa469b2441015d9e84f37e7e62457cc50c97e8e1b45cd6afd3b79865b1e"
+    },
+    {
+      "fixture": "linked/ubh_visible_handles.air.ll",
+      "entry": "ubh_shade",
+      "source_sha256": "8df4fbcfe239b21cf1a4bb31dd014f58d8f5c5c3728ceefb82475578390acfd7"
+    },
+    {
+      "fixture": "linked/ubh_visible_handles.ll",
+      "entry": "ubh_store",
+      "source_sha256": "2459aaa469b2441015d9e84f37e7e62457cc50c97e8e1b45cd6afd3b79865b1e"
+    },
+    {
+      "fixture": "linked/ubh_visible_handles.air.ll",
+      "entry": "ubh_store",
+      "source_sha256": "8df4fbcfe239b21cf1a4bb31dd014f58d8f5c5c3728ceefb82475578390acfd7"
     }
   ],
   "answers": [
@@ -72,12 +122,42 @@
                       }
                     },
                     {
+                      "name": "linked/ubh_visible_handles air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2459aaa469b2441015d9e84f37e7e62457cc50c97e8e1b45cd6afd3b79865b1e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "linked/ubh_visible_handles air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8df4fbcfe239b21cf1a4bb31dd014f58d8f5c5c3728ceefb82475578390acfd7"
+                        }
+                      }
+                    },
+                    {
                       "name": "ubh-direct-read-write-fence-query-null-from-untyped-device-buffer",
                       "observed": {
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
                           "hex": "324dd73b49fd4004ced20a271c9f1d729d899a614b42e45ced5aab80b41dc421"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ubh-direct-read-write-texture-written-through-untyped-device-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "190c51fcfce1a38250a5a7d8c04e0185967de8f947f41ec65eb8166e98fb9de5"
                         }
                       }
                     },
@@ -90,11 +170,72 @@
                           "hex": "bc332738ec76eb822f4ec34d6217543ce5fca670a05b59364f8be21cd469cebf"
                         }
                       }
+                    },
+                    {
+                      "name": "ubh-direct-write-only-texture-written-through-untyped-device-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e8ece26bdbc2d4d9928ea0003dca210974d20e0f6ebeacf25f42db0da92a8c16"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ubh-table-entry-samples-reads-and-queries-handles-of-untyped-constant-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0f1a607024dedc44c850549fd9590e3a65dcce88e013570789d966cb0323d26d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ubh-visible-function-reads-writes-fences-handles-of-untyped-device-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7ddad14bbd99dea9bcbc70854166875080c5e7ff09520a307d4b242972473264"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ubh-visible-function-samples-reads-and-queries-handles-of-untyped-constant-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2db56d408472b7406857ca964721df9e01cf3f48f6d2be39e4c266fec2f362d1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ubh-visible-function-writes-write-only-texture-of-untyped-device-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f767d2ddc2cab34bbad04d65f8a1a5da6d692032374cd6f793b78a01bf5c4c7a"
+                        }
+                      }
                     }
                   ]
                 },
                 {
                   "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "linked library",
                   "observed": {
                     "value": {
                       "variant": {
@@ -150,6 +291,51 @@
                   ]
                 },
                 {
+                  "name": "ubh-direct-read-write-texture-written-through-untyped-device-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAQQQAAIEEAADBBAABAQQAAoEAAAMBAAADgQAAAAEE="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
                   "name": "ubh-direct-sample-read-query-null-and-a-sampler-member-from-untyped-constant-buffer",
                   "observed": {
                     "value": "absent"
@@ -188,6 +374,231 @@
                             "image_pitch": 48,
                             "images": 1,
                             "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ubh-direct-write-only-texture-written-through-untyped-device-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "q6urq6urq6urq6urq6urqwAAUEEAAGBBAABwQQAAgEE="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ubh-table-entry-samples-reads-and-queries-handles-of-untyped-constant-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACgQAAAwEAAAOBAAAAAQQAAgD8AAABAAABAQAAAgEAAAABAAACAPwAAAAAAAIA/"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ubh-visible-function-reads-writes-fences-handles-of-untyped-device-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAAEAAAEBAAACAQAAAEEEAACBBAAAwQQAAQEEAAABAAACAPwAAAAAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ubh-visible-function-samples-reads-and-queries-handles-of-untyped-constant-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACgQAAAwEAAAOBAAAAAQQAAgD8AAABAAABAQAAAgEAAAABAAACAPwAAAAAAAIA/"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ubh-visible-function-writes-write-only-texture-of-untyped-device-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "q6urq6urq6urq6urq6urqwAAUEEAAGBBAABwQQAAgEE="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "compared"
                           }
                         }
                       }

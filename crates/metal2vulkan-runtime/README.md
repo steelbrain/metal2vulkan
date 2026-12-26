@@ -7452,6 +7452,11 @@ cache is answered compile-required on both.
   explicit imageblock argument that constant gates, and whose body still reaches the imageblock,
   carries the translator's `Unsupported{Imageblocks}` with `ImageblockCause::Missing`. What Metal
   computes from such a constant is undefined (docs/API.md, "Function constants").
+- A function that chooses at run time between a sampler its argument buffer holds and a constexpr
+  sampler of its own is refused (`Error::Translation`, its cause
+  `ArgumentBufferCause::StaticAndHeap`) where the constexpr sampler has a level bias or Metal's
+  bicubic filter: the word that states a sampler beside its resource ID holds neither. The
+  conformance case `fixture-argument-buffer-or-bound` holds Metal's answers.
 - A simdgroup sum, product, prefix sum or prefix product is a tree of shuffles with ordinary
   arithmetic on every device, never the device's subgroup arithmetic, which is slower than the tree
   on every NVIDIA card measured (an RTX 3090, an RTX 2080 and an RTX 5080 Laptop GPU) and faster on

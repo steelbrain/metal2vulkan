@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "fixture-kernel-dispatch-threads-requested-local-size",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_dispatch_threads_requested_local_size.ll",
+      "entry": "kernel_dispatch_threads_requested_local_size",
+      "source_sha256": "0feb9c03cd4e7ee4e849cc716683fea23238fa0589edec6c79e6d14c3a4482d8"
+    },
+    {
+      "fixture": "./kernel_dispatch_threads_requested_local_size.air.ll",
+      "entry": "kernel_dispatch_threads_requested_local_size",
+      "source_sha256": "dda7a9b10546d8a58ff41f37af3ab1579e8d76f60f81ae673b6f26016282b483"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0feb9c03cd4e7ee4e849cc716683fea23238fa0589edec6c79e6d14c3a4482d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dda7a9b10546d8a58ff41f37af3ab1579e8d76f60f81ae673b6f26016282b483"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the sizes of whole and cut groups",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "50dda5037354e76dc4392d37edfbaae98bf7edd1f80a3d091eb34bb3b4904c0e"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "the sizes of whole and cut groups",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "MAEAADABAAAwAQAAMAEAADABAAAwAQAAMAEAADABAAAwAQAAMAEAADABAAAwAQAAMAEAADABAAAwAQAAMAEAAC4BAAAwAQAALgEAADABAAAwAQAAMAEAADABAAAwAQAAMAEAADABAAAwAQAAMAEAADABAAAwAQAAMAEAADABAAAwAQAAMAEAADABAAAwAQAALgEAADABAAAuAQAAMAEAADABAAAwAQAAMAEAADABAAAwAQAAMAEAADABAAAwAQAAMAEAADABAAAwAQAAMAEAADABAAAwAQAAMAEAADABAAAuAQAAMAEAAC4BAAAwAQAAzAAAADABAADMAAAAMAEAAMwAAAAwAQAAzAAAADABAADMAAAAMAEAAMwAAAAwAQAAzAAAADABAADMAAAAMAEAAMoAAAAwAQAAygAAADABAADMAAAAMAEAAMwAAAAwAQAAzAAAADABAADMAAAAMAEAAMwAAAAwAQAAzAAAADABAADMAAAAMAEAAMwAAAAwAQAAygAAADABAADKAAAAMAEAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 400
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 100,
+                            "row_pitch": 400,
+                            "rows": 1,
+                            "image_pitch": 400,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

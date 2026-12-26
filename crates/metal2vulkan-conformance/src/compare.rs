@@ -257,6 +257,9 @@ pub fn compare_run(
                     other => other,
                 }
             }
+            justification @ crate::allowance::Justification::AnyDegradation(codes) => {
+                justification.unjustified(&Offered::new(codes, offered.metal_validation))
+            }
             // A venue's own answer is checked where it fires, as a notice is: on a venue that
             // presents Metal's compression it holds nowhere, and naming it is no fault there.
             justification => justification
@@ -300,9 +303,14 @@ pub fn compare_run(
     // counted rather than failed, and the justification is re-read here without the exemption the
     // up-front check gives a notice, because "the tolerance fired nowhere and the notice was never
     // announced" is the one shape nothing else in the suite can say.
-    found.named = allowances.len();
+    // A bound the specifications state is no such claim (`Justification::AnyDegradation`).
+    let claim = |allowance: &Allowance| {
+        let bound = &allowance.justified_by;
+        !matches!(bound, crate::allowance::Justification::AnyDegradation(_))
+    };
+    found.named = allowances.iter().filter(|held| claim(held)).count();
     for (allowance, fired) in allowances.iter().zip(&fired) {
-        if *fired {
+        if *fired || !claim(allowance) {
             continue;
         }
         found.unfired.push(Unfired {

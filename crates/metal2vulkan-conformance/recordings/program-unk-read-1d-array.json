@@ -62,6 +62,16 @@
                       }
                     },
                     {
+                      "name": "one-d-array-reads-and-width-queries-at-32-and-16-bit-coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "68a01488ab8ba2c2b499a41fa76ca627ced8d01679df896d7fdbfe685f3ecef3"
+                        }
+                      }
+                    },
+                    {
                       "name": "one-d-array-reads-and-width-queries-with-normal-halves",
                       "observed": {
                         "value": "absent",
@@ -83,6 +93,267 @@
                       }
                     }
                   }
+                },
+                {
+                  "name": "one-d-array-reads-and-width-queries-at-32-and-16-bit-coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "0-texel",
+                          "observed": {
+                            "value": {
+                              "bytes": "twXRtPC5Js6DDcFCEYuvQDrd8USMRtk23hlgRCIN47me0+SyuroORsSaEz/aHLJOJ2PRSedwMbnmCntKtwXRtPC5Js6DDcFCEYuvQDrd8USMRtk23hlgRCIN47me0+SyuroORsSaEz/aHLJOJ2PRSedwMbnmCntKtwXRtPC5Js4="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 128
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 32,
+                                "row_pitch": 128,
+                                "rows": 1,
+                                "image_pitch": 128,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "4-texel",
+                          "observed": {
+                            "value": {
+                              "bytes": "klslyIKTADjH0Ac+i7tcvQk63sSGeI5MNvrgQCZZ/cFBwoU4yU8xRT4Ljb8QpZ/A0/NAtWR61s6zSuk8klslyIKTADjH0Ac+i7tcvQk63sSGeI5MNvrgQCZZ/cFBwoU4yU8xRT4Ljb8QpZ/A0/NAtWR61s6zSuk8klslyIKTADg="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 4,
+                                    "length": 128
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 32,
+                                "row_pitch": 128,
+                                "rows": 1,
+                                "image_pitch": 128,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "8-texel",
+                          "observed": {
+                            "value": {
+                              "bytes": "j7CxyeqGvbH+mo62TIKbtmL/KztCte9LKV5POKrfz7VO20wyhvkFvSwOUkb1NEC7fOHxsvLh8EPSIfkwj7CxyeqGvbH+mo62TIKbtmL/KztCte9LKV5POKrfz7VO20wyhvkFvSwOUkb1NEC7fOHxsvLh8EPSIfkwj7CxyeqGvbE="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 8,
+                                    "length": 128
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 32,
+                                "row_pitch": 128,
+                                "rows": 1,
+                                "image_pitch": 128,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "12-texel",
+                          "observed": {
+                            "value": {
+                              "bytes": "qFfaQSNRUDkeXVBEgGlBsSbyNU41KI44aO6QuFU73bvx3Q61vUtmOW51qbBdK+g22iqKQyP45jhHoOhCqFfaQSNRUDkeXVBEgGlBsSbyNU41KI44aO6QuFU73bvx3Q61vUtmOW51qbBdK+g22iqKQyP45jhHoOhCqFfaQSNRUDk="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 12,
+                                    "length": 128
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 32,
+                                "row_pitch": 128,
+                                "rows": 1,
+                                "image_pitch": 128,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "32-texel",
+                          "observed": {
+                            "value": {
+                              "bytes": "AEA4PACAkEAAIO05AAB4xQCAFTkAYEK7AIBURwCg2zgAgMU8AABgwACgu8IAAHBFAGCQOACgBTwAAP1EAEA4PACAkEAAIO05AAB4xQCAFTkAYEK7AIBURwCg2zgAgMU8AABgwACgu8IAAHBFAGCQOACgBTwAAP1EAEA4PACAkEA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 32,
+                                    "length": 128
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 32,
+                                "row_pitch": 128,
+                                "rows": 1,
+                                "image_pitch": 128,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "36-texel",
+                          "observed": {
+                            "value": {
+                              "bytes": "AIA3RAAAv8EAAIZEAEAdRwAAhbsA4B3FAMB9QQCAgLwAAIA3ACDnvACAOj4AwOs9AEBCPgCgZDkAACpDAIA3RAAAv8EAAIZEAEAdRwAAhbsA4B3FAMB9QQCAgLwAAIA3ACDnvACAOj4AwOs9AEBCPgCgZDkAACpDAIA3RAAAv8E="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 36,
+                                    "length": 128
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 32,
+                                "row_pitch": 128,
+                                "rows": 1,
+                                "image_pitch": 128,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "40-texel",
+                          "observed": {
+                            "value": {
+                              "bytes": "AGBTQgCgdEMAQA9GAAByvwCAaMQAQIK7AIAcPwCgVb0A4A2/ACDqxQBgg0EAoB9GAMA/RABAMDwAwDW6AGBTQgCgdEMAQA9GAAByvwCAaMQAQIK7AIAcPwCgVb0A4A2/ACDqxQBgg0EAoB9GAMA/RABAMDwAwDW6AGBTQgCgdEM="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 40,
+                                    "length": 128
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 32,
+                                "row_pitch": 128,
+                                "rows": 1,
+                                "image_pitch": 128,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "44-texel",
+                          "observed": {
+                            "value": {
+                              "bytes": "AODkQgDg/DsA4BtEAMBVuACgHL8AwHe7AMBrRQBAY8cAwBe5ACDTRQAAK8QAgCBFAACMuwCg2MYA4Pg/AODkQgDg/DsA4BtEAMBVuACgHL8AwHe7AMBrRQBAY8cAwBe5ACDTRQAAK8QAgCBFAACMuwCg2MYA4Pg/AODkQgDg/Ds="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 44,
+                                    "length": 128
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 32,
+                                "row_pitch": 128,
+                                "rows": 1,
+                                "image_pitch": 128,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "the rest",
+                          "observed": {
+                            "value": {
+                              "bytes": "pmx8rndd5MEI/raKBTZe9QUAAAAGAAAABwAAAAMAAACvEhIj7lx9+Xil+aY72UctBQAAAAYAAAAHAAAAAwAAADUUo6pRvYBH1VwatfhjKhEFAAAABgAAAAcAAAADAAAAl7FN9uNygOtr8R9BxmcKyQUAAAAGAAAABwAAAAMAAAByAw1GqrSfWR04owA/XR0bBQAAAAYAAAAHAAAAAwAAAHVAe0pLEcJamDgYSmgeMpYFAAAABgAAAAcAAAADAAAAK3ipFLKpzya/dBaOZzA4YwUAAAAGAAAABwAAAAMAAADpZQGX5056uMM+VQho6ioRBQAAAAYAAAAHAAAAAwAAADdsm2s6sRgkktR1KPR7eZkFAAAABgAAAAcAAAADAAAAW11GuSGlHHJN8+VzlEDj5AUAAAAGAAAABwAAAAMAAACKanhu6CmGEb1BxLHvFo3YBQAAAAYAAAAHAAAAAwAAAARVkidmkuaARNuOfJisKrkFAAAABgAAAAcAAAADAAAAgU5wHj17vK9Pr6RNawOc2wUAAAAGAAAABwAAAAMAAABTFl3ZVKRYB8PCevV0QFsxBQAAAAYAAAAHAAAAAwAAAEOx2SHAExR52FLmntMBYkUFAAAABgAAAAcAAAADAAAApmx8rndd5MEI/raKBTZe9QUAAAAGAAAABwAAAAMAAACvEhIj7lx9+Xil+aY72UctBQAAAAYAAAAHAAAAAwAAADUUo6pRvYBH1VwatfhjKhEFAAAABgAAAAcAAAADAAAAl7FN9uNygOtr8R9BxmcKyQUAAAAGAAAABwAAAAMAAAByAw1GqrSfWR04owA/XR0bBQAAAAYAAAAHAAAAAwAAAHVAe0pLEcJamDgYSmgeMpYFAAAABgAAAAcAAAADAAAAK3ipFLKpzya/dBaOZzA4YwUAAAAGAAAABwAAAAMAAADpZQGX5056uMM+VQho6ioRBQAAAAYAAAAHAAAAAwAAADdsm2s6sRgkktR1KPR7eZkFAAAABgAAAAcAAAADAAAAW11GuSGlHHJN8+VzlEDj5AUAAAAGAAAABwAAAAMAAACKanhu6CmGEb1BxLHvFo3YBQAAAAYAAAAHAAAAAwAAAARVkidmkuaARNuOfJisKrkFAAAABgAAAAcAAAADAAAAgU5wHj17vK9Pr6RNawOc2wUAAAAGAAAABwAAAAMAAABTFl3ZVKRYB8PCevV0QFsxBQAAAAYAAAAHAAAAAwAAAEOx2SHAExR52FLmntMBYkUFAAAABgAAAAcAAAADAAAApmx8rndd5MEI/raKBTZe9QUAAAAGAAAABwAAAAMAAACvEhIj7lx9+Xil+aY72UctBQAAAAYAAAAHAAAAAwAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 1024
+                                  }
+                                },
+                                "element": "u8",
+                                "row_offset": 0,
+                                "row_elements": 1024,
+                                "row_pitch": 1024,
+                                "rows": 1,
+                                "image_pitch": 1024,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 },
                 {
                   "name": "one-d-array-reads-and-width-queries-with-normal-halves",

@@ -1,0 +1,937 @@
+# entry, or one row by its name	fast math (both: the entry point without it, and its _fast twin with it)	first byte	bytes an element of the grid	elements (-: as many as the answer holds)	offset	format (xN: N elements side by side, a column each)	function	operands (binding:format:bytes an element:offset)
+nan_arith	both	0	32	-	0	f32	add	0:f32:16:0 0:f32:16:4
+nan_arith	both	0	32	-	4	f32	sub	0:f32:16:0 0:f32:16:4
+nan_arith	both	0	32	-	8	f32	mul	0:f32:16:0 0:f32:16:4
+nan_arith	both	0	32	-	12	f32	div	0:f32:16:0 0:f32:16:4
+nan_arith	both	0	32	-	16	f32	fma	0:f32:16:0 0:f32:16:4 0:f32:16:8
+nan_arith	both	0	32	-	20	f32	muladd	0:f32:16:0 0:f32:16:4 0:f32:16:8
+nan_arith	both	0	32	-	24	f32	sqrt	0:f32:16:0
+nan_arith	both	0	32	-	28	f32	fmod	0:f32:16:0 0:f32:16:4
+nan_functions	both	0	144	-	0	f32	sin	0:f32:16:0
+nan_functions	both	0	144	-	4	f32	cos	0:f32:16:0
+nan_functions	both	0	144	-	8	f32	tan	0:f32:16:0
+nan_functions	both	0	144	-	12	f32	asin	0:f32:16:0
+nan_functions	both	0	144	-	16	f32	acos	0:f32:16:0
+nan_functions	both	0	144	-	20	f32	atan	0:f32:16:0
+nan_functions	both	0	144	-	24	f32	atan2	0:f32:16:0 0:f32:16:4
+nan_functions	both	0	144	-	28	f32	sinh	0:f32:16:0
+nan_functions	both	0	144	-	32	f32	cosh	0:f32:16:0
+nan_functions	both	0	144	-	36	f32	tanh	0:f32:16:0
+nan_functions	both	0	144	-	40	f32	asinh	0:f32:16:0
+nan_functions	both	0	144	-	44	f32	acosh	0:f32:16:0
+nan_functions	both	0	144	-	48	f32	atanh	0:f32:16:0
+nan_functions	both	0	144	-	52	f32	exp	0:f32:16:0
+nan_functions	both	0	144	-	56	f32	exp2	0:f32:16:0
+nan_functions	both	0	144	-	60	f32	exp10	0:f32:16:0
+nan_functions	both	0	144	-	64	f32	log	0:f32:16:0
+nan_functions	both	0	144	-	68	f32	log2	0:f32:16:0
+nan_functions	both	0	144	-	72	f32	log10	0:f32:16:0
+nan_functions	both	0	144	-	76	f32	pow	0:f32:16:0 0:f32:16:4
+nan_functions	both	0	144	-	80	f32	powr	0:f32:16:0 0:f32:16:4
+nan_functions	both	0	144	-	84	f32	rsqrt	0:f32:16:0
+nan_functions	both	0	144	-	88	f32	floor	0:f32:16:0
+nan_functions	both	0	144	-	92	f32	ceil	0:f32:16:0
+nan_functions	both	0	144	-	96	f32	round	0:f32:16:0
+nan_functions	both	0	144	-	100	f32	trunc	0:f32:16:0
+nan_functions	both	0	144	-	104	f32	rint	0:f32:16:0
+nan_functions	both	0	144	-	108	f32	fract	0:f32:16:0
+nan_functions	both	0	144	-	112	f32	dot2	0:f32:16:0 0:f32:16:4 0:f32:16:4 0:f32:16:0
+nan_functions	both	0	144	-	116	f32	length	0:f32:16:0 0:f32:16:4
+nan_functions	both	0	144	-	120	f32	mix	0:f32:16:0 0:f32:16:4 0:f32:16:8
+nan_functions	both	0	144	-	124	f32	step	0:f32:16:0 0:f32:16:4
+nan_functions	both	0	144	-	128	f32	smoothstep	0:f32:16:4 0:f32:16:8 0:f32:16:0
+nan_functions	both	0	144	-	132	f32	ldexp	0:f32:16:0 k=2
+nan_denormals	both	0	192	-	0	f32	add	0:f32:16:0 0:f32:16:4
+nan_denormals	both	0	192	-	4	f32	sub	0:f32:16:0 0:f32:16:4
+nan_denormals	both	0	192	-	8	f32	mul	0:f32:16:0 0:f32:16:4
+nan_denormals	both	0	192	-	12	f32	div	0:f32:16:0 0:f32:16:4
+nan_denormals	both	0	192	-	16	f32	fma	0:f32:16:0 0:f32:16:4 0:f32:16:8
+nan_denormals	both	0	192	-	20	f32	muladd	0:f32:16:0 0:f32:16:4 0:f32:16:8
+nan_denormals	both	0	192	-	24	f32	neg	0:f32:16:0
+nan_denormals	both	0	192	-	28	f32	sub	k=0 0:f32:16:0
+nan_denormals	both	0	192	-	32	f32	fabs	0:f32:16:0
+nan_denormals	both	0	192	-	36	f32	copysign	0:f32:16:0 0:f32:16:4
+nan_denormals	both	0	192	-	48	f32	floor	0:f32:16:0
+nan_denormals	both	0	192	-	52	f32	ceil	0:f32:16:0
+nan_denormals	both	0	192	-	56	f32	trunc	0:f32:16:0
+nan_denormals	both	0	192	-	60	f32	round	0:f32:16:0
+nan_denormals	both	0	192	-	64	f32	rint	0:f32:16:0
+nan_denormals	both	0	192	-	68	f32	fract	0:f32:16:0
+nan_denormals	both	0	192	-	72	f32	sign	0:f32:16:0
+nan_denormals	both	0	192	-	76	f32	saturate	0:f32:16:0
+nan_denormals	both	0	192	-	80	f32	sqrt	0:f32:16:0
+nan_denormals	both	0	192	-	84	f32	rsqrt	0:f32:16:0
+nan_denormals	both	0	192	-	88	f32	log2	0:f32:16:0
+nan_denormals	both	0	192	-	92	f32	log	0:f32:16:0
+nan_denormals	both	0	192	-	96	f32	sin	0:f32:16:0
+nan_denormals	both	0	192	-	100	f32	tan	0:f32:16:0
+nan_denormals	both	0	192	-	104	f32	atan	0:f32:16:0
+nan_denormals	both	0	192	-	108	f32	asin	0:f32:16:0
+nan_denormals	both	0	192	-	112	f32	sinh	0:f32:16:0
+nan_denormals	both	0	192	-	116	f32	tanh	0:f32:16:0
+nan_denormals	both	0	192	-	120	f32	asinh	0:f32:16:0
+nan_denormals	both	0	192	-	124	f32	atanh	0:f32:16:0
+nan_denormals	both	0	192	-	128	f32	pow	0:f32:16:0 0:f32:16:4
+nan_denormals	both	0	192	-	132	f32	powr	0:f32:16:0 0:f32:16:4
+nan_denormals	both	0	192	-	136	f32	fmod	0:f32:16:0 0:f32:16:4
+nan_denormals	both	0	192	-	140	f32	ldexp	0:f32:16:0 k=4
+nan_denormals	both	0	192	-	144	f32	dot2	0:f32:16:0 0:f32:16:4 0:f32:16:4 0:f32:16:8
+nan_denormals	both	0	192	-	148	f32	length	0:f32:16:0 0:f32:16:4
+nan_denormals	both	0	192	-	152	f32	mix	0:f32:16:0 0:f32:16:4 0:f32:16:8
+nan_denormals	both	0	192	-	156	f32	step	0:f32:16:0 0:f32:16:4
+nan_denormals	both	0	192	-	160	f32	smoothstep	0:f32:16:0 0:f32:16:4 0:f32:16:8
+nan_denormals	both	0	192	-	164	f32	atan2	0:f32:16:0 0:f32:16:4
+nan_denormals	both	0	192	-	168	f32	fmin	0:f32:16:0 0:f32:16:4
+nan_denormals	both	0	192	-	172	f32	mul3	0:f32:16:0 0:f32:16:4 0:f32:16:8
+nan_denormals	both	0	192	-	176	f32	divmul	0:f32:16:0 0:f32:16:4 0:f32:16:8
+nan_denormals	both	0	192	-	180	f32	min	0:f32:16:0 0:f32:16:4
+nan_denormals	both	0	192	-	184	f32	negmul	0:f32:16:0 0:f32:16:4
+nan_denormals	both	0	192	-	188	f32	absdiff	0:f32:16:0 0:f32:16:4
+dfl_float_denormals	both	0	256	-	0	f32	add	0:f32:64:0 0:f32:64:16
+dfl_float_denormals	both	0	256	-	4	f32	add	0:f32:64:4 0:f32:64:20
+dfl_float_denormals	both	0	256	-	8	f32	add	0:f32:64:8 0:f32:64:24
+dfl_float_denormals	both	0	256	-	12	f32	add	0:f32:64:12 0:f32:64:28
+dfl_float_denormals	both	0	256	-	16	f32	sub	0:f32:64:0 0:f32:64:16
+dfl_float_denormals	both	0	256	-	20	f32	sub	0:f32:64:4 0:f32:64:20
+dfl_float_denormals	both	0	256	-	24	f32	sub	0:f32:64:8 0:f32:64:24
+dfl_float_denormals	both	0	256	-	28	f32	sub	0:f32:64:12 0:f32:64:28
+dfl_float_denormals	both	0	256	-	32	f32	mul	0:f32:64:0 0:f32:64:16
+dfl_float_denormals	both	0	256	-	36	f32	mul	0:f32:64:4 0:f32:64:20
+dfl_float_denormals	both	0	256	-	40	f32	mul	0:f32:64:8 0:f32:64:24
+dfl_float_denormals	both	0	256	-	44	f32	mul	0:f32:64:12 0:f32:64:28
+dfl_float_denormals	both	0	256	-	48	f32	fma	0:f32:64:0 0:f32:64:16 0:f32:64:32
+dfl_float_denormals	both	0	256	-	52	f32	fma	0:f32:64:4 0:f32:64:20 0:f32:64:36
+dfl_float_denormals	both	0	256	-	56	f32	fma	0:f32:64:8 0:f32:64:24 0:f32:64:40
+dfl_float_denormals	both	0	256	-	60	f32	fma	0:f32:64:12 0:f32:64:28 0:f32:64:44
+dfl_float_denormals	both	0	256	-	64	f32	muladd	0:f32:64:0 0:f32:64:16 0:f32:64:32
+dfl_float_denormals	both	0	256	-	68	f32	muladd	0:f32:64:4 0:f32:64:20 0:f32:64:36
+dfl_float_denormals	both	0	256	-	72	f32	muladd	0:f32:64:8 0:f32:64:24 0:f32:64:40
+dfl_float_denormals	both	0	256	-	76	f32	muladd	0:f32:64:12 0:f32:64:28 0:f32:64:44
+dfl_float_denormals	both	0	256	-	96	f32	floor	0:f32:64:0
+dfl_float_denormals	both	0	256	-	100	f32	floor	0:f32:64:4
+dfl_float_denormals	both	0	256	-	104	f32	floor	0:f32:64:8
+dfl_float_denormals	both	0	256	-	108	f32	floor	0:f32:64:12
+dfl_float_denormals	both	0	256	-	112	f32	ceil	0:f32:64:0
+dfl_float_denormals	both	0	256	-	116	f32	ceil	0:f32:64:4
+dfl_float_denormals	both	0	256	-	120	f32	ceil	0:f32:64:8
+dfl_float_denormals	both	0	256	-	124	f32	ceil	0:f32:64:12
+dfl_float_denormals	both	0	256	-	128	f32	sqrt	0:f32:64:0
+dfl_float_denormals	both	0	256	-	132	f32	sqrt	0:f32:64:4
+dfl_float_denormals	both	0	256	-	136	f32	sqrt	0:f32:64:8
+dfl_float_denormals	both	0	256	-	140	f32	sqrt	0:f32:64:12
+dfl_float_denormals	both	0	256	-	144	f32	rsqrt	0:f32:64:0
+dfl_float_denormals	both	0	256	-	148	f32	rsqrt	0:f32:64:4
+dfl_float_denormals	both	0	256	-	152	f32	rsqrt	0:f32:64:8
+dfl_float_denormals	both	0	256	-	156	f32	rsqrt	0:f32:64:12
+dfl_float_denormals	both	0	256	-	160	f32	ldexp	0:f32:64:0 0:i32:64:48
+dfl_float_denormals	both	0	256	-	164	f32	ldexp	0:f32:64:4 0:i32:64:52
+dfl_float_denormals	both	0	256	-	168	f32	ldexp	0:f32:64:8 0:i32:64:56
+dfl_float_denormals	both	0	256	-	172	f32	ldexp	0:f32:64:12 0:i32:64:60
+dfl_float_denormals	both	0	256	-	176	f32	mul3	0:f32:64:0 0:f32:64:16 0:f32:64:32
+dfl_float_denormals	both	0	256	-	180	f32	mul3	0:f32:64:4 0:f32:64:20 0:f32:64:36
+dfl_float_denormals	both	0	256	-	184	f32	mul3	0:f32:64:8 0:f32:64:24 0:f32:64:40
+dfl_float_denormals	both	0	256	-	188	f32	mul3	0:f32:64:12 0:f32:64:28 0:f32:64:44
+dfl_float_denormals	both	0	256	-	192	f32	mulsub	0:i32:64:48 0:f32:64:0 0:f32:64:32
+dfl_float_denormals	both	0	256	-	196	f32	mulsub	0:i32:64:52 0:f32:64:4 0:f32:64:36
+dfl_float_denormals	both	0	256	-	200	f32	mulsub	0:i32:64:56 0:f32:64:8 0:f32:64:40
+dfl_float_denormals	both	0	256	-	204	f32	mulsub	0:i32:64:60 0:f32:64:12 0:f32:64:44
+dfl_float_denormals	both	0	256	-	224	f32	minmul	0:f32:64:0 0:f32:64:16 0:f32:64:32
+dfl_float_denormals	both	0	256	-	228	f32	minmul	0:f32:64:4 0:f32:64:20 0:f32:64:36
+dfl_float_denormals	both	0	256	-	232	f32	minmul	0:f32:64:8 0:f32:64:24 0:f32:64:40
+dfl_float_denormals	both	0	256	-	236	f32	minmul	0:f32:64:12 0:f32:64:28 0:f32:64:44
+dfl_float_denormals	both	0	256	-	240	f32	step	0:f32:64:0 0:f32:64:16
+dfl_float_denormals	both	0	256	-	244	f32	step	0:f32:64:4 0:f32:64:20
+dfl_float_denormals	both	0	256	-	248	f32	step	0:f32:64:8 0:f32:64:24
+dfl_float_denormals	both	0	256	-	252	f32	step	0:f32:64:12 0:f32:64:28
+nan_denormal_edges	both	0	32	-	0	f32	mul	0:f32:16:0 0:f32:16:4
+nan_denormal_edges	both	0	32	-	4	f32	div	0:f32:16:0 0:f32:16:4
+nan_denormal_edges	both	0	32	-	8	f32	fma	0:f32:16:0 0:f32:16:4 0:f32:16:8
+nan_denormal_edges	both	0	32	-	12	f32	muladd	0:f32:16:0 0:f32:16:4 0:f32:16:8
+nan_denormal_edges	both	0	32	-	16	f32	ldexp	0:f32:16:0 0:i32:16:12
+nan_denormal_edges	both	0	32	-	20	f32	negmul	0:f32:16:0 0:f32:16:4
+nan_denormal_edges	both	0	32	-	24	f32	negdiv	0:f32:16:0 0:f32:16:4
+nan_denormal_edges	both	0	32	-	28	f32	negfma	0:f32:16:0 0:f32:16:4 0:f32:16:8
+nan_dot	both	0	32	-	0	f32	dot2	0:f32:32:0 0:f32:32:4 0:f32:32:16 0:f32:32:20
+nan_dot	both	0	32	-	4	f32	dot3	0:f32:32:0 0:f32:32:4 0:f32:32:8 0:f32:32:16 0:f32:32:20 0:f32:32:24
+nan_dot	both	0	32	-	8	f32	dot4	0:f32:32:0 0:f32:32:4 0:f32:32:8 0:f32:32:12 0:f32:32:16 0:f32:32:20 0:f32:32:24 0:f32:32:28
+nan_dot	both	0	32	-	12	f16	dot2	0:half(f32):32:0 0:half(f32):32:4 0:half(f32):32:16 0:half(f32):32:20
+nan_dot	both	0	32	-	16	f16	dot3	0:half(f32):32:0 0:half(f32):32:4 0:half(f32):32:8 0:half(f32):32:16 0:half(f32):32:20 0:half(f32):32:24
+nan_dot	both	0	32	-	20	f16	dot4	0:half(f32):32:0 0:half(f32):32:4 0:half(f32):32:8 0:half(f32):32:12 0:half(f32):32:16 0:half(f32):32:20 0:half(f32):32:24 0:half(f32):32:28
+nan_dot	both	0	32	-	24	f32	dot2	0:f32:32:0 0:f32:32:4 0:f32:32:4 0:f32:32:8
+nan_dot	both	0	32	-	28	f32	dot2	0:f32:32:0 0:f32:32:4 0:f32:32:4 0:f32:32:0
+nan_fmod_zero	both	0	16	-	0	f32	fmod	0:f32:16:0 0:f32:16:4
+nan_fmod_zero	both	0	16	-	4	f16	fmod	0:f16:16:8 0:f16:16:10
+nan_minmax	both	0	32	-	0	f32	fmin	0:f32:16:0 0:f32:16:4
+nan_minmax	both	0	32	-	4	f32	fmax	0:f32:16:0 0:f32:16:4
+nan_minmax	both	0	32	-	8	f32	min	0:f32:16:0 0:f32:16:4
+nan_minmax	both	0	32	-	12	f32	max	0:f32:16:0 0:f32:16:4
+nan_minmax	both	0	32	-	16	f32	min3	0:f32:16:0 0:f32:16:4 0:f32:16:8
+nan_minmax	both	0	32	-	20	f32	max3	0:f32:16:0 0:f32:16:4 0:f32:16:8
+nan_minmax	both	0	32	-	24	f32	median3	0:f32:16:0 0:f32:16:4 0:f32:16:8
+nan_minmax	both	0	32	-	28	f32	clamp	0:f32:16:0 0:f32:16:4 0:f32:16:8
+nan_half	both	0	128	-	0	f32	widen	0:f16:16:0
+nan_half	both	0	128	-	4	f32	widen	0:f16:16:2
+nan_half	both	0	128	-	8	f16	sub	0:f16:16:0 0:f16:16:2
+nan_half	both	0	128	-	10	f16	div	0:f16:16:0 0:f16:16:2
+nan_half	both	0	128	-	12	f16	muladd	0:f16:16:0 0:f16:16:2 0:f16:16:6
+nan_half	both	0	128	-	14	f16	sin	0:f16:16:0
+nan_half	both	0	128	-	16	f16	cos	0:f16:16:0
+nan_half	both	0	128	-	18	f16	tan	0:f16:16:0
+nan_half	both	0	128	-	20	f16	asin	0:f16:16:0
+nan_half	both	0	128	-	22	f16	acos	0:f16:16:0
+nan_half	both	0	128	-	24	f16	atan	0:f16:16:0
+nan_half	both	0	128	-	26	f16	atan2	0:f16:16:0 0:f16:16:2
+nan_half	both	0	128	-	28	f16	sinh	0:f16:16:0
+nan_half	both	0	128	-	30	f16	cosh	0:f16:16:0
+nan_half	both	0	128	-	32	f16	tanh	0:f16:16:0
+nan_half	both	0	128	-	34	f16	asinh	0:f16:16:0
+nan_half	both	0	128	-	36	f16	acosh	0:f16:16:0
+nan_half	both	0	128	-	38	f16	atanh	0:f16:16:0
+nan_half	both	0	128	-	40	f16	exp	0:f16:16:0
+nan_half	both	0	128	-	42	f16	exp2	0:f16:16:0
+nan_half	both	0	128	-	44	f16	exp10	0:f16:16:0
+nan_half	both	0	128	-	46	f16	log	0:f16:16:0
+nan_half	both	0	128	-	48	f16	log2	0:f16:16:0
+nan_half	both	0	128	-	50	f16	log10	0:f16:16:0
+nan_half	both	0	128	-	52	f16	pow	0:f16:16:0 0:f16:16:2
+nan_half	both	0	128	-	54	f16	powr	0:f16:16:0 0:f16:16:2
+nan_half	both	0	128	-	56	f16	sqrt	0:f16:16:0
+nan_half	both	0	128	-	58	f16	rsqrt	0:f16:16:0
+nan_half	both	0	128	-	60	f16	floor	0:f16:16:0
+nan_half	both	0	128	-	62	f16	ceil	0:f16:16:0
+nan_half	both	0	128	-	64	f16	round	0:f16:16:0
+nan_half	both	0	128	-	66	f16	trunc	0:f16:16:0
+nan_half	both	0	128	-	68	f16	rint	0:f16:16:0
+nan_half	both	0	128	-	70	f16	fract	0:f16:16:0
+nan_half	both	0	128	-	72	f16	dot2	0:f16:16:0 0:f16:16:2 0:f16:16:2 0:f16:16:0
+nan_half	both	0	128	-	74	f16	length	0:f16:16:0 0:f16:16:2
+nan_half	both	0	128	-	76	f16	mix	0:f16:16:0 0:f16:16:2 0:f16:16:4
+nan_half	both	0	128	-	78	f16	step	0:f16:16:0 0:f16:16:2
+nan_half	both	0	128	-	80	f16	smoothstep	0:f16:16:2 0:f16:16:4 0:f16:16:0
+nan_half	both	0	128	-	82	f16	ldexp	0:f16:16:0 k=2
+nan_half	both	0	128	-	84	f16	fmin	0:f16:16:0 0:f16:16:2
+nan_half	both	0	128	-	86	f16	fmax	0:f16:16:0 0:f16:16:2
+nan_half	both	0	128	-	88	f16	fabs	0:f16:16:0
+nan_half	both	0	128	-	90	f16	min3	0:f16:16:0 0:f16:16:2 0:f16:16:4
+nan_half	both	0	128	-	92	f16	max3	0:f16:16:0 0:f16:16:2 0:f16:16:4
+nan_half	both	0	128	-	94	f16	median3	0:f16:16:0 0:f16:16:2 0:f16:16:4
+nan_half	both	0	128	-	96	f16	clamp	0:f16:16:0 0:f16:16:2 0:f16:16:4
+nan_half	both	0	128	-	98	f16	sign	0:f16:16:0
+nan_half	both	0	128	-	100	f16	saturate	0:f16:16:0
+nan_half	both	0	128	-	102	f16	copysign	0:f16:16:0 0:f16:16:2
+nan_half	both	0	128	-	104	f16	fmod	0:f16:16:0 0:f16:16:2
+nan_half	both	0	128	-	106	f16	neg	0:f16:16:0
+nan_half	both	0	128	-	108	f16	mul	0:f16:16:0 0:f16:16:2
+nan_half	both	0	128	-	110	f16	add	0:f16:16:0 0:f16:16:2
+nan_half	both	0	128	-	112	f32	widen	0:f16:16:4
+nan_half	both	0	128	-	116	f32	widen	0:f16:16:6
+nan_narrow	both	0	16	-	0	f16	half	0:f32:16:0
+nan_narrow	both	0	16	-	4	half(f32)	half	0:f32:16:0
+nan_narrow	both	0	16	-	8	f16	add	0:f16:16:4 0:f16:16:6
+nan_narrow	both	0	16	-	10	f16	mul	0:f16:16:4 0:f16:16:6
+nan_narrow	both	0	16	-	12	f16	fma	0:f16:16:4 0:f16:16:6 0:f16:16:8
+nan_narrow	both	0	16	-	14	f16	neg	0:f16:16:4
+nan_convert	both	0	32	-	0	f16	half	0:f32:32:0
+nan_convert	both	0	32	-	2	f16	half	0:f32:32:4
+nan_convert	both	0	32	-	4	f16	half	0:f32:32:8
+nan_convert	both	0	32	-	6	f16	half	0:f32:32:12
+nan_convert	both	0	32	-	8	f16	half	0:f32:32:0
+nan_convert	both	0	32	-	10	f16	half	0:f32:32:4
+nan_convert	both	0	32	-	12	f32	widen	0:f16:32:16
+nan_convert	both	0	32	-	16	f32	widen	0:f16:32:16
+nan_convert	both	0	32	-	20	f32	widen	0:f16:32:18
+nan_convert	both	0	32	-	24	f32	widen	0:f16:32:20
+nan_convert	both	0	32	-	28	f32	widen	0:f16:32:22
+nan_signbits	both	0	32	-	0	f32	fabs	0:f32:16:0
+nan_signbits	both	0	32	-	4	f32	neg	0:f32:16:0
+nan_signbits	both	0	32	-	8	f32	copysign	0:f32:16:0 0:f32:16:4
+nan_signbits	both	0	32	-	12	f32	copysign	0:f32:16:4 0:f32:16:0
+nan_signbits	both	0	32	-	16	f32	sub	k=0 0:f32:16:0
+nan_signbits	both	0	32	-	20	f32	neg	0:f32:16:0
+nan_signbits	both	0	32	-	24	f32	sign	0:f32:16:0
+nan_signbits	both	0	32	-	28	f32	saturate	0:f32:16:0
+nan_moves_half	precise	0	8	-	0	f16x4	moved	-
+hrd_half_widen	precise	0	16	-	0	f32	widen	0:f16:2:0
+hrd_half_widen	precise	0	16	-	4	f32	widen	0:f16:2:0
+hrd_half_widen	precise	0	16	-	8	f32	widen	0:f16:2:0
+dfl_half_edge	both	0	64	-	0	f16	half	0:f32:48:0
+dfl_half_edge	both	0	64	-	8	f16	half	0:f32:48:16
+dfl_half_edge	both	0	64	-	16	f16	add	0:half(f32):48:0 0:half(f32):48:16
+dfl_half_edge	both	0	64	-	24	f16	mul	0:half(f32):48:0 0:half(f32):48:16
+dfl_half_edge	both	0	64	-	32	f16	sub	0:half(f32):48:0 0:half(f32):48:16
+dfl_half_edge	both	0	64	-	40	f16	fma	0:half(f32):48:0 0:half(f32):48:16 0:half(f32):48:32
+dfl_half_edge	both	0	64	-	48	f16	halfmul	0:f32:48:0 0:f32:48:16
+dfl_half_edge	both	0	64	-	56	f16	muladd	0:half(f32):48:0 0:half(f32):48:16 0:half(f32):48:32
+dfl_half_edge	both	0	64	-	2	f16	half	0:f32:48:4
+dfl_half_edge	both	0	64	-	10	f16	half	0:f32:48:20
+dfl_half_edge	both	0	64	-	18	f16	add	0:half(f32):48:4 0:half(f32):48:20
+dfl_half_edge	both	0	64	-	26	f16	mul	0:half(f32):48:4 0:half(f32):48:20
+dfl_half_edge	both	0	64	-	34	f16	sub	0:half(f32):48:4 0:half(f32):48:20
+dfl_half_edge	both	0	64	-	42	f16	fma	0:half(f32):48:4 0:half(f32):48:20 0:half(f32):48:36
+dfl_half_edge	both	0	64	-	50	f16	halfmul	0:f32:48:4 0:f32:48:20
+dfl_half_edge	both	0	64	-	58	f16	muladd	0:half(f32):48:4 0:half(f32):48:20 0:half(f32):48:36
+dfl_half_edge	both	0	64	-	4	f16	half	0:f32:48:8
+dfl_half_edge	both	0	64	-	12	f16	half	0:f32:48:24
+dfl_half_edge	both	0	64	-	20	f16	add	0:half(f32):48:8 0:half(f32):48:24
+dfl_half_edge	both	0	64	-	28	f16	mul	0:half(f32):48:8 0:half(f32):48:24
+dfl_half_edge	both	0	64	-	36	f16	sub	0:half(f32):48:8 0:half(f32):48:24
+dfl_half_edge	both	0	64	-	44	f16	fma	0:half(f32):48:8 0:half(f32):48:24 0:half(f32):48:40
+dfl_half_edge	both	0	64	-	52	f16	halfmul	0:f32:48:8 0:f32:48:24
+dfl_half_edge	both	0	64	-	60	f16	muladd	0:half(f32):48:8 0:half(f32):48:24 0:half(f32):48:40
+dfl_half_edge	both	0	64	-	6	f16	half	0:f32:48:12
+dfl_half_edge	both	0	64	-	14	f16	half	0:f32:48:28
+dfl_half_edge	both	0	64	-	22	f16	add	0:half(f32):48:12 0:half(f32):48:28
+dfl_half_edge	both	0	64	-	30	f16	mul	0:half(f32):48:12 0:half(f32):48:28
+dfl_half_edge	both	0	64	-	38	f16	sub	0:half(f32):48:12 0:half(f32):48:28
+dfl_half_edge	both	0	64	-	46	f16	fma	0:half(f32):48:12 0:half(f32):48:28 0:half(f32):48:44
+dfl_half_edge	both	0	64	-	54	f16	halfmul	0:f32:48:12 0:f32:48:28
+dfl_half_edge	both	0	64	-	62	f16	muladd	0:half(f32):48:12 0:half(f32):48:28 0:half(f32):48:44
+dfl_precise_trig_fast	fast	0	48	-	0	f32	sin	0:f32:4:0
+dfl_precise_trig_fast	fast	0	48	-	4	f32	cos	0:f32:4:0
+dfl_precise_trig_fast	fast	0	48	-	8	f32	sin	0:f32:4:0
+dfl_precise_trig_fast	fast	0	48	-	12	f32	cos	0:f32:4:0
+dfl_precise_trig_fast	fast	0	48	-	16	f32	tan	0:f32:4:0
+dfl_precise_trig_fast	fast	0	48	-	20	f32	asin	0:f32:4:0
+dfl_precise_trig_fast	fast	0	48	-	24	f32	acos	0:f32:4:0
+dfl_precise_trig_fast	fast	0	48	-	28	f32	atan	0:f32:4:0
+dfl_precise_trig_fast	fast	0	48	-	32	f32	asinh	0:f32:4:0
+dfl_precise_trig_fast	fast	0	48	-	36	f32	atanh	0:f32:4:0
+dfl_precise_trig_fast	fast	0	48	-	40	f32	atan	0:f32:4:0
+half_denormals	precise	0	4	1	0	f16	mul	0:f16:0:0 1:f16:0:0
+half_denormals	precise	4	4	1	0	f16	mul	0:f16:0:2 1:f16:0:2
+half_denormals	precise	8	4	1	0	f16	mul	0:f16:0:4 1:f16:0:4
+half_denormals	precise	12	4	1	0	f16	mul	0:f16:0:6 1:f16:0:6
+half_denormals	precise	16	4	1	0	f16	add	0:f16:0:8 1:f16:0:8
+half_denormals	precise	20	4	1	0	f16	sub	0:f16:0:10 1:f16:0:10
+half_denormals	precise	24	4	1	0	f16	mul	0:f16:0:12 1:f16:0:12
+half_denormals	precise	28	4	1	0	f16	half	2:f32:0:0
+half_denormals	precise	32	4	1	0	f16	half	2:f32:0:4
+half_denormals	precise	36	4	1	0	f16	half	2:f32:0:8
+half_denormals	precise	40	4	1	0	f16	half	2:f32:0:12
+half_denormals	precise	44	4	1	0	f16	moved	-
+half_denormals	precise	48	4	1	0	f32	widen	0:f16:0:14
+half_denormals	precise	52	4	1	0	f32	widen	0:f16:0:16
+a1_half_tanh_regimes	fast	0	8	-	0	f32	tanh	16*index
+a1_half_tanh_regimes	fast	0	8	-	4	f16	tanh	16*index
+a1_half_tanh_regimes	fast	0	8	-	6	f16	tanh	16*index
+fmx_atan2_fast	fast	0	16	-	0	f32	atan2	0:f32:8:0 0:f32:8:4
+fmx_atan2_fast	fast	0	16	-	4	f32	atan2	0:f32:8:0 0:f32:8:4
+fmx_atan2_fast	fast	0	16	-	8	f16	atan2	1:f16:4:0 1:f16:4:2
+fmx_atan2_fast	precise	0	16	-	12	f32	atan2	0:f32:8:0 0:f32:8:4
+fmx_atan2_precise	precise	0	16	-	0	f32	atan2	0:f32:8:0 0:f32:8:4
+fmx_atan2_precise	fast	0	16	-	4	f32	atan2	0:f32:8:0 0:f32:8:4
+fmx_atan2_precise	precise	0	16	-	8	f16	atan2	1:f16:4:0 1:f16:4:2
+fmx_atan2_precise	precise	0	16	-	12	f32	atan2	0:f32:8:0 0:f32:8:4
+fmx_fma_fast	fast	0	16	-	0	f32	fma	0:f32:16:0 0:f32:16:4 0:f32:16:8
+fmx_fma_fast	fast	0	16	-	4	f32	muladd	0:f32:16:0 0:f32:16:4 0:f32:16:8
+fmx_fma_fast	fast	0	16	-	8	f16	fma	1:f16:8:0 1:f16:8:2 1:f16:8:4
+fmx_fma_fast	fast	0	16	-	10	f16	muladd	1:f16:8:0 1:f16:8:2 1:f16:8:4
+fmx_fma_fast	fast	0	16	-	12	f32	mul	0:f32:16:0 0:f32:16:12
+fmx_fma_precise	precise	0	16	-	0	f32	fma	0:f32:16:0 0:f32:16:4 0:f32:16:8
+fmx_fma_precise	precise	0	16	-	4	f32	muladd	0:f32:16:0 0:f32:16:4 0:f32:16:8
+fmx_fma_precise	precise	0	16	-	8	f16	fma	1:f16:8:0 1:f16:8:2 1:f16:8:4
+fmx_fma_precise	precise	0	16	-	10	f16	muladd	1:f16:8:0 1:f16:8:2 1:f16:8:4
+fmx_fma_precise	precise	0	16	-	12	f32	mul	0:f32:16:0 0:f32:16:12
+fmx_fast_compose	fast	0	96	-	0	f32	tan	0:f32:8:0
+fmx_fast_compose	fast	0	96	-	4	f32	sin	0:f32:8:0
+fmx_fast_compose	fast	0	96	-	8	f32	cos	0:f32:8:0
+fmx_fast_compose	fast	0	96	-	12	f32	sec	0:f32:8:0
+fmx_fast_compose	fast	0	96	-	16	f32	div	0:f32:8:0 0:f32:8:4
+fmx_fast_compose	fast	0	96	-	20	f32	recip	0:f32:8:4
+fmx_fast_compose	fast	0	96	-	24	f32	sqrt	0:f32:8:0
+fmx_fast_compose	fast	0	96	-	28	f32	rsqrt	0:f32:8:0
+fmx_fast_compose	fast	0	96	-	32	f32	exp2	0:f32:8:0
+fmx_fast_compose	fast	0	96	-	36	f32	log2	0:f32:8:0
+fmx_fast_compose	fast	0	96	-	40	f32	exp	0:f32:8:0
+fmx_fast_compose	fast	0	96	-	44	f32	log	0:f32:8:0
+fmx_fast_compose	fast	0	96	-	48	f32	pow	0:f32:8:0 0:f32:8:4
+fmx_fast_compose	fast	0	96	-	52	f32	powr	0:f32:8:0 0:f32:8:4
+fmx_fast_compose	fast	0	96	-	56	f32	powr	0:f32:8:0 0:f32:8:4
+fmx_fast_compose	fast	0	96	-	60	f32	fmod	0:f32:8:0 0:f32:8:4
+fmx_fast_compose	fast	0	96	-	64	f32	tanh	0:f32:8:0
+fmx_fast_compose	fast	0	96	-	68	f32	atan	0:f32:8:0
+fmx_fast_compose	fast	0	96	-	72	f32	asin	0:f32:8:0
+fmx_fast_compose	fast	0	96	-	76	f32	exp	0:f32:8:0
+fmx_fast_compose	fast	0	96	-	80	f32	truncdiv	0:f32:8:0 0:f32:8:4
+fmx_fast_compose	fast	0	96	-	84	f32	log	0:f32:8:0
+fmx_fast_compose	fast	0	96	-	88	f32	sqrt	0:f32:8:0
+fmx_fast_compose	fast	0	96	-	92	f32	tan	0:f32:8:0
+trn_math_fast	fast	0	128	-	0	f32	sin	0:f32:8:0
+trn_math_fast	fast	0	128	-	4	f32	cos	0:f32:8:0
+trn_math_fast	fast	0	128	-	8	f32	tan	0:f32:8:0
+trn_math_fast	fast	0	128	-	12	f32	sin	0:f32:8:0
+trn_math_fast	fast	0	128	-	16	f32	cos	0:f32:8:0
+trn_math_fast	fast	0	128	-	20	f32	asin	0:f32:8:0
+trn_math_fast	fast	0	128	-	24	f32	acos	0:f32:8:0
+trn_math_fast	fast	0	128	-	28	f32	atan	0:f32:8:0
+trn_math_fast	fast	0	128	-	32	f32	atan2	0:f32:8:4 0:f32:8:0
+trn_math_fast	fast	0	128	-	36	f32	sinh	0:f32:8:0
+trn_math_fast	fast	0	128	-	40	f32	cosh	0:f32:8:0
+trn_math_fast	fast	0	128	-	44	f32	tanh	0:f32:8:0
+trn_math_fast	fast	0	128	-	48	f32	asinh	0:f32:8:0
+trn_math_fast	fast	0	128	-	52	f32	acosh	0:f32:8:0
+trn_math_fast	fast	0	128	-	56	f32	atanh	0:f32:8:0
+trn_math_fast	fast	0	128	-	60	f32	exp	0:f32:8:0
+trn_math_fast	fast	0	128	-	64	f32	exp2	0:f32:8:0
+trn_math_fast	fast	0	128	-	68	f32	exp10	0:f32:8:0
+trn_math_fast	fast	0	128	-	72	f32	log	0:f32:8:0
+trn_math_fast	fast	0	128	-	76	f32	log2	0:f32:8:0
+trn_math_fast	fast	0	128	-	80	f32	log10	0:f32:8:0
+trn_math_fast	fast	0	128	-	84	f32	pow	0:f32:8:0 0:f32:8:4
+trn_math_fast	fast	0	128	-	88	f32	powr	0:f32:8:0 0:f32:8:4
+trn_math_fast	fast	0	128	-	92	f32	sqrt	0:f32:8:0
+trn_math_fast	fast	0	128	-	96	f32	rsqrt	0:f32:8:0
+trn_math_fast	fast	0	128	-	100	f32	fmod	0:f32:8:0 0:f32:8:4
+trn_math_fast	fast	0	128	-	104	f32	sinpi	0:f32:8:0
+trn_math_fast	fast	0	128	-	108	f32	cospi	0:f32:8:0
+trn_math_fast	fast	0	128	-	112	f32	tanpi	0:f32:8:0
+trn_math_fast	fast	0	128	-	116	f32	div	0:f32:8:0 0:f32:8:4
+trn_math_fast	fast	0	128	-	120	f32	atan2	0:f32:8:0 0:f32:8:4
+trn_math_precise	precise	0	128	-	0	f32	sin	0:f32:8:0
+trn_math_precise	precise	0	128	-	4	f32	cos	0:f32:8:0
+trn_math_precise	precise	0	128	-	8	f32	tan	0:f32:8:0
+trn_math_precise	precise	0	128	-	12	f32	sin	0:f32:8:0
+trn_math_precise	precise	0	128	-	16	f32	cos	0:f32:8:0
+trn_math_precise	precise	0	128	-	20	f32	asin	0:f32:8:0
+trn_math_precise	precise	0	128	-	24	f32	acos	0:f32:8:0
+trn_math_precise	precise	0	128	-	28	f32	atan	0:f32:8:0
+trn_math_precise	precise	0	128	-	32	f32	atan2	0:f32:8:4 0:f32:8:0
+trn_math_precise	precise	0	128	-	36	f32	sinh	0:f32:8:0
+trn_math_precise	precise	0	128	-	40	f32	cosh	0:f32:8:0
+trn_math_precise	precise	0	128	-	44	f32	tanh	0:f32:8:0
+trn_math_precise	precise	0	128	-	48	f32	asinh	0:f32:8:0
+trn_math_precise	precise	0	128	-	52	f32	acosh	0:f32:8:0
+trn_math_precise	precise	0	128	-	56	f32	atanh	0:f32:8:0
+trn_math_precise	precise	0	128	-	60	f32	exp	0:f32:8:0
+trn_math_precise	precise	0	128	-	64	f32	exp2	0:f32:8:0
+trn_math_precise	precise	0	128	-	68	f32	exp10	0:f32:8:0
+trn_math_precise	precise	0	128	-	72	f32	log	0:f32:8:0
+trn_math_precise	precise	0	128	-	76	f32	log2	0:f32:8:0
+trn_math_precise	precise	0	128	-	80	f32	log10	0:f32:8:0
+trn_math_precise	precise	0	128	-	84	f32	pow	0:f32:8:0 0:f32:8:4
+trn_math_precise	precise	0	128	-	88	f32	powr	0:f32:8:0 0:f32:8:4
+trn_math_precise	precise	0	128	-	92	f32	sqrt	0:f32:8:0
+trn_math_precise	precise	0	128	-	96	f32	rsqrt	0:f32:8:0
+trn_math_precise	precise	0	128	-	100	f32	fmod	0:f32:8:0 0:f32:8:4
+trn_math_precise	precise	0	128	-	104	f32	sinpi	0:f32:8:0
+trn_math_precise	precise	0	128	-	108	f32	cospi	0:f32:8:0
+trn_math_precise	precise	0	128	-	112	f32	tanpi	0:f32:8:0
+trn_math_precise	precise	0	128	-	116	f32	div	0:f32:8:0 0:f32:8:4
+trn_math_precise	precise	0	128	-	120	f32	atan2	0:f32:8:0 0:f32:8:4
+trn_half_fast	fast	0	32	-	0	f16	sin	0:f16:4:0
+trn_half_fast	fast	0	32	-	2	f16	cos	0:f16:4:0
+trn_half_fast	fast	0	32	-	4	f16	tan	0:f16:4:0
+trn_half_fast	fast	0	32	-	6	f16	asin	0:f16:4:0
+trn_half_fast	fast	0	32	-	8	f16	acos	0:f16:4:0
+trn_half_fast	fast	0	32	-	10	f16	atan	0:f16:4:0
+trn_half_fast	fast	0	32	-	12	f16	atan2	0:f16:4:0 0:f16:4:2
+trn_half_fast	fast	0	32	-	14	f16	fmod	0:f16:4:0 0:f16:4:2
+trn_half_fast	fast	0	32	-	16	f16	sqrt	0:f16:4:0
+trn_half_fast	fast	0	32	-	18	f16	rsqrt	0:f16:4:0
+trn_half_fast	fast	0	32	-	20	f16	pow	0:f16:4:0 0:f16:4:2
+trn_half_fast	fast	0	32	-	22	f16	powr	0:f16:4:0 0:f16:4:2
+trn_half_fast	fast	0	32	-	24	f16	sinpi	0:f16:4:0
+trn_half_fast	fast	0	32	-	26	f16	cospi	0:f16:4:0
+trn_half_fast	fast	0	32	-	28	f16	tanpi	0:f16:4:0
+trn_half_fast	fast	0	32	-	30	f16	moved	-
+trn_half_precise	precise	0	32	-	0	f16	sin	0:f16:4:0
+trn_half_precise	precise	0	32	-	2	f16	cos	0:f16:4:0
+trn_half_precise	precise	0	32	-	4	f16	tan	0:f16:4:0
+trn_half_precise	precise	0	32	-	6	f16	asin	0:f16:4:0
+trn_half_precise	precise	0	32	-	8	f16	acos	0:f16:4:0
+trn_half_precise	precise	0	32	-	10	f16	atan	0:f16:4:0
+trn_half_precise	precise	0	32	-	12	f16	atan2	0:f16:4:0 0:f16:4:2
+trn_half_precise	precise	0	32	-	14	f16	fmod	0:f16:4:0 0:f16:4:2
+trn_half_precise	precise	0	32	-	16	f16	sqrt	0:f16:4:0
+trn_half_precise	precise	0	32	-	18	f16	rsqrt	0:f16:4:0
+trn_half_precise	precise	0	32	-	20	f16	pow	0:f16:4:0 0:f16:4:2
+trn_half_precise	precise	0	32	-	22	f16	powr	0:f16:4:0 0:f16:4:2
+trn_half_precise	precise	0	32	-	24	f16	sinpi	0:f16:4:0
+trn_half_precise	precise	0	32	-	26	f16	cospi	0:f16:4:0
+trn_half_precise	precise	0	32	-	28	f16	tanpi	0:f16:4:0
+trn_half_precise	precise	0	32	-	30	f16	moved	-
+mlo_half_trig_inf	both	0	16	-	0	f16	sin	0:f16:2:0
+mlo_half_trig_inf	both	0	16	-	2	f16	cos	0:f16:2:0
+mlo_half_trig_inf	both	0	16	-	4	f16	tan	0:f16:2:0
+mlo_half_trig_inf	both	0	16	-	6	f16	sin	0:f16:2:0
+mlo_half_trig_inf	both	0	16	-	8	f16	cos	0:f16:2:0
+fmx2_divide_fast	fast	0	64	-	0	f32	div	0:f32:96:0 0:f32:96:4
+fmx2_divide_fast	fast	0	64	-	8	f32	div	0:f32:96:12 0:f32:96:16
+fmx2_divide_fast	fast	0	64	-	16	f32	div	0:f32:96:24 0:f32:96:28
+fmx2_divide_fast	fast	0	64	-	24	f32	div	0:f32:96:36 0:f32:96:40
+fmx2_divide_fast	fast	0	64	-	40	f32	div	0:f32:96:60 0:f32:96:68
+fmx2_divide_fast	fast	0	64	-	44	f32	div	0:f32:96:64 0:f32:96:68
+fmx2_divide_fast	fast	0	64	-	4	f32	recip	0:f32:96:8
+fmx2_divide_fast	fast	0	64	-	12	f32	recip	0:f32:96:20
+fmx2_divide_fast	fast	0	64	-	20	f32	recip	0:f32:96:32
+fmx2_divide_fast	fast	0	64	-	28	f32	recip	0:f32:96:44
+fmx2_divide_fast	precise	0	64	-	32	f32	div	0:f32:96:48 0:f32:96:52
+fmx2_divide_fast	precise	0	64	-	36	f32	recip	0:f32:96:56
+fmx2_divide_fast	fast	0	64	-	48	f32	sin	0:f32:96:72
+fmx2_divide_fast	fast	0	64	-	52	f32	cos	0:f32:96:72
+fmx2_divide_fast	fast	0	64	-	56	f32	sin	0:f32:96:76
+fmx2_divide_fast	fast	0	64	-	60	f32	cos	0:f32:96:80
+fmx2_divide_precise	precise	0	64	-	0	f32	div	0:f32:64:0 0:f32:64:4
+fmx2_divide_precise	precise	0	64	-	4	f32	recip	0:f32:64:8
+fmx2_divide_precise	fast	0	64	-	8	f32	div	0:f32:64:12 0:f32:64:16
+fmx2_divide_precise	fast	0	64	-	12	f32	recip	0:f32:64:20
+fmx2_divide_precise	fast	0	64	-	16	f32	div	0:f32:64:24 0:f32:64:32
+fmx2_divide_precise	fast	0	64	-	20	f32	div	0:f32:64:28 0:f32:64:32
+fmx2_divide_precise	fast	0	64	-	24	f32	sin	0:f32:64:36
+fmx2_divide_precise	fast	0	64	-	28	f32	cos	0:f32:64:36
+fmx2_divide_precise	fast	0	64	-	32	f32	sin	0:f32:64:40
+fmx2_divide_precise	fast	0	64	-	36	f32	cos	0:f32:64:44
+fmx2_divide_edges	precise	0	16	-	0	f32	div	0:f32:16:0 0:f32:16:4
+fmx2_divide_half_fast	fast	0	16	-	0	f16	div	0:f16:8:0 0:f16:8:2
+fmx2_divide_half_fast	fast	0	16	-	4	f16	recip	0:f16:8:4
+fmx2_divide_half_precise	precise	0	16	-	0	f16	div	0:f16:8:0 0:f16:8:2
+fmx2_divide_half_precise	precise	0	16	-	4	f16	recip	0:f16:8:4
+a1_fract_saturate_median3_specials	precise	0	36	-	0	f32	fract	0:f32:16:0
+a1_fract_saturate_median3_specials	fast	0	36	-	4	f32	fract	0:f32:16:0
+a1_fract_saturate_median3_specials	precise	0	36	-	8	f32	saturate	0:f32:16:0
+a1_fract_saturate_median3_specials	fast	0	36	-	12	f32	saturate	0:f32:16:0
+a1_fract_saturate_median3_specials	precise	0	36	-	16	f32	median3	0:f32:16:4 0:f32:16:8 0:f32:16:12
+a1_fract_saturate_median3_specials	fast	0	36	-	20	f32	median3	0:f32:16:4 0:f32:16:8 0:f32:16:12
+a1_fract_saturate_median3_specials	precise	0	36	-	24	f16	fract	1:f16:8:0
+a1_fract_saturate_median3_specials	precise	0	36	-	26	f16	saturate	1:f16:8:0
+a1_fract_saturate_median3_specials	precise	0	36	-	28	f16	median3	1:f16:8:2 1:f16:8:4 1:f16:8:6
+a1_pow_special_values	precise	0	12	-	0	f32	pow	0:f32:16:0 0:f32:16:4
+a1_pow_special_values	fast	0	12	-	4	f32	pow	0:f32:16:0 0:f32:16:4
+a1_pow_special_values	precise	0	12	-	8	f16	pow	0:f16:16:8 0:f16:16:10
+a1_sign_and_division	fast	0	16	-	0	f32	sign	0:f32:16:0
+a1_sign_and_division	fast	0	16	-	4	f32	signstep	0:f32:16:0 0:f32:16:4 0:f32:16:8 0:f32:16:12
+a1_sign_and_division	fast	0	16	-	8	f32	div	1:f32:8:0 1:f32:8:4
+a1_sign_and_division	fast	0	16	-	12	f16	sign	2:f16:8:0
+a1_sign_and_division	fast	0	16	-	14	f16	div	2:f16:8:2 2:f16:8:4
+a1_sign_and_division_precise	precise	0	16	-	0	f32	sign	0:f32:16:0
+a1_sign_and_division_precise	precise	0	16	-	4	f32	signstep	0:f32:16:0 0:f32:16:4 0:f32:16:8 0:f32:16:12
+a1_sign_and_division_precise	precise	0	16	-	8	f32	div	1:f32:8:0 1:f32:8:4
+a1_sign_and_division_precise	precise	0	16	-	12	f16	sign	2:f16:8:0
+a1_sign_and_division_precise	precise	0	16	-	14	f16	div	2:f16:8:2 2:f16:8:4
+tiny_products_flush	both	0	48	-	0	f32	mul	0:f32:32:0 0:f32:32:16
+tiny_products_flush	both	0	48	-	4	f32	mul	0:f32:32:4 0:f32:32:20
+tiny_products_flush	both	0	48	-	8	f32	mul	0:f32:32:8 0:f32:32:24
+tiny_products_flush	both	0	48	-	12	f32	mul	0:f32:32:12 0:f32:32:28
+tiny_products_flush	both	0	48	-	16	f32	mul	0:f32:32:0 0:f32:32:16
+tiny_products_flush	both	0	48	-	20	f32	mul	0:f32:32:4 0:f32:32:20
+tiny_products_flush	both	0	48	-	24	f32	mul	0:f32:32:8 0:f32:32:24
+tiny_products_flush	both	0	48	-	28	f32	mul	0:f32:32:12 0:f32:32:28
+tiny_products_flush	both	0	48	-	32	f32	dot4	0:f32:32:0 0:f32:32:4 0:f32:32:8 0:f32:32:12 0:f32:32:16 0:f32:32:20 0:f32:32:24 0:f32:32:28
+tiny_products_flush	both	0	48	-	36	f32	dot2	0:f32:32:0 0:f32:32:4 0:f32:32:16 0:f32:32:20
+tiny_products_flush	both	0	48	-	40	f32	dot2	0:f32:32:8 0:f32:32:12 0:f32:32:24 0:f32:32:28
+tiny_products_flush	both	0	48	-	44	f32	dot3	0:f32:32:4 0:f32:32:8 0:f32:32:12 0:f32:32:20 0:f32:32:24 0:f32:32:28
+pow_constant_exponents	precise	0	120	20	0	f32	pow	0:f32:4:0 k=2
+pow_constant_exponents	fast	0	120	20	4	f32	pow	0:f32:4:0 k=2
+pow_constant_exponents	precise	0	120	20	8	f32	powr	0:f32:4:0 k=2
+pow_constant_exponents	fast	0	120	20	12	f32	powr	0:f32:4:0 k=2
+pow_constant_exponents	precise	0	120	20	16	f16	pow	1:f16:2:0 k=2
+pow_constant_exponents	precise	0	120	20	20	f16	powr	1:f16:2:0 k=2
+pow_constant_exponents	precise	0	120	20	24	f32	pow	0:f32:4:0 k=3
+pow_constant_exponents	fast	0	120	20	28	f32	pow	0:f32:4:0 k=3
+pow_constant_exponents	precise	0	120	20	32	f32	powr	0:f32:4:0 k=3
+pow_constant_exponents	fast	0	120	20	36	f32	powr	0:f32:4:0 k=3
+pow_constant_exponents	precise	0	120	20	40	f16	pow	1:f16:2:0 k=3
+pow_constant_exponents	precise	0	120	20	44	f16	powr	1:f16:2:0 k=3
+pow_constant_exponents	precise	0	120	20	48	f32	pow	0:f32:4:0 k=8
+pow_constant_exponents	fast	0	120	20	52	f32	pow	0:f32:4:0 k=8
+pow_constant_exponents	precise	0	120	20	56	f32	powr	0:f32:4:0 k=8
+pow_constant_exponents	fast	0	120	20	60	f32	powr	0:f32:4:0 k=8
+pow_constant_exponents	precise	0	120	20	64	f16	pow	1:f16:2:0 k=8
+pow_constant_exponents	precise	0	120	20	68	f16	powr	1:f16:2:0 k=8
+pow_constant_exponents	precise	0	120	20	72	f32	pow	0:f32:4:0 k=15
+pow_constant_exponents	fast	0	120	20	76	f32	pow	0:f32:4:0 k=15
+pow_constant_exponents	precise	0	120	20	80	f32	powr	0:f32:4:0 k=15
+pow_constant_exponents	fast	0	120	20	84	f32	powr	0:f32:4:0 k=15
+pow_constant_exponents	precise	0	120	20	88	f16	pow	1:f16:2:0 k=15
+pow_constant_exponents	precise	0	120	20	92	f16	powr	1:f16:2:0 k=15
+pow_constant_exponents	precise	0	120	20	96	f32	pow	0:f32:4:0 k=16
+pow_constant_exponents	fast	0	120	20	100	f32	pow	0:f32:4:0 k=16
+pow_constant_exponents	precise	0	120	20	104	f32	powr	0:f32:4:0 k=16
+pow_constant_exponents	fast	0	120	20	108	f32	powr	0:f32:4:0 k=16
+pow_constant_exponents	precise	0	120	20	112	f16	pow	1:f16:2:0 k=16
+pow_constant_exponents	precise	0	120	20	116	f16	powr	1:f16:2:0 k=16
+pow_constant_exponents	precise	2400	64	5	0	f32	pow	2:f32:16:0 k=3
+pow_constant_exponents	fast	2400	64	5	16	f32	powr	2:f32:16:0 k=16
+pow_constant_exponents	precise	2400	64	5	32	f16	pow	3:f16:8:0 k=15
+pow_constant_exponents	precise	2400	64	5	48	f16	powr	3:f16:8:0 k=2
+pow_constant_exponents	precise	2400	64	5	4	f32	pow	2:f32:16:4 k=3
+pow_constant_exponents	fast	2400	64	5	20	f32	powr	2:f32:16:4 k=16
+pow_constant_exponents	precise	2400	64	5	36	f16	pow	3:f16:8:2 k=15
+pow_constant_exponents	precise	2400	64	5	52	f16	powr	3:f16:8:2 k=2
+pow_constant_exponents	precise	2400	64	5	8	f32	pow	2:f32:16:8 k=3
+pow_constant_exponents	fast	2400	64	5	24	f32	powr	2:f32:16:8 k=16
+pow_constant_exponents	precise	2400	64	5	40	f16	pow	3:f16:8:4 k=15
+pow_constant_exponents	precise	2400	64	5	56	f16	powr	3:f16:8:4 k=2
+pow_constant_exponents	precise	2400	64	5	12	f32	pow	2:f32:16:12 k=3
+pow_constant_exponents	fast	2400	64	5	28	f32	powr	2:f32:16:12 k=16
+pow_constant_exponents	precise	2400	64	5	44	f16	pow	3:f16:8:6 k=15
+pow_constant_exponents	precise	2400	64	5	60	f16	powr	3:f16:8:6 k=2
+quad_half_scans	fast	0	12	-	0	f16	product	-
+quad_half_scans	fast	0	12	-	6	f16x3	product	-
+quad_half_scans	fast	0	12	-	2	f16x2	sum	-
+tns_mm_edge	precise	0	4	-	0	f32	moved	-
+tns_mm_fp8	precise	0	4	-	0	f32	moved	-
+tns_mm_flags	precise	0	4	-	0	f32	moved	-
+tns_mm_float	precise	0	4	-	0	f32	moved	-
+tns_mm_v2	precise	0	4	-	0	f32	moved	-
+unk_read_1d_array	precise	0	64	-	0	f32x4	texel	-
+unk_read_1d_array	precise	0	64	-	32	half(f32)x4	texel	-
+hlf_half_buffer	precise	0	4	-	0	half(f32)	texel	-
+a2_storage_read_formats	precise	0	48	-	0	f32x4	texel	-
+denormal_texels	precise	0	4	-	0	f32	texel	-
+kernel_convert_rounding_apple_gpu	precise	0	84	-	68	f16	texel	-
+kernel_convert_rounding_apple_gpu	precise	0	84	-	72	half(f32)	texel	-
+grd_half_every_code	precise	0	2	-	0	f16	half-texel	-
+a1_srgb_encode_sweep	precise	0	1	-	0	u8	srgb-code	-
+hlf_half_access	precise	0	96	-	0	half(f32)x12	half-texel	-
+hlf_half_access	precise	0	96	-	48	half(f32)x3	srgb-texel	-
+hlf_half_access	precise	0	96	-	60	half(f32)x9	half-texel	-
+bcu_address	precise	0	4	-	0	f32	bicubic	-
+bcu_edges	precise	0	4	-	0	f32	bicubic	-
+bcx_table	precise	0	4	-	0	f32	bicubic	-
+bcu_formats	precise	0	160	-	0	f32x20	bicubic	-
+bcu_formats	precise	0	160	-	80	f32x12	bicubic-of-floats	-
+bcu_formats	precise	0	160	-	128	f32x8	bicubic	-
+bcu_forms	precise	0	160	-	0	f32x32	bicubic	-
+bcu_forms	precise	0	160	-	128	f32x4	texel	-
+bcu_forms	precise	0	160	-	144	f32x4	bicubic	-
+half-conversion-of-8-bit-srgb-and-16-bit-unorm-formats-by-read-and-sample	precise	0	192	-	0	half(f32)x3	srgb-texel	-
+half-conversion-of-8-bit-srgb-and-16-bit-unorm-formats-by-read-and-sample	precise	0	192	-	12	half(f32)	half-texel	-
+half-conversion-of-8-bit-srgb-and-16-bit-unorm-formats-by-read-and-sample	precise	0	192	-	16	half(f32)x3	srgb-texel	-
+half-conversion-of-8-bit-srgb-and-16-bit-unorm-formats-by-read-and-sample	precise	0	192	-	28	half(f32)	half-texel	-
+half-conversion-of-8-bit-srgb-and-16-bit-unorm-formats-by-read-and-sample	precise	0	192	-	32	half(f32)x4	linear	k=2 k=1
+half-conversion-of-8-bit-srgb-and-16-bit-unorm-formats-by-read-and-sample	precise	0	192	-	48	half(f32)x3	srgb-texel	-
+half-conversion-of-8-bit-srgb-and-16-bit-unorm-formats-by-read-and-sample	precise	0	192	-	60	half(f32)	half-texel	-
+half-conversion-of-8-bit-srgb-and-16-bit-unorm-formats-by-read-and-sample	precise	0	192	-	64	half(f32)x3	srgb-texel	-
+half-conversion-of-8-bit-srgb-and-16-bit-unorm-formats-by-read-and-sample	precise	0	192	-	76	half(f32)	half-texel	-
+half-conversion-of-8-bit-srgb-and-16-bit-unorm-formats-by-read-and-sample	precise	0	192	-	80	half(f32)x4	linear	k=2 k=1
+half-conversion-of-8-bit-srgb-and-16-bit-unorm-formats-by-read-and-sample	precise	0	192	-	96	half(f32)x3	srgb-texel	-
+half-conversion-of-8-bit-srgb-and-16-bit-unorm-formats-by-read-and-sample	precise	0	192	-	108	half(f32)	half-texel	-
+half-conversion-of-8-bit-srgb-and-16-bit-unorm-formats-by-read-and-sample	precise	0	192	-	112	half(f32)x3	srgb-texel	-
+half-conversion-of-8-bit-srgb-and-16-bit-unorm-formats-by-read-and-sample	precise	0	192	-	124	half(f32)	half-texel	-
+half-conversion-of-8-bit-srgb-and-16-bit-unorm-formats-by-read-and-sample	precise	0	192	-	128	half(f32)x4	linear	k=2 k=1
+half-conversion-of-8-bit-srgb-and-16-bit-unorm-formats-by-read-and-sample	precise	0	192	-	144	half(f32)x8	half-texel	-
+half-conversion-of-8-bit-srgb-and-16-bit-unorm-formats-by-read-and-sample	precise	0	192	-	176	half(f32)x4	linear	k=2 k=1
+half-conversion-of-8-bit-unorm-and-snorm-formats-by-read-and-sample	precise	0	192	-	0	half(f32)x8	half-texel	-
+half-conversion-of-8-bit-unorm-and-snorm-formats-by-read-and-sample	precise	0	192	-	32	half(f32)x4	linear	k=2 k=1
+half-conversion-of-8-bit-unorm-and-snorm-formats-by-read-and-sample	precise	0	192	-	48	half(f32)x8	half-texel	-
+half-conversion-of-8-bit-unorm-and-snorm-formats-by-read-and-sample	precise	0	192	-	80	half(f32)x4	linear	k=2 k=1
+half-conversion-of-8-bit-unorm-and-snorm-formats-by-read-and-sample	precise	0	192	-	96	half(f32)x8	half-texel	-
+half-conversion-of-8-bit-unorm-and-snorm-formats-by-read-and-sample	precise	0	192	-	128	half(f32)x4	linear	k=2 k=2
+half-conversion-of-8-bit-unorm-and-snorm-formats-by-read-and-sample	precise	0	192	-	144	half(f32)x8	half-texel	-
+half-conversion-of-8-bit-unorm-and-snorm-formats-by-read-and-sample	precise	0	192	-	176	half(f32)x4	linear	k=2 k=1
+half-conversion-of-packed-16-bit-formats-by-read-and-sample	precise	0	192	-	0	half(f32)x8	packed-texel	-
+half-conversion-of-packed-16-bit-formats-by-read-and-sample	precise	0	192	-	32	half(f32)x4	linear	k=2 k=1
+half-conversion-of-packed-16-bit-formats-by-read-and-sample	precise	0	192	-	48	half(f32)x8	packed-texel	-
+half-conversion-of-packed-16-bit-formats-by-read-and-sample	precise	0	192	-	80	half(f32)x4	linear	k=2 k=1
+half-conversion-of-packed-16-bit-formats-by-read-and-sample	precise	0	192	-	96	half(f32)x8	half-texel	-
+half-conversion-of-packed-16-bit-formats-by-read-and-sample	precise	0	192	-	128	half(f32)x4	linear	k=2 k=1
+half-conversion-of-packed-16-bit-formats-by-read-and-sample	precise	0	192	-	144	half(f32)x8	packed-texel	-
+half-conversion-of-packed-16-bit-formats-by-read-and-sample	precise	0	192	-	176	half(f32)x4	linear	k=2 k=1
+bicubic-16-bit-normalized-sums-near-the-rounding-tie	precise	0	256	-	0	f32x48	bicubic	-
+bicubic-16-bit-normalized-sums-near-the-rounding-tie	precise	0	256	-	192	f32x4	linear	k=1 k=1
+bicubic-16-bit-normalized-sums-near-the-rounding-tie	precise	0	256	-	208	f32x4	linear	k=1 k=2
+bicubic-16-bit-normalized-sums-near-the-rounding-tie	precise	0	256	-	224	f32x4	linear	k=1 k=1
+bicubic-16-bit-normalized-sums-near-the-rounding-tie	precise	0	256	-	240	half(f32)x4	linear	k=1 k=1
+bicubic-rounding-of-random-normalized-texels	precise	0	256	-	0	f32x48	bicubic	-
+bicubic-rounding-of-random-normalized-texels	precise	0	256	-	192	f32x8	linear	k=1 k=1
+bicubic-rounding-of-random-normalized-texels	precise	0	256	-	224	f32x4	linear	k=1 k=2
+bicubic-rounding-of-random-normalized-texels	precise	0	256	-	240	half(f32)x4	linear	k=1 k=2
+linear-filter-float-and-half-results-in-1d-and-2d-of-r8-unorm	precise	0	128	-	0	f32x8	linear	k=2 k=1
+linear-filter-float-and-half-results-in-1d-and-2d-of-r8-unorm	precise	0	128	-	32	f32x8	linear	k=1 k=1
+linear-filter-float-and-half-results-in-1d-and-2d-of-r8-unorm	precise	0	128	-	64	half(f32)x8	linear	k=2 k=1
+linear-filter-float-and-half-results-in-1d-and-2d-of-r8-unorm	precise	0	128	-	96	half(f32)x8	linear	k=1 k=1
+linear-filter-float-and-half-results-in-1d-and-2d-of-rgba16-snorm	precise	0	128	-	0	f32x8	linear	k=2 k=2
+linear-filter-float-and-half-results-in-1d-and-2d-of-rgba16-snorm	precise	0	128	-	32	f32x8	linear	k=1 k=2
+linear-filter-float-and-half-results-in-1d-and-2d-of-rgba16-snorm	precise	0	128	-	64	half(f32)x8	linear	k=2 k=2
+linear-filter-float-and-half-results-in-1d-and-2d-of-rgba16-snorm	precise	0	128	-	96	half(f32)x8	linear	k=1 k=2
+linear-filter-float-and-half-results-in-1d-and-2d-of-rgba16-unorm	precise	0	128	-	0	f32x8	linear	k=2 k=1
+linear-filter-float-and-half-results-in-1d-and-2d-of-rgba16-unorm	precise	0	128	-	32	f32x8	linear	k=1 k=1
+linear-filter-float-and-half-results-in-1d-and-2d-of-rgba16-unorm	precise	0	128	-	64	half(f32)x8	linear	k=2 k=1
+linear-filter-float-and-half-results-in-1d-and-2d-of-rgba16-unorm	precise	0	128	-	96	half(f32)x8	linear	k=1 k=1
+linear-filter-float-and-half-results-in-1d-and-2d-of-rgba8-snorm	precise	0	128	-	0	f32x8	linear	k=2 k=2
+linear-filter-float-and-half-results-in-1d-and-2d-of-rgba8-snorm	precise	0	128	-	32	f32x8	linear	k=1 k=2
+linear-filter-float-and-half-results-in-1d-and-2d-of-rgba8-snorm	precise	0	128	-	64	half(f32)x8	linear	k=2 k=2
+linear-filter-float-and-half-results-in-1d-and-2d-of-rgba8-snorm	precise	0	128	-	96	half(f32)x8	linear	k=1 k=2
+linear-filter-float-and-half-results-in-1d-and-2d-of-rgba8-unorm	precise	0	128	-	0	f32x8	linear	k=2 k=1
+linear-filter-float-and-half-results-in-1d-and-2d-of-rgba8-unorm	precise	0	128	-	32	f32x8	linear	k=1 k=1
+linear-filter-float-and-half-results-in-1d-and-2d-of-rgba8-unorm	precise	0	128	-	64	half(f32)x8	linear	k=2 k=1
+linear-filter-float-and-half-results-in-1d-and-2d-of-rgba8-unorm	precise	0	128	-	96	half(f32)x8	linear	k=1 k=1
+linear-filter-float-and-half-results-in-1d-and-2d-of-rgba8-unorm-srgb	precise	0	128	-	0	f32x8	linear	k=2 k=1
+linear-filter-float-and-half-results-in-1d-and-2d-of-rgba8-unorm-srgb	precise	0	128	-	32	f32x8	linear	k=1 k=1
+linear-filter-float-and-half-results-in-1d-and-2d-of-rgba8-unorm-srgb	precise	0	128	-	64	half(f32)x8	linear	k=2 k=1
+linear-filter-float-and-half-results-in-1d-and-2d-of-rgba8-unorm-srgb	precise	0	128	-	96	half(f32)x8	linear	k=1 k=1
+float-results-of-8-bit-srgb-and-16-bit-unorm-formats-by-read-and-sample	precise	0	192	-	0	f32x3	srgb-texel	-
+float-results-of-8-bit-srgb-and-16-bit-unorm-formats-by-read-and-sample	precise	0	192	-	12	f32	unorm-texel	-
+float-results-of-8-bit-srgb-and-16-bit-unorm-formats-by-read-and-sample	precise	0	192	-	16	f32x3	srgb-texel	-
+float-results-of-8-bit-srgb-and-16-bit-unorm-formats-by-read-and-sample	precise	0	192	-	28	f32	unorm-texel	-
+float-results-of-8-bit-srgb-and-16-bit-unorm-formats-by-read-and-sample	precise	0	192	-	32	f32x4	linear	k=2 k=1
+float-results-of-8-bit-srgb-and-16-bit-unorm-formats-by-read-and-sample	precise	0	192	-	48	f32x3	srgb-texel	-
+float-results-of-8-bit-srgb-and-16-bit-unorm-formats-by-read-and-sample	precise	0	192	-	60	f32	unorm-texel	-
+float-results-of-8-bit-srgb-and-16-bit-unorm-formats-by-read-and-sample	precise	0	192	-	64	f32x3	srgb-texel	-
+float-results-of-8-bit-srgb-and-16-bit-unorm-formats-by-read-and-sample	precise	0	192	-	76	f32	unorm-texel	-
+float-results-of-8-bit-srgb-and-16-bit-unorm-formats-by-read-and-sample	precise	0	192	-	80	f32x4	linear	k=2 k=1
+float-results-of-8-bit-srgb-and-16-bit-unorm-formats-by-read-and-sample	precise	0	192	-	96	f32x3	srgb-texel	-
+float-results-of-8-bit-srgb-and-16-bit-unorm-formats-by-read-and-sample	precise	0	192	-	108	f32	unorm-texel	-
+float-results-of-8-bit-srgb-and-16-bit-unorm-formats-by-read-and-sample	precise	0	192	-	112	f32x3	srgb-texel	-
+float-results-of-8-bit-srgb-and-16-bit-unorm-formats-by-read-and-sample	precise	0	192	-	124	f32	unorm-texel	-
+float-results-of-8-bit-srgb-and-16-bit-unorm-formats-by-read-and-sample	precise	0	192	-	128	f32x4	linear	k=2 k=1
+float-results-of-8-bit-srgb-and-16-bit-unorm-formats-by-read-and-sample	precise	0	192	-	144	f32x8	unorm-texel	-
+float-results-of-8-bit-srgb-and-16-bit-unorm-formats-by-read-and-sample	precise	0	192	-	176	f32x4	linear	k=2 k=1
+float-results-of-8-bit-unorm-and-snorm-formats-by-read-and-sample	precise	0	192	-	0	f32x8	unorm-texel	-
+float-results-of-8-bit-unorm-and-snorm-formats-by-read-and-sample	precise	0	192	-	32	f32x4	linear	k=2 k=1
+float-results-of-8-bit-unorm-and-snorm-formats-by-read-and-sample	precise	0	192	-	48	f32x8	unorm-texel	-
+float-results-of-8-bit-unorm-and-snorm-formats-by-read-and-sample	precise	0	192	-	80	f32x4	linear	k=2 k=1
+float-results-of-8-bit-unorm-and-snorm-formats-by-read-and-sample	precise	0	192	-	96	f32x8	unorm-texel	-
+float-results-of-8-bit-unorm-and-snorm-formats-by-read-and-sample	precise	0	192	-	128	f32x4	linear	k=2 k=2
+float-results-of-8-bit-unorm-and-snorm-formats-by-read-and-sample	precise	0	192	-	144	f32x8	unorm-texel	-
+float-results-of-8-bit-unorm-and-snorm-formats-by-read-and-sample	precise	0	192	-	176	f32x4	linear	k=2 k=1
+float-results-of-packed-16-bit-formats-by-read-and-sample	precise	0	192	-	0	f32x8	packed-texel	-
+float-results-of-packed-16-bit-formats-by-read-and-sample	precise	0	192	-	32	f32x4	linear	k=2 k=1
+float-results-of-packed-16-bit-formats-by-read-and-sample	precise	0	192	-	48	f32x8	packed-texel	-
+float-results-of-packed-16-bit-formats-by-read-and-sample	precise	0	192	-	80	f32x4	linear	k=2 k=1
+float-results-of-packed-16-bit-formats-by-read-and-sample	precise	0	192	-	96	f32x8	unorm-texel	-
+float-results-of-packed-16-bit-formats-by-read-and-sample	precise	0	192	-	128	f32x4	linear	k=2 k=1
+float-results-of-packed-16-bit-formats-by-read-and-sample	precise	0	192	-	144	f32x8	packed-texel	-
+float-results-of-packed-16-bit-formats-by-read-and-sample	precise	0	192	-	176	f32x4	linear	k=2 k=1
+half-conversion-in-1d-array-3d-and-cube-textures-of-rgba16-unorm	precise	0	224	-	0	half(f32)x8	half-texel	-
+half-conversion-in-1d-array-3d-and-cube-textures-of-rgba16-unorm	precise	0	224	-	32	half(f32)x4	linear	k=1 k=1
+half-conversion-in-1d-array-3d-and-cube-textures-of-rgba16-unorm	precise	0	224	-	48	half(f32)x4	half-texel	-
+half-conversion-in-1d-array-3d-and-cube-textures-of-rgba16-unorm	precise	0	224	-	64	half(f32)x4	linear	k=1 k=1
+half-conversion-in-1d-array-3d-and-cube-textures-of-rgba16-unorm	precise	0	224	-	80	half(f32)x8	half-texel	-
+half-conversion-in-1d-array-3d-and-cube-textures-of-rgba16-unorm	precise	0	224	-	112	half(f32)x4	linear	k=2 k=1
+half-conversion-in-1d-array-3d-and-cube-textures-of-rgba16-unorm	precise	0	224	-	128	half(f32)x8	half-texel	-
+half-conversion-in-1d-array-3d-and-cube-textures-of-rgba16-unorm	precise	0	224	-	160	half(f32)x4	linear	k=3 k=1
+half-conversion-in-1d-array-3d-and-cube-textures-of-rgba16-unorm	precise	0	224	-	176	half(f32)x8	half-texel	-
+half-conversion-in-1d-array-3d-and-cube-textures-of-rgba16-unorm	precise	0	224	-	208	half(f32)x4	linear	k=2 k=1
+half-conversion-in-1d-array-3d-and-cube-textures-of-rgba8-unorm-srgb	precise	0	224	-	0	half(f32)x3	srgb-texel	-
+half-conversion-in-1d-array-3d-and-cube-textures-of-rgba8-unorm-srgb	precise	0	224	-	12	half(f32)	half-texel	-
+half-conversion-in-1d-array-3d-and-cube-textures-of-rgba8-unorm-srgb	precise	0	224	-	16	half(f32)x3	srgb-texel	-
+half-conversion-in-1d-array-3d-and-cube-textures-of-rgba8-unorm-srgb	precise	0	224	-	28	half(f32)	half-texel	-
+half-conversion-in-1d-array-3d-and-cube-textures-of-rgba8-unorm-srgb	precise	0	224	-	32	half(f32)x4	linear	k=1 k=1
+half-conversion-in-1d-array-3d-and-cube-textures-of-rgba8-unorm-srgb	precise	0	224	-	48	half(f32)x3	srgb-texel	-
+half-conversion-in-1d-array-3d-and-cube-textures-of-rgba8-unorm-srgb	precise	0	224	-	60	half(f32)	half-texel	-
+half-conversion-in-1d-array-3d-and-cube-textures-of-rgba8-unorm-srgb	precise	0	224	-	64	half(f32)x4	linear	k=1 k=1
+half-conversion-in-1d-array-3d-and-cube-textures-of-rgba8-unorm-srgb	precise	0	224	-	80	half(f32)x3	srgb-texel	-
+half-conversion-in-1d-array-3d-and-cube-textures-of-rgba8-unorm-srgb	precise	0	224	-	92	half(f32)	half-texel	-
+half-conversion-in-1d-array-3d-and-cube-textures-of-rgba8-unorm-srgb	precise	0	224	-	96	half(f32)x3	srgb-texel	-
+half-conversion-in-1d-array-3d-and-cube-textures-of-rgba8-unorm-srgb	precise	0	224	-	108	half(f32)	half-texel	-
+half-conversion-in-1d-array-3d-and-cube-textures-of-rgba8-unorm-srgb	precise	0	224	-	112	half(f32)x4	linear	k=2 k=1
+half-conversion-in-1d-array-3d-and-cube-textures-of-rgba8-unorm-srgb	precise	0	224	-	128	half(f32)x3	srgb-texel	-
+half-conversion-in-1d-array-3d-and-cube-textures-of-rgba8-unorm-srgb	precise	0	224	-	140	half(f32)	half-texel	-
+half-conversion-in-1d-array-3d-and-cube-textures-of-rgba8-unorm-srgb	precise	0	224	-	144	half(f32)x3	srgb-texel	-
+half-conversion-in-1d-array-3d-and-cube-textures-of-rgba8-unorm-srgb	precise	0	224	-	156	half(f32)	half-texel	-
+half-conversion-in-1d-array-3d-and-cube-textures-of-rgba8-unorm-srgb	precise	0	224	-	160	half(f32)x4	linear	k=3 k=1
+half-conversion-in-1d-array-3d-and-cube-textures-of-rgba8-unorm-srgb	precise	0	224	-	176	half(f32)x3	srgb-texel	-
+half-conversion-in-1d-array-3d-and-cube-textures-of-rgba8-unorm-srgb	precise	0	224	-	188	half(f32)	half-texel	-
+half-conversion-in-1d-array-3d-and-cube-textures-of-rgba8-unorm-srgb	precise	0	224	-	192	half(f32)x3	srgb-texel	-
+half-conversion-in-1d-array-3d-and-cube-textures-of-rgba8-unorm-srgb	precise	0	224	-	204	half(f32)	half-texel	-
+half-conversion-in-1d-array-3d-and-cube-textures-of-rgba8-unorm-srgb	precise	0	224	-	208	half(f32)x4	linear	k=2 k=1
+msf-compare-1d-sweeps-and-nearest-edges-8x8	precise	0	16	-	0	f32x2	linear	k=2 k=1
+msf-compare-1d-sweeps-and-nearest-edges-8x8	precise	0	16	-	8	f32x2	moved	-
+msf-compare-2d-grid-and-edges-8x8	precise	0	16	-	0	f32x2	linear	k=2 k=1
+msf-compare-2d-grid-and-edges-8x8	precise	0	16	-	8	f32x2	moved	-
+runtime-slot-sampler-1d-linear-mirrored-repeat-rgba32-float	precise	0	4	-	0	f32	linear	k=1 k=9.8
+runtime-slot-sampler-1d-linear-mirrored-repeat-rgba8-unorm	precise	0	4	-	0	f32	linear	k=1 k=1
+runtime-slot-sampler-1d-linear-mirrored-repeat-rgba8-unorm-srgb	precise	0	4	-	0	f32	linear	k=1 k=1
+runtime-slot-sampler-2d-linear-clamp-to-edge-normalized-bgra8-unorm-srgb	precise	0	4	-	0	f32	linear	k=2 k=1
+runtime-slot-sampler-2d-linear-clamp-to-edge-normalized-rgba32-float	precise	0	4	-	0	f32	linear	k=2 k=14.5
+runtime-slot-sampler-2d-linear-clamp-to-edge-normalized-rgba8-unorm	precise	0	4	-	0	f32	linear	k=2 k=1
+runtime-slot-sampler-2d-linear-clamp-to-edge-normalized-rgba8-unorm-srgb	precise	0	4	-	0	f32	linear	k=2 k=1
+runtime-slot-sampler-2d-linear-clamp-to-edge-pixel-rgba32-float	precise	0	4	-	0	f32	linear	k=2 k=13
+runtime-slot-sampler-2d-linear-clamp-to-edge-pixel-rgba8-unorm	precise	0	4	-	0	f32	linear	k=2 k=1
+runtime-slot-sampler-2d-linear-clamp-to-edge-pixel-rgba8-unorm-srgb	precise	0	4	-	0	f32	linear	k=2 k=1
+runtime-slot-sampler-2d-linear-clamp-to-zero-normalized-rgba32-float	precise	0	4	-	0	f32	linear	k=2 k=15.2
+runtime-slot-sampler-2d-linear-clamp-to-zero-normalized-rgba8-unorm	precise	0	4	-	0	f32	linear	k=2 k=1
+runtime-slot-sampler-2d-linear-clamp-to-zero-normalized-rgba8-unorm-srgb	precise	0	4	-	0	f32	linear	k=2 k=1
+runtime-slot-sampler-2d-linear-clamp-to-zero-pixel-rgba32-float	precise	0	4	-	0	f32	linear	k=2 k=13.2
+runtime-slot-sampler-2d-linear-clamp-to-zero-pixel-rgba8-unorm	precise	0	4	-	0	f32	linear	k=2 k=1
+runtime-slot-sampler-2d-linear-mirrored-repeat-normalized-rgba32-float	precise	0	4	-	0	f32	linear	k=2 k=15.1
+runtime-slot-sampler-2d-linear-mirrored-repeat-normalized-rgba8-unorm	precise	0	4	-	0	f32	linear	k=2 k=1
+runtime-slot-sampler-2d-linear-mirrored-repeat-normalized-rgba8-unorm-srgb	precise	0	4	-	0	f32	linear	k=2 k=1
+runtime-slot-sampler-2d-linear-repeat-normalized-rgba32-float	precise	0	4	-	0	f32	linear	k=2 k=15.8
+runtime-slot-sampler-2d-linear-repeat-normalized-rgba8-unorm	precise	0	4	-	0	f32	linear	k=2 k=1
+runtime-slot-sampler-2d-nearest-clamp-to-edge-pixel-rgba8-unorm	precise	0	16	-	0	f32x4	unorm-texel	-
+runtime-slot-sampler-2d-nearest-repeat-normalized-rgba8-unorm	precise	0	16	-	0	f32x4	unorm-texel	-
+runtime-slot-sampler-2d-nearest-repeat-normalized-rgba8-unorm-srgb	precise	0	16	-	0	f32x3	srgb-texel	-
+runtime-slot-sampler-2d-nearest-repeat-normalized-rgba8-unorm-srgb	precise	0	16	-	12	f32	unorm-texel	-
+runtime-slot-sampler-3d-linear-clamp-to-zero-rgba32-float	precise	0	4	-	0	f32	linear	k=3 k=14.8
+runtime-slot-sampler-3d-linear-clamp-to-zero-rgba8-unorm	precise	0	4	-	0	f32	linear	k=3 k=1
+runtime-slot-sampler-3d-linear-mirrored-repeat-rgba32-float	precise	0	4	-	0	f32	linear	k=3 k=16
+runtime-slot-sampler-3d-linear-mirrored-repeat-rgba8-unorm	precise	0	4	-	0	f32	linear	k=3 k=1
+runtime-slot-sampler-3d-linear-repeat-rgba32-float	precise	0	4	-	0	f32	linear	k=3 k=15.1
+runtime-slot-sampler-3d-linear-repeat-rgba8-unorm	precise	0	4	-	0	f32	linear	k=3 k=1
+runtime-slot-sampler-3d-linear-repeat-rgba8-unorm-srgb	precise	0	4	-	0	f32	linear	k=3 k=1
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	0	f32	mul	0:f32:16:0 k=0
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	4	f32	mul	0:f32:16:4 k=0
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	8	f32	mul	0:f32:16:8 k=0
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	12	f32	mul	0:f32:16:12 k=0
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	16	f32	mul	k=-0 0:f32:16:0
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	20	f32	mul	k=-0 0:f32:16:4
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	24	f32	mul	k=-0 0:f32:16:8
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	28	f32	mul	k=-0 0:f32:16:12
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	32	f32	mul	0:f32:16:0 k=-0
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	36	f32	mul	0:f32:16:4 k=-0
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	40	f32	mul	0:f32:16:8 k=-0
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	44	f32	mul	0:f32:16:12 k=-0
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	48	f32	add	0:f32:16:0 k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	52	f32	add	0:f32:16:4 k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	56	f32	add	0:f32:16:8 k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	60	f32	add	0:f32:16:12 k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	64	f32	add	k=NaN 0:f32:16:0
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	68	f32	add	k=NaN 0:f32:16:4
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	72	f32	add	k=NaN 0:f32:16:8
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	76	f32	add	k=NaN 0:f32:16:12
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	80	f32	sub	0:f32:16:0 k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	84	f32	sub	0:f32:16:4 k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	88	f32	sub	0:f32:16:8 k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	92	f32	sub	0:f32:16:12 k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	96	f32	sub	k=NaN 0:f32:16:0
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	100	f32	sub	k=NaN 0:f32:16:4
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	104	f32	sub	k=NaN 0:f32:16:8
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	108	f32	sub	k=NaN 0:f32:16:12
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	112	f32	mul	0:f32:16:0 k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	116	f32	mul	0:f32:16:4 k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	120	f32	mul	0:f32:16:8 k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	124	f32	mul	0:f32:16:12 k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	128	f32	div	0:f32:16:0 k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	132	f32	div	0:f32:16:4 k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	136	f32	div	0:f32:16:8 k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	140	f32	div	0:f32:16:12 k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	144	f32	div	k=NaN 0:f32:16:0
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	148	f32	div	k=NaN 0:f32:16:4
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	152	f32	div	k=NaN 0:f32:16:8
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	156	f32	div	k=NaN 0:f32:16:12
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	160	f32	fma	0:f32:16:0 0:f32:16:0 k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	164	f32	fma	0:f32:16:4 0:f32:16:4 k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	168	f32	fma	0:f32:16:8 0:f32:16:8 k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	172	f32	fma	0:f32:16:12 0:f32:16:12 k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	176	f32	fma	k=NaN 0:f32:16:0 0:f32:16:0
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	180	f32	fma	k=NaN 0:f32:16:4 0:f32:16:4
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	184	f32	fma	k=NaN 0:f32:16:8 0:f32:16:8
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	188	f32	fma	k=NaN 0:f32:16:12 0:f32:16:12
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	192	f32	add	k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	196	f32	add	k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	200	f32	add	k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	204	f32	add	k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	208	f32	mul	k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	212	f32	mul	k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	216	f32	mul	k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	220	f32	mul	k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	224	f32	mul	k=NaN k=0
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	228	f32	mul	k=NaN k=0
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	232	f32	mul	k=NaN k=0
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	236	f32	mul	k=NaN k=0
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	240	f32	sub	k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	244	f32	sub	k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	248	f32	sub	k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	252	f32	sub	k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	256	f32	div	k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	260	f32	div	k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	264	f32	div	k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	268	f32	div	k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	272	f32	fma	k=NaN k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	276	f32	fma	k=NaN k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	280	f32	fma	k=NaN k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	284	f32	fma	k=NaN k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	288	f16	mul	0:half(f32):16:0 k=0
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	290	f16	mul	0:half(f32):16:4 k=0
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	292	f16	mul	0:half(f32):16:8 k=0
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	294	f16	mul	0:half(f32):16:12 k=0
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	296	f16	mul	k=-0 0:half(f32):16:0
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	298	f16	mul	k=-0 0:half(f32):16:4
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	300	f16	mul	k=-0 0:half(f32):16:8
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	302	f16	mul	k=-0 0:half(f32):16:12
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	304	f16	add	0:half(f32):16:0 k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	306	f16	add	0:half(f32):16:4 k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	308	f16	add	0:half(f32):16:8 k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	310	f16	add	0:half(f32):16:12 k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	312	f16	sub	k=NaN 0:half(f32):16:0
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	314	f16	sub	k=NaN 0:half(f32):16:4
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	316	f16	sub	k=NaN 0:half(f32):16:8
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	318	f16	sub	k=NaN 0:half(f32):16:12
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	320	f16	div	k=NaN 0:half(f32):16:0
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	322	f16	div	k=NaN 0:half(f32):16:4
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	324	f16	div	k=NaN 0:half(f32):16:8
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	326	f16	div	k=NaN 0:half(f32):16:12
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	328	f16	mul	0:half(f32):16:0 k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	330	f16	mul	0:half(f32):16:4 k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	332	f16	mul	0:half(f32):16:8 k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	334	f16	mul	0:half(f32):16:12 k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	336	f16	fma	0:half(f32):16:0 0:half(f32):16:0 k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	338	f16	fma	0:half(f32):16:4 0:half(f32):16:4 k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	340	f16	fma	0:half(f32):16:8 0:half(f32):16:8 k=NaN
+float-operations-decided-by-a-bound-constant-precise	precise	0	352	-	342	f16	fma	0:half(f32):16:12 0:half(f32):16:12 k=NaN
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	0	f32	mul	0:f32:16:0 k=0
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	4	f32	mul	0:f32:16:4 k=0
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	8	f32	mul	0:f32:16:8 k=0
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	12	f32	mul	0:f32:16:12 k=0
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	16	f32	mul	k=-0 0:f32:16:0
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	20	f32	mul	k=-0 0:f32:16:4
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	24	f32	mul	k=-0 0:f32:16:8
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	28	f32	mul	k=-0 0:f32:16:12
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	32	f32	mul	0:f32:16:0 k=-0
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	36	f32	mul	0:f32:16:4 k=-0
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	40	f32	mul	0:f32:16:8 k=-0
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	44	f32	mul	0:f32:16:12 k=-0
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	48	f32	fma	0:f32:16:0 0:f32:16:0 k=NaN
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	52	f32	fma	0:f32:16:4 0:f32:16:4 k=NaN
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	56	f32	fma	0:f32:16:8 0:f32:16:8 k=NaN
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	60	f32	fma	0:f32:16:12 0:f32:16:12 k=NaN
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	64	f32	fma	k=NaN 0:f32:16:0 0:f32:16:0
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	68	f32	fma	k=NaN 0:f32:16:4 0:f32:16:4
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	72	f32	fma	k=NaN 0:f32:16:8 0:f32:16:8
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	76	f32	fma	k=NaN 0:f32:16:12 0:f32:16:12
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	80	f32	add	k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	84	f32	add	k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	88	f32	add	k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	92	f32	add	k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	96	f32	mul	k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	100	f32	mul	k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	104	f32	mul	k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	108	f32	mul	k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	112	f32	mul	k=NaN k=0
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	116	f32	mul	k=NaN k=0
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	120	f32	mul	k=NaN k=0
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	124	f32	mul	k=NaN k=0
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	128	f32	sub	k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	132	f32	sub	k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	136	f32	sub	k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	140	f32	sub	k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	144	f32	div	k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	148	f32	div	k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	152	f32	div	k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	156	f32	div	k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	160	f32	fma	k=NaN k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	164	f32	fma	k=NaN k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	168	f32	fma	k=NaN k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	172	f32	fma	k=NaN k=NaN k=NaN
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	176	f16	mul	0:half(f32):16:0 k=0
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	178	f16	mul	0:half(f32):16:4 k=0
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	180	f16	mul	0:half(f32):16:8 k=0
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	182	f16	mul	0:half(f32):16:12 k=0
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	184	f16	mul	k=-0 0:half(f32):16:0
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	186	f16	mul	k=-0 0:half(f32):16:4
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	188	f16	mul	k=-0 0:half(f32):16:8
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	190	f16	mul	k=-0 0:half(f32):16:12
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	192	f16	fma	0:half(f32):16:0 0:half(f32):16:0 k=NaN
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	194	f16	fma	0:half(f32):16:4 0:half(f32):16:4 k=NaN
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	196	f16	fma	0:half(f32):16:8 0:half(f32):16:8 k=NaN
+float-operations-decided-by-a-bound-constant-fast	fast	0	208	-	198	f16	fma	0:half(f32):16:12 0:half(f32):16:12 k=NaN
+kernel_fast_float3_transcendentals	fast	0	4	3	0	f32	log2	1:f32:4:0
+kernel_fast_float3_transcendentals	fast	12	4	3	0	f32	log	1:f32:4:12
+kernel_fast_float3_transcendentals	fast	24	4	3	0	f32	exp2	1:f32:4:24
+kernel_fast_float3_transcendentals	fast	36	4	3	0	f32	rsqrt	1:f32:4:36
+kernel_fast_float3_transcendentals	fast	48	4	3	0	f32	sin	1:f32:4:48
+kernel_fast_inverse_trig	fast	0	4	12	0	f32	tan	1:f32:4:0
+kernel_fast_inverse_trig	fast	48	4	12	0	f32	atan	1:f32:4:48
+kernel_fast_inverse_trig	fast	96	4	12	0	f32	asin	1:f32:4:96
+kernel_fast_tanh_range	fast	0	4	8	0	f32	tanh	1:f32:4:0
+kernel_fast_variant_reach	fast	0	4	2	0	f32	exp	0:f32:4:0
+kernel_fast_variant_reach	fast	8	4	2	0	f32	powr	0:f32:4:8 0:f32:4:16
+kernel_fast_variant_reach	fast	16	4	2	0	f32	log	0:f32:4:24
+kernel_fast_variant_reach	fast	24	4	2	0	f32	rsqrt	0:f32:4:32
+kernel_fast_variant_reach	fast	32	4	2	0	f32	sqrt	0:f32:4:40
+kernel_srgb_pack_roundtrip	precise	0	36	1	0	u8x3	srgb-code	-
+kernel_srgb_pack_roundtrip	precise	4	4	3	0	f16	srgb-unpack	-
+kernel_srgb_pack_roundtrip	precise	20	4	3	0	f32	srgb-unpack	-

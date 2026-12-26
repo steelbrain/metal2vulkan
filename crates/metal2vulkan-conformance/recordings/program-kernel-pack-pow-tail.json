@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-kernel-pack-pow-tail",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_pack_pow_tail.ll",
+      "entry": "kernel_pack_pow_tail",
+      "source_sha256": "c01c7299f634b6d7d9739895f9d3aa5e0017a235e12d99804012d788c6b0dbca"
+    },
+    {
+      "fixture": "./kernel_pack_pow_tail.air.ll",
+      "entry": "kernel_pack_pow_tail",
+      "source_sha256": "dd1bf7c8de5b34772871d1542d28325f4359e47ecb542815f139953030d13f9d"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c01c7299f634b6d7d9739895f9d3aa5e0017a235e12d99804012d788c6b0dbca"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dd1bf7c8de5b34772871d1542d28325f4359e47ecb542815f139953030d13f9d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the-pack-and-power-tail-at-exact-points",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f01ed7893e7a66de26141ae57d2fb3c9457b057b4ab131750afa079d47c9df4d"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "the-pack-and-power-tail-at-exact-points",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AMgAAABAAAAARAAAAEgAAABEAAAAQAAAAACARAAAgDwAAP//H/gAAAAAAAAAAIA/AAAAAAA8AAAAPAAAVTUAAAE4AABVOQAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 72
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 18,
+                            "row_pitch": 72,
+                            "rows": 1,
+                            "image_pitch": 72,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

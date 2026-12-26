@@ -1,0 +1,329 @@
+{
+  "format": 1,
+  "case": "program-kernel-texture-writes-and-depth-samples",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_texture_writes_and_depth_samples.ll",
+      "entry": "kernel_texture_writes_and_depth_samples",
+      "source_sha256": "f159d594f28c8a0db6b21078b57dfa88401c96dc97cc668935b4054f52bd5cd3"
+    },
+    {
+      "fixture": "./kernel_texture_writes_and_depth_samples.air.ll",
+      "entry": "kernel_texture_writes_and_depth_samples",
+      "source_sha256": "fe725c5f59d9ce402612347f16609f4f40d3956aacf49efed6b8b897f9d7be7d"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f159d594f28c8a0db6b21078b57dfa88401c96dc97cc668935b4054f52bd5cd3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fe725c5f59d9ce402612347f16609f4f40d3956aacf49efed6b8b897f9d7be7d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sample-a-cube-face-and-a-1d-array-slice",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cccf8764e500d96ac47989365a246656ce1ed48e46a91fb3e739480c670235d9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "write-four-float-texels-along-a-1d-texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf1fae720b00966d40606093615fac159e849230dbe78e36ce95afe63d68f7f5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "write-four-half-voxels-through-a-short-coordinate",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "17018af528d40a63e80706071dccd5245dbad567958d83c43540e95048211fdb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "write-four-ushort-voxels-through-a-short-coordinate",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "15f08d3871b28e26c9a9dce426e39a098692c02632d5e3ad0010255cf2622f9e"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sample-a-cube-face-and-a-1d-array-slice",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAA+kMBAAAAAQAAAAAAMEEAgPpDAQAAAAEAAAAAAABAAAD7QwEAAAABAAAAAABQQQCA+0MBAAAAAQAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "write-four-float-texels-along-a-1d-texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAPwAAwD8AACBAAABgQAAAwD8AACBAAABgQAAAkEAAACBAAABgQAAAkEAAALBAAABgQAAAkEAAALBAAADQQA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "write-four-half-voxels-through-a-short-coordinate",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADgAPgBBAEOrq6urq6urqwA+AEEAQ4BEq6urq6urq6urq6urq6urqwBBAEOARIBFq6urq6urq6sAQ4BEgEWARg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "write-four-ushort-voxels-through-a-short-coordinate",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZADIACwBkAGrq6urq6urq2YAygAuAZIBq6urq6urq6urq6urq6urq2UAyQAtAZEBq6urq6urq6tnAMsALwGTAQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

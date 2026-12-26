@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-kernel-fast-ldexp-range",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_fast_ldexp_range.ll",
+      "entry": "kernel_fast_ldexp_range",
+      "source_sha256": "e9ae7eb19ffd2c044930854f1f1b50f051f04cd7233e51d5b052aeec204aec0c"
+    },
+    {
+      "fixture": "./kernel_fast_ldexp_range.air.ll",
+      "entry": "kernel_fast_ldexp_range",
+      "source_sha256": "de1dc1af963c10d93ce72ad436ee9f0112b92e7d4cca6c4277619aa8b3febfff"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e9ae7eb19ffd2c044930854f1f1b50f051f04cd7233e51d5b052aeec204aec0c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "de1dc1af963c10d93ce72ad436ee9f0112b92e7d4cca6c4277619aa8b3febfff"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ldexp-past-what-a-scale-factor-can-hold",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c528eac87beafc2b20b3c90b75e0f33823a054cee921552773aa5a8e32a791de"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ldexp-past-what-a-scale-factor-can-hold",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "YEKiccrySQ0AAAB/AABgQgAAAH8AAIAAAAAg8mAgcT8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

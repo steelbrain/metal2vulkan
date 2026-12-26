@@ -1530,6 +1530,10 @@ pub struct MeshPipelineSpec<'a> {
     pub colors: &'a [ColorState],
     /// `maxVertexAmplificationCount`, 1 by default.
     pub max_amplification: u32,
+    /// `isRasterizationEnabled`: false for functions whose answer is what they write.
+    pub rasterization: bool,
+    /// `supportIndirectCommandBuffers`.
+    pub indirect_commands: bool,
 }
 
 impl<'a> MeshPipelineSpec<'a> {
@@ -1545,7 +1549,29 @@ impl<'a> MeshPipelineSpec<'a> {
             fragment: Some(fragment),
             colors,
             max_amplification: 1,
+            rasterization: true,
+            indirect_commands: false,
         }
+    }
+
+    /// The pipeline of `mesh` alone, whose draws rasterize nothing.
+    pub const fn writing(mesh: StageFunction<'a>) -> Self {
+        Self {
+            object: None,
+            mesh,
+            fragment: None,
+            colors: &[],
+            max_amplification: 1,
+            rasterization: false,
+            indirect_commands: false,
+        }
+    }
+
+    /// The pipeline whose state a command of an indirect command buffer may draw with.
+    #[must_use]
+    pub const fn for_indirect_commands(mut self) -> Self {
+        self.indirect_commands = true;
+        self
     }
 
     /// The pipeline with the object function `object`.
@@ -1582,6 +1608,10 @@ impl<'a> MeshPipelineSpec<'a> {
             bytes.extend(color.words());
         }
         bytes.extend(self.max_amplification.to_le_bytes());
+        // A pipeline of the defaults keeps the words its recordings hold.
+        if !self.rasterization || self.indirect_commands {
+            bytes.push(u8::from(self.rasterization) | u8::from(self.indirect_commands) << 1);
+        }
         bytes
     }
 }
@@ -2390,6 +2420,14 @@ pub enum RenderStep {
     } => "setTileBuffer",
     /// `setTileTexture:atIndex:`.
     TileTexture { texture: Handle, index: u32 } => "setTileTexture",
+    /// `setTileVisibleFunctionTable:atBufferIndex:` of a table `state` makes for its tile stage,
+    /// one entry a function of `names`, which it links of `library`.
+    TileFunctionTable {
+        state: Handle,
+        library: Handle,
+        names: Vec<String>,
+        index: u32,
+    } => "setTileVisibleFunctionTable",
     /// `setThreadgroupMemoryLength:offset:atIndex:`: where in the memory the pass gives each tile
     /// a `[[threadgroup(n)]]` argument of its tile and fragment functions lies.
     TileThreadgroupMemory {
@@ -2565,6 +2603,12 @@ pub enum RenderStep {
         object: [u32; 3],
         mesh: [u32; 3],
     } => "drawMeshThreadgroupsWithObjects",
+    /// `setObjectThreadgroupMemoryLength:atIndex:`: the bytes of a `[[threadgroup(n)]]` argument of
+    /// the object function.
+    ObjectThreadgroupMemory {
+        length: u32,
+        index: u32,
+    } => "setObjectThreadgroupMemoryLength",
     /// `setObjectBuffer:offset:atIndex:`.
     ObjectBuffer {
         buffer: Handle,

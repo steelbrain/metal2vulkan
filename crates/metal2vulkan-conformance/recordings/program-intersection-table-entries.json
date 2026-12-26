@@ -1,0 +1,260 @@
+{
+  "format": 1,
+  "case": "program-intersection-table-entries",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/intersection_table_entries.ll",
+      "entry": "intersection_table_entries",
+      "source_sha256": "6f6a7fe7ed05028265541d5e91e8ee02562dbe08fa51f7333e9a3c300478b8a4"
+    },
+    {
+      "fixture": "engine/intersection_table_entries.air.ll",
+      "entry": "intersection_table_entries",
+      "source_sha256": "c11f83ea1688094163ed45438475bbdbdf8617c6014381bcfbf687aceae401d3"
+    },
+    {
+      "fixture": "linked/triangle_hit_filter.ll",
+      "entry": "accept_near_second_vertex",
+      "source_sha256": "8df0e8e198dd6b504fe9d33bcdbdf09b2904bb3fcc16a6f3770e55e19db054c7"
+    },
+    {
+      "fixture": "linked/triangle_hit_filter.air.ll",
+      "entry": "accept_near_second_vertex",
+      "source_sha256": "5464e1ed0d9e2705dbae002407807714956f20d94c8b7bd65d40d3616eeaf6f6"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6f6a7fe7ed05028265541d5e91e8ee02562dbe08fa51f7333e9a3c300478b8a4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c11f83ea1688094163ed45438475bbdbdf8617c6014381bcfbf687aceae401d3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "linked/triangle_hit_filter air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8df0e8e198dd6b504fe9d33bcdbdf09b2904bb3fcc16a6f3770e55e19db054c7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "linked/triangle_hit_filter air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5464e1ed0d9e2705dbae002407807714956f20d94c8b7bd65d40d3616eeaf6f6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-linked-intersection-function-takes-two-of-four-hits",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "343628d1d0d7b912d70e6a123e6d5e7a4410a9b96ebd4651932ce25354e695ee"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the-opaque-triangle-entry-takes-every-hit",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8926d3c56457f8d4916047d2942cc601843babba37d9196c515ca33c256f53d1"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "linked library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a-linked-intersection-function-takes-two-of-four-hits",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAABAAAAAQAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 20
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 5,
+                            "row_pitch": 20,
+                            "rows": 1,
+                            "image_pitch": 20,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the-opaque-triangle-entry-takes-every-hit",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AQAAAAEAAAABAAAAAQAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 20
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 5,
+                            "row_pitch": 20,
+                            "rows": 1,
+                            "image_pitch": 20,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

@@ -1,0 +1,534 @@
+{
+  "format": 1,
+  "case": "program-nan-dot-fast",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/nan_dot_fast.ll",
+      "entry": "nan_dot_fast",
+      "source_sha256": "8b434a538a4ea299387622bd434811df3a1078334d2a376b0cf54378e17dfcd1"
+    },
+    {
+      "fixture": "engine/nan_dot_fast.air.ll",
+      "entry": "nan_dot_fast",
+      "source_sha256": "936abd4ae9b448b7f6a27b69c70ef8e5944177866ed50a5e85acf01c58d964ae"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8b434a538a4ea299387622bd434811df3a1078334d2a376b0cf54378e17dfcd1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "936abd4ae9b448b7f6a27b69c70ef8e5944177866ed50a5e85acf01c58d964ae"
+                        }
+                      }
+                    },
+                    {
+                      "name": "dot-of-two-to-four-float-and-half-lanes-under-fast-math",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1b1f6bec430500e72a961848291c7bea7dbceec54ec3b5a280f3505e9ca88552"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "dot-of-two-to-four-float-and-half-lanes-under-fast-math",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "0-dot2",
+                          "observed": {
+                            "value": {
+                              "bytes": "To+nQQCAjTwAAIQ40Ch7wXLoWkEAAEK4AAAAgAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAAAAgD8AAAAAAACAvwAAgD8AAAAAAAAAgAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAgAAAgD8AAIC/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAgAAAAAAAAACAAAAAAAAAiEEAAIhBAAAAQAAAAAAAAIC/AAAAAAAAAIAAAAAAAAAAAAAAAAAAAIhBAAAAwAAAgD8AAAAAAAAAQNJ64b8AAAAAAAAAACXmIL+y2GzAd6suP+0B2TjtNZg/8CGZv83ZiEEyt44/Tw0nuPkWOMBMNP/AnYuGM1i5Nz+u/y7BIjO7wOyPGrdzmVG+DDTov2qPjUE7K8TAg4vqt2azfkHpjwm2H4uIP2m8QUAuqI1AioejN5sOzsBq8/I/wLkpOBfLPEDs13G/u9VqtbzExMCznR7CQNSAP8CMIjcQQV7A/4RwQUma5cFVoRO4ucmJQJEHacK9bn0//jpYwd+ZokLhkZnC/Yy6v/Ev7UHuH+43jhrmQem4sMHGtx5BhGRtt/Y3IMHW9nC2aeOIwJOCST8VESK2oZ8uwjchqcIpMEHBjDwCwOoisD5A01dBzPtfwtNQgj8NFyI3BJ5xwom0EsMz70016EilPwL558B3S2BCBhZCtdt4J7/IZxvCtmqGNqCdIkI4MQZAYG2gwDJ5V7+O3NQ1IsJawTDkTMEBKS9B2JclQj98gcLcvI6+PTBNQ8LFtzefqEpBhcZ5wKMm1rX6304+cj+mQPj+Ezj7ynbBqKICwOF0ijaCQ7w/bSsSQRpzSj/a9APCAu2YOPMyuj8E2T3A573yPkNNvrNOpQbD48m0tp8pbUFmEKDBUHBTN7ZUCUIy6R3DCUYyNvs8HL+2EABBau41wbWOXrY6PJM/rp2pQDQilLSOXIXAg8VbNz6mC8GyMQu365YxwmkY4ED6arU2Oy8vww6lpbiKjAhAcozVQKliMzdUWIm+eLpPQQbvpz/IcCm1GsMowDXGDUAjpbdBKRitQQ=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 832
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 208,
+                                "row_pitch": 832,
+                                "rows": 1,
+                                "image_pitch": 832,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "0-dot2-denormal",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAgLEsur8AAAAAHerfvw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 16
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 4,
+                                "row_pitch": 16,
+                                "rows": 1,
+                                "image_pitch": 16,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "4-dot3",
+                          "observed": {
+                            "value": {
+                              "bytes": "4ETkP+hkCUE4eXY+mA4Jwfg3M8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAACAvwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAgL8AABhCAAAYQgAAAEAAAIA/AACAvwAAAAAAAAAAAAAAAAAAAAAAABhCAACAP9J64b929IfBJOgmQCpfAcDoY1XAOHveQJP2DsHsuOzAI6ZMwZUVL0B8Ci/Acj/pvkzC2kINn4/Bja6AQUeJzEF8mAdAr5kuQkn7Y0EhQoHAVhJeQPmoycHVRcK9V/uNQP+6GkGY6BQ/HxqNwfPSmcJEN4w93itsvqPm0b4l+erBeUSpP4tEhz1Dcgi/JBdgP4vIgL/eiy/CHQ1fwNcIq8LuZuw+plBdwq1IpMBoRW3AUdarv1MD/EF0mg/AelwBQZkP2r+02+a+/bc6wqSKOb73nydCtMdXwR0tJUEdhrHAYb66P58YoMHmGDBCmWqvPWh9g0NyQg7BeQJPQZicS0BG26dAs6zDQNVry76LWio9JRoYQVqtH8B6nIPAG2UUwIJj8j+haBBB85TnwJJ9gUJH3xvDm/QeQN9T3UAxJY/BkcDxwVSQEMH1sF7Clzyxv2kCyj9x/Q5BHR89QWls88BLSapCmHYewRzN4j8BYmJC3kKFwcLdKcGhucBB"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 4,
+                                    "length": 552
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 138,
+                                "row_pitch": 552,
+                                "rows": 1,
+                                "image_pitch": 552,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "4-dot3-denormal",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAALEsur8AAAAAAAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 4,
+                                    "length": 16
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 4,
+                                "row_pitch": 16,
+                                "rows": 1,
+                                "image_pitch": 16,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "8-dot4",
+                          "observed": {
+                            "value": {
+                              "bytes": "dEvqvgBAvzsAFJO/AAAAAAAAAAAAAAAAAAAAwAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIC/AAAAQAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAACAAACMQgAAjEIAAIA/AACAvwAAAAAAAAAAAACMQgAAgD/bYudAOn2KQVRWacA3osM/zWrTQKQj+0DdfKXBQ1k8QCE6B0K8LJhAS2CNQoLaUUHr9S3CpF22wCL80EECeZ1CfvSPwB53usEVtgbDDMmzQRYMlcIJoBBC7Bo7vrWe08G43vxCkuHSwcIq6kCughHBtbmPQK3eEsC4sW4/LC0jQgO0u8AIcoFCMauMwCfEXsA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 8,
+                                    "length": 272
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 68,
+                                "row_pitch": 272,
+                                "rows": 1,
+                                "image_pitch": 272,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "8-dot4-denormal",
+                          "observed": {
+                            "value": {
+                              "bytes": "sSy6v9J64b8AAAAA"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 8,
+                                    "length": 12
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 3,
+                                "row_pitch": 12,
+                                "rows": 1,
+                                "image_pitch": 12,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "12-dot2",
+                          "observed": {
+                            "value": {
+                              "bytes": "GsmTUT1N2ssAgAAAAAAAAAAAAIAAAAAAAIAAAAAAADwAAACAALwAPAAAAIAAgAAAAAAAAAAAAAAAgACAAAAAAAAAAAAAgAAAADwAvAAAAAAAAAAAAAAAAAAAAAAAAACAAAAAgAAAAAAAAAA8ALwAAAAAAAAAAAAAAIAAgAAAAAAAAAAAAIAAvAAAAAAAPAAAAAAAgAAAAIAAAACAAABATAAAQEwAQAAAALwAAACAAAAAAAAAAIBATACAAAAAAAAAALwAvADAADwAPAAAAEAAPAAAAIAAAAAAAAAAgAA8AIAAvACAAAAAAAAAAAAAANG9AAAMvwCAAAAAAAAAAAAAAEvDAAAAAAAAAAAAAAAAADwAgAAAAAAAAAAAAAAAAAAAALwAAACAAAAAAAAAAAAAAACAAAAAAACAAL8AAAAAAAAAAAAAAAAAAACAAAAAAIs+AACY2cvNAABnw3Y57sEAAME8ybwAAEdMvEgAAAAAvTl4ydrFAAAeQAAAQb9sTAAAN1j2SwAARDwOQm1EAACZP4m5AACsxuZBj7sAACXG9dAAAPLChEstzwAA7DsAABVVAADUvWlPAAAAAPZIAADFyQLJAADzrUfEAABJ1QAACsoSwAAAgTUAABM8qUwAAI3TSkcAAJbYCsAAACo9tMgAAD/HA1MAAIxUPLnb0AAAFlExQEHKAAAOMgTFQUgAAOG8AADWygAADNR1tAAAaloAAFZKzsNlQgAAA7l3MjFFAADTyLbLFcAAAOM94DgAACDQQrcAAAAANdgSztpUAABpSwAASlDv2AAA4rgASAAAsMkAAJo8TkUAACvEK0cAAF3IAACN0QFHAAAAAKxGAABLtH5KAABGwW5AvU0AAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 12,
+                                    "length": 652
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 326,
+                                "row_pitch": 652,
+                                "rows": 1,
+                                "image_pitch": 652,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "16-dot3",
+                          "observed": {
+                            "value": {
+                              "bytes": "AIAAAAAAAAAAAAAAAAAAAAAAALwAAAA8AAAAAADAADwAAAAAAAAAPAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAALwAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAIAAvAAAAAAAPAC8AAAAAAAAAAAAAACAAIAAAAAAAAAAPACAAAAAAAAAADwAAAAAAAAAAACAAAAAAAC8wFAAAMBQAEAAPAC8AAAAAAAAAAAAAAAAwFAAgAAAAAAAPAC8ALwAwAA8ADwAAABAADwAAAAAAAAAAAAAAAAAPAAAALwAAAAAAAAAAAAAAADRvQAADL8AgAAAAAASvQAAAABLwwAAAAAAAAAAAAAAAAA8qT8AAAAAAAAAAAAAAAAAAAC8AAAAgAAAAAAAAAAAAAAAAAAAAAAAgAC/AAAAAAAAAAAAAAAAAAAAgAAAAABAzLbEAAA62cg8j9AAAKvCKUUAANrAAAAAAHjIAAB4QfrGAAAAAAAAfcwAABA+AAC6sQAAUEUAAJHFAAAKxPBCAABwRNZIAABpzAAAAAAAAAAAB8kAAES4ATsAAPjCWNUAAA7KAADq0gAAAAB9wAAARtjRvgAAIkGSyAAAacoAAAAAPlFI2AAAkMApSQAAuclKOQAAeMgAAP7MAAAcXAAAeUrIRQAA6ccnvT5FAABbtry9AADASP7AAAAdxAAALsOTPwAAItgAADGz0FEAALbY39gAAOxGeswAALbWAAD10gAAUD53SAAA9kUAAAAAFj8AAHtEE1MAAHhEAADpTQAA"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 16,
+                                    "length": 582
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 291,
+                                "row_pitch": 582,
+                                "rows": 1,
+                                "image_pitch": 582,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "20-dot4",
+                          "observed": {
+                            "value": {
+                              "bytes": "AIAAAAA8AAAAAAAAAAAAAAAAALwAAAA8AAAAAADAADwAAAAAAAAAPAAAAAAAAAAAAAAAAAAAAAAAAAAAALwAAABAALwAAAA8AAAAAAAAAAAAAAAAAAAAvAAAAAAAvAAAAAAAPAC8AAAAAAAAAAAAAAAAAAAAAAAAAAAAPACAADwAAAAAAAAAPAA8AAAAAACAAAAAAAC8YFQAAGBUAEAAPAC8AAAAAAAAAAAAAAAAYFQAgAA8AAAAPAC8ALwAvAA8ADwAAABAADwAAAAAAAAAAAAAAAAAPAAAALwAAAAA2KcAAAAA6cHRvQAADL8AgAAAAAASvQAAAABLwwAAAAAAAAAAAAAAAAA8qT8AAAAAAAAAAAC8AAAAAAC8ADwAgAAAAAAAAAAAAAAAAAAAAAAAgAC/AAAAAAAAAADaSQAAAAAAPAAAAADtVDlBAAAAALRRAAA6RwAAAAALzQAAksYAAFRMAACFVQAA8s0AAMNKAACQxptG2UcAACzN40FE1AAA3cAAADpQAADCRGtUAAAAAI9KAAAAAD3NAAAAAAAAc0wAALTFAACHTgAAf8TUzQAAvcoAADbYcLwAAJ5NAABuygAATkQAAAAAsMEAAEXLAACwxPHBAAAAAAAAhVD2wwAAAAArwgAAxUg5VAAAAADFxwAAMNjqOgAAl84AAK3YAABTRwAAjch+RJfAAAAAAAAAGVEAAN7FAAB9RAAADFQAAPfBAABlxAAA"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 20,
+                                    "length": 552
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 276,
+                                "row_pitch": 552,
+                                "rows": 1,
+                                "image_pitch": 552,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "24-dot2",
+                          "observed": {
+                            "value": {
+                              "bytes": "4b7IPq9mHT+1qvJC8AovQfDNHcAAlXI/liRjQvqDesEjzDA+AAAAgAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAAAAgD8AAAAAAACAvwAAgD8AAAAAAAAAgAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAgAAAgD8AAIC/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAgAAAAAAAAACAAAAAAAAAAEEAAABBAAAAQAAAAAAAAIC/AAAAAAAAAIAAAAAAAAAAAAAAAAAAAABBAAAAwAAAgD8AAAAAAAAAQKX1Qr8FdBy7AAAAgAAAAAAAAAAAAAAAAAAAAICCakbAd6czwFa1wcCRdRDAlorEQK7/qkDEEXJBV0kmPuusHEP/kUzCQk3zQaQDM8P8YL8/eNcSwQdrCcB0gGrCROKBP7y7J8HsXxlAOw9gQvH5VcEZYgvC1gIiwrzq7j146OHAFXHtP814H8GrDJ1CKLRRwdjz0QSO9vO+Jk4iP34ZRD9+TKjBeXsZwGeUWUAmp3RAgyauvyY8jEHQ5c1AdxBKP2AMQwOr/E4+iKl6wIH2UcAewV8DIySUvkD8DMAQzIDA/S8oQu5JV0EeEcwCPQ21QT68SsADIJRBH/0jQrYViMIoD2+/3OEAA0USqj4Q/LvB6Xk/P7fMrMBQmwxBPTczwLyq6r6kdQVBEntkwftsBcJhYQgChom/QvbQ8D9NPxpA+ZdSh0ACWEMaDtBCh2VSv0ezE0D7MUDA8H5WQJnJv8Ga+Lk//ugrwjbEqsAIK1O/vsaHQMBtOb77Kms/ObpAwRmLKMC3AA3A2+SMPvMHAcJhkoFBWaG4wJ+z5ECaI9wCQtcIwR/8CsCIOQLB7BctwcRztsFCd4JA5x2twGJKkEL8wStBlh8NP1G6Vr0TOEo/TbnewCJrPUBcS96/wpBCv0QQ+MDTtA/DGU7IPkOwjkBgkg/ACDpJQU9lRoK7N8g/KWxKQI9BLb9BH+nCfs8OwY39XcENX3rADSQMQmfCAEEG3Qy/Nir8wX9jWkFikapCjIx8wHjnLMG1CTq/Dn1cwtI/fT8qbipBl0kswmjvJD50+BXC55GFPt9al770JhgDJSdKQfuDDEGNo/Q/EpNdvlmjmkKhehE/zp4lQkKCp0EIgjHAYz8ABO+U5b9XBslBpAlYQ4OIUsC2gfNB+B0JwD4zBUBbwI1AkPIYQSkRXULmJZm/VuMMwIT5pMEzhQhAhCuOwsR5CD9omqhCsg5BwIM1BMLpOwtBMPOpgNrj8kGhWqTAFPOAPh+Swz8t+uu/QQxBwtPXI0E9T1NB2YFVQEzY2sI="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 24,
+                                    "length": 1028
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 257,
+                                "row_pitch": 1028,
+                                "rows": 1,
+                                "image_pitch": 1028,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "24-dot2-denormal",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAA"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 24,
+                                    "length": 24
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 6,
+                                "row_pitch": 24,
+                                "rows": 1,
+                                "image_pitch": 24,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "28-dot2",
+                          "observed": {
+                            "value": {
+                              "bytes": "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"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 28,
+                                    "length": 1608
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 402,
+                                "row_pitch": 1608,
+                                "rows": 1,
+                                "image_pitch": 1608,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "28-dot2-denormal",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAgAAAAIAAAACAAAAAAAAAAIAAAAAA"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 28,
+                                    "length": 24
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 6,
+                                "row_pitch": 24,
+                                "rows": 1,
+                                "image_pitch": 24,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "the rest",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 3072
+                                  }
+                                },
+                                "element": "u8",
+                                "row_offset": 0,
+                                "row_elements": 3072,
+                                "row_pitch": 3072,
+                                "rows": 1,
+                                "image_pitch": 3072,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "left out",
+                          "observed": {
+                            "value": {
+                              "lines": [
+                                "0-dot2: 131 of 512: a product of a dot product below twice the smallest normal number",
+                                "0-dot2: 169 of 512: allowed orders, fusings and roundings that give unlike answers",
+                                "4-dot3: 163 of 512: a product of a dot product below twice the smallest normal number",
+                                "4-dot3: 207 of 512: allowed orders, fusings and roundings that give unlike answers",
+                                "8-dot4: 176 of 512: a product of a dot product below twice the smallest normal number",
+                                "8-dot4: 265 of 512: allowed orders, fusings and roundings that give unlike answers",
+                                "12-dot2: 56 of 512: a product of a dot product below twice the smallest normal number",
+                                "12-dot2: 130 of 512: allowed orders, fusings and roundings that give unlike answers",
+                                "16-dot3: 56 of 512: a product of a dot product below twice the smallest normal number",
+                                "16-dot3: 165 of 512: allowed orders, fusings and roundings that give unlike answers",
+                                "20-dot4: 56 of 512: a product of a dot product below twice the smallest normal number",
+                                "20-dot4: 180 of 512: allowed orders, fusings and roundings that give unlike answers",
+                                "24-dot2: 128 of 512: a product of a dot product below twice the smallest normal number",
+                                "24-dot2: 121 of 512: allowed orders, fusings and roundings that give unlike answers",
+                                "28-dot2: 104 of 512: a product of a dot product below twice the smallest normal number"
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

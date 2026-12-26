@@ -51,6 +51,7 @@ pub mod attribute_choices;
 pub mod attribute_classes;
 pub mod attribute_formats;
 pub mod attribute_strides;
+pub mod authored_draws;
 pub mod bicubic_formats;
 pub mod bicubic_samples;
 pub mod bicubic_texel_classes;
@@ -132,6 +133,7 @@ pub mod drawn_words;
 pub mod dynamic_libraries;
 pub mod edge_functions;
 pub mod empty_command_buffers;
+pub mod encoded_command_forms;
 pub mod encoder_defaults;
 pub mod etc_textures;
 pub mod event_orders;
@@ -239,6 +241,7 @@ pub mod mesh_partial_barriers;
 pub mod mesh_pipeline_descriptors;
 pub mod mesh_pipeline_reflection;
 pub mod mesh_point_sizes;
+pub mod mesh_primitives;
 pub mod mesh_resources;
 pub mod mesh_simd_groups;
 pub mod metadata_answers;
@@ -248,6 +251,7 @@ pub mod nan_integer_conversions;
 pub mod nearest_positions;
 pub mod nil_layers;
 pub mod nil_texture_slots;
+pub mod norm_specials;
 pub mod norm_storage_writes;
 pub mod objects_let_go;
 pub mod once_set_bindings;
@@ -349,6 +353,7 @@ pub mod seldom_loads;
 pub mod seldom_words;
 pub mod self_pointing_structs;
 pub mod shader_calls;
+pub mod shader_command_encoders;
 pub mod shader_handles;
 pub mod shader_linked;
 pub mod shader_meshes;
@@ -458,6 +463,7 @@ pub mod wide_points;
 pub mod words_and_slots;
 pub mod worked_words;
 pub mod write_after_read;
+pub mod written_arguments;
 pub mod written_buffers;
 pub mod xr10_surface_planes;
 pub mod ycbcr_bytes;
@@ -483,6 +489,10 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(command_pipelines::all()),
         shader_patches::all(),
         shader_meshes::all(),
+        encoded_command_forms::all(),
+        shader_command_encoders::all(),
+        mesh_primitives::all(),
+        written_arguments::all(),
         boxed(math_routines::all()),
         boxed([signed_remainders::case()]),
         boxed(kernel_words::all()),
@@ -806,6 +816,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(programs::all()),
         boxed(fixture_programs::all()),
         boxed(fixture_draws::all()),
+        boxed(authored_draws::all()),
         boxed(shader_calls::all()),
         boxed(shader_linked::all()),
         boxed(stitched_functions::all()),
@@ -822,6 +833,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed([sparse_read_through::SparseReadThrough]),
         boxed([srgb_storage_fragment_writes::SrgbStorageFragmentWrites]),
         boxed([storage_alias_writes::StorageAliasWrites]),
+        boxed(norm_specials::all()),
         norm_storage_writes::NormStorageWrites::all(),
         texel_swizzles::all(),
         texel_views::all(),

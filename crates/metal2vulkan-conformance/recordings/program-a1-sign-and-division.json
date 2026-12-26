@@ -1,0 +1,296 @@
+{
+  "format": 1,
+  "case": "program-a1-sign-and-division",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/a1_sign_and_division.ll",
+      "entry": "a1_sign_and_division",
+      "source_sha256": "13f7d7ebf0ca57f924a591c50ad4d77e1bb682f98d9b6195089b5c5700f08078"
+    },
+    {
+      "fixture": "engine/a1_sign_and_division.air.ll",
+      "entry": "a1_sign_and_division",
+      "source_sha256": "332f48438f452bb8795ddc351b278239de96b813bf1bc4f6939b15924eb942df"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "13f7d7ebf0ca57f924a591c50ad4d77e1bb682f98d9b6195089b5c5700f08078"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "332f48438f452bb8795ddc351b278239de96b813bf1bc4f6939b15924eb942df"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sign-of-zero-and-division-range-under-fast-math",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "244b42a6c5816c94ffca19d0c467e7eb59956039341770c1212ef599164dc4b1"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sign-of-zero-and-division-range-under-fast-math",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "0-sign",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAIA/AACAvwAAgD8AAIC/AACAPwAAgL8AAIA/AACAvwAAAAAAAAAAAAAAAAAAAAAAAAAAAACAPwAAAAAAAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 164
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 41,
+                                "row_pitch": 164,
+                                "rows": 1,
+                                "image_pitch": 164,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "4-signstep",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAIAAAAA/AAAAvwAAAAAAAAAA//9/f///f/8AAAC/AAAAPwAAAIAAAACAAAAAgAAAAAAAAAAAAACgPwAAAL8AAMA/AADAPwAAwD8AAMA/AADAPwAAwD8AAMA/AADAPwAAwD8AAMA/AADAPwAAwD8AAMA/AADAPwAAwD8AAMA/AADAPwAAwD8AAMA/AADAPwAAwD8AAMA/AADAPwAAwD8="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 4,
+                                    "length": 164
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 41,
+                                "row_pitch": 164,
+                                "rows": 1,
+                                "image_pitch": 164,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "8-div",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAAAAAQAH//39AAADAPwAAgH4AAIA/AABAQAAAgD8AAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 8,
+                                    "length": 80
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 20,
+                                "row_pitch": 80,
+                                "rows": 1,
+                                "image_pitch": 80,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "12-sign",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAA8ALwAPAC8ADwAvAA8ALwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 12,
+                                    "length": 84
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 42,
+                                "row_pitch": 84,
+                                "rows": 1,
+                                "image_pitch": 84,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "14-div",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAQACgACAAT/PwA8ALz/QwA8AEAAdAA8AEL/vwBAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABA"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 14,
+                                    "length": 72
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 36,
+                                "row_pitch": 72,
+                                "rows": 1,
+                                "image_pitch": 72,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "left out",
+                          "observed": {
+                            "value": {
+                              "lines": [
+                                "0-sign: 4 of 48: a NaN or an infinity as an operand under fast math",
+                                "0-sign: 3 of 48: a denormal operand that decides the answer",
+                                "4-signstep: 4 of 48: a NaN or an infinity as an operand under fast math",
+                                "4-signstep: 3 of 48: a denormal operand that decides the answer",
+                                "8-div: 5 of 48: a NaN or an infinity as an operand under fast math",
+                                "8-div: 9 of 48: a NaN or an infinity as the answer under fast math",
+                                "8-div: 14 of 48: an operand outside the range the bound is stated for",
+                                "12-sign: 4 of 48: a NaN or an infinity as an operand under fast math",
+                                "12-sign: 2 of 48: a denormal operand that decides the answer",
+                                "14-div: 5 of 48: a NaN or an infinity as an operand under fast math",
+                                "14-div: 7 of 48: a NaN or an infinity as the answer under fast math"
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

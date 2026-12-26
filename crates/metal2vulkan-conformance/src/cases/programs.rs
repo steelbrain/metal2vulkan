@@ -14,7 +14,9 @@
 //! The authored line is read as the case runs. A field this family does not run ends the case
 //! with an error that names it, so nothing a row states is dropped in silence. The answer is
 //! compared exactly, over the bytes the authored case selects: a kernel may leave the others
-//! undefined.
+//! undefined. A row the list marks `runs: bounded` computes what the specifications state a bound
+//! for and no one answer: its answer compares column by column ([`crate::float_columns`]), and its
+//! `left out` site counts the elements no bound is stated for.
 //!
 //! Nothing here can fault a GPU: the checker that admits an authored case holds every access inside
 //! a resource, or outside a texture, where Metal defines it, and every loop to a stated bound.
@@ -22,8 +24,9 @@
 use crate::allowance::Allowance;
 use crate::authored_names;
 use crate::case::{
-    call, Abort, Answer, ArgumentSlot, Case, Failure, Handle, Input, MetalSource, SamplerSpec,
-    Side, StageInAttribute, StageInLayout, StageInput,
+    call, Abort, Answer, ArgumentSlot, Case, Failure, Handle, Input, Linking, MetalSource,
+    RateMapLayer, RateMapRequest, SamplerSpec, Side, StageInAttribute, StageInLayout, StageInput,
+    TextureRole, TextureSpec, TilePipelineSpec, TileStep,
 };
 use crate::compute_pass::{
     ComputePass, ComputeStep, Dispatching, PassResource, USAGE_READ, USAGE_WRITE,
@@ -31,9 +34,11 @@ use crate::compute_pass::{
 use crate::degradation::Degradation;
 use crate::fixture::Fixture;
 use crate::function_facts::{ConstantAt, ConstantValue};
+use crate::ray_tracing::{AccelerationSpec, IntersectionEntry, IntersectionTable};
 use crate::recording::ShaderRef;
 use crate::render::{ReadAt, RenderWork};
 use crate::replay::notice_allowance;
+use crate::sparse_query::MappedTexels;
 use crate::texture::{TextureRequest, Upload};
 use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use crate::work::Plane;
@@ -41,10 +46,12 @@ use metal2vulkan::metal::{
     PixelFormat, SamplerAddressMode, StepFunction, TextureType, TextureUsage,
 };
 use serde::Deserialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+pub(super) mod samples;
 
 /// The list of rows, `scripts/conformance-programs/programs.py`'s output.
-const LIST: &str = include_str!("../../programs.tsv");
+pub(super) const LIST: &str = include_str!("../../programs.tsv");
 
 /// One line of the list.
 #[derive(Clone, Copy, Debug)]
@@ -60,14 +67,48 @@ pub struct Row {
     pub id: &'static str,
     /// The authored case's name, the row's site.
     pub title: &'static str,
-    /// `runs`, what the row waits for, or why it is left out.
+    /// `runs`, `runs: bounded`, what the row waits for, or why it is left out.
     pub state: &'static str,
 }
 
 impl Row {
     /// Whether the suite runs the row.
     pub fn runs(&self) -> bool {
-        self.state == "runs"
+        self.state == "runs" || self.bounded()
+    }
+
+    /// Whether the row's answer compares column by column, under the specifications' bounds.
+    pub fn bounded(&self) -> bool {
+        self.state == "runs: bounded"
+    }
+
+    /// The words of a state that begins with `draws`: what the pass of a vertex or a fragment
+    /// function's row has beside what its authored case states ([`super::authored_draws`]).
+    fn drawing(&self) -> Option<impl Iterator<Item = &'static str>> {
+        let mut words = self.state.split(' ');
+        (words.next() == Some("draws")).then_some(words)
+    }
+
+    /// Whether the suite runs the row as a draw.
+    pub fn draws(&self) -> bool {
+        self.drawing().is_some()
+    }
+
+    /// The fixture of the generated stage the row draws with.
+    pub fn beside(&self) -> Option<&'static str> {
+        self.drawing()?.find(|word| word.starts_with("stages/"))
+    }
+
+    /// Whether the functions name a slice, so that the pass renders an array of one.
+    pub fn layered(&self) -> bool {
+        self.drawing()
+            .is_some_and(|mut words| words.any(|word| word == "layered"))
+    }
+
+    /// The control points of a patch, of a post-tessellation vertex function.
+    pub fn patch_points(&self) -> Option<u32> {
+        let mut words = self.drawing()?;
+        words.find_map(|word| word.strip_prefix("patch:")?.parse().ok())
     }
 
     fn of(line: &'static str) -> Option<Self> {
@@ -94,8 +135,8 @@ pub fn listed() -> Vec<Row> {
 }
 
 /// The notices a case's pipelines or textures announce beside the device's own arithmetic
-/// ([`crate::replay::NATIVE_NOTES`]), by the cases that provoke them. None loosens an answer: every
-/// row compares exactly.
+/// ([`crate::replay::NATIVE_NOTES`]), by the cases that provoke them. None loosens an answer: a row
+/// compares exactly, or under its columns' bounds.
 const NOTICES: &[(Degradation, &[&str])] = &[
     (
         Degradation::ArgumentPixelSamplerScaling,
@@ -110,7 +151,16 @@ const NOTICES: &[(Degradation, &[&str])] = &[
     ),
     (
         Degradation::BicubicFilterArithmetic,
-        &["a2-bicubic-weights", "bcu-forms"],
+        &[
+            "a2-bicubic-weights",
+            "bcu-address",
+            "bcu-edges",
+            "bcu-formats",
+            "bcu-forms",
+            "bcx-rules",
+            "bcx-table",
+            "kernel-bicubic-repeat-wrap",
+        ],
     ),
     (
         Degradation::CubeGradientFootprint,
@@ -128,15 +178,37 @@ const NOTICES: &[(Degradation, &[&str])] = &[
             "dsm-whole-by-simdgroup",
             "dsm2-zero-sign",
             "dsm2-zero-sign-uniform",
+            "kernel-simdgroup-matrix-block",
+            "kernel-simdgroup-matrix-threadgroup-block",
         ],
     ),
     (
         Degradation::PixelSamplerScaling,
         &[
             "a4-sample-grad",
+            "bcx-half-read",
             "handles",
+            "hlf-float-read",
+            "kernel-handle-word-joins",
+            "kernel-sampled-texture-array-select",
+            "kernel-texture-writes-and-depth-samples",
             "mip-level-sampling",
             "msf-runtime-samplers",
+            "smp-runtime-array",
+        ],
+    ),
+    (
+        Degradation::QuadsSplitByClipping,
+        &[
+            "cfb-tile-norm",
+            "k10ts-alias-probe",
+            "k10ts-tile-grid",
+            "k10ts-tile-order",
+            "kernel-aliased-imageblock-planes",
+            "kernel-imageblock-extent",
+            "kernel-implicit-imageblock-half2",
+            "kernel-implicit-imageblock-half4",
+            "kernel-implicit-imageblock-three-widths",
         ],
     ),
     (
@@ -150,12 +222,19 @@ const NOTICES: &[(Degradation, &[&str])] = &[
             "dsm2-zero-sign",
             "dsm2-zero-sign-uniform",
             "gsm2-simd-products",
+            "kernel-exact-anchored-math-and-simd",
+            "kernel-simd-and-quad-shuffles",
+            "kernel-simd-variant-leftovers",
+            "kernel-simdgroup-matrix-block",
+            "kernel-simdgroup-matrix-threadgroup-block",
         ],
     ),
     (
         Degradation::RestrictedDepthRange,
         &[
             "handles",
+            "kernel-depth-array-read-compare-gather",
+            "msf-compare-filter",
             "tail-argument-samplers",
             "unk-gather",
             "unk-sample-grad",
@@ -165,10 +244,15 @@ const NOTICES: &[(Degradation, &[&str])] = &[
         Degradation::RestrictedDepthUpload,
         &[
             "handles",
+            "kernel-depth-array-read-compare-gather",
+            "kernel-texture-reads-and-queries",
+            "kernel-texture-writes-and-depth-samples",
+            "msf-compare-filter",
             "tail-argument-samplers",
             "unk-gather",
             "unk-read-depth-cube",
             "unk-sample-grad",
+            "unk-size-queries",
         ],
     ),
     (Degradation::SwizzledOpaqueBlackBorder, &["a2-border-color"]),
@@ -178,12 +262,34 @@ const NOTICES: &[(Degradation, &[&str])] = &[
     ),
 ];
 
+/// The library that defines the visible functions a case's kernels link or call through a table, by
+/// the case.
+const LINKED: &[(&str, &str)] = &[
+    ("intersection-table-entries", "linked/triangle_hit_filter"),
+    ("ubh-untyped-buffer-handles", "linked/ubh_visible_handles"),
+    ("visible-table-caller", "linked/visible_table_ops"),
+];
+
 /// The shard file `shard` of the authored cases, whole.
 fn shard_text(shard: u32) -> Result<String, String> {
     let path = metal2vulkan_devtools::validation_dir()
         .join("corpus/cases")
         .join(format!("shard_{shard:03}.jsonl"));
     std::fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))
+}
+
+/// The line of `row`'s authored case in `text`, its shard's.
+fn authored_line<'a>(text: &'a str, row: &Row) -> Result<&'a str, String> {
+    let id = format!("\"case_id\":\"{}\"", row.id);
+    (text.lines().find(|line| line.contains(&id)))
+        .ok_or_else(|| format!("shard {} has no case {}", row.shard, row.id))
+}
+
+/// `row`'s authored case, read from its shard.
+pub(super) fn authored(row: &Row) -> Result<serde_json::Value, String> {
+    let text = shard_text(row.shard)?;
+    serde_json::from_str(authored_line(&text, row)?)
+        .map_err(|error| format!("{}: {error}", row.title))
 }
 
 /// The committed fixtures' kernels that authored cases dispatch, one case a fixture.
@@ -204,6 +310,32 @@ pub fn all() -> Vec<Programs> {
 }
 
 impl Programs {
+    /// The fixtures the case runs beside its own, with the entries each is run by: the visible
+    /// functions its kernels link, and what fills the multisample textures they read.
+    fn beside(&self) -> Result<Vec<(Fixture, Vec<String>)>, String> {
+        let programs = self.programs()?;
+        let mut beside = Vec::new();
+        if let Some(linked) = self.linked() {
+            let names: BTreeSet<&str> = (programs.iter())
+                .flat_map(|(_, program)| program.linked())
+                .collect();
+            beside.push((linked, names.into_iter().map(str::to_owned).collect()));
+        }
+        if programs.iter().any(|(_, program)| program.multisampled()) {
+            let entries = samples::ENTRIES.map(str::to_owned);
+            beside.push((Fixture::new(samples::FIXTURE), entries.to_vec()));
+        }
+        Ok(beside)
+    }
+
+    /// The library of the visible functions the case's kernels link, where they link any.
+    fn linked(&self) -> Option<Fixture> {
+        let stem = self.name().trim_start_matches("program-");
+        let (_, name) = LINKED.iter().find(|(case, _)| *case == stem)?;
+        // No entry of it is run by itself.
+        Some(Fixture { name, entry: "" })
+    }
+
     fn fixture(&self) -> Fixture {
         Fixture {
             name: self.rows[0].fixture,
@@ -216,15 +348,13 @@ impl Programs {
         let text = shard_text(self.rows[0].shard)?;
         (self.rows.iter())
             .map(|row| {
-                let id = format!("\"case_id\":\"{}\"", row.id);
-                let line = (text.lines().find(|line| line.contains(&id)))
-                    .ok_or_else(|| format!("shard {} has no case {}", row.shard, row.id))?;
+                let line = authored_line(&text, row)?;
                 let program = serde_json::from_str::<Program>(line)
                     .map_err(|error| format!("{}: {error}", row.title))?;
                 program
                     .check()
                     .map_err(|why| format!("{}: {why}", row.title))?;
-                Ok((*row, program))
+                Ok((*row, program.unfolded()))
             })
             .collect()
     }
@@ -246,11 +376,23 @@ impl Case for Programs {
                 entries.push(row.entry);
             }
         }
-        self.fixture().shaders(&entries)
+        let mut shaders = self.fixture().shaders(&entries)?;
+        for (fixture, entries) in self.beside()? {
+            let entries: Vec<&str> = entries.iter().map(String::as_str).collect();
+            shaders.extend(fixture.shaders(&entries)?);
+        }
+        Ok(shaders)
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let mut inputs = self.fixture().inputs()?;
+        for (fixture, _) in self.beside()? {
+            let of = fixture.inputs()?.into_iter();
+            inputs.extend(of.map(|input| Input {
+                name: format!("{} {}", fixture.name, input.name),
+                ..input
+            }));
+        }
         for row in &self.rows {
             inputs.push(Input::bytes(row.title, row.id.as_bytes()));
         }
@@ -259,10 +401,15 @@ impl Case for Programs {
 
     fn allowances(&self) -> Vec<Allowance> {
         let stem = self.name().trim_start_matches("program-");
-        (NOTICES.iter())
+        let notices = (NOTICES.iter())
             .filter(|(_, cases)| cases.contains(&stem))
-            .map(|(kind, _)| notice_allowance(kind.code()))
-            .collect()
+            .map(|(kind, _)| notice_allowance(kind.code()));
+        let bounds = (self.rows.iter()).filter(|row| row.bounded());
+        let bounds = bounds.flat_map(|row| {
+            let path = format!("case/{}/answer", row.title);
+            crate::float_columns::allowances(row.entry, row.title, &path)
+        });
+        notices.chain(bounds).collect()
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
@@ -271,8 +418,21 @@ impl Case for Programs {
             failure: Failure::named("AuthoredCaseNotRead", why),
         })?;
         let mut bench = Bench::at("library", self.fixture(), side, sites)?;
+        if let Some(linked) = self.linked() {
+            bench.linked = Some(linked.library(side, sites, "linked library")?);
+        }
+        if programs.iter().any(|(_, program)| program.multisampled()) {
+            let fill = Fixture::new(samples::FIXTURE);
+            bench.samples = Some(fill.library(side, sites, "sample fill")?);
+        }
         for (row, program) in &programs {
-            match bench.run(side, program) {
+            let answered = bench
+                .run(side, program)
+                .and_then(|answer| match row.bounded() {
+                    true => program.by_columns(row.title, answer),
+                    false => Ok(answer),
+                });
+            match answered {
                 Ok(answer) => sites.push(Node {
                     name: row.title.to_owned(),
                     ..answer
@@ -311,10 +471,6 @@ pub(super) struct Program {
     function_constants: Vec<Constant>,
     #[serde(default)]
     threadgroup_memory: Vec<Threadgroup>,
-    /// The size of each threadgroup's explicit imageblock, which [`super::fixture_programs`]' rows
-    /// state.
-    #[serde(default)]
-    imageblock: Option<[u32; 2]>,
     #[serde(default)]
     kernel_stage_inputs: Vec<StageIn>,
     #[serde(default)]
@@ -325,8 +481,205 @@ pub(super) struct Program {
     argument_buffer_samplers: Vec<Sampler>,
     #[serde(default)]
     argument_buffer_bound: Vec<BoundMember>,
+    #[serde(default)]
+    texture_arrays: Vec<TextureArray>,
+    #[serde(default)]
+    visible_function_tables: Vec<Table>,
+    #[serde(default)]
+    visible_function_references: Vec<Visible>,
+    #[serde(default)]
+    acceleration_structures: Vec<Acceleration>,
+    #[serde(default)]
+    intersection_function_tables: Vec<Intersections>,
+    #[serde(default)]
+    imageblock: Option<Imageblock>,
+    #[serde(default)]
+    render_targets: Vec<Target>,
     #[serde(flatten)]
     rest: Rest,
+}
+
+/// A visible function table bound at a buffer index: `size` entries, the ones no function is stated
+/// for nil.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Table {
+    binding: u32,
+    size: usize,
+    entries: Vec<Visible>,
+}
+
+/// A visible function the kernel links. Its library is the case's ([`LINKED`]).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Visible {
+    function: String,
+    #[serde(default)]
+    index: usize,
+    #[serde(rename = "module_sha256")]
+    _module: String,
+}
+
+/// An acceleration structure bound at a buffer index: of the primitives its triangles state, or of
+/// an instance of [`crate::ray_tracing::TRIANGLE`] for each child reference.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Acceleration {
+    binding: u32,
+    #[serde(default)]
+    kind: AccelerationKind,
+    #[serde(default)]
+    primitive_triangles_b64: Option<Base64>,
+    #[serde(default)]
+    child_references: Vec<u32>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum AccelerationKind {
+    #[default]
+    Instance,
+    Primitive,
+}
+
+impl Acceleration {
+    fn spec(&self) -> Result<AccelerationSpec, String> {
+        match (self.kind, &self.primitive_triangles_b64) {
+            (AccelerationKind::Instance, None)
+                if self.child_references.iter().all(|of| *of == 0) =>
+            {
+                Ok(AccelerationSpec::Instances(self.child_references.len()))
+            }
+            (AccelerationKind::Primitive, Some(Base64(bytes)))
+                if bytes.len().is_multiple_of(36) =>
+            {
+                let words = bytes.as_chunks::<4>().0.iter();
+                let vertices = words.map(|word| f32::from_le_bytes(*word)).collect();
+                Ok(AccelerationSpec::Primitive(vertices))
+            }
+            _ => Err(format!("the acceleration structure at {}", self.binding)),
+        }
+    }
+}
+
+/// A table of intersection functions bound at a buffer index: `size` entries, the ones nothing is
+/// stated for empty.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Intersections {
+    binding: u32,
+    size: usize,
+    entries: Vec<Intersection>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum Intersection {
+    /// A function the kernel links, of the case's library of them ([`LINKED`]).
+    Linked {
+        function: String,
+        index: usize,
+        #[serde(rename = "module_sha256")]
+        _module: String,
+    },
+    OpaqueTriangle {
+        index: usize,
+        signature: Vec<Signature>,
+    },
+}
+
+/// `MTLIntersectionFunctionSignature`'s options, by the names the authored cases give them.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Signature {
+    Instancing = 1,
+    TriangleData = 2,
+    WorldSpaceData = 4,
+}
+
+impl Intersection {
+    fn entry(&self) -> (usize, IntersectionEntry<'_>) {
+        match self {
+            Intersection::Linked {
+                function, index, ..
+            } => (*index, IntersectionEntry::Function(function)),
+            Intersection::OpaqueTriangle { index, signature } => {
+                let bits = signature.iter().fold(0, |bits, of| bits | *of as u64);
+                (*index, IntersectionEntry::OpaqueTriangle(bits))
+            }
+        }
+    }
+}
+
+/// The size of the imageblock a kernel takes. One with a coverage is a tile function's, whose
+/// members are the attachments of its render pass; one without is each threadgroup's own.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Imageblock {
+    dimensions: [u32; 2],
+    #[serde(default)]
+    implicit_coverage: Option<Coverage>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Coverage {
+    FullSingleSample,
+}
+
+/// A colour attachment of a tile function's pass, loaded with the bytes it starts from.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Target {
+    index: u32,
+    format: String,
+    dimensions: [u32; 2],
+    initial_bytes_b64: Base64,
+}
+
+/// Textures at consecutive indices from `binding`, the elements of one array argument.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TextureArray {
+    binding: u32,
+    role: Role,
+    texture_type: Kind,
+    format: String,
+    elements: Vec<TextureElement>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TextureElement {
+    dimensions: [u32; 3],
+    bytes_b64: Base64,
+}
+
+impl TextureArray {
+    /// Each element as the texture it is, at its own index.
+    fn textures(self) -> impl Iterator<Item = Texture> {
+        (self.binding..)
+            .zip(self.elements)
+            .map(move |(binding, of)| Texture {
+                place: Place {
+                    binding,
+                    buffer_binding: 0,
+                    field_offset: 0,
+                },
+                role: self.role,
+                texture_type: self.texture_type,
+                format: self.format.clone(),
+                dimensions: of.dimensions,
+                mip_levels: 1,
+                sample_count: 1,
+                sparse: None,
+                start: Start {
+                    bytes_b64: Some(of.bytes_b64),
+                    initial_bytes_b64: None,
+                },
+                rest: Rest::new(),
+            })
+    }
 }
 
 /// The fields of an authored case that change nothing of a run: its names and why it is as it is,
@@ -345,6 +698,19 @@ const SILENT: [&str; 11] = [
     "rationale",
 ];
 
+/// The first field of `rest` that states something no family runs, if there is one.
+pub(super) fn silent(rest: &Rest) -> Result<(), String> {
+    for (field, value) in rest {
+        let empty = value.is_null()
+            || (value.as_array()).is_some_and(Vec::is_empty)
+            || (value.as_object()).is_some_and(serde_json::Map::is_empty);
+        if !empty && !SILENT.contains(&field.as_str()) {
+            return Err(format!("the family does not run `{field}`"));
+        }
+    }
+    Ok(())
+}
+
 /// Which bytes of what the kernel wrote are the answer.
 #[derive(Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -358,6 +724,17 @@ pub(super) enum Output {
         binding: u32,
         origin: [u32; 3],
         dimensions: [u32; 3],
+    },
+    ArgumentBufferTexture {
+        buffer_binding: u32,
+        field_offset: usize,
+        origin: [u32; 3],
+        dimensions: [u32; 3],
+    },
+    RenderTarget {
+        index: u32,
+        origin: [u32; 2],
+        dimensions: [u32; 2],
     },
 }
 
@@ -415,7 +792,7 @@ impl Start {
 }
 
 /// The fields of a resource this family does not know, of which there may be none.
-type Rest = BTreeMap<String, serde_json::Value>;
+pub(super) type Rest = BTreeMap<String, serde_json::Value>;
 
 #[derive(Debug, Deserialize)]
 #[serde(transparent)]
@@ -431,6 +808,9 @@ pub(super) struct Bytes {
     offset: u64,
     #[serde(flatten)]
     start: Start,
+    /// A rate map whose parameter data the buffer holds, in place of bytes.
+    #[serde(default)]
+    rasterization_rate_map: Option<RateMap>,
     #[serde(flatten)]
     rest: Rest,
 }
@@ -453,6 +833,40 @@ enum BoundAs {
     Texture(u32),
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RateMap {
+    screen_size: [u32; 2],
+    layers: Vec<RateLayer>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RateLayer {
+    horizontal: Vec<f32>,
+    vertical: Vec<f32>,
+}
+
+impl Bytes {
+    /// The buffer on `side`: the bytes stated, or its rate map's parameter data.
+    fn made(&self, side: &mut dyn Side) -> Answer<Handle> {
+        let Some(map) = &self.rasterization_rate_map else {
+            return side.buffer(self.start.bytes().map_err(stated)?);
+        };
+        let layers: Vec<RateMapLayer> = (map.layers.iter())
+            .map(|layer| RateMapLayer {
+                horizontal: layer.horizontal.clone(),
+                vertical: layer.vertical.clone(),
+            })
+            .collect();
+        let map = side.rate_map(&RateMapRequest::new(map.screen_size, &layers))?;
+        let held = side.rate_map_facts(map, &[])?.parameter_size;
+        let buffer = side.zeroed_buffer(held as usize)?;
+        side.copy_rate_map_parameters(map, buffer, 0)?;
+        Ok(buffer)
+    }
+}
+
 /// An authored texture's shape: `dimensions` hold a 1D array's layers second, and a 2D array's or a
 /// cube's layers, faces counted, third.
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -466,6 +880,8 @@ enum Kind {
     D3,
     Cube,
     CubeArray,
+    D2Multisample,
+    D2MultisampleArray,
 }
 
 impl Kind {
@@ -479,6 +895,8 @@ impl Kind {
             Kind::D3 => TextureType::Type3D,
             Kind::Cube => TextureType::Cube,
             Kind::CubeArray => TextureType::CubeArray,
+            Kind::D2Multisample => TextureType::Type2DMultisample,
+            Kind::D2MultisampleArray => TextureType::Type2DMultisampleArray,
         }
     }
 
@@ -489,9 +907,12 @@ impl Kind {
             Kind::Buffer | Kind::D1 => ([half(width), 1, 1], 1),
             Kind::D1Array => ([half(width), 1, 1], second),
             Kind::D3 => ([half(width), half(second), half(third)], 1),
-            Kind::D2 | Kind::D2Array | Kind::Cube | Kind::CubeArray => {
-                ([half(width), half(second), 1], third)
-            }
+            Kind::D2
+            | Kind::D2Array
+            | Kind::Cube
+            | Kind::CubeArray
+            | Kind::D2Multisample
+            | Kind::D2MultisampleArray => ([half(width), half(second), 1], third),
         }
     }
 
@@ -519,10 +940,21 @@ pub(super) struct Texture {
     dimensions: [u32; 3],
     #[serde(default = "one")]
     mip_levels: u32,
+    #[serde(default = "one")]
+    sample_count: u32,
+    /// What is mapped of a sparse texture.
+    #[serde(default)]
+    sparse: Option<Sparse>,
     #[serde(flatten)]
     start: Start,
     #[serde(flatten)]
     rest: Rest,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Sparse {
+    mappings: Vec<MappedTexels>,
 }
 
 /// One level of one layer of a texture: its extent, and where its texels lie in the bytes.
@@ -556,9 +988,17 @@ impl Texture {
         (parts, from)
     }
 
-    /// The bytes of a texel: the texture's bytes are its texels alone, with no gap.
+    fn multisampled(&self) -> bool {
+        matches!(
+            self.texture_type,
+            Kind::D2Multisample | Kind::D2MultisampleArray
+        )
+    }
+
+    /// The bytes of a texel, or of a sample of one: the texture's bytes are its texels alone, with
+    /// no gap.
     fn texel(&self) -> Result<u32, String> {
-        let (_, texels) = self.parts();
+        let texels = self.parts().1 * self.sample_count as usize;
         let bytes = self.start.bytes()?.len();
         match texels != 0 && bytes.is_multiple_of(texels) {
             true => Ok((bytes / texels) as u32),
@@ -568,6 +1008,9 @@ impl Texture {
 
     /// The texture on `side`, and for a texture buffer the buffer under it.
     fn made(&self, side: &mut dyn Side, bench: &Bench) -> Answer<(Handle, Option<Handle>)> {
+        if let Some(library) = bench.samples.filter(|_| self.multisampled()) {
+            return Ok((samples::made(side, self, library)?, None));
+        }
         let bytes = self.start.bytes().map_err(stated)?;
         let texel = self.texel().map_err(stated)?;
         let format = self.format().map_err(stated)?;
@@ -615,7 +1058,7 @@ impl Texture {
                 }
             })
             .collect();
-        let texture = side.texture(&TextureRequest {
+        let request = TextureRequest {
             texture_type: self.texture_type.metal(),
             size,
             levels: self.mip_levels,
@@ -623,7 +1066,11 @@ impl Texture {
             usage,
             uploads: &uploads,
             ..TextureRequest::read_2d(format.as_raw(), size[0], size[1])
-        })?;
+        };
+        let texture = match &self.sparse {
+            Some(sparse) => side.mapped_texture(&request, &sparse.mappings)?,
+            None => side.texture(&request)?,
+        };
         Ok((texture, None))
     }
 }
@@ -740,6 +1187,65 @@ impl Program {
             .collect()
     }
 
+    /// `answered`, what a run left, with its answer's bytes under a site for each column of the
+    /// row `title` ([`crate::float_columns`]).
+    fn by_columns(&self, title: &str, answered: Node) -> Answer<Node> {
+        let children = (answered.children.into_iter()).map(|site| {
+            let Value::Bytes(bytes) = &site.observed.value else {
+                return Ok(site);
+            };
+            let columns = self.columns(title, bytes).map_err(stated)?;
+            Ok(Node::branch(site.name, columns))
+        });
+        Ok(Node::branch(
+            answered.name,
+            children.collect::<Answer<_>>()?,
+        ))
+    }
+
+    /// The sites of the answer `bytes` under the entry point's columns.
+    fn columns(&self, title: &str, bytes: &[u8]) -> Result<Vec<Node>, String> {
+        let buffers = (self.buffers.iter())
+            .map(|buffer| Ok((buffer.place.binding, buffer.start.bytes()?)))
+            .collect::<Result<BTreeMap<_, _>, String>>()?;
+        crate::float_columns::nodes(&self.entry, title, bytes, &buffers)
+    }
+
+    /// The case with the elements of its texture arrays among its textures.
+    fn unfolded(mut self) -> Self {
+        let elements = self.texture_arrays.drain(..);
+        (self.textures).extend(elements.flat_map(TextureArray::textures));
+        self
+    }
+
+    /// The names of the visible functions the kernel links, those of its tables too.
+    fn linked(&self) -> impl Iterator<Item = &str> {
+        let entries = self
+            .visible_function_tables
+            .iter()
+            .flat_map(|of| &of.entries);
+        let intersections = (self.intersection_function_tables.iter())
+            .flat_map(|of| &of.entries)
+            .filter_map(|of| match of.entry() {
+                (_, IntersectionEntry::Function(name)) => Some(name),
+                (_, IntersectionEntry::OpaqueTriangle(_)) => None,
+            });
+        (self.visible_function_references.iter().chain(entries))
+            .map(|of| of.function.as_str())
+            .chain(intersections)
+    }
+
+    /// Whether the kernel reads a multisample texture.
+    pub(super) fn multisampled(&self) -> bool {
+        self.textures.iter().any(Texture::multisampled)
+    }
+
+    /// The tile size of a tile function's pass, for a case of one.
+    fn tile(&self) -> Option<[u32; 2]> {
+        let imageblock = self.imageblock.as_ref()?;
+        (imageblock.implicit_coverage).map(|Coverage::FullSingleSample| imageblock.dimensions)
+    }
+
     fn resources(&self) -> Resources<'_> {
         Resources {
             buffers: &self.buffers,
@@ -760,14 +1266,13 @@ impl Program {
         if self.compare.get("kind").map(String::as_str) != Some("exact") {
             return Err(format!("a comparison of {:?}", self.compare));
         }
-        for (field, value) in &self.rest {
-            let empty = value.is_null()
-                || (value.as_array()).is_some_and(Vec::is_empty)
-                || (value.as_object()).is_some_and(serde_json::Map::is_empty);
-            if !empty && !SILENT.contains(&field.as_str()) {
-                return Err(format!("the family does not run `{field}`"));
-            }
+        let attached = !self.render_targets.is_empty();
+        if attached != self.tile().is_some() {
+            return Err(
+                "a tile function without attachments, or attachments without one".to_owned(),
+            );
         }
+        silent(&self.rest)?;
         self.resources().check()
     }
 
@@ -825,6 +1330,10 @@ pub(super) struct Bench {
     /// of them gates but through its constant values, which may be none.
     constants: bool,
     pub(super) library: Handle,
+    /// The library of the visible functions the kernels link.
+    linked: Option<Handle>,
+    /// The library that fills the multisample textures the kernels read.
+    pub(super) samples: Option<Handle>,
     /// Each pipeline, by its entry point and the constants it was specialized with.
     pipelines: Vec<(String, Handle)>,
 }
@@ -923,7 +1432,11 @@ pub(super) struct Placed<'a> {
     /// The bound buffers, each by its index.
     pub(super) buffers: Vec<(u32, Handle)>,
     /// The bound textures, each with the buffer under a texture buffer.
-    pub(super) textures: Vec<(&'a Texture, Handle, Option<Handle>)>,
+    pub(super) textures: Vec<Held<'a>>,
+    /// The textures an argument buffer names.
+    member_textures: Vec<Held<'a>>,
+    /// The buffers argument buffers point at, in the order the resources list them.
+    pub(super) pointed: Vec<Handle>,
 }
 
 /// One resource of an argument buffer: what it is, where it goes, whether the function writes it.
@@ -947,6 +1460,8 @@ impl Bench {
             read_write: read_write(&text),
             constants: text.contains("air.function_constant"),
             library: fixture.library(side, sites, at)?,
+            linked: None,
+            samples: None,
             pipelines: Vec::new(),
         })
     }
@@ -960,6 +1475,18 @@ impl Bench {
     ) -> Answer<Handle> {
         let entry = program.entry.as_str();
         let constants = program.constants().map_err(stated)?;
+        let functions: Vec<&str> = program.linked().collect();
+        if let (Some(library), false) = (self.linked, functions.is_empty()) {
+            // `maxCallStackDepth` is Metal's default: no visible function calls another.
+            let linking = Linking {
+                library,
+                functions: &functions,
+                and: None,
+                depth: 1,
+                constants: None,
+            };
+            return side.compute_pipeline_linking(self.library, entry, &linking);
+        }
         if let Some(input) = input {
             return match constants.is_empty() {
                 true => side.compute_pipeline_with_stage_input(self.library, entry, input),
@@ -993,7 +1520,8 @@ impl Bench {
         // The textures, each bound or a member of an argument buffer, and their buffers.
         let mut members: Vec<(Place, ArgumentSlot)> = Vec::new();
         let mut named: Vec<Member> = Vec::new();
-        let mut textures: Vec<(&Texture, Handle, Option<Handle>)> = Vec::new();
+        let mut textures: Vec<Held> = Vec::new();
+        let mut member_textures: Vec<Held> = Vec::new();
         for texture in resources.textures {
             let (held, under) = texture.made(side, self)?;
             bound.push(Bound::Texture {
@@ -1003,7 +1531,8 @@ impl Bench {
             textures.push((texture, held, under));
         }
         for texture in resources.argument_buffer_textures {
-            let (held, _) = texture.made(side, self)?;
+            let (held, under) = texture.made(side, self)?;
+            member_textures.push((texture, held, under));
             members.push((texture.place, ArgumentSlot::Texture(held)));
             named.push(Member {
                 place: texture.place,
@@ -1011,8 +1540,10 @@ impl Bench {
                 written: texture.role != Role::Input,
             });
         }
+        let mut pointed = Vec::new();
         for buffer in resources.argument_buffer_buffers {
-            let held = side.buffer(buffer.start.bytes().map_err(stated)?)?;
+            let held = buffer.made(side)?;
+            pointed.push(held);
             let address = ArgumentSlot::Address {
                 buffer: held,
                 offset: 0,
@@ -1064,7 +1595,7 @@ impl Bench {
                             let of = (resources.buffers.iter())
                                 .find(|buffer| buffer.place.binding == at)
                                 .ok_or_else(|| stated(format!("no buffer at {at}")))?;
-                            let held = side.buffer(of.start.bytes().map_err(stated)?)?;
+                            let held = of.made(side)?;
                             buffers.push((at, held));
                             held
                         }
@@ -1081,13 +1612,14 @@ impl Bench {
             });
         }
         for buffer in resources.buffers {
-            let (bytes, index) = (buffer.start.bytes().map_err(stated)?, buffer.place.binding);
+            let index = buffer.place.binding;
             let of = |(place, _): &&(Place, ArgumentSlot)| place.buffer_binding == index;
             let made = (buffers.iter()).find(|(at, _)| *at == index);
             let held = match (made.copied(), members.iter().any(|member| of(&member))) {
                 (Some((_, held)), _) => held,
-                (None, false) => side.buffer(bytes)?,
+                (None, false) => buffer.made(side)?,
                 (None, true) => {
+                    let bytes = buffer.start.bytes().map_err(stated)?;
                     let held: Vec<_> = members.iter().filter(of).collect();
                     side.argument_buffer(&argument_words(bytes, &held)?)?
                 }
@@ -1116,11 +1648,16 @@ impl Bench {
             bound,
             buffers,
             textures,
+            member_textures,
+            pointed,
         })
     }
 
     /// Dispatch `program`, and what it left: the command buffer's status and the answer's bytes.
     pub(super) fn run(&mut self, side: &mut dyn Side, program: &Program) -> Answer<Node> {
+        if let Some(tile) = program.tile() {
+            return self.run_tile(side, program, tile);
+        }
         let (input, binds) = program.stage_input(side)?;
         let pipeline = self.pipeline(side, program, input.as_ref())?;
         let mut steps = vec![ComputeStep::Pipeline(pipeline)];
@@ -1130,15 +1667,50 @@ impl Bench {
             bound,
             buffers,
             textures,
+            member_textures,
+            ..
         } = self.place(side, program.resources())?;
         steps.extend(bound.into_iter().map(Bound::step));
+        for table in &program.visible_function_tables {
+            let mut entries = vec![None; table.size];
+            for entry in &table.entries {
+                *(entries.get_mut(entry.index))
+                    .ok_or_else(|| stated("an entry past its table".to_owned()))? =
+                    Some(entry.function.as_str());
+            }
+            let functions = self.linked.unwrap_or(self.library);
+            steps.push(ComputeStep::FunctionTable {
+                table: side.function_table(pipeline, functions, &entries)?,
+                index: table.binding,
+            });
+        }
+        for structure in &program.acceleration_structures {
+            let spec = structure.spec().map_err(stated)?;
+            steps.push(ComputeStep::AccelerationStructure {
+                structure: side.acceleration_structure(&spec)?,
+                index: structure.binding,
+            });
+        }
+        for table in &program.intersection_function_tables {
+            let entries: Vec<_> = table.entries.iter().map(Intersection::entry).collect();
+            steps.push(ComputeStep::IntersectionTable {
+                table: side.intersection_table(&IntersectionTable {
+                    pipeline,
+                    functions: self.linked.unwrap_or(self.library),
+                    size: table.size,
+                    entries: &entries,
+                })?,
+                index: table.binding,
+            });
+        }
         for memory in &program.threadgroup_memory {
             steps.push(ComputeStep::ThreadgroupMemory {
                 length: memory.length,
                 index: memory.binding,
             });
         }
-        if let Some([width, height]) = program.imageblock {
+        if let Some(imageblock) = &program.imageblock {
+            let [width, height] = imageblock.dimensions;
             steps.push(ComputeStep::ImageblockSize { width, height });
         }
         let dispatch = program.dispatch.as_ref().expect("checked as it was read");
@@ -1169,7 +1741,13 @@ impl Bench {
             return Err(Failure::named("CommandBufferError", format!("{error:?}")));
         }
         let status = Node::leaf("status", Observed::value(outcome.status));
-        let mut left = vec![status];
+        let left = Left {
+            buffers,
+            textures,
+            member_textures,
+            targets: Vec::new(),
+        };
+        let mut sites = vec![status];
         for (nth, output) in [&program.output]
             .into_iter()
             .chain(&program.also)
@@ -1179,10 +1757,84 @@ impl Bench {
                 0 => "answer".to_owned(),
                 _ => format!("answer {}", nth + 1),
             };
-            let answer = answer(side, output, &buffers, &textures)?;
-            left.push(Node::leaf(name, answer));
+            sites.push(Node::leaf(name, left.answer(side, output)?));
         }
-        Ok(Node::branch("", left))
+        Ok(Node::branch("", sites))
+    }
+
+    /// Run `program`, a tile function, in one pass of tiles of `tile` over its attachments, and
+    /// what it left as [`Self::run`] gives it.
+    ///
+    /// The state states the case's threadgroup as its limit, as every tile pipeline of the suite
+    /// states its own ([`TilePipelineSpec::max_total_threads_per_threadgroup`]).
+    fn run_tile(&mut self, side: &mut dyn Side, program: &Program, tile: [u32; 2]) -> Answer<Node> {
+        let alone = program.textures.is_empty()
+            && program.samplers.is_empty()
+            && program.function_constants.is_empty()
+            && program.threadgroup_memory.is_empty()
+            && program.kernel_stage_inputs.is_empty()
+            && program.linked().next().is_none()
+            && program.argument_buffer_buffers.is_empty()
+            && program.argument_buffer_textures.is_empty()
+            && program.argument_buffer_samplers.is_empty();
+        if !alone || self.constants {
+            return Err(stated("a tile function of more than buffers".to_owned()));
+        }
+        let dispatch = program.dispatch.as_ref().expect("checked as it was read");
+        let mut attached: Vec<&Target> = program.render_targets.iter().collect();
+        attached.sort_by_key(|target| target.index);
+        let mut formats = Vec::new();
+        let mut targets = Vec::new();
+        for (index, target) in attached.into_iter().enumerate() {
+            let [width, height] = target.dimensions;
+            if target.index as usize != index || [width, height, 1] != dispatch.grid {
+                return Err(stated("an attachment out of its place".to_owned()));
+            }
+            let format = authored_names::pixel_format(&target.format).map_err(stated)?;
+            let bytes = &target.initial_bytes_b64.0;
+            let texel = bytes.len() as u32 / (width * height);
+            let spec = TextureSpec::new(
+                format,
+                target.dimensions,
+                width * texel,
+                TextureRole::RenderTarget,
+            );
+            formats.push(format);
+            targets.push((target, side.texture_2d_in_role(&spec, bytes)?, texel));
+        }
+        let threads = dispatch.threads_per_threadgroup;
+        let spec = TilePipelineSpec::new(&program.entry, &formats, threads.iter().product());
+        let state = side.tile_pipeline(self.library, &spec)?;
+        let mut steps = vec![TileStep::Pipeline(state)];
+        let mut buffers = Vec::new();
+        for buffer in &program.buffers {
+            let (held, index) = (buffer.made(side)?, buffer.place.binding);
+            steps.push(TileStep::TileBuffer {
+                buffer: held,
+                offset: 0,
+                index,
+            });
+            buffers.push((index, held));
+        }
+        steps.push(TileStep::DispatchThreadsPerTile(threads));
+        let handles: Vec<Handle> = targets.iter().map(|(_, held, _)| *held).collect();
+        let outcome = side.tile_pass(&handles, tile, &steps)?;
+        let refused = outcome.refused.iter().enumerate();
+        if let Some((at, failure)) = refused.flat_map(|(at, of)| Some((at, of.as_ref()?))).next() {
+            return Err(failure.clone().at_step(at));
+        }
+        if let Some(error) = outcome.error {
+            return Err(Failure::named("CommandBufferError", format!("{error:?}")));
+        }
+        let status = Node::leaf("status", Observed::value(outcome.status));
+        let left = Left {
+            buffers,
+            textures: Vec::new(),
+            member_textures: Vec::new(),
+            targets,
+        };
+        let answer = left.answer(side, &program.output)?;
+        Ok(Node::branch("", vec![status, Node::leaf("answer", answer)]))
     }
 }
 
@@ -1215,78 +1867,157 @@ fn argument_words(bytes: &[u8], members: &[&(Place, ArgumentSlot)]) -> Answer<Ve
     Ok(words)
 }
 
-/// The bytes `output` selects of what the pass left.
+/// The bytes `output` selects of `buffers` and `textures`.
 pub(super) fn answer(
     side: &mut dyn Side,
     output: &Output,
     buffers: &[(u32, Handle)],
-    textures: &[(&Texture, Handle, Option<Handle>)],
+    textures: &[Held<'_>],
 ) -> Answer<Observed> {
-    match *output {
-        Output::Buffer {
-            binding,
-            offset,
-            length,
-        } => {
-            let (_, buffer) = (buffers.iter())
-                .find(|(index, _)| *index == binding)
-                .ok_or_else(|| stated(format!("no buffer at {binding}")))?;
-            let bytes = side.read_buffer(*buffer, offset as u64, length)?;
-            let element = match (offset | length).is_multiple_of(4) {
-                true => Element::U32,
-                false => Element::U8,
-            };
-            let layout = ByteLayout::buffer(offset as u64, length as u64, element);
-            Ok(Observed::bytes(bytes, layout))
-        }
-        Output::Texture {
-            binding,
-            origin,
-            dimensions,
-        } => {
-            let (texture, held, under) = (textures.iter())
-                .find(|(texture, ..)| texture.place.binding == binding)
-                .ok_or_else(|| stated(format!("no texture at {binding}")))?;
-            let texel = texture.texel().map_err(stated)?;
-            let (whole, _) = texture.texture_type.extent(texture.dimensions, 0);
-            let row = whole[0] * texel;
-            let image = (row * whole[1]) as usize;
-            let left = match under {
-                Some(buffer) => side.read_buffer(*buffer, 0, image)?,
-                None => read_images(side, texture, *held, whole, row)?,
-            };
-            // The region selected, row after row: its second axis is a 1D array's layers, and its
-            // third a 3D texture's planes or the layers of any other.
-            let layers = matches!(texture.texture_type, Kind::D1Array);
-            let (rows, images) = match layers {
-                true => ([0, 1], [origin[1], dimensions[1]]),
-                false => ([origin[1], dimensions[1]], [origin[2], dimensions[2]]),
-            };
-            let width = (dimensions[0] * texel) as usize;
-            let mut bytes = Vec::new();
-            for at in images[0]..images[0] + images[1] {
-                for y in rows[0]..rows[0] + rows[1] {
-                    let from = at as usize * image + (y * row + origin[0] * texel) as usize;
-                    bytes.extend(&left[from..][..width]);
-                }
+    let left = Left {
+        buffers: buffers.to_vec(),
+        textures: textures.to_vec(),
+        member_textures: Vec::new(),
+        targets: Vec::new(),
+    };
+    left.answer(side, output)
+}
+
+/// A texture of a row on its side, and for a texture buffer the buffer under it.
+pub(super) type Held<'a> = (&'a Texture, Handle, Option<Handle>);
+
+/// What a pass wrote, for the row's output to select from.
+struct Left<'a> {
+    /// Each bound buffer, under its index.
+    buffers: Vec<(u32, Handle)>,
+    textures: Vec<Held<'a>>,
+    /// The textures an argument buffer names.
+    member_textures: Vec<Held<'a>>,
+    /// Each attachment, with the bytes of a texel.
+    targets: Vec<(&'a Target, Handle, u32)>,
+}
+
+impl Left<'_> {
+    /// The bytes `output` selects.
+    fn answer(&self, side: &mut dyn Side, output: &Output) -> Answer<Observed> {
+        match *output {
+            Output::Buffer {
+                binding,
+                offset,
+                length,
+            } => {
+                let (_, buffer) = (self.buffers.iter())
+                    .find(|(index, _)| *index == binding)
+                    .ok_or_else(|| stated(format!("no buffer at {binding}")))?;
+                let bytes = side.read_buffer(*buffer, offset as u64, length)?;
+                let element = match (offset | length).is_multiple_of(4) {
+                    true => Element::U32,
+                    false => Element::U8,
+                };
+                let layout = ByteLayout::buffer(offset as u64, length as u64, element);
+                Ok(Observed::bytes(bytes, layout))
             }
-            let element = match texel {
-                1 => Element::U8,
-                2 => Element::U16,
-                _ => Element::U32,
-            };
-            let count = rows[1] * images[1];
-            let pitch = width as u32;
-            let layout = ByteLayout::rows(
-                count,
-                element,
-                pitch / element.size(),
-                pitch,
-                Gaps::Compared,
-            );
-            Ok(Observed::bytes(bytes, layout))
+            Output::Texture {
+                binding,
+                origin,
+                dimensions,
+            } => {
+                let held = (self.textures.iter())
+                    .find(|(texture, ..)| texture.place.binding == binding)
+                    .ok_or_else(|| stated(format!("no texture at {binding}")))?;
+                texture_answer(side, held, origin, dimensions)
+            }
+            Output::ArgumentBufferTexture {
+                buffer_binding,
+                field_offset,
+                origin,
+                dimensions,
+            } => {
+                let at = |place: &Place| (place.buffer_binding, place.field_offset);
+                let held = (self.member_textures.iter())
+                    .find(|(texture, ..)| at(&texture.place) == (buffer_binding, field_offset))
+                    .ok_or_else(|| stated(format!("no texture at byte {field_offset}")))?;
+                texture_answer(side, held, origin, dimensions)
+            }
+            Output::RenderTarget {
+                index,
+                origin: [x, y],
+                dimensions: [columns, rows],
+            } => {
+                let (target, held, texel) = (self.targets.iter())
+                    .find(|(target, ..)| target.index == index)
+                    .ok_or_else(|| stated(format!("no attachment {index}")))?;
+                let size = target.dimensions;
+                let row = size[0] * texel;
+                let left = side.read_texture(*held, size, row)?;
+                let image = (row * size[1]) as usize;
+                Ok(region(
+                    &left,
+                    *texel,
+                    (row, image),
+                    [x, y, 0],
+                    [columns, rows, 1],
+                ))
+            }
         }
     }
+}
+
+/// The texels of `held` that `origin` and `dimensions` select.
+fn texture_answer(
+    side: &mut dyn Side,
+    (texture, held, under): &Held<'_>,
+    origin: [u32; 3],
+    dimensions: [u32; 3],
+) -> Answer<Observed> {
+    let texel = texture.texel().map_err(stated)?;
+    let (whole, _) = texture.texture_type.extent(texture.dimensions, 0);
+    let row = whole[0] * texel;
+    let image = (row * whole[1]) as usize;
+    let left = match under {
+        Some(buffer) => side.read_buffer(*buffer, 0, image)?,
+        None => read_images(side, texture, *held, whole, row)?,
+    };
+    // The region's second axis is a 1D array's layers, and its third a 3D texture's planes or the
+    // layers of any other.
+    let (origin, dimensions) = match texture.texture_type {
+        Kind::D1Array => ([origin[0], 0, origin[1]], [dimensions[0], 1, dimensions[1]]),
+        _ => (origin, dimensions),
+    };
+    Ok(region(&left, texel, (row, image), origin, dimensions))
+}
+
+/// The region `origin` and `dimensions` select of the images `left` holds one after another, row
+/// after row: `texel` bytes a texel, `row` bytes a row and `image` bytes an image.
+fn region(
+    left: &[u8],
+    texel: u32,
+    (row, image): (u32, usize),
+    origin: [u32; 3],
+    dimensions: [u32; 3],
+) -> Observed {
+    let pitch = dimensions[0] * texel;
+    let mut bytes = Vec::new();
+    for at in origin[2]..origin[2] + dimensions[2] {
+        for y in origin[1]..origin[1] + dimensions[1] {
+            let from = at as usize * image + (y * row + origin[0] * texel) as usize;
+            bytes.extend(&left[from..][..pitch as usize]);
+        }
+    }
+    let element = match texel {
+        1 => Element::U8,
+        2 => Element::U16,
+        _ => Element::U32,
+    };
+    let count = dimensions[1] * dimensions[2];
+    let layout = ByteLayout::rows(
+        count,
+        element,
+        pitch / element.size(),
+        pitch,
+        Gaps::Compared,
+    );
+    Observed::bytes(bytes, layout)
 }
 
 /// Level 0 of every layer and plane of `held`, one after another, `row` bytes a row.
@@ -1379,7 +2110,6 @@ pub(super) fn undefined_reads(
 mod tests {
     use super::*;
     use metal2vulkan::metal::DataType;
-    use std::collections::BTreeSet;
 
     /// The `case_id`s of the authored cases over committed fixtures, with each one's shard and
     /// fixture path.
@@ -1398,6 +2128,43 @@ mod tests {
             }
         }
         found
+    }
+
+    /// A row under bounds has columns, and keeps elements to compare: one whose every element is left
+    /// out would run and hold nothing. Its bytes compare once each, or are counted as left out.
+    #[test]
+    fn every_bounded_row_compares_elements() {
+        for case in all() {
+            if !case.rows.iter().any(Row::bounded) {
+                continue;
+            }
+            for (row, program) in case.programs().expect("a committed shard") {
+                if !row.bounded() {
+                    continue;
+                }
+                assert!(
+                    !crate::float_columns::of(row.entry, row.title).is_empty(),
+                    "{}: no column of {}",
+                    row.title,
+                    row.entry
+                );
+                let Output::Buffer { length, .. } = program.output else {
+                    panic!("{}: the columns are a buffer's", row.title);
+                };
+                let nodes = (program.columns(row.title, &vec![0; length]))
+                    .unwrap_or_else(|why| panic!("{}: {why}", row.title));
+                let mut names = BTreeSet::new();
+                let mut compared = 0;
+                for node in &nodes {
+                    assert!(names.insert(&node.name), "{}: {}", row.title, node.name);
+                    if let Value::Bytes(bytes) = &node.observed.value {
+                        compared += bytes.len();
+                    }
+                }
+                assert!(compared > 0, "{}: every element is left out", row.title);
+                assert!(compared <= length, "{}", row.title);
+            }
+        }
     }
 
     /// The list holds each authored case over a committed fixture once, where it stands, and no
@@ -1453,9 +2220,9 @@ mod tests {
 
     #[test]
     fn a_field_the_family_does_not_run_is_an_error_that_names_it() {
-        program(r#","texture_arrays":[]"#).expect("an empty field states nothing");
-        let why = program(r#","texture_arrays":[{"binding":0}]"#).unwrap_err();
-        assert!(why.contains("`texture_arrays`"), "{why}");
+        program(r#","sparse_heaps":[]"#).expect("an empty field states nothing");
+        let why = program(r#","sparse_heaps":[{"binding":0}]"#).unwrap_err();
+        assert!(why.contains("`sparse_heaps`"), "{why}");
         let sampled = |more: &str| {
             program(&format!(
                 r#","textures":[{{"binding":0,"role":"input","texture_type":"d2",
@@ -1465,8 +2232,8 @@ mod tests {
         let texture = sampled("").expect("a texture of two texels");
         assert_eq!(texture.textures[0].texel(), Ok(4));
         assert_eq!(texture.textures[0].format(), Ok(PixelFormat::RGBA8Unorm));
-        let why = sampled(r#","sample_count":4"#).unwrap_err();
-        assert!(why.contains("`sample_count`"), "{why}");
+        let why = sampled(r#","swizzle":"bgra""#).unwrap_err();
+        assert!(why.contains("`swizzle`"), "{why}");
     }
 
     /// Every name the authored cases spell a Metal value by is one Metal has.

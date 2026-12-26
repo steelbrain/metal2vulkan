@@ -1,0 +1,205 @@
+{
+  "format": 1,
+  "case": "draws-rt6-viewports",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/rt6_viewports.ll",
+      "entry": "rt6_select",
+      "source_sha256": "25a973372b9ebf9b31de0c8b85cbe19b2bc538d2dc38060f9799a697c30e219a"
+    },
+    {
+      "fixture": "engine/rt6_viewports.air.ll",
+      "entry": "rt6_select",
+      "source_sha256": "857fe52e7900879acacfce98c4edf092ddeb9295e9a7c3b6f33eb4082160c345"
+    },
+    {
+      "fixture": "stages/b55a8f67ca35d263.ll",
+      "entry": "metal2vulkan_observer_fragment",
+      "source_sha256": "b55a8f67ca35d2637c2295fb03bd1eb3ffe893076604815dbc686854fb53ca8b"
+    },
+    {
+      "fixture": "stages/b55a8f67ca35d263.air.ll",
+      "entry": "metal2vulkan_observer_fragment",
+      "source_sha256": "1ed5a8b4a409e79d056dc47970e7e779daed4144f2fa4029ad61760b685bedea"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/rt6_viewports",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "25a973372b9ebf9b31de0c8b85cbe19b2bc538d2dc38060f9799a697c30e219a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/rt6_viewports",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "857fe52e7900879acacfce98c4edf092ddeb9295e9a7c3b6f33eb4082160c345"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:stages/b55a8f67ca35d263",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b55a8f67ca35d2637c2295fb03bd1eb3ffe893076604815dbc686854fb53ca8b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:stages/b55a8f67ca35d263",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1ed5a8b4a409e79d056dc47970e7e779daed4144f2fa4029ad61760b685bedea"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row a-viewport-index-past-the-one-viewport-draws-through-it",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c831471ab31fc1015692826d8b4a014d20a1bb9ff1af98575edf710ba30be559"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/rt6_viewports",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library stages/b55a8f67ca35d263",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a-viewport-index-past-the-one-viewport-draws-through-it",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAPwAAAD8AAAA/AACAPwAAwD8AAAA/AAAAPwAAgD8AACBAAAAAPwAAAD8AAIA/AABgQAAAAD8AAAA/AACAPwAAAD8AAMA/AAAAPwAAgD8AAMA/AADAPwAAAD8AAIA/AAAgQAAAwD8AAAA/AACAPwAAYEAAAMA/AAAAPwAAgD8AAAA/AAAgQAAAAD8AAIA/AADAPwAAIEAAAAA/AACAPwAAIEAAACBAAAAAPwAAgD8AAGBAAAAgQAAAAD8AAIA/AAAAPwAAYEAAAAA/AACAPwAAwD8AAGBAAAAAPwAAgD8AACBAAABgQAAAAD8AAIA/AABgQAAAYEAAAAA/AACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

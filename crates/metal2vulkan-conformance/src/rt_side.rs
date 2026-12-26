@@ -503,6 +503,7 @@ pub struct RtSide<'a> {
     other_queue: Option<rt::CommandQueue>,
     libraries: Vec<rt::Library>,
     pipelines: Vec<rt::ComputePipelineState>,
+    function_tables: Vec<rt::VisibleFunctionTable>,
     /// Each buffer, with the block it lies in, which it alone takes.
     buffers: Vec<(rt::Buffer, rt::Block)>,
     /// The blocks of the buffers the case let go of ([`crate::render::Released::Buffer`]), kept as
@@ -572,6 +573,7 @@ impl<'a> RtSide<'a> {
             other_queue: None,
             libraries: Vec::new(),
             pipelines: Vec::new(),
+            function_tables: Vec::new(),
             buffers: Vec::new(),
             left_blocks: Vec::new(),
             managed: Vec::new(),
@@ -1111,6 +1113,35 @@ impl Side for RtSide<'_> {
             .new_compute_pipeline_state(&descriptor, |samplers| Ok(on.sampler_ids(samplers)))
             .map_err(|error| on.failure(&error))?;
         Ok(keep(&mut self.pipelines, state))
+    }
+
+    fn function_table(
+        &mut self,
+        pipeline: Handle,
+        functions: Handle,
+        entries: &[Option<&str>],
+    ) -> Answer<Handle> {
+        let on = self.on;
+        let state = self.held_pipeline(pipeline)?;
+        let defining = self.held_library(functions)?;
+        let descriptor = rt::VisibleFunctionTableDescriptor::new(entries.len() as u64);
+        let table =
+            (state.new_visible_function_table(&descriptor)).map_err(|error| on.failure(&error))?;
+        for (at, name) in (0..).zip(entries) {
+            let handle = match name {
+                None => None,
+                Some(name) => {
+                    let function = defining.function(name);
+                    let function = function.map_err(|error| on.translation_failure(&error))?;
+                    let linked = metal2vulkan::pipeline::LinkedFunction::new(function);
+                    let handle = state.function_handle(&linked);
+                    let absent = || Failure::named("FunctionHandle", (*name).to_owned());
+                    Some(handle.ok_or_else(absent)?)
+                }
+            };
+            (table.set_function(handle, at)).map_err(|error| on.failure(&error))?;
+        }
+        Ok(keep(&mut self.function_tables, table))
     }
 
     fn compute_pipeline_loading(

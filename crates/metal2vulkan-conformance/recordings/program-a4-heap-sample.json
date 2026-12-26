@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-a4-heap-sample",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/a4_heap_sample.ll",
+      "entry": "a4_heap_sample",
+      "source_sha256": "61f8ee9839bb02f0770f99d7ea94eb2399c3c8fd7910801ce48ad625c09156f8"
+    },
+    {
+      "fixture": "engine/a4_heap_sample.air.ll",
+      "entry": "a4_heap_sample",
+      "source_sha256": "67e213d19f80d0cbeedc7439f60503743933b3284e8cabb190663dcdbd821255"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "61f8ee9839bb02f0770f99d7ea94eb2399c3c8fd7910801ce48ad625c09156f8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "67e213d19f80d0cbeedc7439f60503743933b3284e8cabb190663dcdbd821255"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sample-an-argument-buffer-texture-through-constexpr-samplers",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6c83037ac6a375e1b420e40852e6ba68f4cf3fc3a53834b634a0c758ddc3885e"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sample-an-argument-buffer-texture-through-constexpr-samplers",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAABAQAAAQEAAAEA/AAAAAAAAQEAAAMBAAADAPwAAAAAAAEBAAAAQQQAAEEAAAAAAAABAQAAAQEEAAAAAAADAPwAAQEAAAHBBAABAPwAAwD8AAEBAAACQQQAAwD8AAMA/AABAQAAAqEEAABBAAADAPwAAQEA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 2,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

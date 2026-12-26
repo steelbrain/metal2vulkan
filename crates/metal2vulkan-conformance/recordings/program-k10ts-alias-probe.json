@@ -1,0 +1,169 @@
+{
+  "format": 1,
+  "case": "program-k10ts-alias-probe",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/k10ts_alias_probe.ll",
+      "entry": "k10ts_alias_probe",
+      "source_sha256": "303a292c3c44bbcfca272647bf07bb803846a92e12509bbaef651573a71f321d"
+    },
+    {
+      "fixture": "engine/k10ts_alias_probe.air.ll",
+      "entry": "k10ts_alias_probe",
+      "source_sha256": "88e0ce468579a6d8de663de7da07f2f9e3400a4e63ae85babb82a0e40cba40fc"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "303a292c3c44bbcfca272647bf07bb803846a92e12509bbaef651573a71f321d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "88e0ce468579a6d8de663de7da07f2f9e3400a4e63ae85babb82a0e40cba40fc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "aliased-members-hold-their-attachments-bits",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6802dafb61b66d68f12fd3fa073e8b014bc2583f43cf739cc56f9b901cd73796"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "aliased-members-hold-their-attachments-bits",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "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hxEAACKHACKHMIc0hziHPIdEAACIEQAAIogAIogwiDSIOIg8iEQAAIkRAAAiiQAiiTCJNIk4iTyJRAAAihEAACKKACKKMIo0ijiKPIpEAACLEQAAIosAIoswizSLOIs8i0QAAIwRAAAijAAijDCMNIw4jDyMRAAAjREAACKNACKNMI00jTiNPI1EAACOEQAAIo4AIo4wjjSOOI48jkQAAI8RAAAijwAijzCPNI84jzyPRAAAkBEAACKQACKQMJA0kDiQPJBEAACREQAAIpEAIpEwkTSROJE8kUQAAJIRAAAikgAikjCSNJI4kjySRAAAkxEAACKTACKTMJM0kziTPJNEAACUEQAAIpQAIpQwlDSUOJQ8lEQAAJURAAAilQAilTCVNJU4lTyVRAAAlhEAACKWACKWMJY0ljiWPJZEAACXEQAAIpcAIpcwlzSXOJc8l0QAAJgRAAAimAAimDCYNJg4mDyYRAAAmREAACKZACKZMJk0mTiZPJlEAACaEQAAIpoAIpowmjSaOJo8mkQAAJsRAAAimwAimzCbNJs4mzybRAAAnBEAACKcACKcMJw0nDicPJxEAACdEQAAIp0AIp0wnTSdOJ08nUQAAJ4RAAAingAinjCeNJ44njyeRAAAnxEAACKfACKfMJ80nzifPJ9EAACgEQAAIqAAIqAwoDSgOKA8oEQAAKERAAAioQAioTChNKE4oTyhRAAAohEAACKiACKiMKI0ojiiPKJEAACjEQAAIqMAIqMwozSjOKM8o0QAAKQRAAAipAAipDCkNKQ4pDykRAAApREAACKlACKlMKU0pTilPKVEAACmEQAAIqYAIqYwpjSmOKY8pkQAAKcRAAAipwAipzCnNKc4pzynRAAAqBEAACKoACKoMKg0qDioPKhEAACpEQAAIqkAIqkwqTSpOKk8qUQAAKoRAAAiqgAiqjCqNKo4qjyqRAAAqxEAACKrACKrMKs0qzirPKtEAACsEQAAIqwAIqwwrDSsOKw8rEQAAK0RAAAirQAirTCtNK04rTytRAAArhEAACKuACKuMK40rjiuPK5EAACvEQAAIq8AIq8wrzSvOK88r0QAALARAAAisAAisDCwNLA4sDywRAAAsREAACKxACKxMLE0sTixPLFEAACyEQAAIrIAIrIwsjSyOLI8skQAALMRAAAiswAiszCzNLM4szyzRAAAtBEAACK0ACK0MLQ0tDi0PLREAAC1EQAAIrUAIrUwtTS1OLU8tUQAALYRAAAitgAitjC2NLY4tjy2RAAAtxEAACK3ACK3MLc0tzi3PLdEAAC4EQAAIrgAIrgwuDS4OLg8uEQAALkRAAAiuQAiuTC5NLk4uTy5RAAAuhEAACK6ACK6MLo0uji6PLpEAAC7EQAAIrsAIrswuzS7OLs8u0QAALwRAAAivAAivDC8NLw4vDy8RAAAvREAACK9ACK9ML00vTi9PL1EAAC+EQAAIr4AIr4wvjS+OL48vkQAAL8RAAAivwAivzC/NL84vzy/RAAAwBEAACLAACLAMMA0wDjAPMBEAADBEQAAIsEAIsEwwTTBOME8wUQAAMIRAAAiwgAiwjDCNMI4wjzCRAAAwxEAACLDACLDMMM0wzjDPMNEAADEEQAAIsQAIsQwxDTEOMQ8xEQAAMURAAAixQAixTDFNMU4xTzFRAAAxhEAACLGACLGMMY0xjjGPMZEAADHEQAAIscAIscwxzTHOMc8x0QAAMgRAAAiyAAiyDDINMg4yDzIRAAAyREAACLJACLJMMk0yTjJPMlEAADKEQAAIsoAIsowyjTKOMo8ykQAAMsRAAAiywAiyzDLNMs4yzzLRAAAzBEAACLMACLMMMw0zDjMPMxEAADNEQAAIs0AIs0wzTTNOM08zUQAAM4RAAAizgAizjDONM44zjzORAAAzxEAACLPACLPMM80zzjPPM9EAADQEQAAItAAItAw0DTQONA80EQAANERAAAi0QAi0TDRNNE40TzRRAAA0hEAACLSACLSMNI00jjSPNJEAADTEQAAItMAItMw0zTTONM800QAANQRAAAi1AAi1DDUNNQ41DzURAAA1REAACLVACLVMNU01TjVPNVEAADWEQAAItYAItYw1jTWONY81kQAANcRAAAi1wAi1zDXNNc41zzXRAAA2BEAACLYACLYMNg02DjYPNhEAADZEQAAItkAItkw2TTZONk82UQAANoRAAAi2gAi2jDaNNo42jzaRAAA2xEAACLbACLbMNs02zjbPNtEAADcEQAAItwAItww3DTcONw83EQAAN0RAAAi3QAi3TDdNN043TzdRAAA3hEAACLeACLeMN403jjePN5EAADfEQAAIt8AIt8w3zTfON8830QAAOARAAAi4AAi4DDgNOA44DzgRAAA4REAACLhACLhMOE04TjhPOFEAADiEQAAIuIAIuIw4jTiOOI84kQAAOMRAAAi4wAi4zDjNOM44zzjRAAA5BEAACLkACLkMOQ05DjkPOREAADlEQAAIuUAIuUw5TTlOOU85UQAAOYRAAAi5gAi5jDmNOY45jzmRAAA5xEAACLnACLnMOc05zjnPOdEAADoEQAAIugAIugw6DToOOg86EQAAOkRAAAi6QAi6TDpNOk46TzpRAAA6hEAACLqACLqMOo06jjqPOpEAADrEQAAIusAIusw6zTrOOs860QAAOwRAAAi7AAi7DDsNOw47DzsRAAA7REAACLtACLtMO007TjtPO1EAADuEQAAIu4AIu4w7jTuOO487kQAAO8RAAAi7wAi7zDvNO847zzvRAAA8BEAACLwACLwMPA08DjwPPBEAADxEQAAIvEAIvEw8TTxOPE88UQAAPIRAAAi8gAi8jDyNPI48jzyRAAA8xEAACLzACLzMPM08zjzPPNEAAD0EQAAIvQAIvQw9DT0OPQ89EQAAPURAAAi9QAi9TD1NPU49Tz1RAAA9hEAACL2ACL2MPY09jj2PPZEAAD3EQAAIvcAIvcw9zT3OPc890QAAPgRAAAi+AAi+DD4NPg4+Dz4RAAA+REAACL5ACL5MPk0+Tj5PPlEAAD6EQAAIvoAIvow+jT6OPo8+kQAAPsRAAAi+wAi+zD7NPs4+zz7RAAA/BEAACL8ACL8MPw0/Dj8PPxEAAD9EQAAIv0AIv0w/TT9OP08/UQAAP4RAAAi/gAi/jD+NP44/jz+RAAA/xEAACL/ACL/MP80/zj/PP9EAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 5120
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1280,
+                            "row_pitch": 5120,
+                            "rows": 1,
+                            "image_pitch": 5120,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "tile_pass",
+          "message": "Set Render Pipeline State Validation\nthe pipelineState's per sample imageBlock usage(24) is greater than the encoder's perSample imageBlock usage(18)"
+        }
+      }
+    }
+  ]
+}

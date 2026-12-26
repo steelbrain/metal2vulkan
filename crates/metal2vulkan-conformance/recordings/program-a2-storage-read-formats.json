@@ -62,6 +62,16 @@
                       }
                     },
                     {
+                      "name": "read-write-texture-texels-of-r16float-rgba8uint-rgba16sint",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fd26d2e4260e55f8aefcdfcbcf29d4ced2ad468787cdf27fb50445c1f2cafe65"
+                        }
+                      }
+                    },
+                    {
                       "name": "read-write-texture-texels-of-r32float-rgba32uint-r32sint",
                       "observed": {
                         "value": "absent",
@@ -123,6 +133,163 @@
                       }
                     }
                   }
+                },
+                {
+                  "name": "read-write-texture-texels-of-r16float-rgba8uint-rgba16sint",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "0-texel",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAIAAAIA/AACAvwDgf0cA4H/HAACAfwAAgP8AAMB/AACAMwDAfzgAAICzAACAOACgqj4AAAA/AAAAOA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 64
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 16,
+                                "row_pitch": 64,
+                                "rows": 1,
+                                "image_pitch": 64,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "4-texel",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 4,
+                                    "length": 64
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 16,
+                                "row_pitch": 64,
+                                "rows": 1,
+                                "image_pitch": 64,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "8-texel",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 8,
+                                    "length": 64
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 16,
+                                "row_pitch": 64,
+                                "rows": 1,
+                                "image_pitch": 64,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "12-texel",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 12,
+                                    "length": 64
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 16,
+                                "row_pitch": 64,
+                                "rows": 1,
+                                "image_pitch": 64,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "the rest",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAP8AAAABAAAAgAAAAACA////////AAAAAP9/AAAHAAAAPAAAAHEAAACmAAAAd4f//7Sm///xxf//LuX//9sAAAAQAAAARQAAAHoAAABrBAAAqCMAAOVCAAAiYgAArwAAAOQAAAAZAAAATgAAAF+B//+coP//2b///xbf//+DAAAAuAAAAO0AAAAiAAAAU/7//5AdAADNPAAAClwAAFcAAACMAAAAwQAAAPYAAABHewAAhJr//8G5///+2P//KwAAAGAAAACVAAAAygAAADv4//94FwAAtTYAAPJVAAD/AAAANAAAAGkAAACeAAAAL3UAAGyU//+ps///5tL//9MAAAAIAAAAPQAAAHIAAAAj8v//YBEAAJ0wAADaTwAApwAAANwAAAARAAAARgAAABdvAABUjv//ka3//87M//97AAAAsAAAAOUAAAAaAAAAC+z//0gLAACFKgAAwkkAAE8AAACEAAAAuQAAAO4AAAD/aAAAPIj//3mn//+2xv//IwAAAFgAAACNAAAAwgAAAPPl//8wBQAAbSQAAKpDAAD3AAAALAAAAGEAAACWAAAA52IAACSC//9hof//nsD//8sAAAAAAAAANQAAAGoAAADb3///GP///1UeAACSPQAAnwAAANQAAAAJAAAAPgAAAM9cAAAMfAAASZv//4a6//8="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 512
+                                  }
+                                },
+                                "element": "u8",
+                                "row_offset": 0,
+                                "row_elements": 512,
+                                "row_pitch": 512,
+                                "rows": 1,
+                                "image_pitch": 512,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 },
                 {
                   "name": "read-write-texture-texels-of-r32float-rgba32uint-r32sint",

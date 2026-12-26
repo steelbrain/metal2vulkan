@@ -987,6 +987,35 @@ side! { pub trait Side {
         linking: &Linking<'_>,
     ) -> Answer<Handle>;
 
+    /// `newVisibleFunctionTableWithDescriptor:` of a compute pipeline state of
+    /// [`Side::compute_pipeline_linking`], of as many entries as `entries` holds, then
+    /// `setFunction:atIndex:` of each entry's handle (`functionHandleWithFunction:`): a function of
+    /// the library `functions` the state links, by name, or nil. A handle space of its own, which
+    /// [`ComputeStep::FunctionTable`](crate::compute_pass::ComputeStep) takes.
+    fn function_table(
+        &mut self,
+        pipeline: Handle,
+        functions: Handle,
+        entries: &[Option<&str>],
+    ) -> Answer<Handle>;
+
+    /// `newAccelerationStructureWithSize:` of the size the device states for the structure, and
+    /// its build (`buildAccelerationStructure:descriptor:scratchBuffer:scratchBufferOffset:`) in a
+    /// command buffer of its own, waited for. A handle space of its own, which
+    /// [`ComputeStep::AccelerationStructure`](crate::compute_pass::ComputeStep) takes.
+    fn acceleration_structure(
+        &mut self,
+        spec: &crate::ray_tracing::AccelerationSpec,
+    ) -> Answer<Handle>;
+
+    /// A table of intersection functions ([`crate::ray_tracing::IntersectionTable`]). A handle
+    /// space of its own, which
+    /// [`ComputeStep::IntersectionTable`](crate::compute_pass::ComputeStep) takes.
+    fn intersection_table(
+        &mut self,
+        table: &crate::ray_tracing::IntersectionTable<'_>,
+    ) -> Answer<Handle>;
+
     /// `newComputePipelineStateWithDescriptor:options:reflection:error:` of the kernel `caller`
     /// names, whose library was linked against a dynamic library made of `exporter`, which is also
     /// the one `preloadedLibraries` holds; in the handle space of [`Side::compute_pipeline`].
@@ -2180,6 +2209,17 @@ side! { pub trait Side {
         spec: &crate::sparse_query::SparseTextureSpec,
     ) -> Answer<Handle>;
 
+    /// The one-level texture of `request` from a sparse heap of its own, with exactly `mapped`
+    /// mapped before anything reads it, and the uploads' texels of those regions copied in.
+    ///
+    /// A region that is not whole tiles of the device answers a typed failure before anything is
+    /// mapped. No upload reaches a texel nothing maps.
+    fn mapped_texture(
+        &mut self,
+        request: &crate::texture::TextureRequest<'_>,
+        mapped: &[crate::sparse_query::MappedTexels],
+    ) -> Answer<Handle>;
+
     /// What a sparse texture answers of its tiles
     /// ([`crate::sparse_query::SparseTextureFacts`]).
     fn sparse_texture_facts(
@@ -2860,6 +2900,11 @@ pub struct TilePipelineSpec<'a> {
     pub max_total_threads_per_threadgroup: u32,
     /// `threadgroupSizeMatchesTileSize`.
     pub threadgroup_size_matches_tile_size: bool,
+    /// The values the function is made with (`newFunctionWithName:constantValues:error:`), or
+    /// `None` for one made by its name.
+    pub constants: Option<&'a [crate::function_facts::ConstantValue]>,
+    /// `linkedFunctions`: the visible functions of another library the state links, by name.
+    pub linked: Option<(Handle, &'a [&'a str])>,
 }
 
 impl<'a> TilePipelineSpec<'a> {
@@ -2871,6 +2916,8 @@ impl<'a> TilePipelineSpec<'a> {
             attachments,
             max_total_threads_per_threadgroup: limit,
             threadgroup_size_matches_tile_size: false,
+            constants: None,
+            linked: None,
         }
     }
 
@@ -2890,6 +2937,13 @@ impl<'a> TilePipelineSpec<'a> {
         }
         out.extend(self.max_total_threads_per_threadgroup.to_le_bytes());
         out.push(u8::from(self.threadgroup_size_matches_tile_size));
+        out.extend(
+            (self.constants.iter().copied().flatten())
+                .flat_map(crate::function_facts::ConstantValue::words),
+        );
+        for name in self.linked.iter().flat_map(|(_, names)| names.iter()) {
+            out.extend(name.as_bytes());
+        }
         out
     }
 }

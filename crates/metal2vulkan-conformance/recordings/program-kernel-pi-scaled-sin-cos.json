@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-kernel-pi-scaled-sin-cos",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_pi_scaled_sin_cos.ll",
+      "entry": "kernel_pi_scaled_sin_cos",
+      "source_sha256": "92a844862b61349231733f39c2f12c2dc8d05fae2f38dbc6502dedb863fe07ff"
+    },
+    {
+      "fixture": "./kernel_pi_scaled_sin_cos.air.ll",
+      "entry": "kernel_pi_scaled_sin_cos",
+      "source_sha256": "c7ab9da77421c36608dd710977e9e872e6b1a3c73008d0e2f88b0ae2080f485e"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "92a844862b61349231733f39c2f12c2dc8d05fae2f38dbc6502dedb863fe07ff"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c7ab9da77421c36608dd710977e9e872e6b1a3c73008d0e2f88b0ae2080f485e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pi-scaled-sine-and-cosine-are-exact-at-every-half-integer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db8a39a38374605882bddaaf898918f00993256eb604a617ae50420d37d6a5aa"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pi-scaled-sine-and-cosine-are-exact-at-every-half-integer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAIA/AAAAgAAAgL8AAAAAAACAPwAAAIAAAIC/AACAvwAAAIAAAIA/AACAvwAAAIAAAAAAAAAAAAAAAAAAAIA/AACAPwAAgL8AAIC/AACAPwAAgD8AAIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAMB/AADAfwAAwH8AAIA/AACAPwAAAAAAAIC/AAAAAAAAgD8AAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAgD8AAIA/AACAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIA/AACAPwAAgD8AAIA/AACAPwAAwH8AAMB/AADAf6urq6s="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 260
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 65,
+                            "row_pitch": 260,
+                            "rows": 1,
+                            "image_pitch": 260,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

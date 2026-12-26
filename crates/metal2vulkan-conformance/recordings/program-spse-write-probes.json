@@ -70,6 +70,16 @@
                           "hex": "1b1beb26afcf46332eb76a8d65942d23e1cabc9da90a164d2690b4292e3dd605"
                         }
                       }
+                    },
+                    {
+                      "name": "what-a-write-to-an-unmapped-texel-of-a-sparse-texture-does",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3c4adb6aef942c2ce556ea9ba8f3ffaac77e9c25e14e802ca42ed7942298ffae"
+                        }
+                      }
                     }
                   ]
                 },
@@ -130,6 +140,51 @@
                   ]
                 },
                 {
+                  "name": "what-a-write-to-an-unmapped-texel-of-a-sparse-texture-does",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "APDaRQAAAAAAAAAAAACAPwEAAAABAAAAAAAAAKUFAAAA+NpFAAAAAAAAAAAAAIA/AQAAAAAAAAABAAAApQUAAAAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAIAAAClBQAAAAAAAAAAAAAAAAAAAACAPwAAAAABAAAAAwAAAKUFAAAAAAAAAAAAAAAAAAAAAIA/AQAAAAAAAAAEAAAApQUAAABM+EcAAAAAAAAAAAAAgD8BAAAAAAAAAAUAAAClBQAAAAAAAAAAAAAAAAAAAACAPwAAAAAAAAAABgAAAKUFAAAAAAAAAAAAAAAAAAAAAIA/AQAAAAAAAAAHAAAApQUAAAAAAAAAAAAAAAAAAAAAgD8AAAAAAQAAAAgAAAClBQAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 288
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 72,
+                            "row_pitch": 288,
+                            "rows": 1,
+                            "image_pitch": 288,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
                   "name": "notices",
                   "observed": {
                     "value": "absent"
@@ -158,7 +213,12 @@
           }
         }
       ],
-      "validated": "ran"
+      "validated": {
+        "stopped": {
+          "call": "mapped_texture",
+          "message": "Texture Descriptor Validation\nMTLTextureUsageShaderWrite is not supported for MTLHeapTypeSparse on this platform."
+        }
+      }
     }
   ]
 }

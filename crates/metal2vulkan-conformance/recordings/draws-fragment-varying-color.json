@@ -1,0 +1,205 @@
+{
+  "format": 1,
+  "case": "draws-fragment-varying-color",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./fragment_varying_color.ll",
+      "entry": "fragment_varying_color",
+      "source_sha256": "34a2fd25f1b1ed6384badc997e9c35ace826f7120fd14e6e1c115fe14ca30b19"
+    },
+    {
+      "fixture": "./fragment_varying_color.air.ll",
+      "entry": "fragment_varying_color",
+      "source_sha256": "3f2774c27091d1e951a6e0bdcd95f29b3de5ac3f7fb458008678b98697c6f1db"
+    },
+    {
+      "fixture": "stages/a8743914142b3e47.ll",
+      "entry": "metal2vulkan_passthrough_vertex",
+      "source_sha256": "a8743914142b3e47f223bfd6e446c899e101c2992c7e96c0b0bfe94fed63a11d"
+    },
+    {
+      "fixture": "stages/a8743914142b3e47.air.ll",
+      "entry": "metal2vulkan_passthrough_vertex",
+      "source_sha256": "6f8ccaa03ffc07671262c9a4a99474722c71f6ce4dafad2034a03ead3ab0e4ff"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:./fragment_varying_color",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "34a2fd25f1b1ed6384badc997e9c35ace826f7120fd14e6e1c115fe14ca30b19"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:./fragment_varying_color",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3f2774c27091d1e951a6e0bdcd95f29b3de5ac3f7fb458008678b98697c6f1db"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:stages/a8743914142b3e47",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a8743914142b3e47f223bfd6e446c899e101c2992c7e96c0b0bfe94fed63a11d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:stages/a8743914142b3e47",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6f8ccaa03ffc07671262c9a4a99474722c71f6ce4dafad2034a03ead3ab0e4ff"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row authored-fragment-generated-varying",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6462ac7c527f3d5385db20539464742ff5df142ed4d710701d804ed552202317"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library ./fragment_varying_color",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library stages/a8743914142b3e47",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "authored-fragment-generated-varying",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPgAAQD8AAAA/AACAPwAAQD8AAEA/AAAAPwAAgD8AAIA+AACAPgAAAD8AAIA/AABAPwAAgD4AAAA/AACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 2,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

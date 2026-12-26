@@ -1,0 +1,205 @@
+{
+  "format": 1,
+  "case": "draws-smp-shared-sampler",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/smp_shared_sampler.ll",
+      "entry": "smp_shared_sampler",
+      "source_sha256": "3fffe0ba5d86d12615ed0f6c5aca06d8abf4230ccba0bc66bc2895077bb6c96e"
+    },
+    {
+      "fixture": "engine/smp_shared_sampler.air.ll",
+      "entry": "smp_shared_sampler",
+      "source_sha256": "c30b1471b2e7607ad695eea8b460cc659682499eb93ff97a9a77710ecf0462bb"
+    },
+    {
+      "fixture": "stages/8f21059cdfc74dcb.ll",
+      "entry": "metal2vulkan_passthrough_vertex",
+      "source_sha256": "8f21059cdfc74dcbf5484e8c73bc966cdbb814423ac235e51a8ac6eb67969ca8"
+    },
+    {
+      "fixture": "stages/8f21059cdfc74dcb.air.ll",
+      "entry": "metal2vulkan_passthrough_vertex",
+      "source_sha256": "d49addcfb37ecab626b1b23c8732507ef6040a4e6b494267b65af8abbc046e69"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/smp_shared_sampler",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3fffe0ba5d86d12615ed0f6c5aca06d8abf4230ccba0bc66bc2895077bb6c96e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/smp_shared_sampler",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c30b1471b2e7607ad695eea8b460cc659682499eb93ff97a9a77710ecf0462bb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:stages/8f21059cdfc74dcb",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8f21059cdfc74dcbf5484e8c73bc966cdbb814423ac235e51a8ac6eb67969ca8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:stages/8f21059cdfc74dcb",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d49addcfb37ecab626b1b23c8732507ef6040a4e6b494267b65af8abbc046e69"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row two-16-texture-arrays-share-one-constexpr-sampler",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9746404c445140cf5edd869b5b7b15ca5b2c14dc0a91d146ed0e9bdc2f14d5db"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/smp_shared_sampler",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library stages/8f21059cdfc74dcb",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "two-16-texture-arrays-share-one-constexpr-sampler",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAEBAAABAPwAAgD8AAAAAAABAQAAAQD8AAABAAAAAAAAAQEAAAEA/AABAQAAAAAAAAEBAAABAPwAAgEAAAAAAAABAQAAAQD8AAKBAAAAAAAAAQEAAAEA/AADAQAAAAAAAAEBAAABAPwAA4EAAAAAAAABAQAAAQD8AAABBAAAAAAAAQEAAAEA/AAAQQQAAAAAAAEBAAABAPwAAIEEAAAAAAABAQAAAQD8AADBBAAAAAAAAQEAAAEA/AABAQQAAAAAAAEBAAABAPwAAUEEAAAAAAABAQAAAQD8AAGBBAAAAAAAAQEAAAEA/AABwQQAAAAAAAEBAAABAPwAAAAAAAIA/AABAQAAAQD8AAIA/AACAPwAAQEAAAEA/AAAAQAAAgD8AAEBAAABAPwAAQEAAAIA/AABAQAAAQD8AAIBAAACAPwAAQEAAAEA/AACgQAAAgD8AAEBAAABAPwAAwEAAAIA/AABAQAAAQD8AAOBAAACAPwAAQEAAAEA/AAAAQQAAgD8AAEBAAABAPwAAEEEAAIA/AABAQAAAQD8AACBBAACAPwAAQEAAAEA/AAAwQQAAgD8AAEBAAABAPwAAQEEAAIA/AABAQAAAQD8AAFBBAACAPwAAQEAAAEA/AABgQQAAgD8AAEBAAABAPwAAcEEAAIA/AABAQAAAQD8AAAAAAAAAQAAAQEAAAEA/AACAPwAAAEAAAEBAAABAPwAAAEAAAABAAABAQAAAQD8AAEBAAAAAQAAAQEAAAEA/AACAQAAAAEAAAEBAAABAPwAAoEAAAABAAABAQAAAQD8AAMBAAAAAQAAAQEAAAEA/AADgQAAAAEAAAEBAAABAPwAAAEEAAABAAABAQAAAQD8AABBBAAAAQAAAQEAAAEA/AAAgQQAAAEAAAEBAAABAPwAAMEEAAABAAABAQAAAQD8AAEBBAAAAQAAAQEAAAEA/AABQQQAAAEAAAEBAAABAPwAAYEEAAABAAABAQAAAQD8AAHBBAAAAQAAAQEAAAEA/AAAAAAAAQEAAAEBAAABAPwAAgD8AAEBAAABAQAAAQD8AAABAAABAQAAAQEAAAEA/AABAQAAAQEAAAEBAAABAPwAAgEAAAEBAAABAQAAAQD8AAKBAAABAQAAAQEAAAEA/AADAQAAAQEAAAEBAAABAPwAA4EAAAEBAAABAQAAAQD8AAABBAABAQAAAQEAAAEA/AAAQQQAAQEAAAEBAAABAPwAAIEEAAEBAAABAQAAAQD8AADBBAABAQAAAQEAAAEA/AABAQQAAQEAAAEBAAABAPwAAUEEAAEBAAABAQAAAQD8AAGBBAABAQAAAQEAAAEA/AABwQQAAQEAAAEBAAABAPwAAAAAAAIBAAABAQAAAQD8AAIA/AACAQAAAQEAAAEA/AAAAQAAAgEAAAEBAAABAPwAAQEAAAIBAAABAQAAAQD8AAIBAAACAQAAAQEAAAEA/AACgQAAAgEAAAEBAAABAPwAAwEAAAIBAAABAQAAAQD8AAOBAAACAQAAAQEAAAEA/AAAAQQAAgEAAAEBAAABAPwAAEEEAAIBAAABAQAAAQD8AACBBAACAQAAAQEAAAEA/AAAwQQAAgEAAAEBAAABAPwAAQEEAAIBAAABAQAAAQD8AAFBBAACAQAAAQEAAAEA/AABgQQAAgEAAAEBAAABAPwAAcEEAAIBAAABAQAAAQD8AAAAAAACgQAAAQEAAAEA/AACAPwAAoEAAAEBAAABAPwAAAEAAAKBAAABAQAAAQD8AAEBAAACgQAAAQEAAAEA/AACAQAAAoEAAAEBAAABAPwAAoEAAAKBAAABAQAAAQD8AAMBAAACgQAAAQEAAAEA/AADgQAAAoEAAAEBAAABAPwAAAEEAAKBAAABAQAAAQD8AABBBAACgQAAAQEAAAEA/AAAgQQAAoEAAAEBAAABAPwAAMEEAAKBAAABAQAAAQD8AAEBBAACgQAAAQEAAAEA/AABQQQAAoEAAAEBAAABAPwAAYEEAAKBAAABAQAAAQD8AAHBBAACgQAAAQEAAAEA/AAAAAAAAwEAAAEBAAABAPwAAgD8AAMBAAABAQAAAQD8AAABAAADAQAAAQEAAAEA/AABAQAAAwEAAAEBAAABAPwAAgEAAAMBAAABAQAAAQD8AAKBAAADAQAAAQEAAAEA/AADAQAAAwEAAAEBAAABAPwAA4EAAAMBAAABAQAAAQD8AAABBAADAQAAAQEAAAEA/AAAQQQAAwEAAAEBAAABAPwAAIEEAAMBAAABAQAAAQD8AADBBAADAQAAAQEAAAEA/AABAQQAAwEAAAEBAAABAPwAAUEEAAMBAAABAQAAAQD8AAGBBAADAQAAAQEAAAEA/AABwQQAAwEAAAEBAAABAPwAAAAAAAOBAAABAQAAAQD8AAIA/AADgQAAAQEAAAEA/AAAAQAAA4EAAAEBAAABAPwAAQEAAAOBAAABAQAAAQD8AAIBAAADgQAAAQEAAAEA/AACgQAAA4EAAAEBAAABAPwAAwEAAAOBAAABAQAAAQD8AAOBAAADgQAAAQEAAAEA/AAAAQQAA4EAAAEBAAABAPwAAEEEAAOBAAABAQAAAQD8AACBBAADgQAAAQEAAAEA/AAAwQQAA4EAAAEBAAABAPwAAQEEAAOBAAABAQAAAQD8AAFBBAADgQAAAQEAAAEA/AABgQQAA4EAAAEBAAABAPwAAcEEAAOBAAABAQAAAQD8AAAAAAAAAQQAAQEAAAEA/AACAPwAAAEEAAEBAAABAPwAAAEAAAABBAABAQAAAQD8AAEBAAAAAQQAAQEAAAEA/AACAQAAAAEEAAEBAAABAPwAAoEAAAABBAABAQAAAQD8AAMBAAAAAQQAAQEAAAEA/AADgQAAAAEEAAEBAAABAPwAAAEEAAABBAABAQAAAQD8AABBBAAAAQQAAQEAAAEA/AAAgQQAAAEEAAEBAAABAPwAAMEEAAABBAABAQAAAQD8AAEBBAAAAQQAAQEAAAEA/AABQQQAAAEEAAEBAAABAPwAAYEEAAABBAABAQAAAQD8AAHBBAAAAQQAAQEAAAEA/AAAAAAAAEEEAAEBAAABAPwAAgD8AABBBAABAQAAAQD8AAABAAAAQQQAAQEAAAEA/AABAQAAAEEEAAEBAAABAPwAAgEAAABBBAABAQAAAQD8AAKBAAAAQQQAAQEAAAEA/AADAQAAAEEEAAEBAAABAPwAA4EAAABBBAABAQAAAQD8AAABBAAAQQQAAQEAAAEA/AAAQQQAAEEEAAEBAAABAPwAAIEEAABBBAABAQAAAQD8AADBBAAAQQQAAQEAAAEA/AABAQQAAEEEAAEBAAABAPwAAUEEAABBBAABAQAAAQD8AAGBBAAAQQQAAQEAAAEA/AABwQQAAEEEAAEBAAABAPwAAAAAAACBBAABAQAAAQD8AAIA/AAAgQQAAQEAAAEA/AAAAQAAAIEEAAEBAAABAPwAAQEAAACBBAABAQAAAQD8AAIBAAAAgQQAAQEAAAEA/AACgQAAAIEEAAEBAAABAPwAAwEAAACBBAABAQAAAQD8AAOBAAAAgQQAAQEAAAEA/AAAAQQAAIEEAAEBAAABAPwAAEEEAACBBAABAQAAAQD8AACBBAAAgQQAAQEAAAEA/AAAwQQAAIEEAAEBAAABAPwAAQEEAACBBAABAQAAAQD8AAFBBAAAgQQAAQEAAAEA/AABgQQAAIEEAAEBAAABAPwAAcEEAACBBAABAQAAAQD8AAAAAAAAwQQAAQEAAAEA/AACAPwAAMEEAAEBAAABAPwAAAEAAADBBAABAQAAAQD8AAEBAAAAwQQAAQEAAAEA/AACAQAAAMEEAAEBAAABAPwAAoEAAADBBAABAQAAAQD8AAMBAAAAwQQAAQEAAAEA/AADgQAAAMEEAAEBAAABAPwAAAEEAADBBAABAQAAAQD8AABBBAAAwQQAAQEAAAEA/AAAgQQAAMEEAAEBAAABAPwAAMEEAADBBAABAQAAAQD8AAEBBAAAwQQAAQEAAAEA/AABQQQAAMEEAAEBAAABAPwAAYEEAADBBAABAQAAAQD8AAHBBAAAwQQAAQEAAAEA/AAAAAAAAQEEAAEBAAABAPwAAgD8AAEBBAABAQAAAQD8AAABAAABAQQAAQEAAAEA/AABAQAAAQEEAAEBAAABAPwAAgEAAAEBBAABAQAAAQD8AAKBAAABAQQAAQEAAAEA/AADAQAAAQEEAAEBAAABAPwAA4EAAAEBBAABAQAAAQD8AAABBAABAQQAAQEAAAEA/AAAQQQAAQEEAAEBAAABAPwAAIEEAAEBBAABAQAAAQD8AADBBAABAQQAAQEAAAEA/AABAQQAAQEEAAEBAAABAPwAAUEEAAEBBAABAQAAAQD8AAGBBAABAQQAAQEAAAEA/AABwQQAAQEEAAEBAAABAPwAAAAAAAFBBAABAQAAAQD8AAIA/AABQQQAAQEAAAEA/AAAAQAAAUEEAAEBAAABAPwAAQEAAAFBBAABAQAAAQD8AAIBAAABQQQAAQEAAAEA/AACgQAAAUEEAAEBAAABAPwAAwEAAAFBBAABAQAAAQD8AAOBAAABQQQAAQEAAAEA/AAAAQQAAUEEAAEBAAABAPwAAEEEAAFBBAABAQAAAQD8AACBBAABQQQAAQEAAAEA/AAAwQQAAUEEAAEBAAABAPwAAQEEAAFBBAABAQAAAQD8AAFBBAABQQQAAQEAAAEA/AABgQQAAUEEAAEBAAABAPwAAcEEAAFBBAABAQAAAQD8AAAAAAABgQQAAQEAAAEA/AACAPwAAYEEAAEBAAABAPwAAAEAAAGBBAABAQAAAQD8AAEBAAABgQQAAQEAAAEA/AACAQAAAYEEAAEBAAABAPwAAoEAAAGBBAABAQAAAQD8AAMBAAABgQQAAQEAAAEA/AADgQAAAYEEAAEBAAABAPwAAAEEAAGBBAABAQAAAQD8AABBBAABgQQAAQEAAAEA/AAAgQQAAYEEAAEBAAABAPwAAMEEAAGBBAABAQAAAQD8AAEBBAABgQQAAQEAAAEA/AABQQQAAYEEAAEBAAABAPwAAYEEAAGBBAABAQAAAQD8AAHBBAABgQQAAQEAAAEA/AAAAAAAAcEEAAEBAAABAPwAAgD8AAHBBAABAQAAAQD8AAABAAABwQQAAQEAAAEA/AABAQAAAcEEAAEBAAABAPwAAgEAAAHBBAABAQAAAQD8AAKBAAABwQQAAQEAAAEA/AADAQAAAcEEAAEBAAABAPwAA4EAAAHBBAABAQAAAQD8AAABBAABwQQAAQEAAAEA/AAAQQQAAcEEAAEBAAABAPwAAIEEAAHBBAABAQAAAQD8AADBBAABwQQAAQEAAAEA/AABAQQAAcEEAAEBAAABAPwAAUEEAAHBBAABAQAAAQD8AAGBBAABwQQAAQEAAAEA/AABwQQAAcEEAAEBAAABAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 4096
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 16,
+                            "image_pitch": 4096,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

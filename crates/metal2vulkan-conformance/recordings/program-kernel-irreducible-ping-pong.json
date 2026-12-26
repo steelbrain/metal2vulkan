@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-kernel-irreducible-ping-pong",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_irreducible_ping_pong.ll",
+      "entry": "irreducible_ping_pong",
+      "source_sha256": "2f49bab5be172f58c04c7fbf4b4f12dd978255f6b45138bcfb927476b3de5736"
+    },
+    {
+      "fixture": "./kernel_irreducible_ping_pong.air.ll",
+      "entry": "irreducible_ping_pong",
+      "source_sha256": "13a29752644f00b206cd6fbda3e59ded838d127665e0e84582f0a6a4896a8c50"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2f49bab5be172f58c04c7fbf4b4f12dd978255f6b45138bcfb927476b3de5736"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "13a29752644f00b206cd6fbda3e59ded838d127665e0e84582f0a6a4896a8c50"
+                        }
+                      }
+                    },
+                    {
+                      "name": "irreducible-two-entry-cycle-through-the-state-machine-construction",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9cadf55727342af90f892d7b431dcf96225cc41f19ac0908c7b2a992e88e3369"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "irreducible-two-entry-cycle-through-the-state-machine-construction",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AwAAAAcAAAAIAAAAGgAAAB0AAABTAAAAXAAAAP4AAAAZAQAA/wIAAFADAAACCQAA9QkAAAsbAADkHQAAJlEAALFZAAB38wAAGA0BAGraAgBNJwMAQ48IAOx1CQDOrRkAyWEcAG8JTQBgJVUAUhznACVw/wD7VLUCdFD+Avb+Hwg="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

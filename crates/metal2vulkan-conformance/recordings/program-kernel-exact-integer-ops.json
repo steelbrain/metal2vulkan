@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-kernel-exact-integer-ops",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_exact_integer_ops.ll",
+      "entry": "kernel_exact_integer_ops",
+      "source_sha256": "e36ca7b476f2bc24247b33f4cfd2777a818f9336f38375031413adb2c45f2f8a"
+    },
+    {
+      "fixture": "./kernel_exact_integer_ops.air.ll",
+      "entry": "kernel_exact_integer_ops",
+      "source_sha256": "5851715c5c240e18b7952b2dc95856b38c68ae81e4903ea9a4949e711bc4f695"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e36ca7b476f2bc24247b33f4cfd2777a818f9336f38375031413adb2c45f2f8a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5851715c5c240e18b7952b2dc95856b38c68ae81e4903ea9a4949e711bc4f695"
+                        }
+                      }
+                    },
+                    {
+                      "name": "nine-exact-integer-and-half-intrinsics-in-one-dispatch",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e53a62c4af91621fc849dbf36c3cde210723d42dc3d38bb3391d3fcaf2c701c4"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nine-exact-integer-and-half-intrinsics-in-one-dispatch",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "SSxqHpJ4VjQOARAgAAAAMAUAAAACAAAABAAAAPv///8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

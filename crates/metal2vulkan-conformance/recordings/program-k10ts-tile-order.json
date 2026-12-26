@@ -1,0 +1,384 @@
+{
+  "format": 1,
+  "case": "program-k10ts-tile-order",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/k10ts_tile_order.ll",
+      "entry": "k10ts_tile_order",
+      "source_sha256": "79263146113cf8253e6407c59a97f9b6386f4b735d67c2cdf5f05d6908d626b9"
+    },
+    {
+      "fixture": "engine/k10ts_tile_order.air.ll",
+      "entry": "k10ts_tile_order",
+      "source_sha256": "f78d54ea1a28510e239ac7b5f810d9d44a079304cf3fbc0c7b0208118e97230b"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "79263146113cf8253e6407c59a97f9b6386f4b735d67c2cdf5f05d6908d626b9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f78d54ea1a28510e239ac7b5f810d9d44a079304cf3fbc0c7b0208118e97230b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "tile-threads-16x16-in-a-16x16-tile-take-their-places",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ac381788bd2212f03f21f15e6a07f884ff55bcb1aa9884018bb25ee9370cb136"
+                        }
+                      }
+                    },
+                    {
+                      "name": "tile-threads-16x16-in-a-32x32-tile-take-their-places",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8943c98103a3a9a1a3da697856fe2c43f66a49658c5c52665f174e4504268f4e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "tile-threads-2x2-in-a-16x16-tile-take-their-places",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cd6d0712526765492aa5537056740c557455b41e6d36c3632e92c7f8c143ca7b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "tile-threads-4x4-in-a-16x16-tile-take-their-places",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b9179f662c9c7df7d643a85158007aafa4f14f5ce721a4d39139988e02e734d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "tile-threads-8x8-in-a-16x16-tile-take-their-places",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c91a7346106e69ea5ab12c0aee8dce8d88237e0089d318bf5cf38f5316b5cac2"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "tile-threads-16x16-in-a-16x16-tile-take-their-places",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAABAAEAAAAAAAABAgAAAAAAAQEDAAAAAAACAAQAAAAAAAMABQAAAAAAAgEGAAAAAAADAQcAAAAAAAQACAAAAAAABQAJAAAAAAAEAQoAAAAAAAUBCwAAAAAABgAMAAAAAAAHAA0AAAAAAAYBDgAAAAAABwEPAAAAAAAIAAABCAAAAAkAAQEIAAAACAECAQgAAAAJAQMBCAAAAAoABAEIAAAACwAFAQgAAAAKAQYBCAAAAAsBBwEIAAAADAAIAQgAAAANAAkBCAAAAAwBCgEIAAAADQELAQgAAAAOAAwBCAAAAA8ADQEIAAAADgEOAQgAAAAPAQ8BCAAAAAACEAAAAAAAAQIRAAAAAAAAAxIAAAAAAAEDEwAAAAAAAgIUAAAAAAADAhUAAAAAAAIDFgAAAAAAAwMXAAAAAAAEAhgAAAAAAAUCGQAAAAAABAMaAAAAAAAFAxsAAAAAAAYCHAAAAAAABwIdAAAAAAAGAx4AAAAAAAcDHwAAAAAACAIQAQgAAAAJAhEBCAAAAAgDEgEIAAAACQMTAQgAAAAKAhQBCAAAAAsCFQEIAAAACgMWAQgAAAALAxcBCAAAAAwCGAEIAAAADQIZAQgAAAAMAxoBCAAAAA0DGwEIAAAADgIcAQgAAAAPAh0BCAAAAA4DHgEIAAAADwMfAQgAAAAABAACAAQAAAEEAQIABAAAAAUCAgAEAAABBQMCAAQAAAIEBAIABAAAAwQFAgAEAAACBQYCAAQAAAMFBwIABAAABAQIAgAEAAAFBAkCAAQAAAQFCgIABAAABQULAgAEAAAGBAwCAAQAAAcEDQIABAAABgUOAgAEAAAHBQ8CAAQAAAgEAAMIBAAACQQBAwgEAAAIBQIDCAQAAAkFAwMIBAAACgQEAwgEAAALBAUDCAQAAAoFBgMIBAAACwUHAwgEAAAMBAgDCAQAAA0ECQMIBAAADAUKAwgEAAANBQsDCAQAAA4EDAMIBAAADwQNAwgEAAAOBQ4DCAQAAA8FDwMIBAAAAAYQAgAEAAABBhECAAQAAAAHEgIABAAAAQcTAgAEAAACBhQCAAQAAAMGFQIABAAAAgcWAgAEAAADBxcCAAQAAAQGGAIABAAABQYZAgAEAAAEBxoCAAQAAAUHGwIABAAABgYcAgAEAAAHBh0CAAQAAAYHHgIABAAABwcfAgAEAAAIBhADCAQAAAkGEQMIBAAACAcSAwgEAAAJBxMDCAQAAAoGFAMIBAAACwYVAwgEAAAKBxYDCAQAAAsHFwMIBAAADAYYAwgEAAANBhkDCAQAAAwHGgMIBAAADQcbAwgEAAAOBhwDCAQAAA8GHQMIBAAADgceAwgEAAAPBx8DCAQAAAAIAAQACAAAAQgBBAAIAAAACQIEAAgAAAEJAwQACAAAAggEBAAIAAADCAUEAAgAAAIJBgQACAAAAwkHBAAIAAAECAgEAAgAAAUICQQACAAABAkKBAAIAAAFCQsEAAgAAAYIDAQACAAABwgNBAAIAAAGCQ4EAAgAAAcJDwQACAAACAgABQgIAAAJCAEFCAgAAAgJAgUICAAACQkDBQgIAAAKCAQFCAgAAAsIBQUICAAACgkGBQgIAAALCQcFCAgAAAwICAUICAAADQgJBQgIAAAMCQoFCAgAAA0JCwUICAAADggMBQgIAAAPCA0FCAgAAA4JDgUICAAADwkPBQgIAAAAChAEAAgAAAEKEQQACAAAAAsSBAAIAAABCxMEAAgAAAIKFAQACAAAAwoVBAAIAAACCxYEAAgAAAMLFwQACAAABAoYBAAIAAAFChkEAAgAAAQLGgQACAAABQsbBAAIAAAGChwEAAgAAAcKHQQACAAABgseBAAIAAAHCx8EAAgAAAgKEAUICAAACQoRBQgIAAAICxIFCAgAAAkLEwUICAAACgoUBQgIAAALChUFCAgAAAoLFgUICAAACwsXBQgIAAAMChgFCAgAAA0KGQUICAAADAsaBQgIAAANCxsFCAgAAA4KHAUICAAADwodBQgIAAAOCx4FCAgAAA8LHwUICAAAAAwABgAMAAABDAEGAAwAAAANAgYADAAAAQ0DBgAMAAACDAQGAAwAAAMMBQYADAAAAg0GBgAMAAADDQcGAAwAAAQMCAYADAAABQwJBgAMAAAEDQoGAAwAAAUNCwYADAAABgwMBgAMAAAHDA0GAAwAAAYNDgYADAAABw0PBgAMAAAIDAAHCAwAAAkMAQcIDAAACA0CBwgMAAAJDQMHCAwAAAoMBAcIDAAACwwFBwgMAAAKDQYHCAwAAAsNBwcIDAAADAwIBwgMAAANDAkHCAwAAAwNCgcIDAAADQ0LBwgMAAAODAwHCAwAAA8MDQcIDAAADg0OBwgMAAAPDQ8HCAwAAAAOEAYADAAAAQ4RBgAMAAAADxIGAAwAAAEPEwYADAAAAg4UBgAMAAADDhUGAAwAAAIPFgYADAAAAw8XBgAMAAAEDhgGAAwAAAUOGQYADAAABA8aBgAMAAAFDxsGAAwAAAYOHAYADAAABw4dBgAMAAAGDx4GAAwAAAcPHwYADAAACA4QBwgMAAAJDhEHCAwAAAgPEgcIDAAACQ8TBwgMAAAKDhQHCAwAAAsOFQcIDAAACg8WBwgMAAALDxcHCAwAAAwOGAcIDAAADQ4ZBwgMAAAMDxoHCAwAAA0PGwcIDAAADg4cBwgMAAAPDh0HCAwAAA4PHgcIDAAADw8fBwgMAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 512,
+                            "row_pitch": 2048,
+                            "rows": 1,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "tile-threads-16x16-in-a-32x32-tile-take-their-places",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAABAAEAAAAAAAABAgAAAAAAAQEDAAAAAAACAAQAAAAAAAMABQAAAAAAAgEGAAAAAAADAQcAAAAAAAQACAAAAAAABQAJAAAAAAAEAQoAAAAAAAUBCwAAAAAABgAMAAAAAAAHAA0AAAAAAAYBDgAAAAAABwEPAAAAAAAIAAABCAAAAAkAAQEIAAAACAECAQgAAAAJAQMBCAAAAAoABAEIAAAACwAFAQgAAAAKAQYBCAAAAAsBBwEIAAAADAAIAQgAAAANAAkBCAAAAAwBCgEIAAAADQELAQgAAAAOAAwBCAAAAA8ADQEIAAAADgEOAQgAAAAPAQ8BCAAAAAACEAAAAAAAAQIRAAAAAAAAAxIAAAAAAAEDEwAAAAAAAgIUAAAAAAADAhUAAAAAAAIDFgAAAAAAAwMXAAAAAAAEAhgAAAAAAAUCGQAAAAAABAMaAAAAAAAFAxsAAAAAAAYCHAAAAAAABwIdAAAAAAAGAx4AAAAAAAcDHwAAAAAACAIQAQgAAAAJAhEBCAAAAAgDEgEIAAAACQMTAQgAAAAKAhQBCAAAAAsCFQEIAAAACgMWAQgAAAALAxcBCAAAAAwCGAEIAAAADQIZAQgAAAAMAxoBCAAAAA0DGwEIAAAADgIcAQgAAAAPAh0BCAAAAA4DHgEIAAAADwMfAQgAAAAABAACAAQAAAEEAQIABAAAAAUCAgAEAAABBQMCAAQAAAIEBAIABAAAAwQFAgAEAAACBQYCAAQAAAMFBwIABAAABAQIAgAEAAAFBAkCAAQAAAQFCgIABAAABQULAgAEAAAGBAwCAAQAAAcEDQIABAAABgUOAgAEAAAHBQ8CAAQAAAgEAAMIBAAACQQBAwgEAAAIBQIDCAQAAAkFAwMIBAAACgQEAwgEAAALBAUDCAQAAAoFBgMIBAAACwUHAwgEAAAMBAgDCAQAAA0ECQMIBAAADAUKAwgEAAANBQsDCAQAAA4EDAMIBAAADwQNAwgEAAAOBQ4DCAQAAA8FDwMIBAAAAAYQAgAEAAABBhECAAQAAAAHEgIABAAAAQcTAgAEAAACBhQCAAQAAAMGFQIABAAAAgcWAgAEAAADBxcCAAQAAAQGGAIABAAABQYZAgAEAAAEBxoCAAQAAAUHGwIABAAABgYcAgAEAAAHBh0CAAQAAAYHHgIABAAABwcfAgAEAAAIBhADCAQAAAkGEQMIBAAACAcSAwgEAAAJBxMDCAQAAAoGFAMIBAAACwYVAwgEAAAKBxYDCAQAAAsHFwMIBAAADAYYAwgEAAANBhkDCAQAAAwHGgMIBAAADQcbAwgEAAAOBhwDCAQAAA8GHQMIBAAADgceAwgEAAAPBx8DCAQAAAAIAAQACAAAAQgBBAAIAAAACQIEAAgAAAEJAwQACAAAAggEBAAIAAADCAUEAAgAAAIJBgQACAAAAwkHBAAIAAAECAgEAAgAAAUICQQACAAABAkKBAAIAAAFCQsEAAgAAAYIDAQACAAABwgNBAAIAAAGCQ4EAAgAAAcJDwQACAAACAgABQgIAAAJCAEFCAgAAAgJAgUICAAACQkDBQgIAAAKCAQFCAgAAAsIBQUICAAACgkGBQgIAAALCQcFCAgAAAwICAUICAAADQgJBQgIAAAMCQoFCAgAAA0JCwUICAAADggMBQgIAAAPCA0FCAgAAA4JDgUICAAADwkPBQgIAAAAChAEAAgAAAEKEQQACAAAAAsSBAAIAAABCxMEAAgAAAIKFAQACAAAAwoVBAAIAAACCxYEAAgAAAMLFwQACAAABAoYBAAIAAAFChkEAAgAAAQLGgQACAAABQsbBAAIAAAGChwEAAgAAAcKHQQACAAABgseBAAIAAAHCx8EAAgAAAgKEAUICAAACQoRBQgIAAAICxIFCAgAAAkLEwUICAAACgoUBQgIAAALChUFCAgAAAoLFgUICAAACwsXBQgIAAAMChgFCAgAAA0KGQUICAAADAsaBQgIAAANCxsFCAgAAA4KHAUICAAADwodBQgIAAAOCx4FCAgAAA8LHwUICAAAAAwABgAMAAABDAEGAAwAAAANAgYADAAAAQ0DBgAMAAACDAQGAAwAAAMMBQYADAAAAg0GBgAMAAADDQcGAAwAAAQMCAYADAAABQwJBgAMAAAEDQoGAAwAAAUNCwYADAAABgwMBgAMAAAHDA0GAAwAAAYNDgYADAAABw0PBgAMAAAIDAAHCAwAAAkMAQcIDAAACA0CBwgMAAAJDQMHCAwAAAoMBAcIDAAACwwFBwgMAAAKDQYHCAwAAAsNBwcIDAAADAwIBwgMAAANDAkHCAwAAAwNCgcIDAAADQ0LBwgMAAAODAwHCAwAAA8MDQcIDAAADg0OBwgMAAAPDQ8HCAwAAAAOEAYADAAAAQ4RBgAMAAAADxIGAAwAAAEPEwYADAAAAg4UBgAMAAADDhUGAAwAAAIPFgYADAAAAw8XBgAMAAAEDhgGAAwAAAUOGQYADAAABA8aBgAMAAAFDxsGAAwAAAYOHAYADAAABw4dBgAMAAAGDx4GAAwAAAcPHwYADAAACA4QBwgMAAAJDhEHCAwAAAgPEgcIDAAACQ8TBwgMAAAKDhQHCAwAAAsOFQcIDAAACg8WBwgMAAALDxcHCAwAAAwOGAcIDAAADQ4ZBwgMAAAMDxoHCAwAAA0PGwcIDAAADg4cBwgMAAAPDh0HCAwAAA4PHgcIDAAADw8fBwgMAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 512,
+                            "row_pitch": 2048,
+                            "rows": 1,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "tile-threads-2x2-in-a-16x16-tile-take-their-places",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAABAAEAAAAAAAABAgAAAAAAAQEDAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "tile-threads-4x4-in-a-16x16-tile-take-their-places",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAABAAEAAAAAAAABAgAAAAAAAQEDAAAAAAACAAQAAAAAAAMABQAAAAAAAgEGAAAAAAADAQcAAAAAAAACCAAAAAAAAQIJAAAAAAAAAwoAAAAAAAEDCwAAAAAAAgIMAAAAAAADAg0AAAAAAAIDDgAAAAAAAwMPAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "tile-threads-8x8-in-a-16x16-tile-take-their-places",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAABAAEAAAAAAAABAgAAAAAAAQEDAAAAAAACAAQAAAAAAAMABQAAAAAAAgEGAAAAAAADAQcAAAAAAAQACAAAAAAABQAJAAAAAAAEAQoAAAAAAAUBCwAAAAAABgAMAAAAAAAHAA0AAAAAAAYBDgAAAAAABwEPAAAAAAAAAhAAAAAAAAECEQAAAAAAAAMSAAAAAAABAxMAAAAAAAICFAAAAAAAAwIVAAAAAAACAxYAAAAAAAMDFwAAAAAABAIYAAAAAAAFAhkAAAAAAAQDGgAAAAAABQMbAAAAAAAGAhwAAAAAAAcCHQAAAAAABgMeAAAAAAAHAx8AAAAAAAAEAAEABAAAAQQBAQAEAAAABQIBAAQAAAEFAwEABAAAAgQEAQAEAAADBAUBAAQAAAIFBgEABAAAAwUHAQAEAAAEBAgBAAQAAAUECQEABAAABAUKAQAEAAAFBQsBAAQAAAYEDAEABAAABwQNAQAEAAAGBQ4BAAQAAAcFDwEABAAAAAYQAQAEAAABBhEBAAQAAAAHEgEABAAAAQcTAQAEAAACBhQBAAQAAAMGFQEABAAAAgcWAQAEAAADBxcBAAQAAAQGGAEABAAABQYZAQAEAAAEBxoBAAQAAAUHGwEABAAABgYcAQAEAAAHBh0BAAQAAAYHHgEABAAABwcfAQAEAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 512,
+                            "rows": 1,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

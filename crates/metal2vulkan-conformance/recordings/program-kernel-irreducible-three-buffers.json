@@ -1,0 +1,274 @@
+{
+  "format": 1,
+  "case": "program-kernel-irreducible-three-buffers",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_irreducible_three_buffers.ll",
+      "entry": "irreducible_three_buffers",
+      "source_sha256": "0255831dbd5001e7a1a8ba056252266c3802e965ce93db50b97b3019a4b313a6"
+    },
+    {
+      "fixture": "./kernel_irreducible_three_buffers.air.ll",
+      "entry": "irreducible_three_buffers",
+      "source_sha256": "ee414befa319a52c1c307ee1e6440d1219f805248bf54f06cea1a91026619615"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0255831dbd5001e7a1a8ba056252266c3802e965ce93db50b97b3019a4b313a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ee414befa319a52c1c307ee1e6440d1219f805248bf54f06cea1a91026619615"
+                        }
+                      }
+                    },
+                    {
+                      "name": "irreducible-pointer-phi-rebuild-observed-at-arm-0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a3e8a5746b7ebdcd2a59d13993c524dd4a9cbba0d74abbfcd545dc812417628f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "irreducible-pointer-phi-rebuild-observed-at-arm-1",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ff7b1bea1289615b67de495b721033b6e4c051c9f0f9211e5dcb5857f357c23b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "irreducible-pointer-phi-rebuild-observed-at-arm-2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6ff0ed473acc1620da00deede68a260902099e00ec56ac43a2380d928ceb8981"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "irreducible-pointer-phi-rebuild-observed-at-arm-0",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "HgAAAKCgoKCjAgAAoKCgoKCgoKD/BgAAoKCgoKCgoKDrFwAAoKCgoKCgoKAnRQAAoKCgoKCgoKBz0QAAoKCgoKCgoKCPdAIAoKCgoKCgoKA7XQcAoKCgoKCgoKA3GRYAoKCgoKCgoKBDTUIAoKCgoKCgoKAf6cYAoKCgoKCgoKA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "irreducible-pointer-phi-rebuild-observed-at-arm-1",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "sbGxsRsAAACxsbGxsbGxsbMCAACxsbGxsbGxsesGAACxsbGxsbGxsUMSAACxsbGxsbGxsTs4AACxsbGxsbGxsVOqAACxsbGxsbGxsQsAAgCxsbGxsbGxseMCBgCxsbGxsbGxsVsGEgCxsbGxsbGxsfMTNgCxsbGxsbGxsSs5ogA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "irreducible-pointer-phi-rebuild-observed-at-arm-2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "wsLCwsLCwsLCwsLC2gAAAMLCwsLCwsLCagIAAMLCwsLCwsLCugcAAMLCwsLCwsLCyhcAAMLCwsLCwsLCmkcAAMLCwsLCwsLCKtYAAMLCwsLCwsLCeoICAMLCwsLCwsLCiocHAMLCwsLCwsLCWpYWAMLCwsLCwsLC6sNDAMLCwsI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

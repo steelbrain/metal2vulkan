@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-kernel-record-stride-not-a-multiple-of-four",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_record_stride_not_a_multiple_of_four.ll",
+      "entry": "record_stride_not_a_multiple_of_four",
+      "source_sha256": "c087f98b8507b0ccd83d4eb809813a7b24fbbba5d7c9f88197d608400c33c6f3"
+    },
+    {
+      "fixture": "./kernel_record_stride_not_a_multiple_of_four.air.ll",
+      "entry": "record_stride_not_a_multiple_of_four",
+      "source_sha256": "bb968002fd4dc0b0673fc3deaadbf00e42d13d6cb8d95c217e363b47268ea606"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c087f98b8507b0ccd83d4eb809813a7b24fbbba5d7c9f88197d608400c33c6f3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bb968002fd4dc0b0673fc3deaadbf00e42d13d6cb8d95c217e363b47268ea606"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-record-whose-size-is-not-a-multiple-of-four",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e4f7d7de5affe9a4e6819d67a2aebb7d45cdb18aeec48081bb32424b0208efc"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a-record-whose-size-is-not-a-multiple-of-four",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "CzBVep/EAQAzWH2lx+wRNluApcrvFDleCADN8hekYYar0PUaP2SJrtP4DwBnjLGn+yBFao+02f4jSG2SFgABJkumlbrfBClOc5i94gcsHQCbwOWhL1R5nsPoDTJXfKHGJAA1Wn+gye4TOF2Cp8zxFjtgKwDP9BmjY4it0vccQWaLsNX6MgBpjrOi/SJHbJG22wAlSm+UOQADKE2tl7zhBitQdZq/5AkuQACdwuesMVZ7oMXqDzRZfqPIRwA3XIGvy/AVOl+Eqc7zGD1iTgDR9huuZYqv1PkeQ2iNstf8VQBrkLWp/yRJbpO43QInTHGWXAAFKk+omb7jCC1Sd5zB5gswYwCfxOmrM1h9osfsETZbgKXKagA5XoOqzfIXPGGGq9D1Gj9kcQDT+B21Z4yx1vsgRWqPtNn+eABtkre0ASZLcJW63wQpTnOYfwAHLFG3m8DlCi9UeZ7D6A0yhgChxuu2NVp/pMnuEzhdgqfMjQA7YIWxz/QZPmOIrdL3HEFmlADV+h+waY6z2P0iR2yRttsAmwBvlLmzAyhNcpe84QYrUHWaogAJLlOyncLnDDFWe6DF6g80qQCjyO29N1yBpsvwFTpfhKnOsAA9Yoe80fYbQGWKr9T5HkNotwDX/CG/a5C12v8kSW6TuN0CvgBxlru+BSpPdJm+4wgtUnecxQALMFW5n8TpDjNYfaLH7BE2zAClyu+4OV6DqM3yFzxhhqvQ0wA/ZIm70/gdQmeMsdb7IEVq2gDZ/iO6bZK33AEm"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 576
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 144,
+                            "row_pitch": 576,
+                            "rows": 1,
+                            "image_pitch": 576,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

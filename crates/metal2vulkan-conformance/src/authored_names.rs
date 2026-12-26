@@ -6,7 +6,7 @@
 use metal2vulkan::metal::{
     AttributeFormat, BlendFactor, BlendOperation, CompareFunction, CullMode, DataType, PixelFormat,
     PrimitiveType, SamplerAddressMode, SamplerMinMagFilter, SamplerMipFilter, StencilOperation,
-    VertexFormat, VertexStepFunction, Winding,
+    TessellationPartitionMode, VertexFormat, VertexStepFunction, Winding,
 };
 
 /// The value of `all` whose Metal name past `prefix` is `authored`.
@@ -144,6 +144,16 @@ pub fn vertex_format(authored: &str) -> Result<VertexFormat, String> {
         VertexFormat::ALL,
         VertexFormat::name,
         "MTLVertexFormat",
+        authored,
+    )
+}
+
+/// The `MTLTessellationPartitionMode` spelled `authored`.
+pub fn partition_mode(authored: &str) -> Result<TessellationPartitionMode, String> {
+    spelled(
+        TessellationPartitionMode::ALL,
+        TessellationPartitionMode::name,
+        "MTLTessellationPartitionMode",
         authored,
     )
 }

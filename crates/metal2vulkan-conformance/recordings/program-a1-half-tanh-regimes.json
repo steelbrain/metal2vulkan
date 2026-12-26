@@ -1,0 +1,240 @@
+{
+  "format": 1,
+  "case": "program-a1-half-tanh-regimes",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/a1_half_tanh_regimes.ll",
+      "entry": "a1_half_tanh_regimes",
+      "source_sha256": "6cd017e23e7e7c9d29d6f1b0f87ba8d113fdf7641ee1b0187c489de3d16bdcdd"
+    },
+    {
+      "fixture": "engine/a1_half_tanh_regimes.air.ll",
+      "entry": "a1_half_tanh_regimes",
+      "source_sha256": "fb1214fdc6d613a4f107a41097ecf44875b890a99ee4a579e22f6dcbf0ac1934"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6cd017e23e7e7c9d29d6f1b0f87ba8d113fdf7641ee1b0187c489de3d16bdcdd"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fb1214fdc6d613a4f107a41097ecf44875b890a99ee4a579e22f6dcbf0ac1934"
+                        }
+                      }
+                    },
+                    {
+                      "name": "half-tanh-under-fast-math-at-every-sixteenth-pattern",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "666045dbe7d5ea5c14cbdd6ed6d0c4ca807ecde5ba11ce4ce717552db5d0b941"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "half-tanh-under-fast-math-at-every-sixteenth-pattern",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "0-tanh",
+                          "observed": {
+                            "value": {
+                              "bytes": "1vdCP82gRD+uP0Y/ptRHP9pfST924Uo/pFlMP4zITT9bLk8/OotQP1XfUT/WKlM/5m1UP7KoVT9j21Y/JAZYPx8pWT98RFo/ZlhbPwZlXD+Fal0/DGleP79gXz/KUWA/UzxhP38gYj90/mI/WdZjP1KoZD+DdGU/ETtmPx38Zj/Mt2c/P25oP5cfaT/1y2k/enNqP0UWaz91tGs/KE5sP37jbD+RdG0/fwFuP2OKbj9aD28/f5BvP+kNcD+2h3A//P1wP9VwcT9X4HE/nExyP7i1cj/CG3M/0X5zP/necz9PPHQ/6JZ0P9budD8sRHU//5Z1P2HndT9fNXY/EIF2P4PKdj/tVnc/Htt3P4tXeD+nzHg/3Dp5P4+ieT8hBHo/6196P0W2ej99B3s/41N7P7ybez9N33s/1h58P5RafD/Cknw/ksd8Pzn5fD/oJ30/yVN9Pwp9fT/Ro30/RMh9P4XqfT+3Cn4/+yh+P2tFfj8nYH4/RXl+P+GQfj8Qp34/6bt+P4HPfj/p4X4/NfN+P3YDfz+7En8/FiF/P5Eufz89O38/JEd/P1RSfz/WXH8/tmZ/P/1vfz+1eH8/5YB/P5eIfz/Qj38/m5Z/P/2cfz/8on8/nqh/P+mtfz/hsn8/jbd/P++7fz8PwH8/7sN/P5HHfz/7yn8/Ms5/PzfRfz8M1H8/Ndl/P8Xdfz/J4X8/V+V/P3jofz88638/rO1/P9Tvfz+68X8/Z/N/P+L0fz8x9n8/V/d/P1z4fz9C+X8/Dfp/P8D6fz9f+38/6vt/P2T8fz/R/H8/MP1/P4X9fz/Q/X8/Ev5/P0v+fz+A/n8/rf5/P9T+fz/3/n8/F/9/PzL/fz9L/38/YP9/P3P/fz+D/38/kv9/P5//fz+q/38/tf9/P73/fz/F/38/zP9/P9L/fz/X/38/3f9/P+D/fz/k/38/5/9/P+r/fz/t/38/7/9/P/H/fz/z/38/9P9/P/b/fz/4/38/+P9/P/n/fz/7/38/+/9/P/z/fz/8/38//P9/P/7/fz/+/38//P9/P/3/fz/+/38/AACAPwAAgD///38/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwEAgD8AAIA///9/PwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA///9/PwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAP///fz8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD///38/AACAPwAAgD/U90K/zKBEv64/Rr+l1Ee/2l9Jv3bhSr+jWUy/jMhNv1ouT787i1C/VN9Rv9UqU7/mbVS/sqhVv2PbVr8iBli/HilZv3tEWr9mWFu/B2Vcv4RqXb8KaV6/wGBfv8pRYL9SPGG/fiBiv3T+Yr9Y1mO/Uqhkv4N0Zb8QO2a/Hfxmv8y3Z78/bmi/lx9pv/XLab96c2q/RhZrv3a0a78oTmy/feNsv5F0bb9+AW6/ZIpuv1sPb7+AkG+/6w1wv7aHcL/8/XC/1XBxv1ngcb+cTHK/t7Vyv8Ibc7/RfnO/+d5zv1A8dL/plnS/1e50vyxEdb8Al3W/X+d1v2A1dr8QgXa/g8p2v+5Wd78e23e/i1d4v6jMeL/dOnm/j6J5vyIEer/sX3q/RLZ6v34He7/jU3u/u5t7v0vfe7/WHny/lVp8v8KSfL+Rx3y/O/l8v+knfb/LU32/C319v9Cjfb9DyH2/hep9v7gKfr/7KH6/bEV+vydgfr9HeX6/4JB+vxCnfr/pu36/gc9+v+jhfr82836/dAN/v7sSf78WIX+/ki5/vzw7f78jR3+/U1J/v9Vcf7+2Zn+//G9/v7R4f7/kgH+/l4h/v9CPf7+bln+//Zx/v/uif7+dqH+/6K1/v+Cyf7+Lt3+/7rt/vw/Af7/uw3+/kcd/v/3Kf78wzn+/NdF/vwzUf7812X+/w91/v8rhf79W5X+/eOh/vzvrf7+s7X+/1O9/v7nxf79o83+/4fR/vzD2f79Y93+/XPh/v0H5f78M+n+/wPp/v137f7/p+3+/ZPx/v9D8f78w/X+/hP1/v9D9f78R/n+/TP5/v3/+f7+s/n+/1P5/v/j+f78X/3+/Mf9/v0v/f79g/3+/c/9/v4P/f7+R/3+/n/9/v6v/f7+0/3+/vf9/v8T/f7/M/3+/0f9/v9j/f7/c/3+/4P9/v+T/f7/o/3+/6/9/v+z/f7/w/3+/8f9/v/P/f7/0/3+/9f9/v/f/f7/4/3+/+P9/v/n/f7/7/3+//P9/v/z/f7/8/3+//f9/v/3/f7///3+///9/v///f78AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 2056
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 514,
+                                "row_pitch": 2056,
+                                "rows": 1,
+                                "image_pitch": 2056,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "4-tanh",
+                          "observed": {
+                            "value": {
+                              "bytes": "GDolOjI6PzpLOlc6YzpuOnk6hDqPOpk6ozqtOrc6wDrJOtI62zrjOus68zr7OgM7CjsROxg7HzslOyw7Mjs4Oz47QztJO047VDtZO147YjtnO2w7cDt0O3g7fTuAO4Q7iDuMO487kjuWO5k7nDufO6I7pTunO6o7rTuvO7I7tDu2O7s7vzvDO8Y7yjvNO9A70zvWO9g72zvdO9874TvjO+U75jvoO+k76zvsO+077jvvO/A78TvyO/M79Dv1O/U79jv2O/c7+Dv4O/k7+Tv5O/o7+jv7O/s7+zv7O/w7/Dv8O/w7/Tv9O/07/Tv9O/47/jv+O/47/jv+O/47/jv/O/87/zv/O/87/zv/O/87/zv/OwA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwYuiW6Mro/uku6V7pjum66ebqEuo+6mbqjuq26t7rAusm60rrbuuO667rzuvu6A7sKuxG7GLsfuyW7LLsyuzi7PrtDu0m7TrtUu1m7Xrtiu2e7bLtwu3S7eLt9u4C7hLuIu4y7j7uSu5a7mbucu5+7orulu6e7qrutu6+7sru0u7a7u7u/u8O7xrvKu8270LvTu9a72Lvbu92737vhu+O75bvmu+i76bvru+y77bvuu++78Lvxu/K787v0u/W79bv2u/a797v4u/i7+bv5u/m7+rv6u/u7+7v7u/u7/Lv8u/y7/Lv9u/27/bv9u/27/rv+u/67/rv+u/67/rv+u/+7/7v/u/+7/7v/u/+7/7v/u/+7ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 4,
+                                    "length": 772
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 386,
+                                "row_pitch": 772,
+                                "rows": 1,
+                                "image_pitch": 772,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "6-tanh",
+                          "observed": {
+                            "value": {
+                              "bytes": "GDolOjI6PzpLOlc6YzpuOnk6hDqPOpk6ozqtOrc6wDrJOtI62zrjOus68zr7OgM7CjsROxg7HzslOyw7Mjs4Oz47QztJO047VDtZO147YjtnO2w7cDt0O3g7fTuAO4Q7iDuMO487kjuWO5k7nDufO6I7pTunO6o7rTuvO7I7tDu2O7s7vzvDO8Y7yjvNO9A70zvWO9g72zvdO9874TvjO+U75jvoO+k76zvsO+077jvvO/A78TvyO/M79Dv1O/U79jv2O/c7+Dv4O/k7+Tv5O/o7+jv7O/s7+zv7O/w7/Dv8O/w7/Tv9O/07/Tv9O/47/jv+O/47/jv+O/47/jv/O/87/zv/O/87/zv/O/87/zv/OwA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwAPAA8ADwYuiW6Mro/uku6V7pjum66ebqEuo+6mbqjuq26t7rAusm60rrbuuO667rzuvu6A7sKuxG7GLsfuyW7LLsyuzi7PrtDu0m7TrtUu1m7Xrtiu2e7bLtwu3S7eLt9u4C7hLuIu4y7j7uSu5a7mbucu5+7orulu6e7qrutu6+7sru0u7a7u7u/u8O7xrvKu8270LvTu9a72Lvbu92737vhu+O75bvmu+i76bvru+y77bvuu++78Lvxu/K787v0u/W79bv2u/a797v4u/i7+bv5u/m7+rv6u/u7+7v7u/u7/Lv8u/y7/Lv9u/27/bv9u/27/rv+u/67/rv+u/67/rv+u/+7/7v/u/+7/7v/u/+7/7v/u/+7ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvAC8ALwAvA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 6,
+                                    "length": 772
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 386,
+                                "row_pitch": 772,
+                                "rows": 1,
+                                "image_pitch": 772,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "left out",
+                          "observed": {
+                            "value": {
+                              "lines": [
+                                "0-tanh: 128 of 4096: a NaN or an infinity as an operand under fast math",
+                                "0-tanh: 126 of 4096: a denormal operand that decides the answer",
+                                "0-tanh: 3328 of 4096: an operand outside the range the bound is stated for",
+                                "4-tanh: 128 of 4096: a NaN or an infinity as an operand under fast math",
+                                "4-tanh: 3582 of 4096: an operand outside the range the bound is stated for",
+                                "6-tanh: 128 of 4096: a NaN or an infinity as an operand under fast math",
+                                "6-tanh: 3582 of 4096: an operand outside the range the bound is stated for"
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-kernel-irreducible-three-way",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_irreducible_three_way.ll",
+      "entry": "irreducible_three_way",
+      "source_sha256": "c43bb585f2a799b24f0d9990f4eb5c26125d2439e1dcc393c0948f66341ff6ec"
+    },
+    {
+      "fixture": "./kernel_irreducible_three_way.air.ll",
+      "entry": "irreducible_three_way",
+      "source_sha256": "b3ef0b66a64e9b669c26765a698b274fc3397dbaf0588e98902ffd988f1aadde"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c43bb585f2a799b24f0d9990f4eb5c26125d2439e1dcc393c0948f66341ff6ec"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b3ef0b66a64e9b669c26765a698b274fc3397dbaf0588e98902ffd988f1aadde"
+                        }
+                      }
+                    },
+                    {
+                      "name": "irreducible-three-entry-cycle-whose-pointer-phi-names-the-arm",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d8cf08c145d15ebda670d657949aec5638e4a417b882641a4c62431d76c6eef4"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "irreducible-three-entry-cycle-whose-pointer-phi-names-the-arm",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "HgAAAJycnJycnJycnJycnJycnJwbAAAAnJycnJycnJyjAgAAnJycnJycnJycnJycnJycnJycnJzaAAAAnJycnJycnJyzAgAAnJycnJycnJz/BgAAnJycnJycnJycnJycnJycnJycnJxqAgAAnJycnJycnJzrBgAAnJycnJycnJzrFwAAnJycnJycnJycnJycnJycnJycnJy6BwAAnJycnJycnJxDEgAAnJycnJycnJwnRQAAnJycnJycnJycnJycnJycnJycnJzKFwAAnJycnJycnJw7OAAAnJycnJycnJxz0QAAnJycnJycnJycnJycnJycnJycnJyaRwAAnJycnJycnJxTqgAAnJycnJycnJyPdAIAnJycnJycnJycnJycnJycnJycnJwq1gAAnJycnJycnJwLAAIAnJycnJycnJw7XQcAnJycnJycnJycnJycnJycnJycnJx6ggIAnJycnJycnJzjAgYAnJycnJycnJw3GRYAnJycnJycnJycnJycnJycnJycnJyKhwcAnJycnJycnJxbBhIAnJycnJycnJxDTUIAnJycnJycnJycnJycnJycnJycnJxalhYAnJycnJycnJzzEzYAnJycnJycnJwf6cYAnJycnJycnJycnJycnJycnJycnJzqw0MAnJycnJycnJwrOaIAnJycnJycnJw="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 512,
+                            "rows": 1,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

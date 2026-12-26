@@ -1,0 +1,2407 @@
+{
+  "format": 1,
+  "case": "program-pow-constant-exponents",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/pow_constant_exponents.ll",
+      "entry": "pow_constant_exponents",
+      "source_sha256": "072b0b3575a4f85be1bb355632216e94ed55f8478ae46e9e36934e63ffa29f61"
+    },
+    {
+      "fixture": "engine/pow_constant_exponents.air.ll",
+      "entry": "pow_constant_exponents",
+      "source_sha256": "c1de4673106b18ea8d05964d31f396b1c760d65e3a1baa6fbbb4f62e454bf302"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "072b0b3575a4f85be1bb355632216e94ed55f8478ae46e9e36934e63ffa29f61"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c1de4673106b18ea8d05964d31f396b1c760d65e3a1baa6fbbb4f62e454bf302"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pow-and-powr-of-constant-integer-exponents-at-special-and-rounded-operands",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "687e9554e23ab22dac44699c7b84fa3ed9977a682a5f99251c63dfdd30048a53"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pow-and-powr-of-constant-integer-exponents-at-special-and-rounded-operands",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "0-pow-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAgEAAAIA+AACAfwAAgH8AAMB/SOGaPwAAEEFH4fo+AgCAPw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 40
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 10,
+                                "row_pitch": 40,
+                                "rows": 1,
+                                "image_pitch": 40,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "0-pow-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "4-pow-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAgEAAAIA+SOGaPwAAEEFH4fo+AgCAPw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 4,
+                                    "length": 28
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 7,
+                                "row_pitch": 28,
+                                "rows": 1,
+                                "image_pitch": 28,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "4-pow-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 4,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "8-powr-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAwH8AAIBAAADAfwAAgD4AAMB/AACAfwAAwH8AAMB/AADAfwAAwH9I4Zo/AADAfwAAEEFH4fo+AgCAPw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 8,
+                                    "length": 64
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 16,
+                                "row_pitch": 64,
+                                "rows": 1,
+                                "image_pitch": 64,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "8-powr-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 8,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "12-powr-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAgEAAAIA+SOGaPwAAEEFH4fo+AgCAPw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 12,
+                                    "length": 28
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 7,
+                                "row_pitch": 28,
+                                "rows": 1,
+                                "image_pitch": 28,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "12-powr-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 12,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "16-pow-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "ADwARAA0AHwAfAB+1jyASNg3Ajw="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 16,
+                                    "length": 20
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 10,
+                                "row_pitch": 20,
+                                "rows": 1,
+                                "image_pitch": 20,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "16-pow-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 16,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "20-powr-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "ADwAPABEAEQANAA0AHwAfAB+AHwRANY81jyASNg3Ajw="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 20,
+                                    "length": 32
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 16,
+                                "row_pitch": 32,
+                                "rows": 1,
+                                "image_pitch": 32,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "20-powr-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 20,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "24-pow-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAAEEAAAA+AACAfwAAgP8AAMB/Nl6qPwAA2EGyna8+AwCAPw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 24,
+                                    "length": 40
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 10,
+                                "row_pitch": 40,
+                                "rows": 1,
+                                "image_pitch": 40,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "24-pow-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAIA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 24,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "28-pow-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAAEEAAAA+Nl6qPwAA2EGyna8+AwCAPw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 28,
+                                    "length": 28
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 7,
+                                "row_pitch": 28,
+                                "rows": 1,
+                                "image_pitch": 28,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "28-pow-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAIA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 28,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "32-powr-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAwH8AAABBAADAfwAAAD4AAMB/AACAfwAAwH8AAMB/AADAfwAAwH82Xqo/AADAfwAA2EGyna8+AwCAPw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 32,
+                                    "length": 64
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 16,
+                                "row_pitch": 64,
+                                "rows": 1,
+                                "image_pitch": 64,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "32-powr-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 32,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "36-powr-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAAEEAAAA+Nl6qPwAA2EGyna8+AwCAPw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 36,
+                                    "length": 28
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 7,
+                                "row_pitch": 28,
+                                "rows": 1,
+                                "image_pitch": 28,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "36-powr-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAIA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 36,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "40-pow-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "ADwASAAwAHwA/AB+UT3ATn41Azw="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 40,
+                                    "length": 20
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 10,
+                                "row_pitch": 20,
+                                "rows": 1,
+                                "image_pitch": 20,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "40-pow-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAgA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 40,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "44-powr-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "ADwAvABIAMgAMACwAHwA/AB+APwAgFE9Ub3ATn41Azw="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 44,
+                                    "length": 32
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 16,
+                                "row_pitch": 32,
+                                "rows": 1,
+                                "image_pitch": 32,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "44-powr-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAgA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 44,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "48-pow-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAgEMAAIA7AACAfwAAgH8AAMB/kTAJQAAIzUVQIGw9CACAPw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 48,
+                                    "length": 40
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 10,
+                                "row_pitch": 40,
+                                "rows": 1,
+                                "image_pitch": 40,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "48-pow-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 48,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "52-pow-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAgEMAAIA7kTAJQAAIzUVPIGw9CACAPw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 52,
+                                    "length": 28
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 7,
+                                "row_pitch": 28,
+                                "rows": 1,
+                                "image_pitch": 28,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "52-pow-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 52,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "56-powr-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAwH8AAIBDAADAfwAAgDsAAMB/AACAfwAAwH8AAMB/AADAfwAAwH+RMAlAAADAfwAIzUVQIGw9CACAPw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 56,
+                                    "length": 64
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 16,
+                                "row_pitch": 64,
+                                "rows": 1,
+                                "image_pitch": 64,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "56-powr-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 56,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "60-powr-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAgEMAAIA7kTAJQAAIzUVPIGw9CACAPw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 60,
+                                    "length": 28
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 7,
+                                "row_pitch": 28,
+                                "rows": 1,
+                                "image_pitch": 28,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "60-powr-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 60,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "64-pow-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "ADwAXAAcAHwAfAB+RkBobmUrCDw="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 64,
+                                    "length": 20
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 10,
+                                "row_pitch": 20,
+                                "rows": 1,
+                                "image_pitch": 20,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "64-pow-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 64,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "68-powr-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "ADwAPABcAFwAHAAcAHwAfAB+AHwAAEZARkBobmUrCDw="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 68,
+                                    "length": 32
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 16,
+                                "row_pitch": 32,
+                                "rows": 1,
+                                "image_pitch": 32,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "68-powr-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 68,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "72-pow-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAAEcAAAA4AACAfwAAgP8AAMB/CKyFQGyRmzsPAIA/"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 72,
+                                    "length": 36
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 9,
+                                "row_pitch": 36,
+                                "rows": 1,
+                                "image_pitch": 36,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "72-pow-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAIA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 72,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "76-pow-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAAEcAAAA4B6yFQGyRmzsPAIA/"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 76,
+                                    "length": 24
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 6,
+                                "row_pitch": 24,
+                                "rows": 1,
+                                "image_pitch": 24,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "76-pow-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAIA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 76,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "80-powr-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAwH8AAABHAADAfwAAADgAAMB/AACAfwAAwH8AAMB/AADAfwAAwH8IrIVAAADAf2yRmzsPAIA/"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 80,
+                                    "length": 60
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 15,
+                                "row_pitch": 60,
+                                "rows": 1,
+                                "image_pitch": 60,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "80-powr-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 80,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "84-powr-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAAEcAAAA4B6yFQGyRmzsPAIA/"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 84,
+                                    "length": 24
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 6,
+                                "row_pitch": 24,
+                                "rows": 1,
+                                "image_pitch": 24,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "84-powr-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAIA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 84,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "88-pow-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "ADwAeAACAHwA/AB+KETiHA88"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 88,
+                                    "length": 18
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 9,
+                                "row_pitch": 18,
+                                "rows": 1,
+                                "image_pitch": 18,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "88-pow-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAgA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 88,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "92-powr-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "ADwAvAB4APgAAgCCAHwA/AB+APwAgChEKMTiHA88"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 92,
+                                    "length": 30
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 15,
+                                "row_pitch": 30,
+                                "rows": 1,
+                                "image_pitch": 30,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "92-powr-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAgA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 92,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "96-pow-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAgEcAAIA3AACAfwAAgH8AAMB/CQqTQJfLWTsQAIA/"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 96,
+                                    "length": 36
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 9,
+                                "row_pitch": 36,
+                                "rows": 1,
+                                "image_pitch": 36,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "96-pow-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 96,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "100-pow-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAgEcAAIA3CQqTQJbLWTsQAIA/"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 100,
+                                    "length": 24
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 6,
+                                "row_pitch": 24,
+                                "rows": 1,
+                                "image_pitch": 24,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "100-pow-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 100,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "104-powr-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAwH8AAIBHAADAfwAAgDcAAMB/AACAfwAAwH8AAMB/AADAfwAAwH8JCpNAAADAf5fLWTsQAIA/"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 104,
+                                    "length": 60
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 15,
+                                "row_pitch": 60,
+                                "rows": 1,
+                                "image_pitch": 60,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "104-powr-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 104,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "108-powr-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAgEcAAIA3CQqTQJbLWTsQAIA/"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 108,
+                                    "length": 24
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 6,
+                                "row_pitch": 24,
+                                "rows": 1,
+                                "image_pitch": 24,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "108-powr-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 108,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "112-pow-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "ADwAfAABAHwAfAB+kkTWGhA8"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 112,
+                                    "length": 18
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 9,
+                                "row_pitch": 18,
+                                "rows": 1,
+                                "image_pitch": 18,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "112-pow-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 112,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "116-powr-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "ADwAPAB8AHwAAQABAHwAfAB+AHwAAJJEkkTWGhA8"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 116,
+                                    "length": 30
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 15,
+                                "row_pitch": 30,
+                                "rows": 1,
+                                "image_pitch": 30,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "116-powr-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 116,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "2400-pow-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAQQAAgH8="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 2400,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "2400-pow-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 2400,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 1,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "2416-powr-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACARw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 2416,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 1,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "2416-powr-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 2416,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 1,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "2432-pow-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "AHgAfA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 2432,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "2432-pow-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 2432,
+                                    "length": 2
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 1,
+                                "row_pitch": 2,
+                                "rows": 1,
+                                "image_pitch": 2,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "2448-powr-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "AEQAfAB81jw="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 2448,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 4,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "2448-powr-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 2448,
+                                    "length": 2
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 1,
+                                "row_pitch": 2,
+                                "rows": 1,
+                                "image_pitch": 2,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "2404-pow-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACA/wAA2EE="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 2404,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "2404-pow-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAgA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 2404,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 1,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "2420-powr-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 2420,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 1,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "2436-pow-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "APw="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 2436,
+                                    "length": 2
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 1,
+                                "row_pitch": 2,
+                                "rows": 1,
+                                "image_pitch": 2,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "2436-pow-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AIA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 2436,
+                                    "length": 2
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 1,
+                                "row_pitch": 2,
+                                "rows": 1,
+                                "image_pitch": 2,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "2452-powr-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "AEQAfIBI"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 2452,
+                                    "length": 6
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 3,
+                                "row_pitch": 6,
+                                "rows": 1,
+                                "image_pitch": 6,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "2452-powr-1",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 2452,
+                                    "length": 2
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 1,
+                                "row_pitch": 2,
+                                "rows": 1,
+                                "image_pitch": 2,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "2408-pow-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAAD4AAMB/sp2vPg=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 2408,
+                                    "length": 16
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 4,
+                                "row_pitch": 16,
+                                "rows": 1,
+                                "image_pitch": 16,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "2424-powr-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAgDeWy1k7"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 2424,
+                                    "length": 12
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 3,
+                                "row_pitch": 12,
+                                "rows": 1,
+                                "image_pitch": 12,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "2440-pow-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "ADwAAgB+4hw="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 2440,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 4,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "2456-powr-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "ADwANAB+EQDYNw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 2456,
+                                    "length": 10
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 5,
+                                "row_pitch": 10,
+                                "rows": 1,
+                                "image_pitch": 10,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "2412-pow-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "Nl6qPwMAgD8="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 2412,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "2428-powr-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "CQqTQBAAgD8="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 2428,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "2444-pow-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "KEQPPA=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 2444,
+                                    "length": 4
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 2,
+                                "row_pitch": 4,
+                                "rows": 1,
+                                "image_pitch": 4,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "2460-powr-0",
+                          "observed": {
+                            "value": {
+                              "bytes": "ADwANNY8Ajw="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 2460,
+                                    "length": 8
+                                  }
+                                },
+                                "element": "f16",
+                                "row_offset": 0,
+                                "row_elements": 4,
+                                "row_pitch": 8,
+                                "rows": 1,
+                                "image_pitch": 8,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "the rest",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 480
+                                  }
+                                },
+                                "element": "u8",
+                                "row_offset": 0,
+                                "row_elements": 480,
+                                "row_pitch": 480,
+                                "rows": 1,
+                                "image_pitch": 480,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "left out",
+                          "observed": {
+                            "value": {
+                              "lines": [
+                                "0-pow: 8 of 20: an operand outside the range the bound is stated for",
+                                "4-pow: 3 of 20: a NaN or an infinity as an operand under fast math",
+                                "4-pow: 2 of 20: a NaN or an infinity as the answer under fast math",
+                                "4-pow: 6 of 20: an operand outside the range the bound is stated for",
+                                "8-powr: 2 of 20: an operand outside the range the bound is stated for",
+                                "12-powr: 3 of 20: a NaN or an infinity as an operand under fast math",
+                                "12-powr: 7 of 20: a NaN or an infinity as the answer under fast math",
+                                "12-powr: 1 of 20: an operand outside the range the bound is stated for",
+                                "16-pow: 8 of 20: an operand outside the range the bound is stated for",
+                                "20-powr: 2 of 20: an operand outside the range the bound is stated for",
+                                "24-pow: 8 of 20: an operand outside the range the bound is stated for",
+                                "28-pow: 3 of 20: a NaN or an infinity as an operand under fast math",
+                                "28-pow: 2 of 20: a NaN or an infinity as the answer under fast math",
+                                "28-pow: 6 of 20: an operand outside the range the bound is stated for",
+                                "32-powr: 2 of 20: an operand outside the range the bound is stated for",
+                                "36-powr: 3 of 20: a NaN or an infinity as an operand under fast math",
+                                "36-powr: 7 of 20: a NaN or an infinity as the answer under fast math",
+                                "36-powr: 1 of 20: an operand outside the range the bound is stated for",
+                                "40-pow: 8 of 20: an operand outside the range the bound is stated for",
+                                "44-powr: 2 of 20: an operand outside the range the bound is stated for",
+                                "48-pow: 8 of 20: an operand outside the range the bound is stated for",
+                                "52-pow: 3 of 20: a NaN or an infinity as an operand under fast math",
+                                "52-pow: 2 of 20: a NaN or an infinity as the answer under fast math",
+                                "52-pow: 6 of 20: an operand outside the range the bound is stated for",
+                                "56-powr: 2 of 20: an operand outside the range the bound is stated for",
+                                "60-powr: 3 of 20: a NaN or an infinity as an operand under fast math",
+                                "60-powr: 7 of 20: a NaN or an infinity as the answer under fast math",
+                                "60-powr: 1 of 20: an operand outside the range the bound is stated for",
+                                "64-pow: 8 of 20: an operand outside the range the bound is stated for",
+                                "68-powr: 2 of 20: an operand outside the range the bound is stated for",
+                                "72-pow: 9 of 20: an operand outside the range the bound is stated for",
+                                "76-pow: 3 of 20: a NaN or an infinity as an operand under fast math",
+                                "76-pow: 2 of 20: a NaN or an infinity as the answer under fast math",
+                                "76-pow: 7 of 20: an operand outside the range the bound is stated for",
+                                "80-powr: 3 of 20: an operand outside the range the bound is stated for",
+                                "84-powr: 3 of 20: a NaN or an infinity as an operand under fast math",
+                                "84-powr: 7 of 20: a NaN or an infinity as the answer under fast math",
+                                "84-powr: 2 of 20: an operand outside the range the bound is stated for",
+                                "88-pow: 9 of 20: an operand outside the range the bound is stated for",
+                                "92-powr: 3 of 20: an operand outside the range the bound is stated for",
+                                "96-pow: 9 of 20: an operand outside the range the bound is stated for",
+                                "100-pow: 3 of 20: a NaN or an infinity as an operand under fast math",
+                                "100-pow: 2 of 20: a NaN or an infinity as the answer under fast math",
+                                "100-pow: 7 of 20: an operand outside the range the bound is stated for",
+                                "104-powr: 3 of 20: an operand outside the range the bound is stated for",
+                                "108-powr: 3 of 20: a NaN or an infinity as an operand under fast math",
+                                "108-powr: 7 of 20: a NaN or an infinity as the answer under fast math",
+                                "108-powr: 2 of 20: an operand outside the range the bound is stated for",
+                                "112-pow: 9 of 20: an operand outside the range the bound is stated for",
+                                "116-powr: 3 of 20: an operand outside the range the bound is stated for",
+                                "2400-pow: 2 of 5: an operand outside the range the bound is stated for",
+                                "2416-powr: 1 of 5: a NaN or an infinity as an operand under fast math",
+                                "2416-powr: 2 of 5: a NaN or an infinity as the answer under fast math",
+                                "2432-pow: 2 of 5: an operand outside the range the bound is stated for",
+                                "2404-pow: 2 of 5: an operand outside the range the bound is stated for",
+                                "2420-powr: 1 of 5: a NaN or an infinity as an operand under fast math",
+                                "2420-powr: 1 of 5: a NaN or an infinity as the answer under fast math",
+                                "2420-powr: 2 of 5: an operand outside the range the bound is stated for",
+                                "2436-pow: 3 of 5: an operand outside the range the bound is stated for",
+                                "2452-powr: 1 of 5: an operand outside the range the bound is stated for",
+                                "2408-pow: 1 of 5: an operand outside the range the bound is stated for",
+                                "2424-powr: 1 of 5: a NaN or an infinity as an operand under fast math",
+                                "2424-powr: 1 of 5: a NaN or an infinity as the answer under fast math",
+                                "2440-pow: 1 of 5: an operand outside the range the bound is stated for",
+                                "2412-pow: 3 of 5: an operand outside the range the bound is stated for",
+                                "2428-powr: 3 of 5: a NaN or an infinity as the answer under fast math",
+                                "2444-pow: 3 of 5: an operand outside the range the bound is stated for",
+                                "2460-powr: 1 of 5: an operand outside the range the bound is stated for"
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

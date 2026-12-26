@@ -42,6 +42,46 @@
       "fixture": "examples/size_queries.air.ll",
       "entry": "query_read_write",
       "source_sha256": "2b4633cc941c47133883e78e64972022df27ada4e3d03a26421de5a80cccb549"
+    },
+    {
+      "fixture": "examples/size_queries.ll",
+      "entry": "query_samples",
+      "source_sha256": "d39b38a31b09f1459ea520b2cc4143838fdedd16c9bc5c0edea2b89874ccab94"
+    },
+    {
+      "fixture": "examples/size_queries.air.ll",
+      "entry": "query_samples",
+      "source_sha256": "2b4633cc941c47133883e78e64972022df27ada4e3d03a26421de5a80cccb549"
+    },
+    {
+      "fixture": "engine/sample_fill.ll",
+      "entry": "sample_fill_vertex",
+      "source_sha256": "48ae82925be120f6f55dce1ade0ff85a4e65a27fe30eef94897edb83a7d888d0"
+    },
+    {
+      "fixture": "engine/sample_fill.air.ll",
+      "entry": "sample_fill_vertex",
+      "source_sha256": "3093a4bd7922c4ffefb4c341bca8b24cbf1d1fbf7573314ec5766fe72fc57a6b"
+    },
+    {
+      "fixture": "engine/sample_fill.ll",
+      "entry": "sample_fill_color",
+      "source_sha256": "48ae82925be120f6f55dce1ade0ff85a4e65a27fe30eef94897edb83a7d888d0"
+    },
+    {
+      "fixture": "engine/sample_fill.air.ll",
+      "entry": "sample_fill_color",
+      "source_sha256": "3093a4bd7922c4ffefb4c341bca8b24cbf1d1fbf7573314ec5766fe72fc57a6b"
+    },
+    {
+      "fixture": "engine/sample_fill.ll",
+      "entry": "sample_fill_depth",
+      "source_sha256": "48ae82925be120f6f55dce1ade0ff85a4e65a27fe30eef94897edb83a7d888d0"
+    },
+    {
+      "fixture": "engine/sample_fill.air.ll",
+      "entry": "sample_fill_depth",
+      "source_sha256": "3093a4bd7922c4ffefb4c341bca8b24cbf1d1fbf7573314ec5766fe72fc57a6b"
     }
   ],
   "answers": [
@@ -54,10 +94,10 @@
       },
       "provenance": "metal_run",
       "device": "Apple M3 Max",
-      "runs": 3,
+      "runs": 1,
       "outcomes": [
         {
-          "runs": 3,
+          "runs": 1,
           "transcript": {
             "root": {
               "name": "case",
@@ -88,6 +128,26 @@
                         "digest": {
                           "kind": "sha256",
                           "hex": "2b4633cc941c47133883e78e64972022df27ada4e3d03a26421de5a80cccb549"
+                        }
+                      }
+                    },
+                    {
+                      "name": "engine/sample_fill air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "48ae82925be120f6f55dce1ade0ff85a4e65a27fe30eef94897edb83a7d888d0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "engine/sample_fill air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3093a4bd7922c4ffefb4c341bca8b24cbf1d1fbf7573314ec5766fe72fc57a6b"
                         }
                       }
                     },
@@ -130,11 +190,32 @@
                           "hex": "7c9c65223e8d4b265eeb077ed2fd123fc8b1bfc8830cd780f63d0325e0d32a6b"
                         }
                       }
+                    },
+                    {
+                      "name": "a multisample texture's samples",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1305a9b124538ac967d0e0aeae5a7b68b7b98476d0237581cabfd8bbc67608a1"
+                        }
+                      }
                     }
                   ]
                 },
                 {
                   "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sample fill",
                   "observed": {
                     "value": {
                       "variant": {
@@ -325,6 +406,51 @@
                   ]
                 },
                 {
+                  "name": "a multisample texture's samples",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "BAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 4
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 1,
+                            "image_pitch": 4,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
                   "name": "notices",
                   "observed": {
                     "value": "absent"
@@ -353,7 +479,7 @@
           }
         }
       ],
-      "validated": "ran"
+      "validated": "not_run"
     }
   ]
 }

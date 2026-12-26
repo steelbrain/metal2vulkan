@@ -1,0 +1,205 @@
+{
+  "format": 1,
+  "case": "drawn-patch-short-ids",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/tess_rendered_patches.ll",
+      "entry": "tess_rendered_patches_fragment",
+      "source_sha256": "ac4bc94b25e371fc5322f0b6e29cac812be0f6488d0bdffbcf045cfed5f74886"
+    },
+    {
+      "fixture": "engine/tess_rendered_patches.air.ll",
+      "entry": "tess_rendered_patches_fragment",
+      "source_sha256": "d65813a13d587691548b5ba2f7048360b974955a24e0513cfa983a68cd0b47fc"
+    },
+    {
+      "fixture": "engine/tessellation.ll",
+      "entry": "tess_short_ids",
+      "source_sha256": "6ef018757a5924dd35f70089f0509d0839023dba8dc1556741c0f63d1600bbfe"
+    },
+    {
+      "fixture": "engine/tessellation.air.ll",
+      "entry": "tess_short_ids",
+      "source_sha256": "025dc6c6d4c08579a0929c9049c55f3c4926411f2f327527619ea13bf6674976"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/tess_rendered_patches",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ac4bc94b25e371fc5322f0b6e29cac812be0f6488d0bdffbcf045cfed5f74886"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/tess_rendered_patches",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d65813a13d587691548b5ba2f7048360b974955a24e0513cfa983a68cd0b47fc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:engine/tessellation",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6ef018757a5924dd35f70089f0509d0839023dba8dc1556741c0f63d1600bbfe"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/tessellation",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "025dc6c6d4c08579a0929c9049c55f3c4926411f2f327527619ea13bf6674976"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the low 16 bits of a patch's index and of an instance past them",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e171ad721123249eab7e855bdae31f80ecbfdb31765139231f94e6e50e3d6261"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/tess_rendered_patches",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library engine/tessellation",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "the low 16 bits of a patch's index and of an instance past them",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAABAAEYAAABEAEAARgAAAEQAAAAAAAAAAAAAAAAAAAAAAEAARgAAAEQAQABGAAAARAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

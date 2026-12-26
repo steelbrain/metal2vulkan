@@ -1,0 +1,229 @@
+{
+  "format": 1,
+  "case": "fixture-kernel-block-read",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "kernel_block_read.ll",
+      "entry": "br_depth",
+      "source_sha256": "1370587e6794b7acff0da57a740c87d4cbc62624e8e4fe66fa96b2a8b3f3760a"
+    },
+    {
+      "fixture": "kernel_block_read.air.ll",
+      "entry": "br_depth",
+      "source_sha256": "c3e088562ce237134e6e0a01512bb9ca3793d8e49e806e0470deb68a11ea59f1"
+    },
+    {
+      "fixture": "kernel_block_read.ll",
+      "entry": "br_rw",
+      "source_sha256": "1370587e6794b7acff0da57a740c87d4cbc62624e8e4fe66fa96b2a8b3f3760a"
+    },
+    {
+      "fixture": "kernel_block_read.air.ll",
+      "entry": "br_rw",
+      "source_sha256": "c3e088562ce237134e6e0a01512bb9ca3793d8e49e806e0470deb68a11ea59f1"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1370587e6794b7acff0da57a740c87d4cbc62624e8e4fe66fa96b2a8b3f3760a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c3e088562ce237134e6e0a01512bb9ca3793d8e49e806e0470deb68a11ea59f1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "depth texels two by one",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1ce4ce75afcd3b7e82f0d9d75470209ff10d9b6ad70619c7925a3ef1f0799a84"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texels of a read-write texture two by one",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9a166df65b6ecaf82c543aef63f392fd9e64f5a823243b923c0d7d7f1ff29811"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "depth texels two by one",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAED4AAHA+AAAOPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "texels of a read-write texture two by one",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAgD8AAABAAABAQAAAkEIAAJJCAACUQgAAlkIAAPBCAADyQgAA9EIAAPZCAAAwQgAANEIAADhCAAA8Qg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

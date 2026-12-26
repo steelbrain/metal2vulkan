@@ -1,0 +1,349 @@
+{
+  "format": 1,
+  "case": "draws-gsm2-vertex-quad-permutes",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/gsm2_vertex_quad_permutes.ll",
+      "entry": "quad_permutes_in_a_vertex_function",
+      "source_sha256": "9348c1f95bab584886640c1e5c0b323d0f5c930b8dd1ba849330a3d773423562"
+    },
+    {
+      "fixture": "engine/gsm2_vertex_quad_permutes.air.ll",
+      "entry": "quad_permutes_in_a_vertex_function",
+      "source_sha256": "e99d7c09c630a0548bcc924804e1baac2c1398cabf64f2e67b44bab2d8a2aa08"
+    },
+    {
+      "fixture": "engine/gsm2_vertex_quad_permutes.ll",
+      "entry": "quad_permutes_in_branches_of_a_vertex_function",
+      "source_sha256": "9348c1f95bab584886640c1e5c0b323d0f5c930b8dd1ba849330a3d773423562"
+    },
+    {
+      "fixture": "engine/gsm2_vertex_quad_permutes.air.ll",
+      "entry": "quad_permutes_in_branches_of_a_vertex_function",
+      "source_sha256": "e99d7c09c630a0548bcc924804e1baac2c1398cabf64f2e67b44bab2d8a2aa08"
+    },
+    {
+      "fixture": "engine/gsm2_vertex_quad_permutes.ll",
+      "entry": "quad_pair_permutes_in_a_vertex_function",
+      "source_sha256": "9348c1f95bab584886640c1e5c0b323d0f5c930b8dd1ba849330a3d773423562"
+    },
+    {
+      "fixture": "engine/gsm2_vertex_quad_permutes.air.ll",
+      "entry": "quad_pair_permutes_in_a_vertex_function",
+      "source_sha256": "e99d7c09c630a0548bcc924804e1baac2c1398cabf64f2e67b44bab2d8a2aa08"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/gsm2_vertex_quad_permutes",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9348c1f95bab584886640c1e5c0b323d0f5c930b8dd1ba849330a3d773423562"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/gsm2_vertex_quad_permutes",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e99d7c09c630a0548bcc924804e1baac2c1398cabf64f2e67b44bab2d8a2aa08"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row quad-broadcasts-and-shuffle-xors-by-constants-in-a-vertex-function-of-40-points",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eb050dd631c540f6ab6f0c1c15df0b2b3c33f15ed0825d6df3e0cd29ba3b2210"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row quad-broadcasts-and-shuffle-xors-by-constants-in-a-vertex-function-of-64-points",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "96b73791582b375c955c5fca8b86219d5da3e91c79f939330f7ea934a6ba394b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row quad-broadcasts-and-shuffle-xors-by-constants-in-branches-of-a-vertex-function",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cd8b6e47c5d0615ac53e7b972ebff4c6deca035bcd71eed8a3f2945fa3d095b8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row quad-broadcasts-and-shuffle-xors-within-lane-pairs-in-a-vertex-function-with-a-partial-quad",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c71f571509154ab46dcad128b56438564c833f2e5c20c5215d01d23a83682533"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/gsm2_vertex_quad_permutes",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "quad-broadcasts-and-shuffle-xors-by-constants-in-a-vertex-function-of-40-points",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAwAAAMMAAACDAAAAQwAAAMMAAACDAAAAQwAAAEEAAwQAA7f///9f////KAAAAAABAwAAAMMAAACDAAAAQwAAAQMAAABDAAAAgwAAAEECAwAAA7f///9T////KAAAAAABAwAAAMMAAACDAAAAQwAAAEMAAAEDAAAAwwAAAEEAAwgAA7f///9H////KAAAAAABAwAAAMMAAACDAAAAQwAAAIMAAADDAAABAwAAAEECAwQAA7f///87////KAAAAAAAAwAAA4L8AAMC/AACgvwAA4L8AAMC/AACgvwAAoD8AvgAA8f///+P////OAAAAAAAAwAAA4L8AAMC/AACgvwAAAMAAAKC/AADAvwAAoD8AvQAA8f///+D////OAAAAAAAAwAAA4L8AAMC/AACgvwAAoL8AAADAAADgvwAAoD8AwAAA8f///93////OAAAAAAAAwAAA4L8AAMC/AACgvwAAwL8AAOC/AAAAwAAAoD8AvwAA8f///9r////OAAAAAACAvwAAQL8AAAC/AACAvgAAQL8AAAC/AACAvgAAgD4AuAAA9f///+/////SAAAAAACAvwAAQL8AAAC/AACAvgAAgL8AAIC+AAAAvwAAgD4AtAAA9f///+z////SAAAAAACAvwAAQL8AAAC/AACAvgAAgL4AAIC/AABAvwAAgD4AvAAA9f///+n////SAAAAAACAvwAAQL8AAAC/AACAvgAAAL8AAEC/AACAvwAAgD4AugAA9f///+b////SAAAAzczMPQAAgD4AAAA/AABAPwAAgD4AAAA/AABAPwAAQL8AOAAA+f////v////WAAAAzczMPQAAgD4AAAA/AABAP83MzD0AAEA/AAAAPwAAQL8AOgAA+f////j////WAAAAzczMPQAAgD4AAAA/AABAPwAAQD/NzMw9AACAPgAAQL9mLgAA+f////X////WAAAAzczMPQAAgD4AAAA/AABAPwAAAD8AAIA+zczMPQAAQL8ANAAA+f////L////WAAAAAACAPwAAoD8AAMA/AADgPwAAoD8AAMA/AADgPwAA4L8APgAA/f///wcAAADaAAAAAACAPwAAoD8AAMA/AADgPwAAgD8AAOA/AADAPwAA4L8APwAA/f///wQAAADaAAAAAACAPwAAoD8AAMA/AADgPwAA4D8AAIA/AACgPwAA4L8APAAA/f///wEAAADaAAAAAACAPwAAoD8AAMA/AADgPwAAwD8AAKA/AACAPwAA4L8APQAA/f////7////aAAAAAAAAQAAAEEAAACBAAAAwQAAAEEAAACBAAAAwQAAAMMAAQQAAAQAAABMAAADeAAAAAAAAQAAAEEAAACBAAAAwQAAAAEAAADBAAAAgQAAAMMCAQQAAAQAAABAAAADeAAAAAAAAQAAAEEAAACBAAAAwQAAAMEAAAABAAAAQQAAAMMAAQAAAAQAAAA0AAADeAAAAAAAAQAAAEEAAACBAAAAwQAAAIEAAABBAAAAAQAAAMMCAQAAAAQAAAAoAAADeAAAAAABAQAAAUEAAAGBAAABwQAAAUEAAAGBAAABwQAAAcMAAQwAABQAAAB8AAADiAAAAAABAQAAAUEAAAGBAAABwQAAAQEAAAHBAAABgQAAAcMCAQwAABQAAABwAAADiAAAAAABAQAAAUEAAAGBAAABwQAAAcEAAAEBAAABQQAAAcMAAQgAABQAAABkAAADiAAAAAABAQAAAUEAAAGBAAABwQAAAYEAAAFBAAABAQAAAcMCAQgAABQAAABYAAADiAAAAAACAQAAAiEAAAJBAAACYQAAAiEAAAJBAAACYQAAAmMCARAAACQAAACsAAADmAAAAAACAQAAAiEAAAJBAAACYQAAAgEAAAJhAAACQQAAAmMDARAAACQAAACgAAADmAAAAAACAQAAAiEAAAJBAAACYQAAAmEAAAIBAAACIQAAAmMAARAAACQAAACUAAADmAAAAAACAQAAAiEAAAJBAAACYQAAAkEAAAIhAAACAQAAAmMBARAAACQAAACIAAADmAAAAAACgQAAAqEAAALBAAAC4QAAAqEAAALBAAAC4QAAAuMCARQAADQAAADcAAADqAAAAAACgQAAAqEAAALBAAAC4QAAAoEAAALhAAACwQAAAuMDARQAADQAAADQAAADqAAAAAACgQAAAqEAAALBAAAC4QAAAuEAAAKBAAACoQAAAuMAARQAADQAAADEAAADqAAAAAACgQAAAqEAAALBAAAC4QAAAsEAAAKhAAACgQAAAuMBARQAADQAAAC4AAADqAAAAAADAQAAAyEAAANBAAADYQAAAyEAAANBAAADYQAAA2MCARgAAEQAAAEMAAADuAAAAAADAQAAAyEAAANBAAADYQAAAwEAAANhAAADQQAAA2MDARgAAEQAAAEAAAADuAAAAAADAQAAAyEAAANBAAADYQAAA2EAAAMBAAADIQAAA2MAARgAAEQAAAD0AAADuAAAAAADAQAAAyEAAANBAAADYQAAA0EAAAMhAAADAQAAA2MBARgAAEQAAADoAAADuAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1920
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 480,
+                            "row_pitch": 1920,
+                            "rows": 1,
+                            "image_pitch": 1920,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-broadcasts-and-shuffle-xors-by-constants-in-a-vertex-function-of-64-points",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAwAAAMMAAACDAAAAQwAAAMMAAACDAAAAQwAAAEEAAwQAA7f///9f////KAAAAAABAwAAAMMAAACDAAAAQwAAAQMAAABDAAAAgwAAAEECAwAAA7f///9T////KAAAAAABAwAAAMMAAACDAAAAQwAAAEMAAAEDAAAAwwAAAEEAAwgAA7f///9H////KAAAAAABAwAAAMMAAACDAAAAQwAAAIMAAADDAAABAwAAAEECAwQAA7f///87////KAAAAAAAAwAAA4L8AAMC/AACgvwAA4L8AAMC/AACgvwAAoD8AvgAA8f///+P////OAAAAAAAAwAAA4L8AAMC/AACgvwAAAMAAAKC/AADAvwAAoD8AvQAA8f///+D////OAAAAAAAAwAAA4L8AAMC/AACgvwAAoL8AAADAAADgvwAAoD8AwAAA8f///93////OAAAAAAAAwAAA4L8AAMC/AACgvwAAwL8AAOC/AAAAwAAAoD8AvwAA8f///9r////OAAAAAACAvwAAQL8AAAC/AACAvgAAQL8AAAC/AACAvgAAgD4AuAAA9f///+/////SAAAAAACAvwAAQL8AAAC/AACAvgAAgL8AAIC+AAAAvwAAgD4AtAAA9f///+z////SAAAAAACAvwAAQL8AAAC/AACAvgAAgL4AAIC/AABAvwAAgD4AvAAA9f///+n////SAAAAAACAvwAAQL8AAAC/AACAvgAAAL8AAEC/AACAvwAAgD4AugAA9f///+b////SAAAAzczMPQAAgD4AAAA/AABAPwAAgD4AAAA/AABAPwAAQL8AOAAA+f////v////WAAAAzczMPQAAgD4AAAA/AABAP83MzD0AAEA/AAAAPwAAQL8AOgAA+f////j////WAAAAzczMPQAAgD4AAAA/AABAPwAAQD/NzMw9AACAPgAAQL9mLgAA+f////X////WAAAAzczMPQAAgD4AAAA/AABAPwAAAD8AAIA+zczMPQAAQL8ANAAA+f////L////WAAAAAACAPwAAoD8AAMA/AADgPwAAoD8AAMA/AADgPwAA4L8APgAA/f///wcAAADaAAAAAACAPwAAoD8AAMA/AADgPwAAgD8AAOA/AADAPwAA4L8APwAA/f///wQAAADaAAAAAACAPwAAoD8AAMA/AADgPwAA4D8AAIA/AACgPwAA4L8APAAA/f///wEAAADaAAAAAACAPwAAoD8AAMA/AADgPwAAwD8AAKA/AACAPwAA4L8APQAA/f////7////aAAAAAAAAQAAAEEAAACBAAAAwQAAAEEAAACBAAAAwQAAAMMAAQQAAAQAAABMAAADeAAAAAAAAQAAAEEAAACBAAAAwQAAAAEAAADBAAAAgQAAAMMCAQQAAAQAAABAAAADeAAAAAAAAQAAAEEAAACBAAAAwQAAAMEAAAABAAAAQQAAAMMAAQAAAAQAAAA0AAADeAAAAAAAAQAAAEEAAACBAAAAwQAAAIEAAABBAAAAAQAAAMMCAQAAAAQAAAAoAAADeAAAAAABAQAAAUEAAAGBAAABwQAAAUEAAAGBAAABwQAAAcMAAQwAABQAAAB8AAADiAAAAAABAQAAAUEAAAGBAAABwQAAAQEAAAHBAAABgQAAAcMCAQwAABQAAABwAAADiAAAAAABAQAAAUEAAAGBAAABwQAAAcEAAAEBAAABQQAAAcMAAQgAABQAAABkAAADiAAAAAABAQAAAUEAAAGBAAABwQAAAYEAAAFBAAABAQAAAcMCAQgAABQAAABYAAADiAAAAAACAQAAAiEAAAJBAAACYQAAAiEAAAJBAAACYQAAAmMCARAAACQAAACsAAADmAAAAAACAQAAAiEAAAJBAAACYQAAAgEAAAJhAAACQQAAAmMDARAAACQAAACgAAADmAAAAAACAQAAAiEAAAJBAAACYQAAAmEAAAIBAAACIQAAAmMAARAAACQAAACUAAADmAAAAAACAQAAAiEAAAJBAAACYQAAAkEAAAIhAAACAQAAAmMBARAAACQAAACIAAADmAAAAAACgQAAAqEAAALBAAAC4QAAAqEAAALBAAAC4QAAAuMCARQAADQAAADcAAADqAAAAAACgQAAAqEAAALBAAAC4QAAAoEAAALhAAACwQAAAuMDARQAADQAAADQAAADqAAAAAACgQAAAqEAAALBAAAC4QAAAuEAAAKBAAACoQAAAuMAARQAADQAAADEAAADqAAAAAACgQAAAqEAAALBAAAC4QAAAsEAAAKhAAACgQAAAuMBARQAADQAAAC4AAADqAAAAAADAQAAAyEAAANBAAADYQAAAyEAAANBAAADYQAAA2MCARgAAEQAAAEMAAADuAAAAAADAQAAAyEAAANBAAADYQAAAwEAAANhAAADQQAAA2MDARgAAEQAAAEAAAADuAAAAAADAQAAAyEAAANBAAADYQAAA2EAAAMBAAADIQAAA2MAARgAAEQAAAD0AAADuAAAAAADAQAAAyEAAANBAAADYQAAA0EAAAMhAAADAQAAA2MBARgAAEQAAADoAAADuAAAAAADgQAAA6EAAAPBAAAD4QAAA6EAAAPBAAAD4QAAA+MCARwAAFQAAAE8AAADyAAAAAADgQAAA6EAAAPBAAAD4QAAA4EAAAPhAAADwQAAA+MDARwAAFQAAAEwAAADyAAAAAADgQAAA6EAAAPBAAAD4QAAA+EAAAOBAAADoQAAA+MAARwAAFQAAAEkAAADyAAAAAADgQAAA6EAAAPBAAAD4QAAA8EAAAOhAAADgQAAA+MBARwAAFQAAAEYAAADyAAAAAAAAQQAABEEAAAhBAAAMQQAABEEAAAhBAAAMQQAADMFASAAAGQAAAFsAAAD2AAAAAAAAQQAABEEAAAhBAAAMQQAAAEEAAAxBAAAIQQAADMFgSAAAGQAAAFgAAAD2AAAAAAAAQQAABEEAAAhBAAAMQQAADEEAAABBAAAEQQAADMEASAAAGQAAAFUAAAD2AAAAAAAAQQAABEEAAAhBAAAMQQAACEEAAARBAAAAQQAADMEgSAAAGQAAAFIAAAD2AAAAAAAQQQAAFEEAABhBAAAcQQAAFEEAABhBAAAcQQAAHMHASAAAHQAAAGcAAAD6AAAAAAAQQQAAFEEAABhBAAAcQQAAEEEAABxBAAAYQQAAHMHgSAAAHQAAAGQAAAD6AAAAAAAQQQAAFEEAABhBAAAcQQAAHEEAABBBAAAUQQAAHMGASAAAHQAAAGEAAAD6AAAAAAAQQQAAFEEAABhBAAAcQQAAGEEAABRBAAAQQQAAHMGgSAAAHQAAAF4AAAD6AAAAAAAgQQAAJEEAAChBAAAsQQAAJEEAAChBAAAsQQAALMFASQAAIQAAAHMAAAD+AAAAAAAgQQAAJEEAAChBAAAsQQAAIEEAACxBAAAoQQAALMFgSQAAIQAAAHAAAAD+AAAAAAAgQQAAJEEAAChBAAAsQQAALEEAACBBAAAkQQAALMEASQAAIQAAAG0AAAD+AAAAAAAgQQAAJEEAAChBAAAsQQAAKEEAACRBAAAgQQAALMEgSQAAIQAAAGoAAAD+AAAAAAAwQQAANEEAADhBAAA8QQAANEEAADhBAAA8QQAAPMHASQAAJQAAAH8AAAACAAAAAAAwQQAANEEAADhBAAA8QQAAMEEAADxBAAA4QQAAPMHgSQAAJQAAAHwAAAACAAAAAAAwQQAANEEAADhBAAA8QQAAPEEAADBBAAA0QQAAPMGASQAAJQAAAHkAAAACAAAAAAAwQQAANEEAADhBAAA8QQAAOEEAADRBAAAwQQAAPMGgSQAAJQAAAHYAAAACAAAAAABAQQAAREEAAEhBAABMQQAAREEAAEhBAABMQQAATMFASgAAKQAAAIsAAAAGAAAAAABAQQAAREEAAEhBAABMQQAAQEEAAExBAABIQQAATMFgSgAAKQAAAIgAAAAGAAAAAABAQQAAREEAAEhBAABMQQAATEEAAEBBAABEQQAATMEASgAAKQAAAIUAAAAGAAAAAABAQQAAREEAAEhBAABMQQAASEEAAERBAABAQQAATMEgSgAAKQAAAIIAAAAGAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 3072
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 768,
+                            "row_pitch": 3072,
+                            "rows": 1,
+                            "image_pitch": 3072,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-broadcasts-and-shuffle-xors-by-constants-in-branches-of-a-vertex-function",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAwwAAAQMAAADDAAAAgwAAAQMAAACDAAAAwwAAAQMAAAEDAq6urq6urq6urq6urq6urq6urq6urq6urAAAgwAAAQMAAAEDAq6urq6urq6urq6urq6urq6urq6urq6urAADgvwAAAMAAAOC/AADAvwAAAMAAAMC/AADgvwAAAMAAAADAq6urq6urq6urq6urq6urq6urq6urq6urAADAvwAAAMAAAADAq6urq6urq6urq6urq6urq6urq6urq6urAABAvwAAgL8AAEC/AAAAvwAAgL8AAAC/AABAvwAAgL8AAIC/q6urq6urq6urq6urq6urq6urq6urq6urAAAAvwAAgL8AAIC/q6urq6urq6urq6urq6urq6urq6urq6urAACAPs3MzD0AAIA+AAAAP83MzD0AAAA/AACAPs3MzD3NzMw9q6urq6urq6urq6urq6urq6urq6urq6urAAAAP83MzD3NzMw9q6urq6urq6urq6urq6urq6urq6urq6urAACgPwAAgD8AAKA/AADAPwAAgD8AAMA/AACgPwAAgD8AAIA/q6urq6urq6urq6urq6urq6urq6urq6urAADAPwAAgD8AAIA/q6urq6urq6urq6urq6urq6urq6urq6urAAAQQAAAAEAAABBAAAAgQAAAAEAAACBAAAAQQAAAAEAAAABAq6urq6urq6urq6urq6urq6urq6urq6urAAAgQAAAAEAAAABAq6urq6urq6urq6urq6urq6urq6urq6urAABQQAAAQEAAAFBAAABgQAAAQEAAAGBAAABQQAAAQEAAAEBAq6urq6urq6urq6urq6urq6urq6urq6urAABgQAAAQEAAAEBAq6urq6urq6urq6urq6urq6urq6urq6urAACIQAAAgEAAAIhAAACQQAAAgEAAAJBAAACIQAAAgEAAAIBAq6urq6urq6urq6urq6urq6urq6urq6urAACQQAAAgEAAAIBAq6urq6urq6urq6urq6urq6urq6urq6urAACoQAAAoEAAAKhAAACwQAAAoEAAALBAAACoQAAAoEAAAKBAq6urq6urq6urq6urq6urq6urq6urq6urAACwQAAAoEAAAKBAq6urq6urq6urq6urq6urq6urq6urq6urAADIQAAAwEAAAMhAAADQQAAAwEAAANBAAADIQAAAwEAAAMBAq6urq6urq6urq6urq6urq6urq6urq6urAADQQAAAwEAAAMBAq6urq6urq6urq6urq6urq6urq6urq6urAADoQAAA4EAAAOhAAADwQAAA4EAAAPBAAADoQAAA4EAAAOBAq6urq6urq6urq6urq6urq6urq6urq6urAADwQAAA4EAAAOBAq6urq6urq6urq6urq6urq6urq6urq6urAAAEQQAAAEEAAARBAAAIQQAAAEEAAAhBAAAEQQAAAEEAAABBq6urq6urq6urq6urq6urq6urq6urq6urAAAIQQAAAEEAAABBq6urq6urq6urq6urq6urq6urq6urq6urAAAUQQAAEEEAABRBAAAYQQAAEEEAABhBAAAUQQAAEEEAABBBq6urq6urq6urq6urq6urq6urq6urq6urAAAYQQAAEEEAABBBq6urq6urq6urq6urq6urq6urq6urq6urAAAkQQAAIEEAACRBAAAoQQAAIEEAAChBAAAkQQAAIEEAACBBq6urq6urq6urq6urq6urq6urq6urq6urAAAoQQAAIEEAACBBq6urq6urq6urq6urq6urq6urq6urq6urAAA0QQAAMEEAADRBAAA4QQAAMEEAADhBAAA0QQAAMEEAADBBq6urq6urq6urq6urq6urq6urq6urq6urAAA4QQAAMEEAADBBq6urq6urq6urq6urq6urq6urq6urq6urAABEQQAAQEEAAERBAABIQQAAQEEAAEhBAABEQQAAQEEAAEBBq6urq6urq6urq6urq6urq6urq6urq6urAABIQQAAQEEAAEBBq6urq6urq6urq6urq6urq6urq6urq6ur"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1536
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 384,
+                            "row_pitch": 1536,
+                            "rows": 1,
+                            "image_pitch": 1536,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-broadcasts-and-shuffle-xors-within-lane-pairs-in-a-vertex-function-with-a-partial-quad",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAwAAAMMAAADDA7P///wAAQMAAADDAAABAwOz///8AAEDAAAAwwAAAEMDs////AABAwAAAMMAAACDA7P///wAAAMAAAOC/AADgv/D///8AAADAAADgvwAAAMDw////AAAAwAAA4L8AAKC/8P///wAAAMAAAOC/AADAv/D///8AAIC/AABAvwAAQL/0////AACAvwAAQL8AAIC/9P///wAAgL8AAEC/AACAvvT///8AAIC/AABAvwAAAL/0////zczMPQAAgD4AAIA++P///83MzD0AAIA+zczMPfj////NzMw9AACAPgAAQD/4////zczMPQAAgD4AAAA/+P///wAAgD8AAKA/AACgP/z///8AAIA/AACgPwAAgD/8////AACAPwAAoD8AAOA//P///wAAgD8AAKA/AADAP/z///8AAABAAAAQQAAAEEAAAAAAAAAAQAAAEEAAAABAAAAAAAAAAEAAABBAAAAwQAAAAAAAAABAAAAQQAAAIEAAAAAAAABAQAAAUEAAAFBABAAAAAAAQEAAAFBAAABAQAQAAAAAAEBAAABQQAAAcEAEAAAAAABAQAAAUEAAAGBABAAAAAAAgEAAAIhAAACIQAgAAAAAAIBAAACIQAAAgEAIAAAAAACAQAAAiEAAAJhACAAAAAAAgEAAAIhAAACQQAgAAAAAAKBAAACoQAAAqEAMAAAAAACgQAAAqEAAAKBADAAAAAAAoEAAAKhAAAC4QAwAAAAAAKBAAACoQAAAsEAMAAAAAADAQAAAyEAAAMhAEAAAAAAAwEAAAMhAAADAQBAAAAAAAMBAAADIQAAA2EAQAAAAAADAQAAAyEAAANBAEAAAAAAA4EAAAOhAAADoQBQAAAAAAOBAAADoQAAA4EAUAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 672
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 168,
+                            "row_pitch": 672,
+                            "rows": 1,
+                            "image_pitch": 672,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

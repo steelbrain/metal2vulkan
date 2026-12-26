@@ -1,0 +1,205 @@
+{
+  "format": 1,
+  "case": "draws-fca-fragment-absent-inputs",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/fca_fragment_absent_inputs.ll",
+      "entry": "fca_fragment_absent_inputs",
+      "source_sha256": "734047d323ff1bc1c0a6daf55a293da651ef25e59b56c5728b0a16444983a7bf"
+    },
+    {
+      "fixture": "engine/fca_fragment_absent_inputs.air.ll",
+      "entry": "fca_fragment_absent_inputs",
+      "source_sha256": "93e96710378ed12b0a956779b2d5d7c862bb2c0771e17c9d39e1e8948b59b1ba"
+    },
+    {
+      "fixture": "stages/ab356e1dbdd2438c.ll",
+      "entry": "metal2vulkan_passthrough_vertex",
+      "source_sha256": "ab356e1dbdd2438c61c96201eda842013ae0823a2d57f73bbf09f7a2af0a4fdb"
+    },
+    {
+      "fixture": "stages/ab356e1dbdd2438c.air.ll",
+      "entry": "metal2vulkan_passthrough_vertex",
+      "source_sha256": "67b854a3303090973512b966efb8967abc534a3db7dafa6b1fb122460f47909d"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/fca_fragment_absent_inputs",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "734047d323ff1bc1c0a6daf55a293da651ef25e59b56c5728b0a16444983a7bf"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/fca_fragment_absent_inputs",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "93e96710378ed12b0a956779b2d5d7c862bb2c0771e17c9d39e1e8948b59b1ba"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:stages/ab356e1dbdd2438c",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ab356e1dbdd2438c61c96201eda842013ae0823a2d57f73bbf09f7a2af0a4fdb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:stages/ab356e1dbdd2438c",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "67b854a3303090973512b966efb8967abc534a3db7dafa6b1fb122460f47909d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row read-fragment-inputs-the-pipeline-does-not-declare",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a193d4655caaa47012f5133b76f53340310e7d402ea2f0322cd01ddf969387d0"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/fca_fragment_absent_inputs",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library stages/ab356e1dbdd2438c",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-fragment-inputs-the-pipeline-does-not-declare",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 2,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

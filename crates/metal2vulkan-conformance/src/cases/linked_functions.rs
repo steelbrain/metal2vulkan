@@ -5,6 +5,7 @@
 //! |---|---|
 //! | [`BY_NAME`] | calls resolved by name, a linked function calling another of the kernel's library; a pipeline that leaves a reference unresolved, which Metal refuses |
 //! | [`OF_OTHER_TYPES`] | functions declared with one type and defined with another, where Metal passes each argument by position |
+//! | [`THAT_SAMPLES`] | a function that samples the kernel's texture by a sampler its own library states |
 //! | [`UNDER_ANOTHER_NAME`] | functions linked under `specializedName`, with a constant's value and without one, and one no reference names |
 //! | [`COMPILED_TO_A_BINARY`] | functions linked in `binaryFunctions`: a table calls them beside and in place of the ones of `functions`, a function both lists hold and two of one name have a handle each, and a reference calls none of them, so one only they resolve is refused |
 //! | [`ADDED_TO_A_STATE`] | binary functions added to a made state, once and twice, beside a function of `functions` and one of `binaryFunctions`: one the state links already, one of a linked function's name, none; and one not compiled to a binary, which Metal refuses |
@@ -13,6 +14,7 @@
 //! | [`HELD_IN_STRUCTS`] | a function pointer and a table a linked function returns inside a struct, and a null table |
 //! | [`PASSED_ON`] | a table and a function pointer an argument buffer gives, passed as arguments to a function called through another table |
 //! | [`CHOSEN`] | functions called through pointers a kernel chose at run time among their addresses and a table's entries: by a select, a branch and a loop, out of thread and threadgroup arrays, compared, converted to an integer and back, and recursing; and the same of functions that are not visible |
+//! | [`ON_DEEP_STACKS`] | a function that calls itself with 64 words live across each call, seven deep at most, on a stack of 8 calls and on one of 96 |
 //! | [`UNSET_CONSTANTS`] | a kernel made with constant values that hold none of its own: the constant is undefined, and the argument it gates is absent; and the same kernels with a value |
 //! | [`OVERLAPPING_SLOTS`] | a constant that puts two textures on one slot, which Metal refuses, and one that does not |
 //! | [`OVERLAPPING_ARGUMENTS`] | two arguments at overlapping indices, each there by a constant: buffers, an argument buffer or a function table beside a buffer, samplers, a texture in an array's range, threadgroup memory, two no code uses; refused where both are there, made with either alone or none; arguments of four tables at one index; and a buffer whose index a constant sets, or no value does |
@@ -21,8 +23,8 @@
 //! No run makes a pipeline of a kernel that declares constants and was made by
 //! `newFunctionWithName:`, where Metal ends the process.
 //!
-//! Every kernel runs at most eight threads, its loops four steps, and no table is called past its
-//! entries.
+//! Every kernel runs at most eight threads, its loops four steps but for 64 over a call's own words,
+//! and no table is called past its entries.
 
 use crate::case::{call, Abort, Case, Input, MetalSource, Side};
 use crate::fixture::Fixture;
@@ -35,6 +37,7 @@ use metal2vulkan::metal::DataType;
 /// The cases' names.
 pub const BY_NAME: &str = "linked-functions-by-name";
 pub const OF_OTHER_TYPES: &str = "linked-functions-of-other-types";
+pub const THAT_SAMPLES: &str = "linked-functions-that-sample";
 pub const UNDER_ANOTHER_NAME: &str = "linked-functions-under-another-name";
 pub const COMPILED_TO_A_BINARY: &str = "linked-functions-compiled-to-a-binary";
 pub const ADDED_TO_A_STATE: &str = "linked-functions-added-to-a-state";
@@ -44,6 +47,7 @@ pub const TABLES_IN_ARGUMENT_BUFFERS: &str = "function-tables-in-argument-buffer
 pub const HELD_IN_STRUCTS: &str = "functions-returned-in-structs";
 pub const PASSED_ON: &str = "functions-passed-to-functions";
 pub const CHOSEN: &str = "functions-chosen-at-run-time";
+pub const ON_DEEP_STACKS: &str = "linked-functions-on-deep-stacks";
 pub const UNSET_CONSTANTS: &str = "function-constants-left-unset";
 pub const OVERLAPPING_SLOTS: &str = "function-constants-overlapping-slots";
 pub const OVERLAPPING_ARGUMENTS: &str = "function-constants-overlapping-arguments";
@@ -65,7 +69,7 @@ pub struct LinkedFunctions {
 }
 
 /// The family.
-pub fn all() -> [LinkedFunctions; 15] {
+pub fn all() -> [LinkedFunctions; 17] {
     [
         LinkedFunctions {
             name: BY_NAME,
@@ -80,6 +84,13 @@ pub fn all() -> [LinkedFunctions; 15] {
             functions: "linked_signature_functions",
             another: None,
             runs: of_other_types,
+        },
+        LinkedFunctions {
+            name: THAT_SAMPLES,
+            caller: "linked_visible_caller",
+            functions: "linked_visible_functions",
+            another: None,
+            runs: that_samples,
         },
         LinkedFunctions {
             name: UNDER_ANOTHER_NAME,
@@ -145,6 +156,13 @@ pub fn all() -> [LinkedFunctions; 15] {
             runs: chosen_at_run_time,
         },
         LinkedFunctions {
+            name: ON_DEEP_STACKS,
+            caller: "fpc_frames",
+            functions: "fpc_frames",
+            another: None,
+            runs: on_deep_stacks,
+        },
+        LinkedFunctions {
             name: UNSET_CONSTANTS,
             caller: "unspecialized_stage_functions",
             functions: "unspecialized_stage_functions",
@@ -204,7 +222,7 @@ fn by_name() -> Vec<(String, LinkedRun)> {
 /// The functions Metal calls whose declarations differ from their definitions, where every
 /// parameter it reads has its bits: arguments past the parameters dropped, parameters past the
 /// arguments that nothing reads, and values passed as their bits.
-const OTHER_TYPES: [(&str, &str); 12] = [
+const OTHER_TYPES: [(&str, &str); 13] = [
     ("k_extra", "extra"),
     ("k_extra_two", "extra_two"),
     ("k_extra_pointer", "extra_pointer"),
@@ -217,7 +235,21 @@ const OTHER_TYPES: [(&str, &str); 12] = [
     ("k_pair_for_floats", "pair_for_floats"),
     ("k_uints_for_floats", "uints_for_floats"),
     ("k_bytes_extra", "bytes_extra"),
+    ("k_void_for_value", "void_for_value"),
 ];
+
+/// `linked_sample` reads between the last texel and the first, which its sampler wraps to, and
+/// between each two that follow.
+fn that_samples() -> Vec<(String, LinkedRun)> {
+    let texels = (0..4).flat_map(|x| [x as f32 * 2.0, 1.0, 8.0 - x as f32 * 4.0, 0.5]);
+    let run = LinkedRun {
+        linked: vec![Linked::named("linked_sample")],
+        second: Second::Texels(texels.map(f32::to_bits).collect()),
+        words: 16,
+        ..LinkedRun::new("linked_visible_sampling", 4)
+    };
+    vec![("a-row".to_owned(), run)]
+}
 
 fn of_other_types() -> Vec<(String, LinkedRun)> {
     let arguments: Vec<u32> = [2.0f32, 3.0, 4.0, 5.0].map(f32::to_bits).to_vec();
@@ -272,6 +304,10 @@ fn under_another_name() -> Vec<(String, LinkedRun)> {
                 "base_fn",
                 MadeBy::Constants(scale()),
             ),
+        ),
+        (
+            "plain-by-its-own-name",
+            run("linked_specialized_free", "plain_fn", MadeBy::Name),
         ),
         (
             "made-by-name-with-its-constant-unset",
@@ -575,6 +611,24 @@ fn chosen_at_run_time() -> Vec<(String, LinkedRun)> {
     .to_vec()
 }
 
+/// `frames_nest88` over depths of 0 to 7, on a stack that holds eight calls and on one that holds 96.
+/// Each call keeps an array of 256 bytes, so the second stack is past 24 KiB a thread.
+fn on_deep_stacks() -> Vec<(String, LinkedRun)> {
+    [8, 96]
+        .map(|call_stack| {
+            let run = LinkedRun {
+                linked: vec![Linked::named("fr_nest88")],
+                recursion: Some(Recursion {
+                    call_stack,
+                    depths: (0..THREADS).collect(),
+                }),
+                ..LinkedRun::new("frames_nest88", THREADS)
+            };
+            (format!("{call_stack}-calls"), run)
+        })
+        .to_vec()
+}
+
 /// The word thread `tid` finds in the buffer the constant of `unspecialized_gate` gates.
 fn extra() -> Vec<u32> {
     (0..THREADS).map(|tid| 0x100 + tid).collect()
@@ -785,9 +839,19 @@ mod tests {
                     "half2_param" => 0x4084_0000,
                     "uint2_param" | "uints_for_floats" => 0x4f00_4000,
                     "bytes_extra" => 0x4040_0000,
+                    "void_for_value" => 7,
                     _ => 0x40a0_0000,
                 };
                 Some(vec![word, 0x5e47])
+            }
+            (THAT_SAMPLES, _) => {
+                let sampled = [
+                    [3.0, 1.0, 2.0, 0.5],
+                    [1.0, 1.0, 6.0, 0.5],
+                    [3.0, 1.0, 2.0, 0.5],
+                    [5.0, 1.0, -2.0, 0.5],
+                ];
+                Some(sampled.concat().into_iter().map(f32::to_bits).collect())
             }
             (UNDER_ANOTHER_NAME, "base-of-3" | "of-3-by-its-own-name") => {
                 floats(|x| (x + 5.0) * 3.0 + 1.0)
@@ -795,7 +859,7 @@ mod tests {
             (UNDER_ANOTHER_NAME, "derived-of-3") => floats(|x| (x + 5.0) * 6.0),
             (UNDER_ANOTHER_NAME, "guarded-of-3") => floats(|x| (x + 5.0) * 3.0),
             (UNDER_ANOTHER_NAME, "guarded-unset") => floats(|x| x + 4.0),
-            (UNDER_ANOTHER_NAME, "plain") => floats(|x| x + 7.0),
+            (UNDER_ANOTHER_NAME, "plain" | "plain-by-its-own-name") => floats(|x| x + 7.0),
             (UNDER_ANOTHER_NAME, _) => None,
             (COMPILED_TO_A_BINARY, "table/beside-a-function" | "table/two-of-one-name") => {
                 each(|x| if x % 2 == 0 { x + 3 } else { x * 3 })
@@ -853,6 +917,15 @@ mod tests {
             (UNREAD_ARGUMENTS, "unread_between") => each(|x| x * 3 + 205),
             (UNREAD_ARGUMENTS, "unread_level") => each(|x| x * 203 + 206),
             (UNREAD_ARGUMENTS, _) => each(|x| x + 41),
+            (ON_DEEP_STACKS, _) => each(|x| {
+                // `fr_nest88`: each call's words, of its own depth, times their places.
+                (0..=x).fold(0, |sum, n| {
+                    (0..64).fold(sum, |sum: u32, j| {
+                        let word = n * 64 + ((j * 7 + n) & 7) * 8 + ((j * 5 + n) & 7);
+                        sum.wrapping_add(word * (j + 1))
+                    })
+                })
+            }),
             (UNSET_CONSTANTS, "guarded/unset") => each(|_| 7),
             (UNSET_CONSTANTS, "guarded/set") => each(|_| 5),
             (UNSET_CONSTANTS, "gate/set") => Some(extra()),

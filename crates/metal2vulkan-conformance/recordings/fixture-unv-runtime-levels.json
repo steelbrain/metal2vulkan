@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "fixture-unv-runtime-levels",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "unv_runtime_levels.ll",
+      "entry": "unv_rlvl2d",
+      "source_sha256": "62b9e4a266ccd8fbbec7b4e2f13b75a8e4a017db824e52e7ed734611075f1746"
+    },
+    {
+      "fixture": "unv_runtime_levels.air.ll",
+      "entry": "unv_rlvl2d",
+      "source_sha256": "a38c4149697919e4e7e274c6f5b36e5b8845a5d53df16b41469223deb5eddceb"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "62b9e4a266ccd8fbbec7b4e2f13b75a8e4a017db824e52e7ed734611075f1746"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a38c4149697919e4e7e274c6f5b36e5b8845a5d53df16b41469223deb5eddceb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "whole levels, and levels a quarter from one, through bound samplers",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "00905466780c0a8d0ded03ae92432113589117c897596db7d06c561a77a6ed31"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole levels, and levels a quarter from one, through bound samplers",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAgD8AAIA/AACAPwAAoEEAAKBBAACgQQAAoEEAAJZDAACWQwAAlkMAAJZDAAB6RQAAekUAAHpFAAB6RQAAgD8AAIA/AACAPwAAgD8AAJZDAACWQwAAlkMAAJZDAACWQwAAlkMAAJZDAACWQwAAgD8AAIA/AACAPwAAgD8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

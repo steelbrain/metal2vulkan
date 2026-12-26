@@ -1,0 +1,219 @@
+{
+  "format": 1,
+  "case": "program-spse-volume-probes",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/spse_volume_probes.ll",
+      "entry": "spse_volume_probes",
+      "source_sha256": "5e5ef46c785673152e3f9ca308bca7dc69cb8d6186e7ba8997c99cb5ddca1f9f"
+    },
+    {
+      "fixture": "engine/spse_volume_probes.air.ll",
+      "entry": "spse_volume_probes",
+      "source_sha256": "b4e3b21613f25d54e19df8f6b528f0a0dc1f2cfa15d78b89309c163c9e8f923a"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5e5ef46c785673152e3f9ca308bca7dc69cb8d6186e7ba8997c99cb5ddca1f9f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b4e3b21613f25d54e19df8f6b528f0a0dc1f2cfa15d78b89309c163c9e8f923a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "residency-across-the-slices-of-a-sparse-3d-texture-with-tiles",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "328b887d255eb4c55a95763521977dcb598e5388d82887c05f3668fab4ab0d8b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "residency-of-a-sparse-3d-texture-held-whole-in-its-mip-tail",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3c80a68b37193ee4b5923e8424db02d9d68dbc312873964cb65b6c5fdfab9a44"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "residency-across-the-slices-of-a-sparse-3d-texture-with-tiles",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AOeJRwAAAAAAAAAAAACAPwEAAAAAAAAAAAAAAKUFAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAABAAAApQUAAACzGEgAAAAAAAAAAAAAgD8BAAAAAAAAAAIAAAClBQAAAAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAwAAAKUFAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAEAAAApQUAAAAAAAAAAAAAAAAAAAAAgD8BAAAAAAAAAAUAAAClBQAAAAAAAAAAAAAAAAAAAACAPwEAAAAAAAAABgAAAKUFAAAAAAAAAAAAAAAAAAAAAIA/AQAAAAAAAAAHAAAApQUAAAAAAAAAAAAAAAAAAAAAgD8BAAAAAAAAAAgAAAClBQAAAOeJRwAAAAAAAAAAAACAPwEAAAABAAAACQAAAKUFAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAEAAAAKAAAApQUAAIATE0gAAAAAAAAAAAAAgD8BAAAAAQAAAAsAAAClBQAAgBOTRwAAAAAAAAAAAACAPwAAAAACAAAADAAAAKUFAACAExNIAAAAAAAAAAAAAIA/AQAAAAIAAAANAAAApQUAAG2AEkgAAAAAAAAAAAAAgD8AAAAAAgAAAA4AAAClBQAAgBMTSAAAAAAAAAAAAACAPwEAAAACAAAADwAAAKUFAABAs5hHAAAAAAAAAAAAAIA/AQAAAAIAAAAQAAAApQUAAACAF0QAAAAAAAAAAAAAgD8BAAAAAgAAABEAAAClBQAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 576
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 144,
+                            "row_pitch": 576,
+                            "rows": 1,
+                            "image_pitch": 576,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "residency-of-a-sparse-3d-texture-held-whole-in-its-mip-tail",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AOeJRwAAAAAAAAAAAACAPwEAAAAAAAAAAAAAAKUFAACA+IlHAAAAAAAAAAAAAIA/AQAAAAAAAAABAAAApQUAAIDnQ0gAAAAAAAAAAAAAgD8BAAAAAAAAAAIAAAClBQAAgOmYSAAAAAAAAAAAAACAPwEAAAAAAAAAAwAAAKUFAAAAAAAAAAAAAAAAAAAAAIA/AQAAAAAAAAAEAAAApQUAAAAAAAAAAAAAAAAAAAAAgD8BAAAAAAAAAAUAAAClBQAAAAAAAAAAAAAAAAAAAACAPwEAAAAAAAAABgAAAKUFAABA8ENIAAAAAAAAAAAAAIA/AQAAAAEAAAAHAAAApQUAACD8F0gAAAAAAAAAAAAAgD8BAAAAAgAAAAgAAAClBQAAgOmYSAAAAAAAAAAAAACAPwEAAAACAAAACQAAAKUFAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 320
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 80,
+                            "row_pitch": 320,
+                            "rows": 1,
+                            "image_pitch": 320,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

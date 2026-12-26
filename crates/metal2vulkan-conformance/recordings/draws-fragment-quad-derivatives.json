@@ -1,0 +1,205 @@
+{
+  "format": 1,
+  "case": "draws-fragment-quad-derivatives",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./fragment_quad_derivatives.ll",
+      "entry": "fragment_quad_derivatives",
+      "source_sha256": "e176e2f35e19e2b5c0ae0f55fea71c63386a2cec694e8adff8a94cb0a8656c07"
+    },
+    {
+      "fixture": "./fragment_quad_derivatives.air.ll",
+      "entry": "fragment_quad_derivatives",
+      "source_sha256": "42296af8d7f943cec1d91697bd585062e82d6d2c18e65e41aabb5f1f339b0b57"
+    },
+    {
+      "fixture": "stages/8f21059cdfc74dcb.ll",
+      "entry": "metal2vulkan_passthrough_vertex",
+      "source_sha256": "8f21059cdfc74dcbf5484e8c73bc966cdbb814423ac235e51a8ac6eb67969ca8"
+    },
+    {
+      "fixture": "stages/8f21059cdfc74dcb.air.ll",
+      "entry": "metal2vulkan_passthrough_vertex",
+      "source_sha256": "d49addcfb37ecab626b1b23c8732507ef6040a4e6b494267b65af8abbc046e69"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:./fragment_quad_derivatives",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e176e2f35e19e2b5c0ae0f55fea71c63386a2cec694e8adff8a94cb0a8656c07"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:./fragment_quad_derivatives",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "42296af8d7f943cec1d91697bd585062e82d6d2c18e65e41aabb5f1f339b0b57"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:stages/8f21059cdfc74dcb",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8f21059cdfc74dcbf5484e8c73bc966cdbb814423ac235e51a8ac6eb67969ca8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:stages/8f21059cdfc74dcb",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d49addcfb37ecab626b1b23c8732507ef6040a4e6b494267b65af8abbc046e69"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row differentiate-four-linear-quantities-across-a-quad",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fdad82ce34810b0bd0df46a0964c2d319b6cbfa14b1aeb9402e8a3738f5baa6a"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library ./fragment_quad_derivatives",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library stages/8f21059cdfc74dcb",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "differentiate-four-linear-quantities-across-a-quad",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAoEAAAOBAAACAQAAAgD8AAKBAAADgQAAAgEAAABBBAAAAQAAAUEEAAMBAAAAQQQAAAEAAAFBBAADAQAAAIEEAAEBAAAAAAAAAcEEAACBBAABAQAAAAAAAAHBBAAAAAAAAYEEAAIDBAACIQQAAAAAAAGBBAACAwQAAiEEAAIA/AACgQAAA4EAAAIBAAACAPwAAoEAAAOBAAACAQAAAEEEAAABAAABQQQAAwEAAABBBAAAAQAAAUEEAAMBAAAAgQQAAQEAAAAAAAABwQQAAIEEAAEBAAAAAAAAAcEEAAAAAAABgQQAAgMEAAIhBAAAAAAAAYEEAAIDBAACIQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 2,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

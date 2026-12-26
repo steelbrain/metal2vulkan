@@ -1,0 +1,1009 @@
+{
+  "format": 1,
+  "case": "fixture-msf-runtime-samplers",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "msf_runtime_samplers.ll",
+      "entry": "msf_rs2d_linear_edge",
+      "source_sha256": "fa455706aa522e16a8b72fb51387d32e70d5e0471b8db8e8465bc002a044ebbf"
+    },
+    {
+      "fixture": "msf_runtime_samplers.air.ll",
+      "entry": "msf_rs2d_linear_edge",
+      "source_sha256": "3943694c31235c3e0841c22e15fb2ecb8fe55eae0f5edb81c04efa7ce27efb4a"
+    },
+    {
+      "fixture": "msf_runtime_samplers.ll",
+      "entry": "msf_rs2d_linear_repeat",
+      "source_sha256": "fa455706aa522e16a8b72fb51387d32e70d5e0471b8db8e8465bc002a044ebbf"
+    },
+    {
+      "fixture": "msf_runtime_samplers.air.ll",
+      "entry": "msf_rs2d_linear_repeat",
+      "source_sha256": "3943694c31235c3e0841c22e15fb2ecb8fe55eae0f5edb81c04efa7ce27efb4a"
+    },
+    {
+      "fixture": "msf_runtime_samplers.ll",
+      "entry": "msf_rs2d_linear_mirror",
+      "source_sha256": "fa455706aa522e16a8b72fb51387d32e70d5e0471b8db8e8465bc002a044ebbf"
+    },
+    {
+      "fixture": "msf_runtime_samplers.air.ll",
+      "entry": "msf_rs2d_linear_mirror",
+      "source_sha256": "3943694c31235c3e0841c22e15fb2ecb8fe55eae0f5edb81c04efa7ce27efb4a"
+    },
+    {
+      "fixture": "msf_runtime_samplers.ll",
+      "entry": "msf_rs2d_linear_zero",
+      "source_sha256": "fa455706aa522e16a8b72fb51387d32e70d5e0471b8db8e8465bc002a044ebbf"
+    },
+    {
+      "fixture": "msf_runtime_samplers.air.ll",
+      "entry": "msf_rs2d_linear_zero",
+      "source_sha256": "3943694c31235c3e0841c22e15fb2ecb8fe55eae0f5edb81c04efa7ce27efb4a"
+    },
+    {
+      "fixture": "msf_runtime_samplers.ll",
+      "entry": "msf_rs2d_linear_edge_pixel",
+      "source_sha256": "fa455706aa522e16a8b72fb51387d32e70d5e0471b8db8e8465bc002a044ebbf"
+    },
+    {
+      "fixture": "msf_runtime_samplers.air.ll",
+      "entry": "msf_rs2d_linear_edge_pixel",
+      "source_sha256": "3943694c31235c3e0841c22e15fb2ecb8fe55eae0f5edb81c04efa7ce27efb4a"
+    },
+    {
+      "fixture": "msf_runtime_samplers.ll",
+      "entry": "msf_rs2d_linear_zero_pixel",
+      "source_sha256": "fa455706aa522e16a8b72fb51387d32e70d5e0471b8db8e8465bc002a044ebbf"
+    },
+    {
+      "fixture": "msf_runtime_samplers.air.ll",
+      "entry": "msf_rs2d_linear_zero_pixel",
+      "source_sha256": "3943694c31235c3e0841c22e15fb2ecb8fe55eae0f5edb81c04efa7ce27efb4a"
+    },
+    {
+      "fixture": "msf_runtime_samplers.ll",
+      "entry": "msf_rs2d_nearest_repeat",
+      "source_sha256": "fa455706aa522e16a8b72fb51387d32e70d5e0471b8db8e8465bc002a044ebbf"
+    },
+    {
+      "fixture": "msf_runtime_samplers.air.ll",
+      "entry": "msf_rs2d_nearest_repeat",
+      "source_sha256": "3943694c31235c3e0841c22e15fb2ecb8fe55eae0f5edb81c04efa7ce27efb4a"
+    },
+    {
+      "fixture": "msf_runtime_samplers.ll",
+      "entry": "msf_rs2d_nearest_edge_pixel",
+      "source_sha256": "fa455706aa522e16a8b72fb51387d32e70d5e0471b8db8e8465bc002a044ebbf"
+    },
+    {
+      "fixture": "msf_runtime_samplers.air.ll",
+      "entry": "msf_rs2d_nearest_edge_pixel",
+      "source_sha256": "3943694c31235c3e0841c22e15fb2ecb8fe55eae0f5edb81c04efa7ce27efb4a"
+    },
+    {
+      "fixture": "msf_runtime_samplers.ll",
+      "entry": "msf_rs3d_linear_repeat",
+      "source_sha256": "fa455706aa522e16a8b72fb51387d32e70d5e0471b8db8e8465bc002a044ebbf"
+    },
+    {
+      "fixture": "msf_runtime_samplers.air.ll",
+      "entry": "msf_rs3d_linear_repeat",
+      "source_sha256": "3943694c31235c3e0841c22e15fb2ecb8fe55eae0f5edb81c04efa7ce27efb4a"
+    },
+    {
+      "fixture": "msf_runtime_samplers.ll",
+      "entry": "msf_rs3d_linear_zero",
+      "source_sha256": "fa455706aa522e16a8b72fb51387d32e70d5e0471b8db8e8465bc002a044ebbf"
+    },
+    {
+      "fixture": "msf_runtime_samplers.air.ll",
+      "entry": "msf_rs3d_linear_zero",
+      "source_sha256": "3943694c31235c3e0841c22e15fb2ecb8fe55eae0f5edb81c04efa7ce27efb4a"
+    },
+    {
+      "fixture": "msf_runtime_samplers.ll",
+      "entry": "msf_rs1d_linear_mirror",
+      "source_sha256": "fa455706aa522e16a8b72fb51387d32e70d5e0471b8db8e8465bc002a044ebbf"
+    },
+    {
+      "fixture": "msf_runtime_samplers.air.ll",
+      "entry": "msf_rs1d_linear_mirror",
+      "source_sha256": "3943694c31235c3e0841c22e15fb2ecb8fe55eae0f5edb81c04efa7ce27efb4a"
+    },
+    {
+      "fixture": "msf_runtime_samplers.ll",
+      "entry": "msf_rscube_linear",
+      "source_sha256": "fa455706aa522e16a8b72fb51387d32e70d5e0471b8db8e8465bc002a044ebbf"
+    },
+    {
+      "fixture": "msf_runtime_samplers.air.ll",
+      "entry": "msf_rscube_linear",
+      "source_sha256": "3943694c31235c3e0841c22e15fb2ecb8fe55eae0f5edb81c04efa7ce27efb4a"
+    },
+    {
+      "fixture": "msf_runtime_samplers.ll",
+      "entry": "msf_slotcube_linear",
+      "source_sha256": "fa455706aa522e16a8b72fb51387d32e70d5e0471b8db8e8465bc002a044ebbf"
+    },
+    {
+      "fixture": "msf_runtime_samplers.air.ll",
+      "entry": "msf_slotcube_linear",
+      "source_sha256": "3943694c31235c3e0841c22e15fb2ecb8fe55eae0f5edb81c04efa7ce27efb4a"
+    },
+    {
+      "fixture": "msf_runtime_samplers.ll",
+      "entry": "msf_slot2d_linear_repeat_half",
+      "source_sha256": "fa455706aa522e16a8b72fb51387d32e70d5e0471b8db8e8465bc002a044ebbf"
+    },
+    {
+      "fixture": "msf_runtime_samplers.air.ll",
+      "entry": "msf_slot2d_linear_repeat_half",
+      "source_sha256": "3943694c31235c3e0841c22e15fb2ecb8fe55eae0f5edb81c04efa7ce27efb4a"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fa455706aa522e16a8b72fb51387d32e70d5e0471b8db8e8465bc002a044ebbf"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3943694c31235c3e0841c22e15fb2ecb8fe55eae0f5edb81c04efa7ce27efb4a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "linear edge in two dimensions",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "074870ce0084a4baa9b5ebcc8a54c01fa7211268402c27f6940a1e3cbb94b1f9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "linear repeat in two dimensions",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ab460c3ac5f6fdc46916a27107fd0fecf28954c1c58ccc15bc6c3d063f341ea9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "linear mirror in two dimensions",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4fc4dd0ff2f866672c6155d33f727e534f86b1bf0dd7c8a459b53b2c10851c82"
+                        }
+                      }
+                    },
+                    {
+                      "name": "linear zero in two dimensions",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6ce758c80ff6a3ade0dc29f27156ae2c26e51f81759870086f219d75aa0afca1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "linear edge pixel in two dimensions",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "92c5737ccf9ec18787bce5d3f3acda5919c258de0731e32b22656c4f5542ebfc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "linear zero pixel in two dimensions",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0c2d01efb6e5fbedbf452ff699b762647a1e19b3a256f7604160348fa158fb40"
+                        }
+                      }
+                    },
+                    {
+                      "name": "nearest repeat in two dimensions",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ba411885e9a8e7cf74ed6544fe887e0aac876f706f358069040f5a86d505e393"
+                        }
+                      }
+                    },
+                    {
+                      "name": "nearest edge pixel in two dimensions",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2b48cfbce070e58d4f186d4df03bbfebda204a568f5bc2b6a1f77fde0ae3947b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "linear repeat in three dimensions",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "91f4c5d97914725daab9a2e35d057bfae8c07fdd28603121397f66cd876b9e6c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "linear zero in three dimensions",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c195c6342180b517305133a58d4e071b4ce4faa02cf5ac200aa4ed9f5a322602"
+                        }
+                      }
+                    },
+                    {
+                      "name": "linear mirror in one dimension",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "535b2727fb12412c760da9d96e6d19e4d7de4cadf74744f54297b2ee9f3533ca"
+                        }
+                      }
+                    },
+                    {
+                      "name": "linear inside a face of a cube",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "07473650d81eac59b075ef864d99caeab3b74088edd4cd3eb7a94f77703a0217"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one colour over a cube's faces, edges and corners",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "03b613c46d21c24c977315f6cf34a16be819e76c9dce475ed0664f5c1e3782fc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a quarter of the way between texels, repeated",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bf2e1c4ab044f2cff0df8d3572426b610ead444573efc00b05a66527b0776c87"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "linear edge in two dimensions",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAgEEAAABCAABAQgAAAAAAAIBBAAAAQgAAQEIAAAAAAACAQQAAAEIAAEBCAABAQwAAUEMAAGBDAABwQwAAQEMAAFBDAABgQwAAcEMAAEBDAABQQwAAYEMAAHBDAADwQwAA+EMAAABEAAAERAAA8EMAAPhDAAAARAAABEQAAPBDAAD4QwAAAEQAAAREAABsRAAAcEQAAHREAAB4RAAAbEQAAHBEAAB0RAAAeEQAAGxEAABwRAAAdEQAAHhEAACgQwAAqEMAALBDAAC4QwAAoEMAAKhDAACwQwAAuEMAAKBDAACoQwAAsEMAALhDAAAAQgAAQEIAAIBCAACgQgAAAEIAAEBCAACAQgAAoEIAAABCAABAQgAAgEIAAKBCAABwRAAAdEQAAHhEAAB8RAAAcEQAAHREAAB4RAAAfEQAAHBEAAB0RAAAeEQAAHxEAAAQQwAAIEMAADBDAABAQwAAEEMAACBDAAAwQwAAQEMAABBDAAAgQwAAMEMAAEBD"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 384
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 96,
+                            "row_pitch": 384,
+                            "rows": 1,
+                            "image_pitch": 384,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "linear repeat in two dimensions",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAQwAAEEMAACBDAAAwQwAAAEMAABBDAAAgQwAAMEMAAABDAAAQQwAAIEMAADBDAABwQwAAgEMAAIhDAACQQwAAcEMAAIBDAACIQwAAkEMAAHBDAACAQwAAiEMAAJBDAADwQwAA+EMAAABEAAAERAAA8EMAAPhDAAAARAAABEQAAPBDAAD4QwAAAEQAAAREAAA8RAAAQEQAAEREAABIRAAAPEQAAEBEAABERAAASEQAADxEAABARAAAREQAAEhEAAAQQwAAIEMAADBDAABAQwAAEEMAACBDAAAwQwAAQEMAABBDAAAgQwAAMEMAAEBDAAA4RAAAPEQAAEBEAABERAAAOEQAADxEAABARAAAREQAADhEAAA8RAAAQEQAAEREAADQQwAA2EMAAOBDAADoQwAA0EMAANhDAADgQwAA6EMAANBDAADYQwAA4EMAAOhDAACoQwAAsEMAALhDAADAQwAAqEMAALBDAAC4QwAAwEMAAKhDAACwQwAAuEMAAMBD"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 384
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 96,
+                            "row_pitch": 384,
+                            "rows": 1,
+                            "image_pitch": 384,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "linear mirror in two dimensions",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAQgAAoEIAAMBCAADgQgAAgEIAAKBCAADAQgAA4EIAAIBCAACgQgAAwEIAAOBCAABAQwAAUEMAAGBDAABwQwAAQEMAAFBDAABgQwAAcEMAAEBDAABQQwAAYEMAAHBDAADwQwAA+EMAAABEAAAERAAA8EMAAPhDAAAARAAABEQAAPBDAAD4QwAAAEQAAAREAABsRAAAcEQAAHREAAB4RAAAbEQAAHBEAAB0RAAAeEQAAGxEAABwRAAAdEQAAHhEAACYQwAAoEMAAKhDAACwQwAAmEMAAKBDAACoQwAAsEMAAJhDAACgQwAAqEMAALBDAADAQgAA4EIAAABDAAAQQwAAwEIAAOBCAAAAQwAAEEMAAMBCAADgQgAAAEMAABBDAAAIRAAADEQAABBEAAAURAAACEQAAAxEAAAQRAAAFEQAAAhEAAAMRAAAEEQAABREAAAQQwAAIEMAADBDAABAQwAAEEMAACBDAAAwQwAAQEMAABBDAAAgQwAAMEMAAEBD"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 384
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 96,
+                            "row_pitch": 384,
+                            "rows": 1,
+                            "image_pitch": 384,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "linear zero in two dimensions",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQQwAAHEMAAChDAAA0QwAAEEMAABxDAAAoQwAANEMAABBDAAAcQwAAKEMAADRDAADwQwAA+EMAAABEAAAERAAA8EMAAPhDAAAARAAABEQAAPBDAAD4QwAAAEQAAAREAAAxRAAANEQAADdEAAA6RAAAMUQAADREAAA3RAAAOkQAADFEAAA0RAAAN0QAADpEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADYQgAA8EIAAARDAAAQQwAA2EIAAPBCAAAEQwAAEEMAANhCAADwQgAABEMAABBD"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 384
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 96,
+                            "row_pitch": 384,
+                            "rows": 1,
+                            "image_pitch": 384,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "linear edge pixel in two dimensions",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAgEEAAABCAABAQgAAAAAAAIBBAAAAQgAAQEIAAAAAAACAQQAAAEIAAEBCAAAAAAAAgEEAAABCAABAQgAAAAAAAIBBAAAAQgAAQEIAAAAAAACAQQAAAEIAAEBCAAAcRAAAIEQAACREAAAoRAAAHEQAACBEAAAkRAAAKEQAABxEAAAgRAAAJEQAAChEAABwRAAAdEQAAHhEAAB8RAAAcEQAAHREAAB4RAAAfEQAAHBEAAB0RAAAeEQAAHxEAACgQwAAqEMAALBDAAC4QwAAoEMAAKhDAACwQwAAuEMAAKBDAACoQwAAsEMAALhDAADAQgAA4EIAAABDAAAQQwAAwEIAAOBCAAAAQwAAEEMAAMBCAADgQgAAAEMAABBDAABoRAAAbEQAAHBEAAB0RAAAaEQAAGxEAABwRAAAdEQAAGhEAABsRAAAcEQAAHREAAAAAAAAgEEAAABCAABAQgAAAAAAAIBBAAAAQgAAQEIAAAAAAACAQQAAAEIAAEBC"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 384
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 96,
+                            "row_pitch": 384,
+                            "rows": 1,
+                            "image_pitch": 384,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "linear zero pixel in two dimensions",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgEEAAABCAABAQgAAAAAAAIBBAAAAQgAAQEIAAAAAAACAQQAAAEIAAEBCAAAcRAAAIEQAACREAAAoRAAAHEQAACBEAAAkRAAAKEQAABxEAAAgRAAAJEQAAChEAAA0RAAAN0QAADpEAAA9RAAANEQAADdEAAA6RAAAPUQAADREAAA3RAAAOkQAAD1EAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABoQwAAbEMAAHBDAAB0QwAAaEMAAGxDAABwQwAAdEMAAGhDAABsQwAAcEMAAHRDAAAAAAAAEEEAAJBBAADYQQAAAAAAABBBAACQQQAA2EEAAAAAAAAQQQAAkEEAANhB"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 384
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 96,
+                            "row_pitch": 384,
+                            "rows": 1,
+                            "image_pitch": 384,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "nearest repeat in two dimensions",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAQwAAEEMAACBDAAAwQwAAAEMAABBDAAAgQwAAMEMAAABDAAAQQwAAIEMAADBDAACAQwAAiEMAAJBDAACYQwAAgEMAAIhDAACQQwAAmEMAAIBDAACIQwAAkEMAAJhDAAAgRAAAJEQAAChEAAAsRAAAIEQAACREAAAoRAAALEQAACBEAAAkRAAAKEQAACxEAABwRAAAdEQAAHhEAAB8RAAAcEQAAHREAAB4RAAAfEQAAHBEAAB0RAAAeEQAAHxEAACAQwAAiEMAAJBDAACYQwAAgEMAAIhDAACQQwAAmEMAAIBDAACIQwAAkEMAAJhDAABQRAAAVEQAAFhEAABcRAAAUEQAAFREAABYRAAAXEQAAFBEAABURAAAWEQAAFxEAADAQwAAyEMAANBDAADYQwAAwEMAAMhDAADQQwAA2EMAAMBDAADIQwAA0EMAANhDAAAAQwAAEEMAACBDAAAwQwAAAEMAABBDAAAgQwAAMEMAAABDAAAQQwAAIEMAADBD"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 384
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 96,
+                            "row_pitch": 384,
+                            "rows": 1,
+                            "image_pitch": 384,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "nearest edge pixel in two dimensions",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAgEEAAABCAABAQgAAAAAAAIBBAAAAQgAAQEIAAAAAAACAQQAAAEIAAEBCAAAAAAAAgEEAAABCAABAQgAAAAAAAIBBAAAAQgAAQEIAAAAAAACAQQAAAEIAAEBCAAAQRAAAFEQAABhEAAAcRAAAEEQAABREAAAYRAAAHEQAABBEAAAURAAAGEQAABxEAABwRAAAdEQAAHhEAAB8RAAAcEQAAHREAAB4RAAAfEQAAHBEAAB0RAAAeEQAAHxEAADgQwAA6EMAAPBDAAD4QwAA4EMAAOhDAADwQwAA+EMAAOBDAADoQwAA8EMAAPhDAAAAQwAAEEMAACBDAAAwQwAAAEMAABBDAAAgQwAAMEMAAABDAAAQQwAAIEMAADBDAABwRAAAdEQAAHhEAAB8RAAAcEQAAHREAAB4RAAAfEQAAHBEAAB0RAAAeEQAAHxEAAAAAAAAgEEAAABCAABAQgAAAAAAAIBBAAAAQgAAQEIAAAAAAACAQQAAAEIAAEBC"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 384
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 96,
+                            "row_pitch": 384,
+                            "rows": 1,
+                            "image_pitch": 384,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "linear repeat in three dimensions",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAARAAAEEQAACBEAAAwRAAAAEQAABBEAAAgRAAAMEQAAABEAAAQRAAAIEQAADBEAAA8RQAAQEUAAERFAABIRQAAPEUAAEBFAABERQAASEUAADxFAABARQAAREUAAEhFAACcRQAAnkUAAKBFAACiRQAAnEUAAJ5FAACgRQAAokUAAJxFAACeRQAAoEUAAKJFAAB8RQAAgEUAAIJFAACERQAAfEUAAIBFAACCRQAAhEUAAHxFAACARQAAgkUAAIRFAACSRQAAlEUAAJZFAACYRQAAkkUAAJRFAACWRQAAmEUAAJJFAACURQAAlkUAAJhFAADcRQAA3kUAAOBFAADiRQAA3EUAAN5FAADgRQAA4kUAANxFAADeRQAA4EUAAOJFAAAoRQAALEUAADBFAAA0RQAAKEUAACxFAAAwRQAANEUAAChFAAAsRQAAMEUAADRFAABURQAAWEUAAFxFAABgRQAAVEUAAFhFAABcRQAAYEUAAFRFAABYRQAAXEUAAGBF"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 384
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 96,
+                            "row_pitch": 384,
+                            "rows": 1,
+                            "image_pitch": 384,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "linear zero in three dimensions",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAERQAAB0UAAApFAAANRQAABEUAAAdFAAAKRQAADUUAAARFAAAHRQAACkUAAA1FAACcRQAAnkUAAKBFAACiRQAAnEUAAJ5FAACgRQAAokUAAJxFAACeRQAAoEUAAKJFAIC4RAAAukQAgLtEAAC9RACAuEQAALpEAIC7RAAAvUQAgLhEAAC6RACAu0QAAL1EAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2RAAA/EQAAAFFAAAERQAA9kQAAPxEAAABRQAABEUAAPZEAAD8RAAAAUUAAARF"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 384
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 96,
+                            "row_pitch": 384,
+                            "rows": 1,
+                            "image_pitch": 384,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "linear mirror in one dimension",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAQgAAoEIAAMBCAADgQgAAgEIAAKBCAADAQgAA4EIAAIBCAACgQgAAwEIAAOBCAAAAAAAAgEEAAABCAABAQgAAAAAAAIBBAAAAQgAAQEIAAAAAAACAQQAAAEIAAEBCAADAQgAA4EIAAABDAAAQQwAAwEIAAOBCAAAAQwAAEEMAAMBCAADgQgAAAEMAABBDAAAwQwAAQEMAAFBDAABgQwAAMEMAAEBDAABQQwAAYEMAADBDAABAQwAAUEMAAGBDAAAwQwAAQEMAAFBDAABgQwAAMEMAAEBDAABQQwAAYEMAADBDAABAQwAAUEMAAGBDAAAAQgAAQEIAAIBCAACgQgAAAEIAAEBCAACAQgAAoEIAAABCAABAQgAAgEIAAKBCAADAQgAA4EIAAABDAAAQQwAAwEIAAOBCAAAAQwAAEEMAAMBCAADgQgAAAEMAABBDAAAQQwAAIEMAADBDAABAQwAAEEMAACBDAAAwQwAAQEMAABBDAAAgQwAAMEMAAEBD"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 384
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 96,
+                            "row_pitch": 384,
+                            "rows": 1,
+                            "image_pitch": 384,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "linear inside a face of a cube",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADgQwAA6EMAAPBDAAD4QwAA4EMAAOhDAADwQwAA+EMAAOBDAADoQwAA8EMAAPhDAACiRAAApEQAAKZEAACoRAAAokQAAKREAACmRAAAqEQAAKJEAACkRAAApkQAAKhEAAAQRQAAEUUAABJFAAATRQAAEEUAABFFAAASRQAAE0UAABBFAAARRQAAEkUAABNFAABJRQAASkUAAEtFAABMRQAASUUAAEpFAABLRQAATEUAAElFAABKRQAAS0UAAExFAICMRQAAjUUAgI1FAACORQCAjEUAAI1FAICNRQAAjkUAgIxFAACNRQCAjUUAAI5FAAC3RQCAt0UAALhFAIC4RQAAt0UAgLdFAAC4RQCAuEUAALdFAIC3RQAAuEUAgLhFAADwQwAA+EMAAABEAAAERAAA8EMAAPhDAAAARAAABEQAAPBDAAD4QwAAAEQAAAREAACtRQCArUUAAK5FAICuRQAArUUAgK1FAACuRQCArkUAAK1FAICtRQAArkUAgK5F"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 384
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 96,
+                            "row_pitch": 384,
+                            "rows": 1,
+                            "image_pitch": 384,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "one colour over a cube's faces, edges and corners",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEAAAAA/AACAPwAAAEAAAIBAAAAAPwAAgD8AAABAAACAQAAAAD8AAIA/AAAAQAAAgEA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 512,
+                            "row_pitch": 2048,
+                            "rows": 1,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a quarter of the way between texels, repeated",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "gEgASYBJAEqASABJgEkASoBKAEuASwBMgEoAS4BLAExATIBMwEwATUBMgEzATABNQE2ATcBNAE5ATYBNwE0ATkBOgE7ATgBPQE6ATsBOAE9AT4BPwE8AUEBPgE/ATwBQIFBAUGBQgFAgUEBQYFCAUEBPgE/ATwBQQE+AT8BPAFAgUUBRYFGAUSBRQFFgUYBRoFHAUeBRAFKgUcBR4FEAUiBSQFJgUoBSIFJAUmBSgFKgUsBS4FIAU6BSwFLgUgBTIFNAU2BTgFMgU0BTYFOAU6BTwFPgUwBUoFPAU+BTAFQQVCBUMFRAVBBUIFQwVEBUoFPAU+BTAFSgU8BT4FMAVJBUoFSwVMBUkFSgVLBUwFTQVOBU8FQAVdBU4FTwVABVEFUgVTBVQFUQVSBVMFVAVVBVYFVwVYBVUFVgVXBVgFWQVaBVsFXAVZBVoFWwVcBV0FXgVfBVAFbQVeBV8FUAVhBWIFYwVkBWEFYgVjBWQFbQVeBV8FUAVtBV4FXwVQBWkFSgVLBUwFSQVKBUsFTAVNBU4FTwVABV0FTgVPBUAFUQVSBVMFVAVRBVIFUwVUBVUFVgVXBVgFVQVWBVcFWAVZBVoFWwVcBVkFWgVbBVwFXQVeBV8FUAVtBV4FXwVQBWEFYgVjBWQFYQViBWMFZAVtBV4FXwVQBW0FXgVfBVAFZAToBOwE4AT0BOgE7ATgBPQE+AT8BPAFBAT4BPwE8AUCBQQFBgUIBQIFBAUGBQgFBAT4BPwE8AUEBPgE/ATwBQgEgASYBJAEqASABJgEkASoBKAEuASwBMgEoAS4BLAExATIBMwEwATUBMgEzATABNQE2ATcBNAE5ATYBNwE0ATiBTQFNgU4BTIFNAU2BTgFOgU8BT4FMAVKBTwFPgUwBUEFQgVDBUQFQQVCBUMFRAVKBTwFPgUwBUoFPAU+BTAFQgUUBRYFGAUSBRQFFgUYBRoFHAUeBRAFKgUcBR4FEAUiBSQFJgUoBSIFJAUmBSgFKgUsBS4FIAU6BSwFLgUgBTkFWgVbBVwFWQVaBVsFXAVdBV4FXwVQBW0FXgVfBVAFYQViBWMFZAVhBWIFYwVkBW0FXgVfBVAFbQVeBV8FUAVpBUoFSwVMBUkFSgVLBUwFTQVOBU8FQAVdBU4FTwVABVEFUgVTBVQFUQVSBVMFVAVVBVYFVwVYBVUFVgVXBVgFWQVaBVsFXAVZBVoFWwVcBV0FXgVfBVAFbQVeBV8FUAVhBWIFYwVkBWEFYgVjBWQFbQVeBV8FUAVtBV4FXwVQBWkFSgVLBUwFSQVKBUsFTAVNBU4FTwVABV0FTgVPBUAFUQVSBVMFVAVRBVIFUwVUBVUFVgVXBVgFVQVWBVcFWAVQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 256,
+                            "row_pitch": 1024,
+                            "rows": 1,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

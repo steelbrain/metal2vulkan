@@ -2,7 +2,7 @@
 # section<TAB>refusal[:kind]<TAB>`case NAME`, `lacks NAME`, a word why no case can hold it, or `owed`[<TAB>why]. `held.py` beside
 # this file defines the words and checks the lines; `WORD ?` is one read once and not yet checked.
 feature	UnknownIntrinsic	no-oracle	The names left outside the closed set are a conversion to an 8-bit float, which Metal on an M3 Max does not compile from a float and answers from an integer with bytes that are not of the format, and a reached trap, which the language does not define (`UNDECODED`).
-feature	StaticInitializer	owed
+feature	StaticInitializer	metal	An M3 Max makes no function with such a constant either (the case `constants-metal-makes-no-function-with`); the limits on steps and leaves are cost
 feature	Recursion	host	Only a render function's call stack past 192 KiB a thread is left: Metal keeps one for every thread its GPU can run at once, 4.2 GiB measured at 18 KiB a thread on an M3 Max, so about 45 GiB (worked out, not run)
 feature	DynamicCall	owed
 feature	Linking	metal	A reference no function given defines: an M3 Max makes no pipeline of it either (the case `linked-functions-by-name`), and one defined with a type whose arguments no position matches is called by no rule Metal states
@@ -11,9 +11,9 @@ feature	PartialThreadgroups	none	The runtime answers it at the dispatch as its o
 feature	QuadOperations	host	Every test device's subgroups hold 4 lanes or more and have the quad operations in each stage
 feature	SimdgroupMatrix	case matrices-multiplied-by-an-object-function
 feature	SimdgroupMatrix16x16x16	host
-feature	ArgumentBufferTextures	owed
+feature	ArgumentBufferTextures	case fixture-argument-buffer-or-bound
 feature	ArgumentBufferObjects	owed
-feature	DereferenceLoadedPointer	owed
+feature	DereferenceLoadedPointer	no-oracle	All that is refused is a threadgroup address made of an integer literal which lies outside the static objects, or which an index moves: the language says nothing of what is there
 feature	HandleAsPointer	no-oracle
 feature	ConstantGlobalEscaping	owed	A constant that holds a function's address beside data is left
 feature	ThreadgroupMemorySize	case simd-groups-beside-threadgroup-memory-of-two-kinds
@@ -224,7 +224,7 @@ rt:Gap	TextureBytes:Multisample	metal
 rt:Gap	TextureBytes:MultisampleUnread	host ?	a device with no fetch tail, or one that is full
 rt:Gap	TextureBytes:YCbCrPlanes	no-oracle	Metal moves the chroma of such a region by the luma's own bytes and rows, so it leaves the pairs of other texels or none (macOS 27.0.1)
 rt:Gap	TextureCopy	host ?	a device without maintenance5, or whose driver-bug row refuses a multisample stencil
-rt:Gap	OverlappingCopy	owed
+rt:Gap	OverlappingCopy	no-oracle	A whole level between two textures of a heap that lie over each other: where a texel of one lies in the other is the device's own layout, which Metal does not document
 rt:Gap	TextureOverBuffer	case texture-forms-read
 rt:Gap	HeapTexture	consumer
 rt:Gap	SurfaceUsage	consumer

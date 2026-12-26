@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-kernel-threadgroup-flat-leaf",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_threadgroup_flat_leaf.ll",
+      "entry": "kernel_threadgroup_flat_leaf",
+      "source_sha256": "1f63c0d49fb864db110fdc0416e16f164da73fb159d27e3452f1e2eae670cb22"
+    },
+    {
+      "fixture": "./kernel_threadgroup_flat_leaf.air.ll",
+      "entry": "kernel_threadgroup_flat_leaf",
+      "source_sha256": "49425281d94245f1dd83a14e47b82ae77263cbaf59c8033258885c4bc37974a9"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1f63c0d49fb864db110fdc0416e16f164da73fb159d27e3452f1e2eae670cb22"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "49425281d94245f1dd83a14e47b82ae77263cbaf59c8033258885c4bc37974a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "threadgroup-record-copy-decomposes-a-flat-leaf-index",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a17dabda72cbd5e90efbbe6c161b2df01ae34aca74c5fe4dd75299ef22fd97c7"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "threadgroup-record-copy-decomposes-a-flat-leaf-index",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "xwAAAF0BAADzAQAAiQIAAB8DAAC1AwAASwQAADEAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}

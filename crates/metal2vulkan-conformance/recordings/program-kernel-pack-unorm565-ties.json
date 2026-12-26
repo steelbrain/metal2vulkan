@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-kernel-pack-unorm565-ties",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "./kernel_pack_unorm565_ties.ll",
+      "entry": "kernel_pack_unorm565_ties",
+      "source_sha256": "78eb11989bdda888e8ebb297743355c00fc7a9ab5ee09a400dd220912c6979b2"
+    },
+    {
+      "fixture": "./kernel_pack_unorm565_ties.air.ll",
+      "entry": "kernel_pack_unorm565_ties",
+      "source_sha256": "81044c6b9c1aac39634cbcd760f7afec1dfdca2115869a7d71f232e727848959"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 1,
+      "outcomes": [
+        {
+          "runs": 1,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "78eb11989bdda888e8ebb297743355c00fc7a9ab5ee09a400dd220912c6979b2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "81044c6b9c1aac39634cbcd760f7afec1dfdca2115869a7d71f232e727848959"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the-rgb565-pack-at-the-exact-tie",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e7e73d1442b705c22a55bc4a290dfc09124483762e1510339271366b8d02d264"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "the-rgb565-pack-at-the-exact-tie",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "QCAAAOCHAACK8gAAEIQAABQVAAAfQAAA3DcAAASbAACCMAAAQhgAABCUAABKHQAAyIEAAB8wAAAMswAAdnIAAAAAAAAjnwAA//8AAIJfAADghwAAwIcAAOglAADMNAAASh0AALmxAAAfgAAACLoAAIEgAADBdwAAtnEAAANXAACrq6ur"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 132
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 33,
+                            "row_pitch": 132,
+                            "rows": 1,
+                            "image_pitch": 132,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ]
+}
