@@ -54,6 +54,11 @@ pub struct ModuleBuilder {
     resources: HashMap<ResourceSlot, GlobalId>,
     varyings: HashMap<(VaryingKey, IoDir), GlobalId>,
     builtins: HashMap<(crate::spv::BuiltIn, IoDir), GlobalId>,
+    /// Whether a builtin input is declared as a `Private` copy the entry stores
+    /// ([`ModuleBuilder::copy_builtin_inputs`]).
+    copying_inputs: bool,
+    /// Each builtin input declared while [`ModuleBuilder::copying_inputs`], with its copy.
+    input_copies: Vec<(GlobalId, GlobalId)>,
     push: Vec<PushMember>,
     push_global: Option<GlobalId>,
     pub(super) functions: Vec<FunctionDraft>,
@@ -309,6 +314,7 @@ impl ModuleBuilder {
             + map_bytes(&self.resources)
             + map_bytes(&self.varyings)
             + map_bytes(&self.builtins)
+            + vec_bytes(&self.input_copies)
             + vec_bytes(&self.push)
             + vec_bytes(&self.functions)
             + functions
@@ -913,8 +919,12 @@ impl ModuleBuilder {
     /// the registry offers for it (`requirements::builtin_enablers`): requirement derivation then
     /// declares `cap` and its feature in place of the default alternative. Lowering chooses the
     /// alternative the profile enables; choosing a different one for the same variable again is
-    /// refused.
+    /// refused. Where `g` is a builtin input's copy ([`ModuleBuilder::copy_builtin_inputs`]), the
+    /// input is declared so.
     pub fn enable_builtin(&mut self, g: GlobalId, cap: crate::spv::Capability) -> BResult<()> {
+        let g = (self.input_copies.iter())
+            .find(|(_, copy)| *copy == g)
+            .map_or(g, |(input, _)| *input);
         let GlobalKind::BuiltIn { builtin, dir } = self.global(g)?.kind else {
             return Err(BuildError::Global(GlobalRule::BuiltInEnabler(None)));
         };
@@ -939,8 +949,48 @@ impl ModuleBuilder {
     /// builtin's type, one element per vertex or primitive; a mesh-only builtin
     /// (`CullPrimitiveEXT`, the primitive indices) exists only so. A geometry entry's per-vertex
     /// inputs are arrays of the builtin's type, one element per vertex of its input primitive.
-    /// Which model may declare which form is the verifier's.
+    /// Which model may declare which form is the verifier's. While the builder copies builtin
+    /// inputs ([`ModuleBuilder::copy_builtin_inputs`]), an input is the variable's `Private` copy,
+    /// one for each variable.
     pub fn builtin(&mut self, b: crate::spv::BuiltIn, dir: IoDir, ty: TypeId) -> BResult<GlobalId> {
+        let g = self.builtin_variable(b, dir, ty)?;
+        if dir != IoDir::Input || !self.copying_inputs {
+            return Ok(g);
+        }
+        if let Some((_, copy)) = self.input_copies.iter().find(|(input, _)| *input == g) {
+            return Ok(*copy);
+        }
+        let copy = self.plain_global(StorageClass::Private, ty, None)?;
+        self.input_copies.push((g, copy));
+        Ok(copy)
+    }
+
+    /// From now on, declare each builtin input as a `Private` copy of its variable
+    /// ([`ModuleBuilder::builtin`]), until [`ModuleBuilder::end_input_copies`]. An entry that calls
+    /// the function it wraps reads every builtin input for it: the functions it calls read the
+    /// copies, which the entry stores from the variables before it calls them. NVIDIA's driver
+    /// (581.57, an RTX 4060 Laptop GPU) gives a `TaskEXT` or `MeshEXT` entry's `WorkgroupId` and
+    /// `NumWorkgroups` as zero in a function the entry calls where the entry reads neither
+    /// itself, so every mesh threadgroup drew as the grid's first and an object function's
+    /// threadgroups launched the first's grid.
+    pub fn copy_builtin_inputs(&mut self) {
+        self.copying_inputs = true;
+    }
+
+    /// End [`ModuleBuilder::copy_builtin_inputs`]: each builtin input declared since, with its
+    /// copy, for the entry to store; a builtin input declared from now on is its variable.
+    pub fn end_input_copies(&mut self) -> Vec<(GlobalId, GlobalId)> {
+        self.copying_inputs = false;
+        self.input_copies.clone()
+    }
+
+    /// The variable of builtin `b` in direction `dir` with data type `ty` ([`ModuleBuilder::builtin`]).
+    fn builtin_variable(
+        &mut self,
+        b: crate::spv::BuiltIn,
+        dir: IoDir,
+        ty: TypeId,
+    ) -> BResult<GlobalId> {
         let (dirs, shape) =
             builtin_contract(b).ok_or(BuildError::Global(GlobalRule::UnsupportedBuiltIn(b)))?;
         if !dirs.contains(&dir) {

@@ -1426,15 +1426,24 @@ pub fn wraps(plan: &MeshPlan) -> bool {
 
 /// The entry-wrapper hook: an object function's body between zeroing its grid and launching the
 /// grid it stored, a mesh function's between initializing its outputs and culling the slots past
-/// its count (the module docs); any other function's body is its entry.
+/// its count (the module docs); any other function's body is its entry. The body reads each
+/// builtin input through a copy (`ModuleBuilder::copy_builtin_inputs`, which `lower::emit` starts
+/// for such an entry), which the entry stores before anything else.
 pub fn wrap_entry(cx: &mut EmitCx<'_>, mb: &mut ModuleBuilder, body: FuncId) -> BResult<FuncId> {
     let mp = &cx.plan.families.mesh;
     let (object, mesh) = (mp.object, mp.mesh);
-    if !object && mesh.is_none() {
+    if !wraps(mp) {
         return Ok(body);
     }
+    let copies = mb.end_input_copies();
     let void = mb.ty(Type::Void)?;
     let mut fb = mb.function(void)?;
+    for (input, copy) in copies {
+        let p = fb.module().global_value(input)?;
+        let value = fb.load(p, MemAccess::default())?;
+        let p = fb.module().global_value(copy)?;
+        fb.store(p, value, MemAccess::default())?;
+    }
     let lin = builtin(cx, &mut fb, KernelBuiltin::ThreadIndexInThreadgroup)?;
     let zero = fb.u32_value(0)?;
     let first = fb.binary(BinOp::IEqual, lin, zero)?;

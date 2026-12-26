@@ -1030,3 +1030,108 @@ fn an_object_function_s_simdgroup_fence_orders_its_workgroup() {
     }
     assert!(made > 0, "no profile made the object function");
 }
+
+/// An object or mesh entry reads every builtin input itself: the walked body it calls reads the
+/// copies the entry stores (`ModuleBuilder::copy_builtin_inputs`). NVIDIA's driver (581.57, an
+/// RTX 4060 Laptop GPU) gives a `TaskEXT` or `MeshEXT` entry's `WorkgroupId` and `NumWorkgroups`
+/// as zero in a function the entry calls where the entry reads neither itself, so the runtime's
+/// `a_mesh_draw_draws_metal_s_grids` drew every mesh threadgroup as the grid's first and launched
+/// every object threadgroup's mesh grid as the first's. On every committed profile whose device
+/// lists `VK_EXT_mesh_shader`, mesh_draws' and mesh_order's object and mesh functions, and
+/// mesh_simd's, whose simdgroups read the subgroup builtins, load builtin inputs in their entry
+/// function alone; mesh_simd's are skipped where their stage refuses SIMD-group functions
+/// (`object_and_mesh_simdgroups_run_on_their_stages_subgroups`).
+#[test]
+fn an_object_or_mesh_entry_reads_its_builtin_inputs_itself() {
+    use crate::pipeline::testing::link_and_validate;
+    let (draws, order, simd) = (
+        engine_fixture("mesh_draws"),
+        engine_fixture("mesh_order"),
+        engine_fixture("mesh_simd"),
+    );
+    let mut checked = 0;
+    for (stem, p) in threadgroup_profiles().expect("committed profiles") {
+        if !lists_mesh_shader(&stem) {
+            continue;
+        }
+        for (bc, entry) in [
+            (&draws, "mesh_draws_grid"),
+            (&draws, "mesh_draws_object"),
+            (&draws, "mesh_draws_mesh"),
+            (&order, "mesh_order_object"),
+            (&order, "mesh_order_mesh"),
+            (&order, "mesh_order_solo"),
+            (&simd, "mesh_simd_object"),
+            (&simd, "mesh_simd_mesh"),
+        ] {
+            let what = format!("{stem} {entry}");
+            let a = match compile(bc, entry, &p) {
+                Ok(a) => a,
+                Err(Error::Unsupported(u)) if u.feature == Feature::SimdWidth => continue,
+                Err(e) => panic!("{what}: {e}"),
+            };
+            let (_, words) =
+                link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            let reads = builtin_input_reads(&words).unwrap_or_else(|e| panic!("{what}: {e}"));
+            assert!(reads > 0, "{what}: no builtin input read");
+            checked += 1;
+        }
+    }
+    assert!(checked > 0, "no committed profile compiled them");
+}
+
+/// The loads of module `words` through a builtin input (its variable, or a pointer into it),
+/// each in the function `OpEntryPoint` names, or the first that is in another function.
+fn builtin_input_reads(words: &[u32]) -> Result<usize, String> {
+    use crate::spirv_binary::{parse_bytes, Operand};
+    use crate::spv::{Decoration, Op, StorageClass};
+    let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let module = parse_bytes(&bytes).map_err(|e| format!("parse: {e:?}"))?;
+    let mut builtins = std::collections::BTreeSet::new();
+    let mut entry = None;
+    for i in &module.instructions {
+        match (i.opcode, &i.operands[..]) {
+            (Op::Decorate, [Operand::IdRef(target), Operand::Word(d), ..])
+                if *d == Decoration::BuiltIn as u32 =>
+            {
+                builtins.insert(*target);
+            }
+            (Op::EntryPoint, [Operand::Word(_), Operand::IdRef(f), ..]) => entry = Some(*f),
+            _ => {}
+        }
+    }
+    let entry = entry.ok_or("no entry point")?;
+    // The builtin input variables, and each pointer into one.
+    let mut inputs = std::collections::BTreeSet::new();
+    let mut function = None;
+    let mut reads = 0;
+    for i in &module.instructions {
+        match (i.opcode, &i.operands[..], i.result_id) {
+            (Op::Variable, [Operand::Word(class), ..], Some(r))
+                if *class == StorageClass::Input as u32 && builtins.contains(&r) =>
+            {
+                inputs.insert(r);
+            }
+            (Op::Function, _, Some(r)) => function = Some(r),
+            (Op::FunctionEnd, ..) => function = None,
+            (
+                Op::AccessChain | Op::InBoundsAccessChain | Op::CopyObject,
+                [Operand::IdRef(base), ..],
+                Some(r),
+            ) if inputs.contains(base) => {
+                inputs.insert(r);
+            }
+            (Op::Load, [Operand::IdRef(ptr), ..], _) if inputs.contains(ptr) => {
+                if function != Some(entry) {
+                    return Err(format!(
+                        "a load of builtin input %{ptr} in function {function:?}, not the entry \
+                         %{entry}"
+                    ));
+                }
+                reads += 1;
+            }
+            _ => {}
+        }
+    }
+    Ok(reads)
+}
