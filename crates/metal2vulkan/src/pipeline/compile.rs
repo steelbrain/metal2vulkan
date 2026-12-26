@@ -51,7 +51,9 @@ use crate::library::{
 use crate::lower::dispatch::LocalSizeForm;
 use crate::lower::insert_sorted;
 use crate::lower::select::{LowerInputs, Plan};
-use crate::pipeline::artifact::{KernelBuffers, PrecisionNote, StrategyCensus, StrategyUse};
+use crate::pipeline::artifact::{
+    ConstantData, KernelBuffers, PrecisionNote, StrategyCensus, StrategyUse,
+};
 use crate::pipeline::compile::key::{DynamicKey, LinkedKey};
 use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, DynamicLibraries, FunctionDescriptor, LinkedFunction,
@@ -3492,7 +3494,7 @@ fn lower_bounded<K>(
         reflection,
         constant_data: (plan.families.access.blob.as_ref())
             .filter(|b| b.device)
-            .map(|b| b.bytes.clone()),
+            .map(|b| ConstantData::new(b.bytes.clone(), b.addresses.clone())),
     });
     Ok((artifact, plan, kept))
 }

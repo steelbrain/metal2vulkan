@@ -4,6 +4,7 @@
 //! module is valid for the profile it was compiled against, under exactly `requirements`. Encoding
 //! for disk caches is `cache::PipelineArtifact`, not serde.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::ffi::CStr;
 use std::sync::Arc;
@@ -73,7 +74,10 @@ fn vector_bytes<T>(capacity: usize) -> u64 {
 /// holds ([`RenderPipeline::footprint`]).
 fn stage_footprint(stage: &StageModule) -> u64 {
     vector_bytes::<u32>(stage.spirv.len())
-        + stage.constant_data.as_ref().map_or(0, |d| d.len() as u64)
+        + stage
+            .constant_data
+            .as_ref()
+            .map_or(0, ConstantData::footprint)
         + vector_bytes::<SpecConstant>(stage.specialization.constants.capacity())
         + vector_bytes::<PrecisionNote>(stage.precision_notes.capacity())
         + vector_bytes::<u32>(
@@ -82,6 +86,52 @@ fn stage_footprint(stage: &StageModule) -> u64 {
                 + stage.in_place_colors.capacity()
                 + stage.in_place_textures.capacity(),
         )
+}
+
+/// A stage's constant data ([`StageModule::constant_data`]): its bytes, and where in them a constant
+/// holds the address of another, which is known once the consumer has placed them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ConstantData {
+    pub(crate) bytes: Arc<[u8]>,
+    pub(crate) addresses: Arc<[u32]>,
+}
+
+impl ConstantData {
+    pub(crate) fn new(bytes: Arc<[u8]>, addresses: Arc<[u32]>) -> ConstantData {
+        ConstantData { bytes, addresses }
+    }
+
+    /// How many bytes there are, a multiple of 16.
+    pub fn len(&self) -> usize {
+        self.bytes.len()
+    }
+
+    /// Whether there are none.
+    pub fn is_empty(&self) -> bool {
+        self.bytes.is_empty()
+    }
+
+    /// The bytes to write at `address`, a multiple of 16: the same for every address where no
+    /// constant holds another's.
+    pub fn at(&self, address: u64) -> Cow<'_, [u8]> {
+        if self.addresses.is_empty() {
+            return Cow::Borrowed(&self.bytes);
+        }
+        let mut bytes = self.bytes.to_vec();
+        for &at in self.addresses.iter() {
+            let word = (bytes.get_mut(at as usize..)).and_then(|rest| rest.first_chunk_mut::<8>());
+            if let Some(word) = word {
+                *word = u64::from_le_bytes(*word)
+                    .wrapping_add(address)
+                    .to_le_bytes();
+            }
+        }
+        Cow::Owned(bytes)
+    }
+
+    fn footprint(&self) -> u64 {
+        self.bytes.len() as u64 + vector_bytes::<u32>(self.addresses.len())
+    }
 }
 
 /// A compiled compute pipeline.
@@ -163,10 +213,11 @@ pub struct StageModule {
     pub private_bytes: u64,
     /// The stage's constant data, a multiple of 16 bytes, where the module holds none of it: the
     /// program-scope constants of a function that has 4 KiB of them or more, or a constant one
-    /// pointer may name where it may also hold an address loaded from memory. The consumer keeps
-    /// the bytes in memory nothing writes, for as long as the pipeline runs, and pushes the stage
-    /// their address (`PushField::ConstantDataAddress`). `None` for a stage with no such field.
-    pub constant_data: Option<Arc<[u8]>>,
+    /// pointer may name where it may also hold an address loaded from memory, or constants that hold
+    /// the addresses of others. The consumer keeps the bytes in memory nothing writes, for as long as
+    /// the pipeline runs, and pushes the stage their address (`PushField::ConstantDataAddress`).
+    /// `None` for a stage with no such field.
+    pub constant_data: Option<ConstantData>,
     /// What [`spirv`](Self::spirv) contains: its functions, blocks, instructions, structured
     /// constructs and loops.
     pub stats: ModuleStats,

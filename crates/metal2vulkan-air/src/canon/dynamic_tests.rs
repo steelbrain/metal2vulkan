@@ -7,9 +7,9 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use super::tests::{abi, buffer, request, slot, store};
+use super::tests::{abi, buffer, request, store};
 use super::*;
-use crate::abi::{AirAbi, ArgTypeInfo, ParamRole};
+use crate::abi::AirAbi;
 use crate::bitcode::Decoded;
 use crate::budget::tests::meter;
 use crate::ir::build::{FunctionBuilder, ModuleBuilder};

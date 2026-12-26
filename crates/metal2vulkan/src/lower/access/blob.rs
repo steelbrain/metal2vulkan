@@ -38,6 +38,13 @@ pub struct BlobLoad {
     pub leaf: Leaf,
 }
 
+impl BlobLoad {
+    /// An upper estimate of the SPIR-V words the load emits.
+    pub fn words(&self) -> u32 {
+        self.leaf.cost().saturating_add(80)
+    }
+}
+
 /// The blob strategies.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BlobStrategy {
@@ -80,7 +87,7 @@ impl BlobStrategy {
             }
             BlobStrategy::Copy { .. } => 4,
             BlobStrategy::Select { .. } => 6,
-            BlobStrategy::Load(l) => l.leaf.cost().saturating_add(64).saturating_add(16),
+            BlobStrategy::Load(l) => l.words(),
         }
     }
 }
@@ -276,6 +283,16 @@ pub(super) fn words_of(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BRe
     Ok(words)
 }
 
+/// The leaf `l` loads, contained.
+pub(super) fn load_through(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    l: &BlobLoad,
+) -> BResult<SValue> {
+    let off = ptr_value(cx, fb, l.ptr)?;
+    load_at(cx, fb, &l.leaf, off)
+}
+
 /// Load `leaf` at blob byte offset `off`, contained.
 pub fn load_at(
     cx: &mut EmitCx<'_>,
@@ -334,10 +351,7 @@ pub fn emit(
             let f = ptr_value(cx, fb, *f)?;
             fb.select(c, t, f)?
         }
-        BlobStrategy::Load(l) => {
-            let off = ptr_value(cx, fb, l.ptr)?;
-            load_at(cx, fb, &l.leaf, off)?
-        }
+        BlobStrategy::Load(l) => load_through(cx, fb, l)?,
     };
     cx.define(vid, r);
     Ok(())

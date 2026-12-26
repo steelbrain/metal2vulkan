@@ -21,6 +21,9 @@
 //!   run-time index, through one address or an address of the element first.
 //! - A table's address kept in a thread's array beside a pointer loaded from a buffer reads the
 //!   table, and the loaded one its memory.
+//! - Constants that hold the addresses of others (fixture `shader_programs/pointing_constants`: a
+//!   table of tables, a structure of a table and its length inside another, a list whose nodes name
+//!   the next) are the pipeline's data, whose addresses are made from the one the bytes lie at.
 
 use std::collections::BTreeMap;
 
@@ -231,7 +234,8 @@ fn a_table_of_4_kib_reads_its_elements_at_the_pushed_address() {
         let p = profile(stem).expect("profile");
         let (a, plan, m) = compile_kept(&bc, "look", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         assert!(pushed(&plan), "{stem}");
-        assert_eq!(a.constant_data.as_deref(), Some(&bytes[..]), "{stem}");
+        let data = a.constant_data.as_ref().map(|data| data.at(1 << 20));
+        assert_eq!(data.as_deref(), Some(&bytes[..]), "{stem}");
         assert_eq!(output(&plan, &m, at.len() as u32, &at), want, "{stem}");
     }
 }
@@ -531,5 +535,111 @@ fn a_table_kept_beside_a_loaded_pointer_is_its_address() {
             let left = output_beside(&plan, &m, (at.len() as u32, &input), Some(other));
             assert_eq!(left, want, "{what}");
         }
+    }
+}
+
+/// Each kernel of `shader_programs/pointing_constants` reads what the pointers its constants hold
+/// name. Where the function loads such a pointer the constants are the pipeline's data, one word of
+/// it an address for each pointer they hold, each inside the data and moved with it.
+#[test]
+fn constants_that_hold_addresses_read_what_they_point_at() {
+    let tables: [&[f32]; 3] = [&[1., 2., 3.], &[4., 5., 6., 7., 8.], &[9., 10.]];
+    let sum = |of: usize| tables[of].iter().fold(0., |sum: f32, x| sum * 2. + x);
+    let pairs = [[0, 1], [2, 0]];
+    let which = [0, 1, 2, 1, 0, 1, 2, 0, 1, 0, 0, 2];
+    type Of<'a> = &'a dyn Fn(usize, usize) -> f32;
+    let kernels: [(&str, Of<'_>, usize); 6] = [
+        ("pc_tables", &|i, w| tables[w][i & 1], 0),
+        (
+            "pc_halves",
+            &|i, w| tables[(w & 1) + (i & 1)][(i >> 1) & 1],
+            3,
+        ),
+        ("pc_entries", &|_, w| sum(w), 0),
+        (
+            "pc_pairs",
+            &|i, w| sum(pairs[w & 1][i & 1]) + ((w & 1) + 1) as f32 * 1000.,
+            4,
+        ),
+        ("pc_list", &|_, w| [1234., 34.][w & 1], 3),
+        ("pc_places", &|_, w| [5., 1208., 406.][w], 3),
+    ];
+    let bc = llvm_assemble(&engine_dir().join("../shader_programs/pointing_constants.ll"));
+    for stem in PROFILES {
+        let p = profile(stem).expect("profile");
+        for (name, value, addresses) in kernels {
+            let what = format!("{stem} {name}");
+            let (a, plan, m) =
+                compile_kept(&bc, name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            let want: Vec<f32> = (which.iter().enumerate())
+                .map(|(i, &w)| value(i, w as usize))
+                .collect();
+            let left = output(&plan, &m, which.len() as u32, &which);
+            let left: Vec<f32> = left.into_iter().map(f32::from_bits).collect();
+            assert_eq!(left, want, "{what}");
+            assert_eq!(a.constant_data.is_some(), addresses > 0, "{what}");
+            let Some(data) = &a.constant_data else {
+                continue;
+            };
+            let words = |at: u64| -> Vec<u64> {
+                (data.at(at).as_chunks::<8>().0.iter())
+                    .map(|word| u64::from_le_bytes(*word))
+                    .collect()
+            };
+            let (low, high) = (words(0), words(1 << 40));
+            let moved: Vec<(u64, u64)> = (low.into_iter().zip(high))
+                .filter(|(low, high)| low != high)
+                .collect();
+            assert_eq!(moved.len(), addresses, "{what}: {moved:x?}");
+            for (low, high) in moved {
+                assert_eq!(high, low + (1 << 40), "{what}");
+                assert!(low < data.len() as u64, "{what}: {low}");
+            }
+        }
+    }
+}
+
+/// `b0[t] = ring[b1[t]].next->next->value * 8 + ring[b1[t]].next->value`, over three nodes of one
+/// constant that name one another by their addresses in it, the last the first. Written as AIR, as
+/// Apple's compiler of Metal does not finish on such a constant (32023.928).
+#[test]
+fn a_constant_whose_addresses_name_itself_is_followed() {
+    let node = "{ ptr addrspace(2), i32 }";
+    let nodes: Vec<String> = [(1, 3), (2, 5), (0, 7)]
+        .iter()
+        .map(|(next, value)| {
+            format!(
+                "{node} {{ ptr addrspace(2) getelementptr inbounds ([3 x {node}], ptr addrspace(2) @ring, i64 0, i64 {next}), i32 {value} }}"
+            )
+        })
+        .collect();
+    let ring = format!(
+        "@ring = internal addrspace(2) constant [3 x {node}] [{}], align 8\n",
+        nodes.join(", ")
+    );
+    let body = "  %g = zext i32 %t to i64
+  %ip = getelementptr inbounds i32, ptr addrspace(1) %b1, i64 %g
+  %i = load i32, ptr addrspace(1) %ip, align 4
+  %q = zext i32 %i to i64
+  %n0 = getelementptr inbounds [3 x { ptr addrspace(2), i32 }], ptr addrspace(2) @ring, i64 0, i64 %q
+  %n1 = load ptr addrspace(2), ptr addrspace(2) %n0, align 8
+  %v1p = getelementptr inbounds { ptr addrspace(2), i32 }, ptr addrspace(2) %n1, i64 0, i32 1
+  %v1 = load i32, ptr addrspace(2) %v1p, align 8
+  %n2 = load ptr addrspace(2), ptr addrspace(2) %n1, align 8
+  %v2p = getelementptr inbounds { ptr addrspace(2), i32 }, ptr addrspace(2) %n2, i64 0, i32 1
+  %v2 = load i32, ptr addrspace(2) %v2p, align 8
+  %m = mul i32 %v2, 8
+  %r = add i32 %m, %v1
+  %o = getelementptr inbounds i32, ptr addrspace(1) %b0, i64 %g
+  store i32 %r, ptr addrspace(1) %o, align 4
+";
+    let bc = assemble(&kernel("round", 2, body, &ring));
+    for stem in PROFILES {
+        let p = profile(stem).expect("profile");
+        let (a, plan, m) = compile_kept(&bc, "round", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
+        let want = vec![7 * 8 + 5, 3 * 8 + 7, 5 * 8 + 3];
+        assert_eq!(output(&plan, &m, 3, &[0, 1, 2]), want, "{stem}");
     }
 }

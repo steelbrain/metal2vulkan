@@ -49,8 +49,8 @@ use super::provenance::{
 use super::window;
 use crate::air::abi::{self, AbiInt, ImageblockArg, ImageblockKind, ParamRole};
 use crate::air::ir::{
-    AddrSpace, Const, ConstId, Global, GlobalId, InstId, InstKind, Type, TypeId, TypeLayouts,
-    Value, ValueId, ValueIndex,
+    AddrSpace, CastOp, Const, ConstExpr, ConstId, Global, GlobalId, InstId, InstKind, Type, TypeId,
+    TypeLayouts, Value, ValueId, ValueIndex,
 };
 use crate::air::Entry;
 use crate::budget::{tree_bytes, vec_bytes, Meter};
@@ -315,11 +315,18 @@ pub struct ConstGlobalPlan {
     pub form: ConstGlobalForm,
 }
 
+/// The steps from a constant address to the constant it lies in.
+const ADDRESS_STEPS: usize = 64;
+
 /// The constant blob: the initializers of every blob-form constant at their offsets. The bytes are
 /// allocated once at their final length and shared, by selection and the artifact, without a copy.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConstantBlob {
     pub bytes: Arc<[u8]>,
+    /// Where in `bytes` a constant holds the address of another, sorted: the 64-bit word there is
+    /// the other's offset in `bytes`, to which whoever holds the bytes adds their address. Only the
+    /// pipeline's hold any.
+    pub addresses: Arc<[u32]>,
     /// The pipeline holds the bytes, a multiple of 16 of them, in memory the function reads at a
     /// pushed address, not the module (`memory::blob`, `Planner::const_globals`).
     pub device: bool,
@@ -332,6 +339,8 @@ struct PlacedConsts {
     globals: Vec<ConstGlobalPlan>,
     blob: Vec<(ConstId, TypeId, usize)>,
     len: usize,
+    /// The offset of each constant another holds the address of.
+    pointed: BTreeMap<GlobalId, u64>,
 }
 
 /// The memory plan of one entry.
@@ -1244,6 +1253,9 @@ impl Planner<'_> {
     /// device fact. A blob that holds a wide root (`wide_roots`) is the pipeline's too, whatever
     /// its size, and moves no other constant.
     ///
+    /// Constants that hold the addresses of others, which only a load reads, need one: they are the
+    /// pipeline's too, all of them, with those they point at ([`Planner::pointed_at`]).
+    ///
     /// The blob is shared with the artifact, so it is allocated once, at its final length, after
     /// every constant is placed. Placing checks every blob-form constant's initializer for every
     /// refusal the writer can meet but the meter's ([`Planner::blob_nodes`], over the writer's part
@@ -1259,23 +1271,29 @@ impl Planner<'_> {
         room: &mut Room,
         m: &mut Meter,
     ) -> Result<(Vec<ConstGlobalPlan>, Option<ConstantBlob>, u64), Error> {
+        let pointed = self.pointed_at(m)?;
         let start = room.copy(m)?;
-        let mut placed = self.place_consts(room, false, m)?;
+        let mut placed = self.place_consts(room, &pointed, pointed.is_some(), m)?;
         let shared = |_: GlobalId, global: &Global| !global.thread_local;
         let module = (self.private_consts(&placed, shared)?)
             .saturating_add(super::blob::padded(placed.len as u64));
-        let moved = module >= super::blob::PIPELINE_BYTES;
+        let moved = module >= super::blob::PIPELINE_BYTES || pointed.is_some();
         // A pointer that is either a constant or an address is that address: the constant has one
         // where the pipeline holds it. It merges, so it is in the blob already.
         let device = moved || wide_roots.iter().any(|r| matches!(r, Root::Global(_)));
-        if moved {
+        if moved && pointed.is_none() {
             std::mem::replace(room, start).release(m);
-            placed = self.place_consts(room, true, m)?;
+            placed = self.place_consts(room, &pointed, true, m)?;
         } else {
             start.release(m);
         }
         let private = self.const_bytes(&placed, device)?;
-        let PlacedConsts { globals, blob, len } = placed;
+        let PlacedConsts {
+            globals,
+            blob,
+            len,
+            pointed,
+        } = placed;
         if blob.is_empty() {
             return Ok((globals, None, private));
         }
@@ -1289,14 +1307,100 @@ impl Planner<'_> {
         let mut bytes: Arc<[u8]> = std::iter::repeat_n(0u8, len).collect();
         let written = Arc::get_mut(&mut bytes)
             .ok_or_else(|| invariant("the constant blob is shared before it is written"))?;
+        let mut addresses = Vec::new();
         for &(init, ty, at) in &blob {
-            self.serialize(init, ty, written, at, m)?;
+            self.serialize((init, ty, at), written, (&pointed, &mut addresses), m)?;
         }
-        Ok((globals, Some(ConstantBlob { bytes, device }), private))
+        addresses.sort_unstable();
+        let blob = ConstantBlob {
+            bytes,
+            addresses: addresses.into(),
+            device,
+        };
+        Ok((globals, Some(blob), private))
+    }
+
+    /// The constants whose addresses the entry's constants hold, or those they point at in turn,
+    /// where any does. None is reached by an instruction of its own: a pointer a constant holds is
+    /// loaded.
+    fn pointed_at(&self, m: &mut Meter) -> Result<Option<BTreeSet<GlobalId>>, Error> {
+        let consts = self.e.module.consts();
+        let mut stack: Vec<ConstId> = Vec::new();
+        for &root in self.prov.uses.keys() {
+            let Root::Global(g) = root else { continue };
+            let global = self.e.module.global(g);
+            let global = global.filter(|g| g.space == AddrSpace::Constant && !g.thread_local);
+            stack.extend(global.and_then(|g| g.init));
+        }
+        let mut pointed = BTreeSet::new();
+        let mut seen = BTreeSet::new();
+        let mut held = 0usize;
+        let walked = (|| -> Result<(), Error> {
+            while let Some(c) = stack.pop() {
+                m.tick(1)?;
+                m.hold::<ConstId>(&mut held, 4)?;
+                if !seen.insert(c) {
+                    continue;
+                }
+                if let Some((g, _)) = self.constant_address(c) {
+                    if pointed.insert(g) {
+                        stack.extend(self.e.module.global(g).and_then(|g| g.init));
+                    }
+                } else if let Some(Const::Aggregate(parts)) = consts.get(c).map(|c| &c.value) {
+                    stack.extend(parts.iter().copied());
+                }
+            }
+            Ok(())
+        })();
+        m.release(held);
+        walked?;
+        Ok((!pointed.is_empty()).then_some(pointed))
+    }
+
+    /// The program-scope constant that constant `c` is an address in, as a pointer or as a 64-bit
+    /// integer, and the bytes past its start. `None` for any other constant, and for an address of a constexpr sampler, which no bytes
+    /// hold.
+    fn constant_address(&self, c: ConstId) -> Option<(GlobalId, i64)> {
+        let consts = self.e.module.consts();
+        let (mut c, mut past) = (c, 0i64);
+        for _ in 0..ADDRESS_STEPS {
+            let at = consts.get(c)?;
+            match &at.value {
+                Const::GlobalAddr(g) => {
+                    let global = self.e.module.global(*g)?;
+                    let data = global.space == AddrSpace::Constant && !global.thread_local;
+                    return (data && !self.is_static_sampler(*g)).then_some((*g, past));
+                }
+                Const::Expr(ConstExpr::Cast {
+                    op: CastOp::Bitcast,
+                    ops: [from],
+                }) => c = *from,
+                Const::Expr(ConstExpr::Cast {
+                    op: CastOp::PtrToInt,
+                    ops: [from],
+                }) if self.e.module.types().get(at.ty) == Some(&Type::Int(64)) => c = *from,
+                Const::Expr(ConstExpr::Gep { src_ty, ops, .. }) => {
+                    let (&base, indices) = ops.split_first()?;
+                    let indices: Vec<Value> = indices.iter().map(|&i| Value::Const(i)).collect();
+                    let step =
+                        provenance::gep_displacement(self.e, &self.layouts, *src_ty, &indices);
+                    let (Some(step), strides) = step.ok()? else {
+                        return None;
+                    };
+                    if !strides.is_empty() {
+                        return None;
+                    }
+                    (c, past) = (base, past.checked_add(step)?);
+                }
+                _ => return None,
+            }
+        }
+        None
     }
 
     /// Decide the form of each program-scope constant, and place each blob-form one at its
-    /// offset. With `moved`, each constant is in the blob but a thread's own object.
+    /// offset. With `moved`, each constant is in the blob but a thread's own object, and those
+    /// `pointed` at, which no instruction names, follow the ones it does.
     ///
     /// Every blob-form constant's initializer is checked for the writer's refusals
     /// ([`Planner::blob_nodes`]) before any constant's bytes are charged, and only then are the
@@ -1307,10 +1411,12 @@ impl Planner<'_> {
     fn place_consts(
         &self,
         room: &mut Room,
+        pointed: &Option<BTreeSet<GlobalId>>,
         moved: bool,
         m: &mut Meter,
     ) -> Result<PlacedConsts, Error> {
         let mut out = PlacedConsts::default();
+        let addressed = |g: &GlobalId| pointed.as_ref().is_some_and(|p| p.contains(g));
         // Each placed constant's end in the blob and the nodes writing it visits; the working
         // list's bytes are released once it is charged.
         let mut costs: Vec<(usize, u64)> = Vec::new();
@@ -1355,31 +1461,28 @@ impl Planner<'_> {
                     // object.
                     return Err(not_lowered(AccessCause::GlobalVariable));
                 } else {
-                    let align = self.global_align(g, global.value_ty)?;
-                    let size = self
-                        .layouts
-                        .alloc_size(global.value_ty)
-                        .ok_or_else(|| not_lowered(AccessCause::GlobalVariable))?;
-                    let offset = round_up(out.len as u64, align)
-                        .ok_or_else(|| not_lowered(AccessCause::OffsetWidth))?;
-                    let end = offset
-                        .checked_add(size)
-                        .ok_or_else(|| not_lowered(AccessCause::OffsetWidth))?;
-                    let end =
-                        usize::try_from(end).map_err(|_| not_lowered(AccessCause::OffsetWidth))?;
-                    // The initializer's refusals; its bytes and its writing's work are charged
-                    // once every initializer is checked.
-                    let nodes = self.blob_nodes(init, global.value_ty, m)?;
-                    let at = usize::try_from(offset)
-                        .map_err(|_| not_lowered(AccessCause::OffsetWidth))?;
-                    grow(&mut out.blob, 1, m)?;
-                    out.blob.push((init, global.value_ty, at));
-                    provenance::push_working(&mut costs, (end, nodes), &mut working, m)?;
-                    out.len = end;
+                    let (offset, cost) = self.place_in_blob((g, global, init), &mut out, m)?;
+                    provenance::push_working(&mut costs, cost, &mut working, m)?;
+                    if addressed(&g) {
+                        out.pointed.insert(g, offset);
+                    }
                     ConstGlobalForm::Blob { offset }
                 };
                 grow(&mut out.globals, 1, m)?;
                 out.globals.push(ConstGlobalPlan { global: g, form });
+            }
+            for &g in pointed.iter().flatten() {
+                if out.pointed.contains_key(&g) {
+                    continue;
+                }
+                let global =
+                    (self.e.module.global(g)).ok_or_else(|| invariant("a global out of range"))?;
+                let init = global
+                    .init
+                    .ok_or_else(|| not_lowered(AccessCause::GlobalVariable))?;
+                let (offset, cost) = self.place_in_blob((g, global, init), &mut out, m)?;
+                provenance::push_working(&mut costs, cost, &mut working, m)?;
+                out.pointed.insert(g, offset);
             }
             // Each constant's bytes, then the work of writing it, in placement order.
             let mut charged = 0usize;
@@ -1392,6 +1495,34 @@ impl Planner<'_> {
         })();
         m.release(working);
         placing.map(|()| out)
+    }
+
+    /// Place constant `g`, whose initializer is `init`, at the blob's end: its offset, the blob's
+    /// new length and the nodes writing it visits. The initializer's refusals are met here; its
+    /// bytes and its writing's work are charged once every initializer is checked.
+    fn place_in_blob(
+        &self,
+        (g, global, init): (GlobalId, &Global, ConstId),
+        out: &mut PlacedConsts,
+        m: &mut Meter,
+    ) -> Result<(u64, (usize, u64)), Error> {
+        let align = self.global_align(g, global.value_ty)?;
+        let size = self
+            .layouts
+            .alloc_size(global.value_ty)
+            .ok_or_else(|| not_lowered(AccessCause::GlobalVariable))?;
+        let offset =
+            round_up(out.len as u64, align).ok_or_else(|| not_lowered(AccessCause::OffsetWidth))?;
+        let end = offset
+            .checked_add(size)
+            .ok_or_else(|| not_lowered(AccessCause::OffsetWidth))?;
+        let end = usize::try_from(end).map_err(|_| not_lowered(AccessCause::OffsetWidth))?;
+        let nodes = self.blob_nodes(init, global.value_ty, m)?;
+        let at = usize::try_from(offset).map_err(|_| not_lowered(AccessCause::OffsetWidth))?;
+        grow(&mut out.blob, 1, m)?;
+        out.blob.push((init, global.value_ty, at));
+        out.len = end;
+        Ok((offset, (end, nodes)))
     }
 
     fn global_align(&self, g: GlobalId, ty: TypeId) -> Result<u64, Error> {
@@ -1465,6 +1596,11 @@ impl Planner<'_> {
                                     .map(|(i, &e)| at.part(i).map(|(t, _)| (e, t)))
                                     .collect::<Option<_>>()
                                     .ok_or_else(|| invariant("a constant's part out of range"))?
+                            }
+                            Const::GlobalAddr(_) | Const::Expr(_)
+                                if self.constant_address(c).is_some() =>
+                            {
+                                Box::new([])
                             }
                             Const::GlobalAddr(_)
                             | Const::FuncAddr(_)
@@ -1565,16 +1701,15 @@ impl Planner<'_> {
     }
 
     /// Write constant `c` of type `ty` as its in-memory bytes at `at` of `out` (little endian,
-    /// the AIR datalayout: [`Planner::parts_at`]), never past its own bytes. Pointers and
-    /// constant expressions inside an initializer would need a relocation, which the blob does
-    /// not have; placing the constant met every such refusal first ([`Planner::blob_nodes`])
-    /// and charged the nodes this visits.
+    /// the AIR datalayout: [`Planner::parts_at`]), never past its own bytes. The address of another
+    /// constant is that one's offset in `out` (`pointed`), and `addresses` gets the word's place. Any
+    /// other constant expression has no bytes; placing the constant met every such refusal first
+    /// ([`Planner::blob_nodes`]) and charged the nodes this visits.
     fn serialize(
         &self,
-        c: ConstId,
-        ty: TypeId,
+        (c, ty, at): (ConstId, TypeId, usize),
         out: &mut [u8],
-        at: usize,
+        (pointed, addresses): (&BTreeMap<GlobalId, u64>, &mut Vec<u32>),
         m: &mut Meter,
     ) -> Result<(), Error> {
         let escaping =
@@ -1631,11 +1766,23 @@ impl Planner<'_> {
                     }
                     m.release(placed_bytes);
                 }
-                Const::GlobalAddr(_)
-                | Const::FuncAddr(_)
-                | Const::Expr(_)
-                | Const::InlineAsm(_)
-                | Const::Unmodeled(..) => return Err(escaping()),
+                Const::GlobalAddr(_) | Const::Expr(_) => {
+                    let (g, past) = self.constant_address(c).ok_or_else(escaping)?;
+                    let offset = (pointed.get(&g))
+                        .ok_or_else(|| invariant("a constant pointed at without its place"))?
+                        .wrapping_add_signed(past);
+                    let dst = (out.get_mut(at..end))
+                        .and_then(|rest| rest.first_chunk_mut::<8>())
+                        .ok_or_else(|| invariant("a blob address past its constant"))?;
+                    *dst = offset.to_le_bytes();
+                    grow(addresses, 1, m)?;
+                    addresses.push(
+                        u32::try_from(at).map_err(|_| not_lowered(AccessCause::OffsetWidth))?,
+                    );
+                }
+                Const::FuncAddr(_) | Const::InlineAsm(_) | Const::Unmodeled(..) => {
+                    return Err(escaping())
+                }
             }
         }
         Ok(())

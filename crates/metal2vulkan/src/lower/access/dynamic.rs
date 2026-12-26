@@ -92,8 +92,8 @@ use super::local::{self, Home, LocalAccess};
 use super::pointer::{emit_address, Addr};
 use super::psb::PsbMem;
 use super::{
-    blob, is_ptr_ty, operand, refuse, static_roots, Access, AccessPlan, BufferReach, IndexForm,
-    SideReach, WideGepTerms,
+    blob, is_ptr_ty, operand, refuse, Access, AccessPlan, BufferReach, IndexForm, SideReach,
+    WideGepTerms,
 };
 
 /// The access family's dynamic-root plan.
@@ -143,6 +143,8 @@ pub struct WideAccess {
 pub enum Source {
     /// Through a static-root pointer (a descriptor view or a static device-address slot).
     Static(Access),
+    /// Through a pointer into the constant blob alone.
+    Blob(blob::BlobLoad),
     /// Through a wide pointer.
     Wide(WideAccess),
     /// A pointer cell in the private or threadgroup arena.
@@ -153,8 +155,20 @@ impl Source {
     pub(super) fn words(&self) -> u32 {
         match self {
             Source::Static(a) => a.words(),
+            Source::Blob(l) => l.words(),
             Source::Wide(a) => a.leaf.cost().saturating_add(ACCESS_WORDS),
             Source::Arena(a) => a.leaf.cost().saturating_add(96),
+        }
+    }
+
+    /// The census name `base` of an access here: a static-root one's by its reach
+    /// ([`BufferReach`]), any other's named apart.
+    pub(super) fn qualify(&self, base: &'static str, slots: &AccessPlan) -> Cow<'static, str> {
+        match self {
+            Source::Static(a) => a.reach(slots).qualify(base),
+            Source::Blob(_) => format!("{base}.blob").into(),
+            Source::Wide(_) => format!("{base}.wide").into(),
+            Source::Arena(_) => format!("{base}.arena").into(),
         }
     }
 
@@ -163,18 +177,21 @@ impl Source {
     pub fn reach(&self, slots: &AccessPlan) -> SideReach {
         match self {
             Source::Static(a) => SideReach::Buffer(a.reach(slots)),
+            Source::Blob(_) => SideReach::Buffer(BufferReach::VIEWS),
             Source::Wide(_) => SideReach::Buffer(BufferReach::ADDRESSES),
             Source::Arena(_) => SideReach::Arena,
         }
     }
 
-    /// The same access, volatile.
+    /// The same access, volatile. The constant blob's words are the same on every load, which stay
+    /// plain.
     pub(super) fn volatile(self) -> Source {
         match self {
             Source::Static(a) => Source::Static(Access {
                 volatile: true,
                 ..a
             }),
+            Source::Blob(l) => Source::Blob(l),
             Source::Wide(a) => Source::Wide(WideAccess {
                 volatile: true,
                 ..a
@@ -275,11 +292,7 @@ impl DynStrategy {
             DynStrategy::Gep { .. } => "access.dynamic.gep".into(),
             DynStrategy::Copy { .. } => "access.dynamic.pointer_copy".into(),
             DynStrategy::Select { .. } => "access.dynamic.pointer_select".into(),
-            DynStrategy::LoadPointer(s) => match s {
-                Source::Static(a) => a.reach(slots).qualify("access.dynamic.load_pointer"),
-                Source::Wide(_) => "access.dynamic.load_pointer.wide".into(),
-                Source::Arena(_) => "access.dynamic.load_pointer.arena".into(),
-            },
+            DynStrategy::LoadPointer(s) => s.qualify("access.dynamic.load_pointer", slots),
             DynStrategy::FromInt { .. } => "access.dynamic.inttoptr".into(),
             DynStrategy::Load(_) => "access.dynamic.load".into(),
             // Named as the static-root load it emits.
@@ -515,8 +528,8 @@ pub(super) fn pointer_leaf(
 /// Where the 8-byte `leaf` of a stored pointer is read through `ptr`, or written where `write`, by
 /// a speculative load where `speculative`: a static-root access, placed as every one is
 /// (`access::access_with_leaf`), at the address a wide pointer holds, or a pointer cell in an arena.
-/// A pointer that may lie in the constant blob, or into any other object (a typed one, a constant
-/// global), is refused.
+/// The constant blob holds a stored pointer as any other word, and is never written; a pointer into
+/// a typed object is refused.
 pub(super) fn source(
     cx: &mut SelectCx<'_>,
     ptr: Value,
@@ -525,9 +538,18 @@ pub(super) fn source(
     m: &mut Meter,
 ) -> Result<Source, Error> {
     Ok(match cx.memory.repr(ptr) {
+        Some(Repr::BufPtr { wide: false, .. }) if blob::is_blob(cx, ptr)? => {
+            if write {
+                return Err(refuse(AccessCause::ReadOnlyStore));
+            }
+            blob::use_blob(cx)?;
+            Source::Blob(blob::BlobLoad {
+                ptr: blob::blob_ptr(cx, ptr)?,
+                leaf,
+            })
+        }
         Some(Repr::BufPtr { wide: false, .. }) => {
-            let (targets, null) = static_roots(cx, ptr, m)?;
-            let roots = (targets, null, false);
+            let roots = super::blob_roots(cx, ptr, write, m)?;
             let flags = (write, speculative);
             Source::Static(super::access_with_leaf(cx, ptr, leaf, roots, flags)?)
         }
@@ -1131,6 +1153,7 @@ pub(super) fn emit_source(
 ) -> BResult<Option<SValue>> {
     match s {
         Source::Static(a) => access(cx, fb, a, stored),
+        Source::Blob(l) => blob::load_through(cx, fb, l).map(Some),
         Source::Wide(a) => wide_access(cx, fb, a, stored),
         Source::Arena(a) => local::emit_access(cx, fb, a, stored),
     }

@@ -79,6 +79,7 @@ use crate::memory::{self, Due, Internal, Mapping, Pass, Stamp, Wake};
 use crate::own_buffer::{OwnBuffer, OwnKind};
 use ash::vk;
 use metal2vulkan::device::DeviceProfile;
+use metal2vulkan::pipeline::ConstantData;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 
@@ -803,10 +804,10 @@ impl Writes {
     /// Copies `bytes` into the ring at a device address that is a multiple of `align` (a power of
     /// two, at most the ring's chunk alignment), followed by `tail` zeros within the chunk, and
     /// returns where the bytes lie. Bytes and tail longer than a chunk go to a block of their own
-    /// ([`write_own`](Self::write_own)), followed there by `own` zeros.
+    /// ([`place_own`](Self::place_own)), followed there by `own` zeros.
     ///
     /// Err: as [`Ring::take`] where the ring has no chunk free; as
-    /// [`write_own`](Self::write_own) for a write longer than a chunk.
+    /// [`place_own`](Self::place_own) for a write longer than a chunk.
     fn write_at(
         &mut self,
         core: &Core,
@@ -814,23 +815,51 @@ impl Writes {
         align: u64,
         (tail, own): (u64, u64),
     ) -> Result<Placed, Error> {
-        let len = bytes.len() as u64;
+        let (placed, host) = self.place(core, bytes.len() as u64, align, (tail, own))?;
+        // SAFETY: as many bytes were placed there, which this command buffer alone writes until it
+        // retires, and which no pending work reads.
+        unsafe {
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), host.at(0).as_ptr(), bytes.len());
+        }
+        Ok(placed)
+    }
+
+    /// Copies `data` into the ring as [`write`](Self::write) does, the addresses it holds made from
+    /// the one it lies at.
+    ///
+    /// Err: as [`write_at`](Self::write_at).
+    pub(crate) fn write_data(&mut self, core: &Core, data: &ConstantData) -> Result<Placed, Error> {
+        let (placed, host) = self.place(core, data.len() as u64, core.ring.align, (0, 0))?;
+        let bytes = data.at(placed.address);
+        // SAFETY: as in [`write_at`](Self::write_at).
+        unsafe {
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), host.at(0).as_ptr(), bytes.len());
+        }
+        Ok(placed)
+    }
+
+    /// `len` bytes for [`write_at`](Self::write_at) to fill, their tail zeroed: where they lie, and
+    /// their mapping.
+    #[inline]
+    fn place(
+        &mut self,
+        core: &Core,
+        len: u64,
+        align: u64,
+        (tail, own): (u64, u64),
+    ) -> Result<(Placed, Mapping), Error> {
         if len + tail > CHUNK {
-            return self.write_own(core, bytes, align, own);
+            return self.place_own(core, len, align, own);
         }
         let (chunk, offset) = self.take(core, len + tail, align)?;
         // SAFETY: `offset..offset + len + tail` lies in the chunk, which this command buffer
         // alone writes until it retires, and which no pending work reads: its last command
         // buffer retired.
-        unsafe {
-            std::ptr::copy_nonoverlapping(
-                bytes.as_ptr(),
-                chunk.host.at(offset).as_ptr(),
-                bytes.len(),
-            );
+        let host = unsafe {
             std::ptr::write_bytes(chunk.host.at(offset + len).as_ptr(), 0, tail as usize);
+            Mapping::new(chunk.host.at(offset))
         };
-        Ok(chunk.placed(offset))
+        Ok((chunk.placed(offset), host))
     }
 
     /// Takes `len` bytes of the ring, at most a chunk, at a device address that is a multiple of
@@ -847,27 +876,27 @@ impl Writes {
         })
     }
 
-    /// Copies `bytes`, longer than a chunk, into a block of its own ([`make`]) at its first byte
+    /// Takes `bytes` bytes, more than a chunk, in a block of their own ([`make`]) from its first byte
     /// whose device address is a multiple of `align`, which lies less than `align` past the
     /// block's start, at an offset in its buffer that is a multiple of the device's
     /// `minStorageBufferOffsetAlignment` as a chunk's is ([`chunk_starts`]), followed by `tail`
-    /// zeros; returns where the bytes lie. The command buffer keeps the block until it retires
+    /// zeros; returns where the bytes lie, and their mapping. The command buffer keeps the block until it retires
     /// ([`give_back`]), and no other write lands in it.
     ///
     /// Err: [`Limit::BlockLen`] where the bytes, that alignment and the tail are past the device's
     /// longest block; what [`make`] returns.
     ///
     /// [`give_back`]: Self::give_back
-    fn write_own(
+    fn place_own(
         &mut self,
         core: &Core,
-        bytes: &[u8],
+        bytes: u64,
         align: u64,
         tail: u64,
-    ) -> Result<Placed, Error> {
+    ) -> Result<(Placed, Mapping), Error> {
         // A slice is at most `isize::MAX` bytes, `align` at most 256 and `tail` less than a copy's
         // unit ([`copy_unit`]), 4: no overflow.
-        let len = bytes.len() as u64 + (align - 1) + tail;
+        let len = bytes + (align - 1) + tail;
         if len > core.max_block_len {
             return Err(Error::Limit(Limit::BlockLen {
                 len,
@@ -877,19 +906,19 @@ impl Writes {
         let made = make(core, len)?;
         let (buffer, address, host) = (made.buffer, made.address, made.host());
         let skew = address.next_multiple_of(align) - address;
-        // SAFETY: `skew + bytes.len() + tail` lies in the block, which this command buffer alone
-        // holds and no work reads yet.
-        unsafe {
-            std::ptr::copy_nonoverlapping(bytes.as_ptr(), host.at(skew).as_ptr(), bytes.len());
-            let end = skew + bytes.len() as u64;
-            std::ptr::write_bytes(host.at(end).as_ptr(), 0, tail as usize);
-        }
+        // SAFETY: `skew + bytes + tail` lies in the block, which this command buffer alone holds and
+        // no work reads yet.
+        let held = unsafe {
+            std::ptr::write_bytes(host.at(skew + bytes).as_ptr(), 0, tail as usize);
+            Mapping::new(host.at(skew))
+        };
         self.own.push(Own::Block(made));
-        Ok(Placed {
+        let placed = Placed {
             address: address + skew,
             buffer,
             offset: skew,
-        })
+        };
+        Ok((placed, held))
     }
 
     /// `len` bytes, at most a chunk, of the last chunk taken from a multiple of `align` (a power

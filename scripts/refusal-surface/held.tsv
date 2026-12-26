@@ -15,7 +15,7 @@ feature	ArgumentBufferTextures	owed
 feature	ArgumentBufferObjects	case words-beside-a-pipeline-of-a-table
 feature	DereferenceLoadedPointer	owed
 feature	HandleAsPointer	no-oracle
-feature	ConstantGlobalEscaping	owed
+feature	ConstantGlobalEscaping	owed	A constant that holds a function's address beside data is left
 feature	ThreadgroupMemorySize	case simd-groups-beside-threadgroup-memory-of-two-kinds
 feature	ZeroedThreadgroupMemory	host	The runtime's floor requires `shaderZeroInitializeWorkgroupMemory`
 feature	CoherentMemory	host	The runtime's floor requires `vulkanMemoryModel` and `vulkanMemoryModelDeviceScope`

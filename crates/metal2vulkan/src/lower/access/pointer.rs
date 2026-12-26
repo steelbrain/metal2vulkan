@@ -190,11 +190,9 @@ impl PointerValue {
             PointerValue::CompareAddresses { .. } => "access.pointer.compare_addresses".into(),
             PointerValue::CompareNull { .. } => "access.pointer.compare_null".into(),
             PointerValue::ToInt { .. } => "access.pointer.ptrtoint".into(),
-            PointerValue::StorePointer { to, .. } => match &**to {
-                Source::Static(a) => a.reach(slots).qualify("access.pointer.store_pointer"),
-                Source::Wide(_) => "access.pointer.store_pointer.wide".into(),
-                Source::Arena(_) => "access.pointer.store_pointer.arena".into(),
-            },
+            PointerValue::StorePointer { to, .. } => {
+                to.qualify("access.pointer.store_pointer", slots)
+            }
         }
     }
 

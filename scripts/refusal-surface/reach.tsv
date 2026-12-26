@@ -26,7 +26,7 @@ feature	ArgumentBufferTextures	app	argument buffers holding textures and sampler
 feature	ArgumentBufferObjects	rare	pipeline states and ICBs in argument buffers
 feature	DereferenceLoadedPointer	app	pointers loaded from argument buffers
 feature	HandleAsPointer	rare	resource handles used as byte pointers
-feature	ConstantGlobalEscaping	rare	a constant global whose address escapes
+feature	ConstantGlobalEscaping	rare	a program-scope constant that holds a function's address beside data a function reads
 feature	ThreadgroupMemorySize	rare	threadgroup memory past a smaller device's limit
 feature	ZeroedThreadgroupMemory	rare	threadgroup memory on a device without shaderZeroInitializeWorkgroupMemory, which Vulkan 1.3 requires
 feature	CoherentMemory	rare	coherent(device) accesses

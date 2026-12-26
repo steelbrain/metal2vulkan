@@ -2509,7 +2509,7 @@ field	metal2vulkan::pipeline::StageInputDescriptor.layouts	pub layouts: BTreeMap
 field	metal2vulkan::pipeline::StageInputLayoutDescriptor.step_function	pub step_function: metal::StepFunction
 field	metal2vulkan::pipeline::StageInputLayoutDescriptor.step_rate	pub step_rate: u32
 field	metal2vulkan::pipeline::StageInputLayoutDescriptor.stride	pub stride: Option<u32>
-field	metal2vulkan::pipeline::StageModule.constant_data	pub constant_data: Option<Arc<[u8]>>
+field	metal2vulkan::pipeline::StageModule.constant_data	pub constant_data: Option<ConstantData>
 field	metal2vulkan::pipeline::StageModule.entry_point	pub entry_point: &'static CStr
 field	metal2vulkan::pipeline::StageModule.in_place_colors	pub in_place_colors: Vec<u32>
 field	metal2vulkan::pipeline::StageModule.in_place_textures	pub in_place_textures: Vec<u32>
@@ -6941,6 +6941,9 @@ method	metal2vulkan::pipeline::ComputePipeline::footprint	pub fn footprint(&self
 method	metal2vulkan::pipeline::ComputePipelineDescriptor::lowering_inputs	pub fn lowering_inputs(&self) -> LoweringInputs
 method	metal2vulkan::pipeline::ComputePipelineDescriptor::new	pub fn new(kernel: StageSource) -> ComputePipelineDescriptor
 method	metal2vulkan::pipeline::ComputePipelineDescriptor::reflection	pub fn reflection(&self, budget: &crate::Budget) -> Result<ComputePipelineReflection, Error>
+method	metal2vulkan::pipeline::ConstantData::at	pub fn at(&self, address: u64) -> Cow<'_, [u8]>
+method	metal2vulkan::pipeline::ConstantData::is_empty	pub fn is_empty(&self) -> bool
+method	metal2vulkan::pipeline::ConstantData::len	pub fn len(&self) -> usize
 method	metal2vulkan::pipeline::ConvertedLayout::bits	pub fn bits(self) -> u32
 method	metal2vulkan::pipeline::ConvertedLayout::encoded	pub fn encoded(self) -> bool
 method	metal2vulkan::pipeline::ConvertedLayout::halved	pub fn halved(self) -> bool
@@ -7498,6 +7501,7 @@ struct	metal2vulkan::pipeline::CompileReport	#[derive(Clone, Copy, Debug, Defaul
 struct	metal2vulkan::pipeline::ComputePipeline	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct ComputePipeline
 struct	metal2vulkan::pipeline::ComputePipelineDescriptor	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct ComputePipelineDescriptor
 struct	metal2vulkan::pipeline::ComputePipelineMetalInfo	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct ComputePipelineMetalInfo
+struct	metal2vulkan::pipeline::ConstantData	#[derive(Clone, Debug, Default, PartialEq, Eq)] pub struct ConstantData
 struct	metal2vulkan::pipeline::ConvertedPlanes	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct ConvertedPlanes
 struct	metal2vulkan::pipeline::DescriptorBinding	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct DescriptorBinding
 struct	metal2vulkan::pipeline::DescriptorSetLayout	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct DescriptorSetLayout

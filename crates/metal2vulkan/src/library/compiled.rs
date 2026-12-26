@@ -13,7 +13,9 @@ use std::sync::Arc;
 use crate::cache::{write_hex, Hash256};
 use crate::device::requirements::Requirements;
 use crate::device::subgroup::SubgroupRequirement;
-use crate::pipeline::artifact::{KernelBuffers, ModuleStats, PrecisionNote, StrategyCensus};
+use crate::pipeline::artifact::{
+    ConstantData, KernelBuffers, ModuleStats, PrecisionNote, StrategyCensus,
+};
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::{AttributeFetch, SlotInterface, StageInterface};
 use crate::pipeline::lower_inputs::VertexFetch;
@@ -321,7 +323,7 @@ pub struct FunctionArtifact {
     pub(crate) reflection: Option<crate::reflection::StageReflection>,
     /// The constant data the function reads at `PushField::ConstantDataAddress`
     /// (`StageModule::constant_data`).
-    pub constant_data: Option<Arc<[u8]>>,
+    pub constant_data: Option<ConstantData>,
 }
 
 /// What a kernel's `ComputePipelineMetalInfo`, and an object or mesh function's checks against its

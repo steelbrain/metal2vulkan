@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use crate::lower::select::Plan;
 use crate::metal::resource_word::TextureWord;
 use crate::metal::{PixelFormat, TextureSwizzleChannels};
+use crate::pipeline::artifact::ConstantData;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{
     HandleClass, PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef,
@@ -258,7 +259,9 @@ pub(crate) fn with_constants(plan: &Plan, mut res: Resources) -> Resources {
     res.buffers.push(Buffer {
         slot: None,
         address: Some(CONSTANTS),
-        bytes: blob.bytes.to_vec(),
+        bytes: ConstantData::new(blob.bytes.clone(), blob.addresses.clone())
+            .at(CONSTANTS)
+            .into_owned(),
     });
     let field = (plan.push.fields.iter()).find(|f| f.field == PushField::ConstantDataAddress);
     let Some(PushLoc::Push { offset }) = field.map(|f| f.loc) else {

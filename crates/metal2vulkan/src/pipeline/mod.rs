@@ -98,9 +98,9 @@ pub(crate) mod testing;
 pub(crate) mod vertex;
 
 pub use artifact::{
-    ComputePipeline, ComputePipelineMetalInfo, KernelBuffers, ModuleStats, PrecisionNote,
-    RenderPipeline, RuntimeDependency, SpecConstant, SpecializationLayout, StageModule,
-    StrategyCensus, StrategyUse,
+    ComputePipeline, ComputePipelineMetalInfo, ConstantData, KernelBuffers, ModuleStats,
+    PrecisionNote, RenderPipeline, RuntimeDependency, SpecConstant, SpecializationLayout,
+    StageModule, StrategyCensus, StrategyUse,
 };
 pub use descriptor::{
     ColorAttachmentDescriptor, ComputePipelineDescriptor, DynamicLibraries, FunctionDescriptor,

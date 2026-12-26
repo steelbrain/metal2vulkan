@@ -338,6 +338,7 @@ surface! {
         struct ComputePipelineMetalInfo N;
         struct KernelBuffers N;
         struct CompileReport N;
+        struct ConstantData O;
         struct EntryDescriptor N;
         struct EntryPlan N;
         enum EntryRef E;

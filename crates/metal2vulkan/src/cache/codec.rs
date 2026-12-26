@@ -33,9 +33,9 @@ use crate::metal;
 use crate::metal::format::{ExtendedRange, WordAttachment, WordField};
 use crate::metal::{CompareFunction, TextureWriteRoundingMode};
 use crate::pipeline::artifact::{
-    ComputePipeline, ComputePipelineMetalInfo, KernelBuffers, ModuleStats, PrecisionNote,
-    RenderPipeline, RuntimeDependency, SpecConstant, SpecializationLayout, StageModule,
-    StrategyCensus, StrategyUse,
+    ComputePipeline, ComputePipelineMetalInfo, ConstantData, KernelBuffers, ModuleStats,
+    PrecisionNote, RenderPipeline, RuntimeDependency, SpecConstant, SpecializationLayout,
+    StageModule, StrategyCensus, StrategyUse,
 };
 use crate::pipeline::descriptor::TessellationDescriptor;
 use crate::pipeline::facts::RuntimeFact;
@@ -1172,6 +1172,7 @@ codec_struct! {
         requirements, profile, kernel, reflection, stats,
         constant_data,
     }
+    ConstantData { bytes, addresses }
     StageReflection { bindings, attributes }
     ReflectionBinding { name, binding_type, access, index, used, argument, kind }
     BufferBinding { alignment, data_size, data_type, pointer, structs }

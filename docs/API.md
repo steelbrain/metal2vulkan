@@ -125,13 +125,16 @@ the runtime's, the command line's, the compile worker's and every validation too
   element again up to 16 bytes, since NVIDIA's compiler lays such arrays end to end and fetches four
   words side by side from 16-byte boundaries alone (615.71.09, an RTX 5080 Laptop GPU). A
   function's constants of 4 KiB or more together are the pipeline's instead, in every stage:
-  the blob, with each of them in it, is `StageModule::constant_data`, whose bytes the consumer keeps
+  the blob, with each of them in it, is `StageModule::constant_data`, a `ConstantData`, whose bytes
+  for the address it lies at (`ConstantData::at`) the consumer keeps
   in memory nothing writes for as long as the pipeline runs, and whose address it pushes
   (`PushField::ConstantDataAddress`, a `u64`, a multiple of 16). Its loads are checked against its
   length the same way, so an index past a table's end reads no other memory. A function where one
   pointer may be either such a constant or an address loaded from memory has that constant there
   too, of any size, and reads through that pointer at the address, as through every loaded pointer,
-  with no length checked. An access of the slot whose byte offset is not a
+  with no length checked. Constants that hold the addresses of others, which the function loads (a
+  table of tables, a structure of a table and its length, a list), are there too, with those they
+  name: `ConstantData::at` makes each address they hold from the one it is given. An access of the slot whose byte offset is not a
   translation-time constant is checked against the slot's buffer (`PushField::SlotBounds`), from
   the buffer's start to its end, as Metal's domain is the buffer: an offset before the bind
   offset reads and writes the buffer's bytes there. Outside the buffer, a load reads zero and a

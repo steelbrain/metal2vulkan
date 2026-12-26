@@ -16,13 +16,17 @@
 //!   vector chosen lane by lane.
 //! - `constants-of-a-library-without-optimization`: vectors, a table and a structure of a library
 //!   built with `-O0`, whose one listed initializer calls a function for each constant.
+//! - `constants-that-point-at-constants`: a table of tables, structures that hold a table and its
+//!   length, those inside another structure, a list of four nodes, and addresses held as integers;
+//!   none names itself.
 //! - `structs-of-pointers-returned-or-chosen`: an empty or a filled struct, returned, and one of an
 //!   array of three, by a word.
 //!
 //! # Why this family is safe
 //!
-//! The constants' kernels are never run. The others are dispatches of eight threads without a loop,
-//! each read and write inside its buffer.
+//! The constants' kernels are never run. The others are dispatches of eight threads, without a loop and
+//! each read and write inside its buffer, but for the sums over the constants, which take five rounds
+//! at most and one list's four nodes.
 
 use crate::case::{Abort, Handle};
 use crate::compute_pass::ComputeStep;
@@ -39,6 +43,7 @@ pub fn all() -> Vec<Scene> {
         Scene::new("halves-of-a-constant-s-lanes", halves),
         Scene::new("constants-worked-out-beside-one-another", beside),
         Scene::new("constants-of-a-library-without-optimization", unoptimized),
+        Scene::new("constants-that-point-at-constants", pointing),
         Scene::new("structs-of-pointers-returned-or-chosen", structs),
     ]
 }
@@ -169,6 +174,17 @@ fn unoptimized(b: &mut Bench<'_>) {
             let fixture = "shader_programs/unoptimized_constants";
             let pipeline = b.kernel_with(fixture, "uc_reads", &constants)?;
             words(b, (pipeline, 1), &[], Element::U32)
+        });
+    }
+}
+
+fn pointing(b: &mut Bench<'_>) {
+    for entry in ["tables", "entries", "halves", "pairs", "list", "places"] {
+        b.row(entry, |b| {
+            let which = b.words(&[0, 1, 2, 1, 1, 0, 2, 0])?;
+            let pipeline =
+                b.kernel("shader_programs/pointing_constants", &format!("pc_{entry}"))?;
+            words(b, (pipeline, 1), &[which], Element::F32)
         });
     }
 }

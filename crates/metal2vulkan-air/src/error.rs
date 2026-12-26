@@ -750,7 +750,8 @@ pub enum Feature {
     DereferenceLoadedPointer,
     /// A resource handle used as a byte pointer, or conflicting handle provenance.
     HandleAsPointer,
-    /// A constant global whose address escapes.
+    /// A program-scope constant that holds what has no bytes: a function's address read as data, or a
+    /// constant expression other than the address of another constant.
     ConstantGlobalEscaping,
     /// Threadgroup memory above the device limit.
     ThreadgroupMemorySize,

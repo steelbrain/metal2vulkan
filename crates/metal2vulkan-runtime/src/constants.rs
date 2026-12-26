@@ -1,6 +1,7 @@
 //! The constant data a pipeline holds for a stage (the translator's `StageModule::constant_data`):
 //! the program-scope constants of a function that has 4 KiB of them or more, or one its function
-//! reads through a pointer that may also hold an address loaded from memory.
+//! reads through a pointer that may also hold an address loaded from memory, or some that hold the
+//! addresses of others.
 //!
 //! Metal keeps such data once, in memory of the pipeline's own, and so does the runtime: the first
 //! dispatch or draw that reads it copies it into memory of the ring's type (`crate::ring`), which
@@ -12,11 +13,12 @@
 use crate::device::Core;
 use crate::error::Error;
 use crate::ring::Writes;
-use std::sync::{Arc, OnceLock};
+use metal2vulkan::pipeline::ConstantData;
+use std::sync::OnceLock;
 
 /// A stage's constant data, and the memory that holds it once a dispatch or a draw read it.
 pub(crate) struct Constants {
-    bytes: Arc<[u8]>,
+    data: ConstantData,
     held: OnceLock<Held>,
 }
 
@@ -29,27 +31,27 @@ struct Held {
 /// Two are equal where their data is.
 impl PartialEq for Constants {
     fn eq(&self, other: &Constants) -> bool {
-        self.bytes == other.bytes
+        self.data == other.data
     }
 }
 
 impl Constants {
-    pub(crate) fn new(bytes: Arc<[u8]>) -> Constants {
+    pub(crate) fn new(data: ConstantData) -> Constants {
         Constants {
-            bytes,
+            data,
             held: OnceLock::new(),
         }
     }
 
     /// Puts the data in memory, where no call has.
     ///
-    /// Err: as [`Writes::write`].
+    /// Err: as [`Writes::write_data`].
     pub(crate) fn hold(&self, core: &Core) -> Result<(), Error> {
         if self.held.get().is_some() {
             return Ok(());
         }
         let mut writes = Writes::default();
-        let address = writes.write(core, &self.bytes)?.address;
+        let address = writes.write_data(core, &self.data)?.address;
         // Another thread's call held it first: this one's memory, which no work reads, goes back.
         if let Err(beside) = self.held.set(Held { address, writes }) {
             beside.writes.give_back(core);

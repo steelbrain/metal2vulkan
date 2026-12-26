@@ -5996,7 +5996,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   each with its threadgroup memory at zero and its thread-local variables at their initializers.
   The 256 MiB bounds the memory a dispatch takes before any count is known, the same on every
   device. A larger grid runs in more rounds, and their time against a longer block is not measured.
-- The program-scope constants of a function of any stage, where they are 4 KiB or more together, and
+- The program-scope constants of a function of any stage, where they are 4 KiB or more together,
+  those that hold the addresses of others which the function loads, with the others, and
   a constant that one pointer may name where it may also hold an address loaded from memory, are not
   in its module: the pipeline content holds them once
   (`StageModule::constant_data`), in memory of the parameter ring's type, written at the first
