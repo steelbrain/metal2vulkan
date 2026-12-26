@@ -32,7 +32,7 @@ use crate::spirv::builder::module::BlockDraft;
 use crate::spirv::error::{BResult, BuildError, EntryRule, OperandRule};
 use crate::spirv::ids::{ConstId, TypeId, Value};
 use crate::spirv::ir::{
-    ConstKind, EntryPoint, ExecModel, Inst, ModelNeed, Terminator, Type, ValueOrigin,
+    ConstKind, Constant, EntryPoint, ExecModel, Inst, ModelNeed, Terminator, Type, ValueOrigin,
 };
 
 /// The component class of a scalar or vector.
@@ -208,6 +208,36 @@ impl FunctionBuilder<'_> {
             )),
             _ => Ok(false),
         }
+    }
+
+    /// Whether `v` is a constant, a specialization constant included.
+    pub(crate) fn is_const(&self, v: Value) -> BResult<bool> {
+        Ok(matches!(self.origin(v)?, ValueOrigin::Const(_)))
+    }
+
+    /// The bits of lane `lane` of `v` (0 of a scalar) where that lane is a plain constant: `v` is
+    /// one, or the lowering noted the inserts that put the vector together.
+    pub(crate) fn literal_lane(&self, mut v: Value, lane: u32) -> BResult<Option<u64>> {
+        while let Some((vector, element, at)) = self.insert_of(v) {
+            v = vector;
+            if at == lane {
+                v = element;
+                break;
+            }
+        }
+        let ValueOrigin::Const(c) = self.origin(v)? else {
+            return Ok(None);
+        };
+        let consts = self.mb().consts();
+        Ok(match &consts.get(c)?.kind {
+            ConstKind::Plain(Constant::Scalar { bits, .. }) => Some(bits.0),
+            ConstKind::Plain(Constant::Null { .. }) => Some(0),
+            ConstKind::Plain(Constant::Composite { parts, .. }) => parts
+                .get(lane as usize)
+                .and_then(|&part| consts.scalar_bits(part))
+                .map(|bits| bits.0),
+            _ => None,
+        })
     }
 
     /// Where `v` comes from.

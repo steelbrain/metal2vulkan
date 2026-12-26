@@ -709,8 +709,9 @@ fn inserted_bits(
     clean(fb, fmt, f, x, rb, dirty).map(Some)
 }
 
-/// Note that narrow vector `y` is `v` with lane `index` replaced by `e` (an `f32` scalar), for
-/// `inserted_bits`; nothing for any other lane type.
+/// Note that vector `y` is `v` with lane `index` replaced by `e`: of `f32` lanes for
+/// `inserted_bits`, and of any lanes where one is a constant, for `extract_bits`
+/// (`math::has_literal_lane`).
 pub fn note_insert(
     fb: &mut FunctionBuilder<'_>,
     y: Value,
@@ -718,7 +719,8 @@ pub fn note_insert(
     e: Value,
     index: u32,
 ) -> BResult<()> {
-    if may_be_narrow(fb, e)? {
+    let literal = fb.is_const(e)? || fb.is_const(v)? || fb.insert_of(v).is_some();
+    if literal || may_be_narrow(fb, e)? {
         fb.note_insert(y, v, e, index);
     }
     Ok(())

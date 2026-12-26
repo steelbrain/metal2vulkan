@@ -190,8 +190,14 @@ pub fn int_binary(
         }
         AirBin::UDiv => bin(fb, BinOp::UDiv, a, b),
         AirBin::URem => bin(fb, BinOp::UMod, a, b),
-        AirBin::LShr => bin(fb, BinOp::ShiftRightLogical, a, b),
-        AirBin::And => bin(fb, BinOp::BitwiseAnd, a, b),
+        AirBin::LShr => shift_down(fb, f, a, b),
+        AirBin::And => {
+            let r = bin(fb, BinOp::BitwiseAnd, a, b)?;
+            if f.container() == 32 && (top_clear(fb, f, a)? || top_clear(fb, f, b)?) {
+                fb.note_top_clear(r);
+            }
+            Ok(r)
+        }
         AirBin::Or => bin(fb, BinOp::BitwiseOr, a, b),
         AirBin::Xor => bin(fb, BinOp::BitwiseXor, a, b),
         AirBin::SDiv | AirBin::SRem => {
@@ -212,6 +218,47 @@ pub fn int_binary(
             float_binary(fb, op, f, Contraction::Forbidden, a, b)
         }
     }
+}
+
+/// Whether the top bit of every lane of `x`, a value of a 32-bit container, is clear by a literal:
+/// `x` is one, or an AND with one.
+fn top_clear(fb: &FunctionBuilder<'_>, f: Form, x: Value) -> BResult<bool> {
+    if fb.is_top_clear(x) {
+        return Ok(true);
+    }
+    for lane in 0..u32::from(f.lanes) {
+        if !fb.literal_lane(x, lane)?.is_some_and(|v| v >> 31 == 0) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The logical shift `a >> b`. A literal whose top bit is clear, or an AND with one, is shifted by
+/// a computed amount with the arithmetic shift, on every device: the same word for the same price.
+/// Mesa's compiler for Intel's GPUs of Gfx12 and later joins a logical shift and a mask of a
+/// computed width to one bit-field extract, whose literal base it writes as a 16-bit immediate that
+/// the GPU reads twice over (`math::extract_from_literal`); it joins no arithmetic shift.
+fn shift_down(fb: &mut FunctionBuilder<'_>, f: Form, a: Value, b: Value) -> BResult<Value> {
+    let logical = BinOp::ShiftRightLogical;
+    if f.container() != 32 || fb.is_const(b)? {
+        return fb.binary(logical, a, b);
+    }
+    if top_clear(fb, f, a)? {
+        return fb.binary(BinOp::ShiftRightArithmetic, a, b);
+    }
+    let mut r = fb.binary(logical, a, b)?;
+    if f.lanes > 1 {
+        for lane in 0..u32::from(f.lanes) {
+            if fb.literal_lane(a, lane)?.is_some_and(|v| v >> 31 == 0) {
+                let x = fb.composite_extract(a, &[lane])?;
+                let amount = fb.composite_extract(b, &[lane])?;
+                let one = fb.binary(BinOp::ShiftRightArithmetic, x, amount)?;
+                r = fb.composite_insert(one, r, &[lane])?;
+            }
+        }
+    }
+    Ok(r)
 }
 
 /// A binary operator on `i1` values (scalars or vectors of `bool`). Division and shifts have one

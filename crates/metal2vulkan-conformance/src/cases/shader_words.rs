@@ -1,8 +1,8 @@
 //! Rows that compute words: from the program's own constant tables and initializers, through
 //! SIMD-group operations beside threadgroup arrays, through pointers a kernel moves, keeps or
 //! picks, through functions called from many places, into packed pixels, and in the forms of the
-//! older and the newest front ends; and structures passed by value in a library built without
-//! optimization.
+//! older and the newest front ends; structures passed by value in a library built without
+//! optimization; and the integer functions and operators where one operand is a literal.
 
 use crate::allowance::Allowance;
 use crate::case::{StageInAttribute, StageInLayout, StageInput};
@@ -16,12 +16,12 @@ use crate::transcript::Element::{self, F32, U32, U8};
 use metal2vulkan::metal::{AttributeFormat, DataType, StepFunction};
 
 /// Every case of this module.
-pub fn all() -> [ShaderPrograms; 11] {
+pub fn all() -> [ShaderPrograms; 12] {
     CASES
 }
 
 /// The cases of this module.
-const CASES: [ShaderPrograms; 11] = [
+const CASES: [ShaderPrograms; 12] = [
     ShaderPrograms {
         name: "shader-constant-tables",
         rows: tables,
@@ -77,6 +77,11 @@ const CASES: [ShaderPrograms; 11] = [
         rows: by_value,
         allowances: Vec::new,
     },
+    ShaderPrograms {
+        name: "integer-functions-of-literals",
+        rows: literals,
+        allowances: Vec::new,
+    },
 ];
 
 /// The notice of a matrix product, whose sums a device adds in an order of its own; these are of
@@ -92,6 +97,54 @@ fn front_end_notices() -> Vec<Allowance> {
         notice_allowance(Degradation::ArgumentPixelSamplerScaling.code()),
         notice_allowance(Degradation::RestrictedDepthUpload.code()),
     ]
+}
+
+/// Each integer function and operator of each integer type with one operand a literal: about 300
+/// expressions a type and 240 bit fields, over sixteen pairs of operands, one word each.
+fn literals() -> Vec<Row> {
+    const ENTRIES: [[&str; 1]; 10] = [
+        ["int_literals"],
+        ["uint_literals"],
+        ["short_literals"],
+        ["ushort_literals"],
+        ["char_literals"],
+        ["uchar_literals"],
+        ["long_literals"],
+        ["ulong_literals"],
+        ["int_fields"],
+        ["uint_fields"],
+    ];
+    // The low bits are each narrower type's operand.
+    let edges = [
+        0u64,
+        1,
+        u64::MAX,
+        1 << 63,
+        !(1 << 63),
+        5,
+        0x8000_8000_8000_8080,
+        90,
+    ];
+    let mixed = |k: u64| (k + 3).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ k << 7;
+    let first = (edges.into_iter()).chain((0..8).map(mixed));
+    let second = (0..8).map(|k| edges[(k * 3 + 1) % 8]);
+    let second = second.chain((8..16).map(|k| {
+        if k % 2 == 0 {
+            mixed(k)
+        } else {
+            edges[k as usize % 8]
+        }
+    }));
+    let pairs: Vec<u8> = (first.zip(second))
+        .flat_map(|(a, b)| [a, b])
+        .flat_map(u64::to_le_bytes)
+        .collect();
+    (ENTRIES.iter())
+        .map(|entry| {
+            Row::new(entry[0], "shader_programs/functions_of_literals", entry, 16)
+                .buffers([Buffer::of(pairs.clone()).at(0, 0), answer(1, 16 * 320, U32)])
+        })
+        .collect()
 }
 
 /// Program-scope constant tables: past 16 KiB, walked, stepped, picked, beside a buffer's

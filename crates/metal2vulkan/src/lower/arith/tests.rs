@@ -28,7 +28,7 @@ use crate::spirv::ids::{FuncId, GlobalId, TypeId, Value};
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::ir::{
     natural_layout, BinOp, ConstBits, Constant, Contraction, ConvOp, ExecMode, ExecModel, GlslOp,
-    Inst, IoDir, LayoutRule, MemAccess, StorageClass, Type, TypedModule,
+    Inst, IoDir, LayoutRule, MemAccess, StorageClass, Type, TypedModule, ValueOrigin,
 };
 use crate::spirv::testing::{assert_valid, committed_profiles};
 
@@ -1817,6 +1817,160 @@ fn sixty_four_bit_bit_fields_work_per_lane() {
         },
         false,
     );
+}
+
+/// `extract_bits` whose base is a literal, or a vector with a literal lane, answers its definition
+/// with a computed offset, a computed count and both, and no bit-field extract of its has a literal
+/// for its base: Mesa's compiler for Intel's GPUs reads one of 16 bits twice over.
+#[test]
+fn a_field_of_a_literal_is_taken_from_a_shift() {
+    let mut rng = Rng(0x0B1F_0B1F);
+    for (bits, s) in [8u8, 16, 32]
+        .into_iter()
+        .flat_map(|bits| [Sign::Signed, Sign::Unsigned].map(|s| (bits, s)))
+    {
+        let (f, word) = (int(bits), int(32));
+        let (pair, n) = (vec(f, 2), u64::from(bits));
+        let op = IntFn::ExtractBits(s);
+        let (x, small) = (int_values(bits, &mut rng, 1)[0], n / 2 - 1);
+        let mut literals = int_values(bits, &mut rng, 3);
+        literals.extend([1, 7, 0x1234, 0x8000, 0xFFFF].map(|v| v & ops::ones(bits)));
+        for literal in literals {
+            // The fixed offset or count, where one is a literal too.
+            for (offset, count) in [(None, None), (Some(small), None), (None, Some(small))] {
+                let what = format!("{op:?} i{bits} {literal:#x} at {offset:?} of {count:?}");
+                let amounts = |fb: &mut FunctionBuilder<'_>, xs: &[Value]| -> BResult<[Value; 2]> {
+                    let at = |fb: &mut FunctionBuilder<'_>, fixed: Option<u64>, x| match fixed {
+                        Some(k) => ops::splat(fb, word, k),
+                        None => Ok(x),
+                    };
+                    Ok([at(fb, offset, xs[1])?, at(fb, count, xs[2])?])
+                };
+                let alone = |fb: &mut FunctionBuilder<'_>, xs: &[Value]| -> BResult<Value> {
+                    let base = ops::splat(fb, f, literal)?;
+                    let [offset, count] = amounts(fb, xs)?;
+                    math::int_fn(fb, op, f, &[base, offset, count])
+                };
+                let beside = |fb: &mut FunctionBuilder<'_>, xs: &[Value]| -> BResult<Value> {
+                    let base = ops::splat(fb, pair, literal)?;
+                    let both = super::narrow::insert(fb, base, xs[0], 1)?;
+                    let [offset, count] = amounts(fb, xs)?;
+                    math::int_fn(fb, op, pair, &[both, offset, count])
+                };
+                let fields = (0..=n).flat_map(|at| (0..=n - at).map(move |of| (at, of)));
+                let cases: Vec<Case> = fields
+                    .map(|(at, of)| (offset.unwrap_or(at), count.unwrap_or(of)))
+                    .filter(|(at, of)| at + of <= n)
+                    .map(|(at, of)| vec![vec![x], vec![at], vec![of]])
+                    .collect();
+                let answer = |of: u64, c: &Case| int_ref(op, bits, &[of, c[1][0], c[2][0]]);
+                let ins = [f, word, word];
+                let lone = |c: &Case| Some(vec![answer(literal, c)?]);
+                check(&what, &ins, f, &alone, &cases, &lone, false);
+                let two = |c: &Case| Some(vec![answer(literal, c)?, answer(x, c)?]);
+                check(&what, &ins, pair, &beside, &cases, &two, false);
+                for (out, body) in [(f, &alone as Body<'_>), (pair, &beside)] {
+                    let m = kernel(&ins, out, body).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+                    for inst in m.blocks().iter().flat_map(|b| b.insts.iter()) {
+                        if let Inst::BitFieldExtract { base, .. } = inst.inst {
+                            let origin = m.value(base).map(|v| v.origin);
+                            assert!(!matches!(origin, Ok(ValueOrigin::Const(_))), "{what}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A logical shift of a literal with a clear top bit, of an AND with one, and of a vector with such a
+/// lane, by a computed amount answers its definition, and no `OpShiftRightLogical` of it has such a
+/// base: Mesa's compiler for Intel's GPUs joins one with a mask to a bit-field extract. A literal
+/// with its top bit set keeps the logical shift.
+#[test]
+fn a_literal_is_shifted_down_with_the_arithmetic_shift() {
+    let (word, pair) = (int(32), vec(int(32), 2));
+    let shr = |x: u64, by: u64| (x & ops::ones(32)) >> by;
+    let mut rng = Rng(0x0B1F_0B20);
+    let x = int_values(32, &mut rng, 1)[0] | 1 << 31;
+    let cases: Vec<Case> = (0..32).map(|by| vec![vec![x], vec![by]]).collect();
+    let down = |fb: &mut FunctionBuilder<'_>, f, a, b| {
+        ops::int_binary(fb, AirBin::LShr, IntFlags::NONE, f, true, a, b)
+    };
+    let both = |fb: &mut FunctionBuilder<'_>, by| {
+        let t = ops::ty(fb, pair)?;
+        fb.composite_construct(t, &[by, by])
+    };
+    for literal in [
+        0u64,
+        1,
+        7,
+        0x1234,
+        0xFFFF,
+        0x7FFF_FFFF,
+        0x8000_0000,
+        0xFFFF_FFFB,
+    ] {
+        let clear = literal >> 31 == 0;
+        let alone = |fb: &mut FunctionBuilder<'_>, xs: &[Value]| {
+            let base = ops::splat(fb, word, literal)?;
+            down(fb, word, base, xs[1])
+        };
+        let masked = |fb: &mut FunctionBuilder<'_>, xs: &[Value]| {
+            let mask = ops::splat(fb, word, literal)?;
+            let flags = IntFlags::NONE;
+            let base = ops::int_binary(fb, AirBin::And, flags, word, true, xs[0], mask)?;
+            down(fb, word, base, xs[1])
+        };
+        let beside = |fb: &mut FunctionBuilder<'_>, xs: &[Value]| {
+            let base = ops::splat(fb, pair, literal)?;
+            let base = super::narrow::insert(fb, base, xs[0], 1)?;
+            let by = both(fb, xs[1])?;
+            down(fb, pair, base, by)
+        };
+        let splat = |fb: &mut FunctionBuilder<'_>, xs: &[Value]| {
+            let base = ops::splat(fb, pair, literal)?;
+            let by = both(fb, xs[1])?;
+            down(fb, pair, base, by)
+        };
+        let of = |v: u64| move |c: &Case| vec![shr(v, c[1][0])];
+        let two = |v: u64| move |c: &Case| vec![shr(literal, c[1][0]), shr(v, c[1][0])];
+        // The logical shifts left: none where the literal's top bit is clear, but the vector's
+        // whole one, for the lane beside the literal.
+        type Answer<'a> = &'a dyn Fn(&Case) -> Vec<u64>;
+        let forms: [(&str, Form, Body<'_>, Answer<'_>, usize); 4] = [
+            ("alone", word, &alone, &of(literal), 0),
+            ("masked", word, &masked, &of(x & literal), 0),
+            ("beside", pair, &beside, &two(x), 1),
+            ("both", pair, &splat, &two(literal), 0),
+        ];
+        for (name, out, body, answer, logical) in forms {
+            let what = format!("{name} {literal:#x}");
+            check(
+                &what,
+                &[word, word],
+                out,
+                body,
+                &cases,
+                &|c| Some(answer(c)),
+                false,
+            );
+            let m = kernel(&[word, word], out, body).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            let insts = m.blocks().iter().flat_map(|b| b.insts.iter());
+            let found = insts
+                .filter(|i| {
+                    matches!(
+                        i.inst,
+                        Inst::Binary {
+                            op: BinOp::ShiftRightLogical,
+                            ..
+                        }
+                    )
+                })
+                .count();
+            assert_eq!(found, if clear { logical } else { 1 }, "{what}");
+        }
+    }
 }
 
 /// A rotate or funnel shift by a constant amount ([`math::funnel_by`], which selection takes where

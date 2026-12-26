@@ -7492,6 +7492,11 @@ cache is answered compile-required on both.
   way out or behind the loop, gave the right words in each of 28 runs, and plain `nop`s in either
   place did not. The waits the compiler puts in by itself are complete in such a kernel's machine
   code, so whether the driver or the hardware is at fault is open.
+- Mesa's Intel driver (ANV) answers a bit field of a small literal wrongly on an Iris Xe of RPL-P
+  (Mesa 26.2.6): `extract_bits(1u, 15u, 5u)` with the last two from a buffer is 2, not 0. The
+  translator writes a field of a literal, and a literal shifted down, in forms the driver does not
+  misread; a number that becomes a literal of 16 bits only inside the driver, as a loop's
+  index does where the driver unrolls the loop, still meets the fault.
 - A state of a kernel whose function was specialized with a required function constant left
   without a value is refused (`Error::Translation`) where the translator's reading of that
   constant leaves a structure it cannot lower, and Metal makes and runs the state: a kernel whose

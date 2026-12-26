@@ -228,6 +228,17 @@ impl<'m> FunctionBuilder<'m> {
         self.m.inserts.get(&y).copied()
     }
 
+    /// Note that a literal clears the top bit of every lane of `y`, a 32-bit integer or a vector of
+    /// them.
+    pub fn note_top_clear(&mut self, y: Value) {
+        self.m.top_clear.insert(y);
+    }
+
+    /// Whether `y` was noted to have a clear top bit in every lane.
+    pub fn is_top_clear(&self, y: Value) -> bool {
+        self.m.top_clear.contains(&y)
+    }
+
     /// Record that vector `y`, of `f32` lanes, is the construct of `parts`
     /// ([`FunctionBuilder::vector_parts`]).
     pub(super) fn note_vector_parts(&mut self, y: Value, parts: &[Value]) {

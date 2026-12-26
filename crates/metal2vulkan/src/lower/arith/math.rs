@@ -65,8 +65,8 @@ pub enum IntFn {
     SubSat(Sign),
     HAdd(Sign),
     RHAdd(Sign),
-    /// `OpBitFieldExtract` on 32-bit containers, shifts on 64-bit ones (Vulkan's bit-field
-    /// instructions are 32-bit only).
+    /// `OpBitFieldExtract` on 32-bit containers, shifted down first where the base is a literal;
+    /// shifts on 64-bit ones (Vulkan's bit-field instructions are 32-bit only).
     ExtractBits(Sign),
     /// As [`IntFn::ExtractBits`].
     InsertBits,
@@ -532,7 +532,13 @@ pub fn int_fn(fb: &mut FunctionBuilder<'_>, op: IntFn, f: Form, args: &[Value]) 
             extract_bits64(fb, f, signed(s), a, arg(args, 1)?, arg(args, 2)?)
         }
         IntFn::ExtractBits(s) => {
-            let r = fb.bit_field_extract(signed(s), a, arg(args, 1)?, arg(args, 2)?)?;
+            let (offset, count) = (arg(args, 1)?, arg(args, 2)?);
+            let known = fb.is_const(offset)? && fb.is_const(count)?;
+            let r = if !known && has_literal_lane(fb, a)? {
+                extract_from_literal(fb, f, signed(s), a, offset, count)?
+            } else {
+                fb.bit_field_extract(signed(s), a, offset, count)?
+            };
             held(fb, s, r)
         }
         IntFn::InsertBits if f.container() == 64 => {
@@ -679,6 +685,67 @@ fn amount64(fb: &mut FunctionBuilder<'_>, f: Form, v: Value) -> BResult<Value> {
     }
     let vt = ty(fb, f)?;
     fb.composite_construct(vt, &vec![v; usize::from(f.lanes)])
+}
+
+/// Whether a lane of `x` is a literal: `x` is a constant, or a vector that inserts put together with
+/// a constant among its lanes.
+fn has_literal_lane(fb: &FunctionBuilder<'_>, mut x: Value) -> BResult<bool> {
+    loop {
+        if fb.is_const(x)? {
+            return Ok(true);
+        }
+        let Some((vector, lane, _)) = fb.insert_of(x) else {
+            return Ok(false);
+        };
+        if fb.is_const(lane)? {
+            return Ok(true);
+        }
+        x = vector;
+    }
+}
+
+/// `extract_bits` of a 32-bit container with a literal lane, on every device: the literal shifted
+/// down and its low `count` bits taken, so no bit-field extract has a literal for its base. Mesa's
+/// compiler for Intel's GPUs of Gfx12 and later writes such a base of 16 bits as the instruction's
+/// 16-bit immediate, which the GPU reads twice over, in both halves of the word: a field that reaches
+/// past bit 15 holds the literal's low bits where it should hold its sign.
+///
+/// The shift of a literal by a constant is a literal again, so there the low bits are taken by an
+/// insert into 0, which has no such form.
+fn extract_from_literal(
+    fb: &mut FunctionBuilder<'_>,
+    f: Form,
+    signed: bool,
+    x: Value,
+    offset: Value,
+    count: Value,
+) -> BResult<Value> {
+    let u32_ = u32_form(f.scalar_form());
+    let (zero, thirty_one) = (splat(fb, u32_, 0)?, splat(fb, u32_, 31)?);
+    // An offset of 32 takes no bits, and a shift by it is undefined.
+    let amount = bin(fb, BinOp::BitwiseAnd, offset, thirty_one)?;
+    let amounts = if f.lanes == 1 {
+        amount
+    } else {
+        let vector = ty(fb, u32_form(f))?;
+        fb.composite_construct(vector, &vec![amount; usize::from(f.lanes)])?
+    };
+    let shift = if signed {
+        BinOp::ShiftRightArithmetic
+    } else {
+        BinOp::ShiftRightLogical
+    };
+    let field = bin(fb, shift, x, amounts)?;
+    if !fb.is_const(offset)? {
+        return fb.bit_field_extract(signed, field, zero, count);
+    }
+    let none = splat(fb, f, 0)?;
+    let field = fb.bit_field_insert(none, field, zero, count)?;
+    if signed {
+        fb.bit_field_extract(true, field, zero, count)
+    } else {
+        Ok(field)
+    }
 }
 
 /// `extract_bits` on a 64-bit container: `(x << (64 - o - n)) >> (64 - n)` (arithmetic when

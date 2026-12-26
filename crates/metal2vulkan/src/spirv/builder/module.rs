@@ -117,6 +117,9 @@ pub struct ModuleBuilder {
     /// The vector, lane value, and lane index of each narrow lane insert the lowering noted
     /// (`FunctionBuilder::note_insert`).
     pub(super) inserts: HashMap<Value, (Value, Value, u32)>,
+    /// The 32-bit integer values whose top bit the lowering noted a literal clears
+    /// (`FunctionBuilder::note_top_clear`).
+    pub(super) top_clear: HashSet<Value>,
     /// The parts of each `OpCompositeConstruct` of a vector of `f32` lanes, the type a narrow
     /// float is held in, by result (`FunctionBuilder::vector_parts`), so a narrow vector's bits
     /// can be read from its parts' (`lower::arith::narrow::to_bits`). Nothing here changes the IR.
@@ -340,6 +343,7 @@ impl ModuleBuilder {
             + map_bytes(&self.bits)
             + map_bytes(&self.lanes)
             + map_bytes(&self.inserts)
+            + self.top_clear.capacity() * std::mem::size_of::<Value>()
             + map_bytes(&self.vector_parts)
             + self.vector_part_bytes
             + map_bytes(&self.sums)
