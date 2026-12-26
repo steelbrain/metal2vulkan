@@ -22,8 +22,9 @@
 //! A memory barrier after a draw that wrote memory ends the rendering, records one barrier and
 //! begins the rendering again, loading what it stored; so does a draw that needs a copy first (a
 //! texture over a buffer in an image of its own, or one over a Managed buffer's device copy,
-//! `crate::over`), recording the copy between. A memory barrier after no such draw records nothing:
-//! everything before the pass is ordered before it.
+//! `crate::over`), recording the copy between. A memory barrier after draws that wrote none is owed
+//! to the encoder's next draw that writes memory, which one of them may read: that draw ends the
+//! rendering for it first, and where none comes it records nothing.
 //!
 //! A draw's read of an attachment of its own pass goes through the attachment feedback loop where
 //! the device has it, the image's textures then read through their second elements
@@ -1443,6 +1444,9 @@ pub struct RenderCommandEncoder {
     /// has come since: a draw that writes memory ends the rendering for one first, as an earlier
     /// encoder's draws may read what it writes.
     follows: bool,
+    /// A memory barrier came after a draw that wrote no memory, with none recorded since: a draw
+    /// that writes memory ends the rendering for one first, as the earlier may read what it writes.
+    read_before: bool,
     /// The pass's rendering began ([`rendering`](Self::rendering)): at the encoder's first command
     /// that records into it, or at its end where it owes one; until then nothing ends it.
     begun: bool,
@@ -1718,6 +1722,7 @@ impl CommandBuffer {
             planes_read: false,
             planes_late: false,
             follows: state.pass_drew,
+            read_before: false,
             begun,
             away_deferred,
             leaves,
@@ -4396,7 +4401,9 @@ impl RenderCommandEncoder {
     /// `memoryBarrierWithScope:afterStages:beforeStages:` and
     /// `memoryBarrierWithResources:count:afterStages:beforeStages:`: after a draw of the encoder
     /// that wrote memory, the rendering ends, one global memory barrier is recorded, and the
-    /// rendering begins again, loading what it stored. After draws that only rendered, where the
+    /// rendering begins again, loading what it stored. After draws that wrote none, the next draw
+    /// whose functions write memory does so before it, as those draws may read what it writes;
+    /// where no such draw comes, nothing is recorded for it. After draws that only rendered, where the
     /// pass moved an image to the feedback layout, the barrier is owed to the next draw that reads
     /// an attachment through the loop, which records it first: by region inside the rendering
     /// for a read at its fragments' own pixels alone, else the rendering ended around a global
@@ -4434,6 +4441,7 @@ impl RenderCommandEncoder {
             self.drew = false;
             return Ok(());
         }
+        self.read_before |= self.drew;
         self.owed |= self.drew && !self.moved.is_empty();
         Ok(())
     }
@@ -6293,7 +6301,9 @@ impl RenderCommandEncoder {
         }
         self.render_still(still)?;
         self.writes_ordered(written)?;
-        if self.follows && (writes_memory || commands) {
+        // An execution writes what the functions of the state set here write: a run of commands with
+        // a state of their own sets it first, and no function can give a command one.
+        if self.follows && (writes_memory || commands) || self.read_before && writes_memory {
             self.ordered()?;
         }
         // After every step above that can begin the rendering for this draw, and ahead of the
@@ -6813,8 +6823,8 @@ impl RenderCommandEncoder {
         if pushes_levels {
             building.count(Metric::LevelFieldCommands);
         }
-        // A pass that goes on in an earlier one's rendering ended it for this draw's writes.
-        debug_assert!(commands || !(self.follows && writes_memory));
+        // The rendering ended for this draw's writes where earlier draws may read what they reach.
+        debug_assert!(!(self.follows || self.read_before) || !writes_memory);
         if PLAIN && lasts && !each && run == WordsRun::Plain {
             self.settled = Settled::Asks;
         }
@@ -7134,6 +7144,7 @@ impl RenderCommandEncoder {
             drew: _,
             pass_drew: _,
             follows: _,
+            read_before: _,
             begun: _,
             away_deferred: _,
             leaves: _,
@@ -9231,7 +9242,7 @@ impl RenderCommandEncoder {
             (self.owed, self.pixel_owed, self.wrote) = (false, false, false);
             (self.read_alone, self.sampled_alone) = (0, 0);
             (self.cleared, self.unordered) = (0, 0);
-            self.follows = false;
+            (self.follows, self.read_before) = (false, false);
         }
         split.and(recorded)
     }

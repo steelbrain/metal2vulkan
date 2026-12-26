@@ -9989,7 +9989,8 @@ cache is answered compile-required on both.
   draw counts none. Its first query begins before its first draw. A command that ends the rendering
   while a query counts ends that query first, and
   the mode's next draw begins another in the rendering begun again, counted in
-  `Metrics::visibility_queries_split`: a memory barrier after a draw that wrote memory; an
+  `Metrics::visibility_queries_split`: a memory barrier after a draw that wrote memory; a draw that
+  writes memory behind a memory barrier that followed draws that wrote none; an
   execution of an indirect command buffer over a range a buffer holds, whose count kernel runs
   outside the rendering; the cut of a pass at its command buffer's 256th multi-draw whose count a
   buffer holds (Queues, command buffers and events); a draw that moves an attachment to the feedback layout, pays the barrier
@@ -10162,7 +10163,8 @@ cache is answered compile-required on both.
   Vulkan fixes a rendering's store operation as the rendering begins, and
   a pass may become several renderings: it ends its rendering before the encoder ends and begins
   it again, loading what it stored, for commands the encoder meets after the pass begins (a
-  memory barrier after a draw that wrote memory, or a copy a draw needs first). So on a
+  memory barrier with a draw that wrote memory before it, or one that writes memory behind it and
+  draws before it, or a copy a draw needs first). So on a
   tile-based GPU the runtime writes back attachments Metal lets a program discard. We have not
   measured what that costs on a tile-based phone GPU; no such device is in the lab. Two replay
   streams of guest programs begin 5.74 and 4.72 passes a frame with a `DontCare` store (6,401 of

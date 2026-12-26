@@ -219,6 +219,7 @@ impl RenderCommandEncoder {
             drew: _,
             pass_drew: _,
             follows: _,
+            read_before: _,
             early: _,
             began: _,
             took_back: _,

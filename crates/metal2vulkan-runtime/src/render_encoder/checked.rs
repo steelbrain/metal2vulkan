@@ -129,6 +129,7 @@ impl RenderCommandEncoder {
                 self.drew,
                 self.pass_drew,
                 self.follows,
+                self.read_before,
                 self.owed,
                 self.pixel_owed,
             ],
@@ -151,7 +152,7 @@ struct Standing {
     state: ((vk::PrimitiveTopology, Option<bool>), bool, u32),
     early: Option<Early>,
     /// What wrote and drew, and what a barrier owes.
-    ordered: [bool; 6],
+    ordered: [bool; 7],
     colors: [u8; 4],
     building: command::Standing,
 }

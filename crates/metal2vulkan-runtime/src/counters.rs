@@ -3733,7 +3733,8 @@ counted! {
     sample_interpolating_states: u64 = SampleInterpolatingStates,
     /// Renderings a render encoder ended and began again inside itself, loading what it stored,
     /// to record work between its draws (`crate::render_encoder`): a barrier (a memory barrier
-    /// after a draw that wrote memory, or the one owed before a draw that reads an attachment
+    /// after a draw that wrote memory, the one owed before a draw that writes memory where a memory
+    /// barrier followed draws that wrote none, or the one owed before a draw that reads an attachment
     /// through the feedback loop beyond its fragments' own pixels, through a texture's slot in a
     /// layered pass, or in a multisampled one),
     /// copies a draw or a visibility result mode needs first (of textures over a buffer in images

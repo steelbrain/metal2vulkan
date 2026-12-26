@@ -178,6 +178,7 @@ mod maker_yield;
 mod managed;
 mod managed_settle;
 mod memory;
+mod memory_after_reads;
 mod memoryless;
 mod mesh_draw;
 mod mesh_state;
