@@ -47,6 +47,8 @@
 
 mod air;
 #[cfg(test)]
+mod stages;
+#[cfg(test)]
 pub(crate) mod tests;
 
 use crate::air::reflect::TextureComponent;

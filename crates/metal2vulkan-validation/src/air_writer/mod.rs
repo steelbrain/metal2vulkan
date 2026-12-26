@@ -40,6 +40,8 @@
 //! debug metadata, and unnamed globals or opaque structs ([`Unspellable`]).
 
 mod assemble;
+#[cfg(test)]
+mod companions;
 mod infer;
 mod terms;
 #[cfg(test)]
