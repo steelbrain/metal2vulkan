@@ -13,7 +13,7 @@ pub enum AssembleError {
     Unavailable(String),
     /// `metal-as` ran and rejected the text.
     Rejected(String),
-    /// `metal-as` outlasted the compile deadline and was killed.
+    /// `metal-as` outlasted the compile deadline and was killed, or a signal ended it.
     Stopped(String),
 }
 

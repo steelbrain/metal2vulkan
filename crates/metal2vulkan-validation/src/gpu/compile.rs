@@ -5,8 +5,9 @@
 //!
 //! - **Host tools.** `metal`, `metal-as`, `metal-opt`, and `metallib` run through `xcrun` here,
 //!   each in its own process group (`worker::process`), killed with the group past the deadline.
-//!   The caller gets `ToolError::Stopped` and the case fails. Each runs for the deployment target
-//!   [`ORACLE_DEPLOYMENT_TARGET`], whatever the host's macOS release.
+//!   The caller gets `ToolError::Stopped`, as it does of a tool a signal ended, and the case
+//!   fails. Each runs for the deployment target [`ORACLE_DEPLOYMENT_TARGET`], whatever the host's
+//!   macOS release.
 //! - **Framework compilations.** Metal compiles AIR to GPU code when a pipeline state is created
 //!   (`newComputePipelineState*`, `newRenderPipelineState*`), in its compiler service; it may
 //!   compile when it specializes a function (`newFunctionWithName:constantValues:`), and it
@@ -126,6 +127,8 @@ impl std::fmt::Display for Took {
 pub(crate) struct ToolOutput {
     pub(crate) success: bool,
     pub(crate) stdout: String,
+    /// What it wrote; of a tool that failed and wrote nothing at all, its exit status, so that no
+    /// failure is reported without a word.
     pub(crate) stderr: String,
 }
 
@@ -134,7 +137,8 @@ pub(crate) struct ToolOutput {
 pub(crate) enum ToolError {
     /// It could not be started, or its output could not be read.
     Unavailable(String),
-    /// Its process group was killed: it outlasted the deadline, or supervising it failed.
+    /// It did not end by itself: its process group was killed, because it outlasted the deadline or
+    /// supervising it failed, or a signal ended it (a crash of its own, or the system's kill).
     Stopped(String),
 }
 
@@ -224,10 +228,25 @@ fn run_tool(mut command: Command, tool: &str, timeout: Duration) -> Result<ToolO
             .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
             .map_err(|error| unavailable(format!("read {}: {error}", path.display())))
     };
+    let (success, stdout, mut stderr) = (exit.status.success(), read(&stdout)?, read(&stderr)?);
+    // Past the deadline's kill, a status without an exit code is a signal's.
+    if exit.status.code().is_none() {
+        let wrote = match (stdout + &stderr).trim_end() {
+            "" => "it wrote nothing".to_owned(),
+            wrote => format!("it wrote:\n{wrote}"),
+        };
+        return Err(ToolError::Stopped(format!(
+            "{tool} was ended by {}; {wrote}",
+            exit.status
+        )));
+    }
+    if !success && stdout.is_empty() && stderr.is_empty() {
+        stderr = format!("{tool} wrote nothing and ended with {}", exit.status);
+    }
     Ok(ToolOutput {
-        success: exit.status.success(),
-        stdout: read(&stdout)?,
-        stderr: read(&stderr)?,
+        success,
+        stdout,
+        stderr,
     })
 }
 
@@ -476,6 +495,30 @@ mod tests {
             "{stopped:?}"
         );
         assert!(started.elapsed() < Duration::from_secs(20));
+    }
+
+    /// No failure of a host tool is without a word: a signal that ended it is named, with what it
+    /// wrote before, and is no result of its input; a failure it said nothing of is its exit status.
+    #[test]
+    fn a_host_tool_that_ends_without_a_word_is_reported_with_its_end() {
+        let run = |script: &str| run_tool(shell(script), "sh", Duration::from_secs(60));
+        for (script, wrote) in [
+            ("kill -SEGV $$", "it wrote nothing"),
+            ("echo half; kill -SEGV $$", "it wrote:\nhalf"),
+        ] {
+            let ended = run(script);
+            assert!(
+                matches!(&ended, Err(ToolError::Stopped(why))
+                    if why.contains("signal: 11") && why.ends_with(wrote)),
+                "{ended:?}"
+            );
+        }
+        let silent = run("exit 3").unwrap();
+        assert!(!silent.success);
+        assert_eq!(
+            silent.stderr,
+            "sh wrote nothing and ended with exit status: 3"
+        );
     }
 
     /// A slow compilation's report names it, its time, its bound, and its case.
