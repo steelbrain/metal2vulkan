@@ -4039,13 +4039,15 @@ const RX_550_ALONE: [&str; 20] = [
 /// Each case that one card of a family of [`ALIKE`] answers as Metal and another of it does not, with
 /// that card. The RTX 5080 (NVIDIA 615.71.09) rounds the `half` of a 4:2:2 texel read at a slot, where
 /// the RTX 3090 (NVIDIA 620.85.02) does not, in the same modules: jobs 121654 and 121619. So it does
-/// the `half` unpacked from an 8-bit code: jobs 123648 and 123903. It alone loses stencil beside a
+/// the `half` unpacked from an 8-bit code, jobs 123648 and 123903, and from a ten-bit one, which the
+/// RTX 2080 (NVIDIA 620.85.02) does not: job 136608. It alone loses stencil beside a
 /// depth level that was written: jobs 130078, 130220 and 130439. It answers every function of `ulong`
 /// as Metal, where the RTX 2080 (NVIDIA 620.85.02) does not: jobs 136771 and 138833.
-const AS_METAL: [(&str, &str); 5] = [
+const AS_METAL: [(&str, &str); 6] = [
     ("fixture-forms-integer-functions", "RTX 5080"),
     ("texture-routes-slots", "RTX 5080"),
     ("program-kernel-pixel-types-narrow-wide", "RTX 5080"),
+    ("ten-bit-codes-unpacked", "RTX 5080"),
     (STENCIL_BESIDE_DEPTH, "RTX 3090"),
     (STENCIL_BESIDE_DEPTH, "RTX 2080"),
 ];

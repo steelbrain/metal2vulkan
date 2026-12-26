@@ -369,7 +369,7 @@ impl Bench<'_> {
         }
     }
 
-    /// Note that a pipeline runs `entries` of `fixture`.
+    /// Note that a pipeline runs `entries` of `fixture`, or an encoder is made from them.
     fn runs(&mut self, fixture: &'static str, entries: String) {
         if let On::Paper(stated) = &mut self.on {
             let held = stated.entries.entry(fixture).or_default();
@@ -600,6 +600,7 @@ impl Bench<'_> {
         index: u32,
     ) -> Result<(), Abort> {
         let library = self.library(fixture)?;
+        self.runs(fixture, entry.to_owned());
         let length = match &mut self.on {
             On::Paper(_) => return Ok(()),
             On::Side { side, .. } => side.argument_buffer_length(library, entry, index),

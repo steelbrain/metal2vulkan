@@ -391,7 +391,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
 | cases whose recording holds more than one outcome | 0 |
-| cases running a committed shader fixture | 2564 |
+| cases running a committed shader fixture | 2565 |
 | cases whose Metal answer is `metal_run` | 3037 |
 | cases whose Metal answer is `carried` | 110 |
 | cases whose Metal answer is `never_returned` | 4 |

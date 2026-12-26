@@ -2,6 +2,28 @@
   "format": 1,
   "case": "metadata-program-scope-encoders",
   "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "metadata/program_scope_structs_macos15.ll",
+      "entry": "scope_structs",
+      "source_sha256": "49e1fad99bd8b2c782c77ed40a4b310eaca562b9af5a8b7308355b31223b7e43"
+    },
+    {
+      "fixture": "metadata/program_scope_structs_macos15.air.ll",
+      "entry": "scope_structs",
+      "source_sha256": "0c0bd7ff664a5441c6d4d5906686eb202110495fcb511afb8655f37be59163a4"
+    },
+    {
+      "fixture": "program_scope_resources.ll",
+      "entry": "psr_held",
+      "source_sha256": "9848b70e0551bbcbcb2cdf8623eb2540aaf7ae25964c79cf084e52e4bfb27393"
+    },
+    {
+      "fixture": "program_scope_resources.air.ll",
+      "entry": "psr_held",
+      "source_sha256": "6fcd9497c14eb411c77e0a97ce60873bc0efaf045d0e1b7dfb0c0b1ff4a49cec"
+    }
+  ],
   "answers": [
     {
       "key": {
