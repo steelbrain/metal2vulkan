@@ -1,6 +1,7 @@
 //! Rows that find a texture, a sampler or a pointer at run time: in an array of argument buffers,
 //! in a local array or struct, by a choice between an argument buffer's and a bound one, and in
-//! the members of two argument buffers merged.
+//! the members of two argument buffers merged. And rows whose argument buffer holds them in structs
+//! of one member each.
 
 use crate::allowance::Allowance;
 use crate::degradation::Degradation;
@@ -15,15 +16,20 @@ use State::{Clamp, Repeat};
 use Word::{Address, Plain, Sampler, Texture};
 
 /// Every case of this module.
-pub fn all() -> [ShaderPrograms; 8] {
+pub fn all() -> [ShaderPrograms; 9] {
     CASES
 }
 
 /// The cases of this module.
-const CASES: [ShaderPrograms; 8] = [
+const CASES: [ShaderPrograms; 9] = [
     ShaderPrograms {
         name: "shader-argument-buffer-elements",
         rows: elements,
+        allowances: argument_samplers,
+    },
+    ShaderPrograms {
+        name: "shader-argument-buffer-wrappers",
+        rows: wrappers,
         allowances: argument_samplers,
     },
     ShaderPrograms {
@@ -164,6 +170,46 @@ fn elements() -> Vec<Row> {
         ]),
     );
     rows
+}
+
+/// Members that are structs of one thing each: a number, a texture, a sampler, a pointer, an array
+/// of such structs, and a struct of two of them.
+fn wrappers() -> Vec<Row> {
+    let vectors_from =
+        |first: u32, count: u32| Buffer::of(f32s((0..4 * count).map(move |i| (first + i) as f32)));
+    let whole = |value: f32| Plain(u64::from(value.to_bits()));
+    const ENTRIES: [&[&str]; 2] = [&["aw_members"], &["aw_copied"]];
+    ENTRIES
+        .map(|entries| {
+            let arguments = Buffer::argument([
+                Address(0, 0),
+                // The first vector's index, and the step to the next thread's.
+                Plain(2 | 3 << 32),
+                Texture(Colour(0)),
+                Sampler(Repeat),
+                Address(1, 0),
+                Texture(Colour(1)),
+                Texture(Colour(2)),
+                Texture(Colour(3)),
+                Texture(Colour(4)),
+                whole(2.0),
+                whole(0.5),
+                Texture(Colour(5)),
+            ]);
+            Row::new(
+                entries[0],
+                "shader_programs/argument_buffer_wrappers",
+                entries,
+                4,
+            )
+            .buffers([
+                vectors_from(1, 12),
+                vectors_from(101, 4),
+                arguments.at(0, 0),
+                vectors(1, 4 * 8),
+            ])
+        })
+        .into()
 }
 
 /// An argument buffer's handles kept in a function's own arrays and structs, and read back at a
