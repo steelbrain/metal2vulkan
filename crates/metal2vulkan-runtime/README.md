@@ -3817,10 +3817,13 @@ same colour with the larger mantissas.
   with it (`Metrics::other_barriers`). Under Intel's driver for Windows from 101.2140 the command
   writes plane 0 whichever plane is asked for, as another shows on a UHD Graphics 630, and a
   rendering is right, so there the pass's rendering resolves what the command takes elsewhere
-  (`floor::DriverBug::PlaneResolve`). What the command does not take is
-  `RenderPassKind::Resolve`: samples or a 3D texture seen through a view of another format, held
-  through a word, or in a heap over bytes another resource holds. The samples of a `Memoryless`
-  texture on transient memory resolve in the rendering: no command reads them.
+  (`floor::DriverBug::PlaneResolve`). What the command does not take, the rendering resolves into a
+  texture of the runtime's own, made for the pass, and its end copies the render area into the
+  planes (`Metrics::resolve_copies` and `resolve_copy_bytes`), which Metal does not: samples or a 3D
+  texture seen through a view of another format, held through a word, or in a heap over bytes
+  another resource holds; the samples of a `Memoryless` texture on transient memory, which no
+  command reads; and a 3D texture made without `RenderTarget` usage. Of a `BGR10_XR_sRGB` or
+  `BGRA10_XR_sRGB` texture without that usage it is `RenderPassKind::ResolveUsage`.
 - On a Radeon 780M a `Depth32Float` target of 4 samples can hold a block of 8 x 8 pixels in another
   state than its compression entry says, for one frame: a shader then reads an earlier triangle's
   depth there, or compressed words as depths, infinities and NaNs among them. A plain Vulkan program
@@ -8897,7 +8900,7 @@ cache is answered compile-required on both.
 - A store action that resolves (`MultisampleResolve`, `StoreAndMultisampleResolve`, and `Unknown`
   where the attachment names a resolve texture) uses Vulkan's own resolve. Except for the
   drawless colour resolve below, and a resolve into planes of a 3D texture, which the resolve
-  command makes behind the rendering but on one driver (Known gaps of textures), the attachment's `VkRenderingAttachmentInfo` names a view
+  command, on one driver the pass or a copy, makes behind the rendering (Known gaps of textures), the attachment's `VkRenderingAttachmentInfo` names a view
   of the resolve texture's `resolve_level` and `resolve_slice` and a resolve mode. This adds
   no extra pass, copy or barrier. A resolve texture whose home is shader-read-only moves to
   the attachment layout and back with the pass, as an attachment does (on a device with
@@ -8946,7 +8949,7 @@ cache is answered compile-required on both.
   Metal makes, a known gap. A resolve into a texture made
   without `RenderTarget` usage whose image has no attachment usage and that has no resolve image
   is a known gap (`RenderPassKind::ResolveUsage`): a colour texture of a format the device's optimal
-  image does not render, a 3D texture, a texture in place over a dma-buf's import, and a view whose format is
+  image does not render, a 3D texture of `BGR10_XR_sRGB` or `BGRA10_XR_sRGB`, a texture in place over a dma-buf's import, and a view whose format is
   unavailable for rendering into the resolve image. Refused as Metal refuses it: a resolving action with no resolve texture (`Refusal::ResolveTexture`, also
   where an encoder sets it later) and an integer format's resolve (`Refusal::ResolveFormat`).
   `Metrics::resolves` counts the attachments passes resolved.
@@ -10195,8 +10198,8 @@ cache is answered compile-required on both.
   `VUID-VkRenderingInfo-multisampledRenderToSingleSampled-06857`), a resolve the runtime does not
   build (`Resolve`: into a resolve texture of another pixel format, of more than one sample, or
   whose level is not the attachment level's size; out of an attachment of one sample; of an
-  bfloat or YCbCr format, whose image Vulkan's average would read in its own encoding; of a
-  `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` one where set 1 has no free element of its fetch tail; or of a depth and a stencil attachment into two views), a resolve into a texture made
+  bfloat or YCbCr format, whose image Vulkan's average would read in its own encoding; or of a
+  `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` one where set 1 has no free element of its fetch tail), a resolve into a texture made
   without `RenderTarget` usage whose image has no attachment usage (`ResolveUsage`: Metal
   resolves into a texture of any usage; Vulkan only into a view with the attachment usage,
   `VUID-VkRenderingInfo-colorAttachmentCount-09476`, which a one-sample colour texture of an

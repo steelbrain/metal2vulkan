@@ -41,7 +41,7 @@ Its limits, measured rather than asserted:
 | of those exercised, a case reaching it loosens some site | 386 |
 | case modules | 442 |
 | committed recordings | 3563 |
-| of those, our side answers nothing of the case on any venue | 168 |
+| of those, our side answers nothing of the case on any venue | 167 |
 | distinct SDK items the Metal leg reaches, of any status | 1062 |
 | of those, reached only where this cannot name the family | 0 |
 
@@ -663,7 +663,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `pipelines_made_or_not` | 4 | 4 | 0 | every field | 180 |
 | `pixel_downscales` | 7 | 7 | 0 | every field | 63 |
 | `pixel_samplers` | 20 | 20 | 0 | every field | 63 |
-| `place_actions` | 5 | 5 | 1 | every field | 207 |
+| `place_actions` | 5 | 5 | 0 | every field | 207 |
 | `plane_textures` | 3 | 3 | 0 | every field | 219 |
 | `primitive_places` | 2 | 2 | 0 | every field | 210 |
 | `primitive_type_crossings` | 1 | 1 | 0 | every field | 209 |

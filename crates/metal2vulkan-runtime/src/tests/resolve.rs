@@ -62,10 +62,11 @@
 //! - Under a device cfg, on every device of the cfg's kind, with the attachment feedback loop and
 //!   without: two 4-sample colours of one pass resolve into planes 1 and 3 of a 3D texture's level
 //!   0, and another into plane 1 of its level 1; every other plane keeps its texels, and a plane
-//!   past the depth is refused, as are a texture only read (`ResolveUsage`) and one resolved into
-//!   through a view of another format (`Resolve`). The resolve command makes them behind the
-//!   rendering, but where the row `DriverBug::PlaneResolve` stands, whose driver's command writes
-//!   plane 0 alone, and there, as on a CPU device opened with it, the rendering does.
+//!   past the depth is refused. The resolve command makes them behind the rendering, but where the row
+//!   `DriverBug::PlaneResolve` stands, whose driver's command writes plane 0 alone, and there, as on
+//!   a CPU device opened with it, the rendering does. So do they into planes of a 3D texture through
+//!   a view of another format, and into those of one only read, beside the planes and copied into
+//!   them.
 //! - With transient memory available and the attachment feedback loop hidden, only an uninterrupted
 //!   `MultisampleResolve` of a transient colour discards the source. Check both store operations
 //!   and the resolved pixels, including after a late change of the store action.
@@ -2111,33 +2112,55 @@ pub(crate) mod on_device {
                 ),
                 "{name}: a plane past the depth"
             );
-            // Through a view of another format the command would average the codes of the image's.
+            // What the resolve command does not take resolves beside the planes and is copied:
+            // through a view of another format, of which the command would average the codes of
+            // the image's, and into a texture only read, whose image no pass renders.
             let srgb = PixelFormat::RGBA8UnormSRGB;
             let index = IndexClass::Texture.range().start;
             let _grant = (device.grant_indices(IndexClass::Texture, index, 1)).expect("a grant");
             td.usage = TextureUsage::RENDER_TARGET | TextureUsage::PIXEL_FORMAT_VIEW;
-            let planes = (device.new_texture_for_views(&td))
+            let viewed = (device.new_texture_for_views(&td))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let mut into = cleared(0, &[(0, 1)]);
-            let c = &mut into.color_attachments[0];
-            c.texture = (four_of(name, device, srgb, SIDE)).ok();
-            let view = planes.new_texture_view(srgb, TextureType::Type3D, 0..1, 0..1, Some(index));
-            c.resolve_texture =
-                Some(view.unwrap_or_else(|error| panic!("{name}: an sRGB view: {error}")));
-            assert_eq!(
-                refused(device, &into).map(|e| e.to_string()),
-                Some(gap(RenderPassKind::Resolve).to_string()),
-                "{name}: into a view of another format"
-            );
+            let view = viewed.new_texture_view(srgb, TextureType::Type3D, 0..1, 0..1, Some(index));
+            let mut through = cleared(0, &[(0, 1), (1, 3)]);
+            for c in &mut through.color_attachments[..2] {
+                c.texture = (four_of(name, device, srgb, SIDE)).ok();
+                c.resolve_texture = Some(
+                    (view.as_ref().map(Texture::clone))
+                        .unwrap_or_else(|error| panic!("{name}: an sRGB view: {error}")),
+                );
+            }
             td.usage = TextureUsage::SHADER_READ;
             let read = (device.new_texture_for_views(&td))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let mut into = cleared(0, &[(0, 1)]);
-            into.color_attachments[0].resolve_texture = Some(read);
+            let mut unrendered = cleared(1, &[(2, 1)]);
+            unrendered.color_attachments[0].resolve_texture = Some(read.clone());
+            passes(name, device, &[&through, &unrendered]);
+            for (what, texture, level, resolved) in [
+                ("a view", &viewed, 0, &[None, Some(0), None, Some(1)][..]),
+                ("a texture only read", &read, 1, &[None, Some(2)][..]),
+            ] {
+                let (region, row, image, planes) = of(level);
+                let mut got = vec![0xee; image * planes as usize];
+                (texture.get_bytes(&mut got, row, image as u64, region, level, 0))
+                    .expect("get_bytes");
+                for (plane, got) in got.chunks(image).enumerate() {
+                    let texel = resolved[plane].map_or([0; 4], |color: usize| {
+                        CODES[color].map(|c| (255.0 * c) as u8)
+                    });
+                    assert!(
+                        got.chunks(4).all(|t| t == texel),
+                        "{name}: {what}, plane {plane}: {:?}, not {texel:?}",
+                        &got[..4]
+                    );
+                }
+            }
+            let mut past = cleared(1, &[(2, 2)]);
+            past.color_attachments[0].resolve_texture = Some(read);
             assert_eq!(
-                refused(device, &into).map(|e| e.to_string()),
-                Some(gap(RenderPassKind::ResolveUsage).to_string()),
-                "{name}: a 3D texture only read"
+                refused(device, &past).map(|e| e.to_string()),
+                Some(Error::Refused(Refusal::AttachmentPlace { level: 1, slice: 2 }).to_string()),
+                "{name}: a plane past the depth of a texture only read"
             );
         };
         each_device(body);

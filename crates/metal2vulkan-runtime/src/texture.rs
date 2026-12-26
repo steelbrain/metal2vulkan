@@ -1707,6 +1707,91 @@ pub(crate) enum ResolveCopy {
     Bytes(ResolvedBytes),
     /// Into the image of a depth or stencil texture ([`DepthResolved`]).
     Depth(ResolvedDepth),
+    /// Into planes of a 3D texture ([`Texture::resolve_between`]).
+    Planes(ResolvedPlanes),
+}
+
+/// The planes of a 3D texture's level a [`ResolveCopy`] writes.
+#[derive(Clone)]
+pub(crate) struct ResolvedPlanes {
+    /// The texture the pass resolves into.
+    pub(crate) between: Texture,
+    image: vk::Image,
+    /// The image's home layout, which the copy moves it from and back to.
+    home: vk::ImageLayout,
+    level: u32,
+    plane: u32,
+    planes: u32,
+    /// A texel's bytes.
+    texel: u64,
+}
+
+impl ResolvedPlanes {
+    /// Copies the render area `reach` of the resolve image `from`, which is in the layout
+    /// `source`, into the planes, whose image moves from home for it and back.
+    ///
+    /// SAFETY: `command` records outside any rendering and keeps both textures until it retires.
+    pub(crate) unsafe fn copy(
+        &self,
+        device: &ash::Device,
+        command: vk::CommandBuffer,
+        (from, source): (vk::Image, vk::ImageLayout),
+        reach: [u32; 2],
+    ) -> [vk::ImageMemoryBarrier2<'static>; 2] {
+        let written = match self.home {
+            vk::ImageLayout::GENERAL => vk::ImageLayout::GENERAL,
+            _ => vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+        };
+        let [base_array_layer, layer_count] = barrier_layers(true, 0, 1);
+        let range = vk::ImageSubresourceRange {
+            aspect_mask: vk::ImageAspectFlags::COLOR,
+            base_mip_level: self.level,
+            level_count: 1,
+            base_array_layer,
+            layer_count,
+        };
+        let moves = [(self.home, written), (written, self.home)]
+            .map(|(old, new)| crate::pass::layout_barrier(self.image, range, old, new));
+        let layers = |mip_level, layer_count| vk::ImageSubresourceLayers {
+            aspect_mask: vk::ImageAspectFlags::COLOR,
+            mip_level,
+            base_array_layer: 0,
+            layer_count,
+        };
+        let region = vk::ImageCopy {
+            src_subresource: layers(0, self.planes),
+            src_offset: vk::Offset3D::default(),
+            dst_subresource: layers(self.level, 1),
+            dst_offset: vk::Offset3D {
+                x: 0,
+                y: 0,
+                z: self.plane as i32,
+            },
+            extent: vk::Extent3D {
+                width: reach[0],
+                height: reach[1],
+                depth: self.planes,
+            },
+        };
+        let moved = |at: usize| {
+            let moves = vk::DependencyInfo::default()
+                .image_memory_barriers(std::slice::from_ref(&moves[at]));
+            // SAFETY: the caller's; the image is at home, then in the layout the copy writes.
+            unsafe { device.cmd_pipeline_barrier2(command, &moves) }
+        };
+        moved(0);
+        // SAFETY: the caller's; each image is in the layout named, their texels are of one size,
+        // and the region, the render area, lies in the resolve image's layers and in the planes,
+        // which the pass's attachment view held to the level's depth.
+        unsafe { device.cmd_copy_image(command, from, source, self.image, written, &[region]) };
+        moved(1);
+        moves
+    }
+
+    /// The bytes of that copy.
+    pub(crate) fn bytes(&self, reach: [u32; 2]) -> u64 {
+        u64::from(reach[0]) * u64::from(reach[1]) * u64::from(self.planes) * self.texel
+    }
 }
 
 /// The bytes of a [`ResolveCopy`].
@@ -9408,6 +9493,58 @@ impl Texture {
         self.device.texture(&d, Reach::Views, Source::Plain, None)
     }
 
+    /// Whether it is a 3D texture whose image takes no attachment usage, one made without
+    /// `RenderTarget` usage: Metal resolves into its planes all the same.
+    pub(crate) fn planes_unrendered(&self) -> bool {
+        let renders = vk::ImageUsageFlags::COLOR_ATTACHMENT;
+        self.inner.descriptor.texture_type == TextureType::Type3D
+            && !self.inner.imaged().usage.contains(renders)
+    }
+
+    /// What a pass resolves into in place of the `planes` depth planes from `plane` on of level
+    /// `level` of this 3D texture: the layers of a texture of the runtime's own, of this one's
+    /// format, and the copy into the planes.
+    ///
+    /// Err: [`Refusal::AttachmentPlace`] past the texture's levels or the level's depth; as
+    /// [`Device::new_texture_for_views`].
+    pub(crate) fn resolve_between(
+        &self,
+        level: u32,
+        plane: u32,
+        planes: u32,
+    ) -> Result<(Attachment, ResolveCopy), Error> {
+        let d = &self.inner.descriptor;
+        let [width, height, depth] =
+            [d.width, d.height, d.depth].map(|e| e.checked_shr(level).unwrap_or(0).max(1));
+        if level >= d.mipmap_level_count || plane >= depth || depth - plane < planes {
+            let slice = match level < d.mipmap_level_count && plane < depth {
+                true => plane + planes - 1,
+                false => plane,
+            };
+            return Err(Error::Refused(Refusal::AttachmentPlace { level, slice }));
+        }
+        let mut between =
+            TextureDescriptor::new(TextureType::Type2DArray, d.pixel_format, width, height);
+        between.array_length = planes;
+        between.storage_mode = StorageMode::Private;
+        between.usage = TextureUsage::RENDER_TARGET;
+        let between = (self.device).texture(&between, Reach::Views, Source::Plain, None)?;
+        let mut into = between.attachment_view(0, 0, None, planes)?;
+        // Where each pass leaves it, for its copy (`pass::Resolve::from`).
+        into.home = self.inner.core.home(vk::ImageLayout::TRANSFER_SRC_OPTIMAL);
+        let image = self.inner.imaged();
+        let copy = ResolvedPlanes {
+            image: image.image,
+            home: image.home,
+            level: self.inner.base()[0] + level,
+            plane,
+            planes,
+            texel: self.inner.texel_bytes(),
+            between,
+        };
+        Ok((into, ResolveCopy::Planes(copy)))
+    }
+
     /// The bytes of its image's memory.
     pub(crate) fn memory_bytes(&self) -> u64 {
         self.inner.imaged().bytes
@@ -11413,9 +11550,9 @@ pub(crate) trait TextureObject {
     ///
     /// Err: [`Gap::RenderPass`] of [`RenderPassKind::ResolveUsage`] for a texture whose image has
     /// none and that has no resolve image: a colour texture whose format the device's optimal image
-    /// does not render, a 3D texture made without `RenderTarget` usage, a texture in place over a
-    /// dma-buf's import, and a view whose format cannot
-    /// render into the resolve image; [`Refusal::AttachmentPlace`] past the texture's levels and
+    /// does not render, a 3D texture made without `RenderTarget` usage (which a pass resolves into
+    /// beside it, [`Texture::resolve_between`]), a texture in place over a dma-buf's import, and a
+    /// view whose format cannot render into the resolve image; [`Refusal::AttachmentPlace`] past the texture's levels and
     /// slices, or its depth planes; [`Error::Vulkan`] where its resolve image cannot be made; as
     /// [`attachment`] for the rest.
     ///

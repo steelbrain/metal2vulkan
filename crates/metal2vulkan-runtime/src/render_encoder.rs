@@ -2054,6 +2054,9 @@ fn begin(
     if pass.resolving {
         for r in pass.resolves() {
             building.keep_texture(&r.texture);
+            if let Some(ResolveCopy::Planes(into)) = &r.copy {
+                building.keep_texture(&into.between);
+            }
             building.hold_attachment_view(&r.attachment);
             noted |= r.attachment.noted;
         }
@@ -9885,9 +9888,8 @@ impl RenderCommandEncoder {
             self.resolve_behind(&mut building);
         }
         // A resolve into a resolve image copies its render area into the texture's own depth image,
-        // or into the buffer's bytes at the texture's pitch, after the barrier that moved the image
-        // home; the barrier that orders
-        // the copy before later commands, and their reads of the bytes through the texture's
+        // into its planes, or into the buffer's bytes at the texture's pitch, after the barrier
+        // that moved the image home; the barrier that orders the copy before later commands, and their reads of the bytes through the texture's
         // linear image, is owed.
         let [width, height] = self.pass.reach;
         let copies = (self.pass.resolving.then(|| self.pass.resolves()))
@@ -9897,6 +9899,18 @@ impl RenderCommandEncoder {
         for (image, source, copy) in copies {
             let copy = match copy {
                 ResolveCopy::Bytes(copy) => copy,
+                ResolveCopy::Planes(into) => {
+                    let reach = self.pass.reach;
+                    // SAFETY: the command buffer records outside any rendering and keeps both
+                    // textures until it retires; the resolve image is in its home layout.
+                    let moves = unsafe { into.copy(device, self.command, (image, source), reach) };
+                    building.count_by(Metric::OtherBarriers, 2);
+                    building.count_by(Metric::HomeMoves, home_moves(&moves));
+                    core.counters.resolve_copied(into.bytes(reach));
+                    building.wrote_memory();
+                    building.owe_pass();
+                    continue;
+                }
                 ResolveCopy::Depth(into) => {
                     let reach = self.pass.reach;
                     let home = [into.barrier(false)];

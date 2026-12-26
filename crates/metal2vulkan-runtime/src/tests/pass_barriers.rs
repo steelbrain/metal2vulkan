@@ -266,6 +266,7 @@ const WRITES: &[(&str, &str, Ordered)] = &[
     ("indirect.rs", "command_buffer", Ordered::Caller),
     ("indirect.rs", "template", Ordered::Caller),
     ("submit.rs", "restore", Ordered::Caller),
+    ("texture.rs", "copy", Ordered::Caller),
     ("texture.rs", "record", Ordered::Caller),
     ("contents.rs", "export_samples", Ordered::Caller),
     ("contents.rs", "import_samples", Ordered::Caller),

@@ -631,9 +631,10 @@ pub(crate) struct Resolve {
     pub(crate) layout: vk::ImageLayout,
     pub(crate) mode: vk::ResolveModeFlags,
     /// Where it resolves into the texture's resolve image, in place of a linear or a depth image
-    /// that takes no attachment usage: the copy of the image into the buffer's bytes or into the
-    /// texture's image, which the pass's end records, cut to its render area
-    /// (`Texture::resolve_attachment`).
+    /// that takes no attachment usage, or into a texture of the runtime's own, in place of planes
+    /// of a 3D texture the resolve command does not take: the copy of the image into the buffer's
+    /// bytes or into the texture's image, which the pass's end records, cut to its render area
+    /// (`Texture::resolve_attachment`, `Texture::resolve_between`).
     pub(crate) copy: Option<ResolveCopy>,
     /// Where it resolves into a marked plane in a pass that mixes it ([`mixes_linear`]): the
     /// stand-in it resolves into in the plane's place, which the pass's end copies into the plane.
@@ -2320,8 +2321,7 @@ struct ResolveInto<'a> {
 /// another pixel format, of more than one sample, or whose level is not the attachment level's
 /// width and height; what the resolve texture's resolve attachment returns, [`Gap::RenderPass`]
 /// of [`RenderPassKind::ResolveUsage`] for a resolve texture whose image has no attachment usage
-/// and that has no resolve image among it; and of [`RenderPassKind::Resolve`] for planes of a 3D
-/// texture the resolve command does not write from the attachment.
+/// and that has no resolve image among it.
 fn resolve(
     core: &Arc<Core>,
     texture: &Texture,
@@ -2340,8 +2340,23 @@ fn resolve(
     {
         return gap(RenderPassKind::Resolve);
     }
-    let (view, copy) =
-        (into.texture).resolve_attachment(into.level, into.slice, into.plane, attachment.layers)?;
+    // Beside planes of a 3D texture, of `plane` the first, then copied into them.
+    let between = |plane| {
+        let planes = attachment.layers;
+        let (view, copy) = (into.texture).resolve_between(into.level, plane, planes)?;
+        Ok::<_, Error>((view, Some(copy)))
+    };
+    let averaged = crate::texture::srgb_texels(d.pixel_format).is_none();
+    let unrendered = (into.plane).filter(|_| averaged && into.texture.planes_unrendered());
+    let (mut view, mut copy) = match unrendered {
+        Some(plane) => between(plane)?,
+        None => (into.texture).resolve_attachment(
+            into.level,
+            into.slice,
+            into.plane,
+            attachment.layers,
+        )?,
+    };
     if view.extent != attachment.extent || view.format != attachment.format {
         return gap(RenderPassKind::Resolve);
     }
@@ -2357,11 +2372,10 @@ fn resolve(
             && (into.texture.object()).can_transfer_resolve(&view, to, false)
     });
     // Left to the rendering, a driver can drop it without a word (the runtime's README, Known gaps
-    // of textures), so only the samples no command takes stay there: a transient image's.
-    let transient = vk::ImageUsageFlags::TRANSIENT_ATTACHMENT;
+    // of textures): what the command does not take resolves beside the planes and is copied.
     let made = drawn.is_some() || commanded.is_some();
-    if view.volume && !made && !attachment.view_usage.contains(transient) {
-        return gap(RenderPassKind::Resolve);
+    if let Some(plane) = into.plane.filter(|_| view.volume && !made) {
+        (view, copy) = between(plane)?;
     }
     // Where the driver's command writes plane 0 whichever is asked for, the rendering, right there.
     let planes = commanded.filter(|_| !core.has_bug(DriverBug::PlaneResolve));
