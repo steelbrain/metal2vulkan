@@ -7262,7 +7262,8 @@ heaviest such stage's weight.
   tries the directory again and lets the memory go once it takes the entry, and a later device
   asks the helper again. `Metrics::stage_fills_unwritten` counts them. Each entry holds its key again under a magic, its length and its
   checksum; one that does not check, names another key or holds data that does not begin with the
-  device's header is a miss and is removed. A hit marks its file used. `stages/` holds at most
+  device's header is a miss and is removed. The first hit of a device has its
+  reaper mark the file used, so the make opens no file to write. `stages/` holds at most
   256 MiB and 256 entries (35 of the largest entry measured, 7,594,869 bytes of data, meet the
   bytes first); each write removes the entries past that, the least recently used first,
   and the temporary files over a minute old that writes cut short left.

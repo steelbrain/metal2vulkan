@@ -78,6 +78,7 @@
 use crate::counters::{Counters, Gauge, Metric};
 use crate::device::{lock, Core};
 use crate::pipeline::VariantRefusal;
+use crate::stage;
 use crate::times::host_time;
 use ash::vk;
 use metal2vulkan::cache::{Hash256, ARTIFACT_FORMAT_VERSION, SEMANTICS_VERSION};
@@ -1476,6 +1477,8 @@ pub(crate) struct Caches {
     bound: AtomicU64,
     /// The lowerings, refusals and records waiting for the reaper to write them.
     pending: Mutex<Pending>,
+    /// The stage entries makes used, for the reaper to mark (`crate::stage`).
+    pub(crate) stages_used: stage::Used,
     /// Whether the reaper's writes wait, for a test.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     writes_stalled: AtomicBool,
@@ -1861,6 +1864,8 @@ pub(crate) enum Change {
     Tidy,
     /// Write a lowering, refusal or record under its file name.
     Write(String, Vec<u8>),
+    /// Mark the stage entry of a key used now ([`stage::mark_used`]).
+    Used([u8; 32]),
 }
 
 /// The files waiting for the reaper to write them, in order: at most `bound` bytes of them, or one
@@ -1981,8 +1986,12 @@ pub(crate) fn creation(core: &Core, key: Option<Key>) -> Creation<'_> {
     let mut cache = None;
     if let Some(part) = full {
         drop(pipelines);
+        let start = part.cache.get().is_none().then(host_time);
         // SAFETY: the caches are the core's device's, whose driver writes the header.
         cache = unsafe { part.cache(&core.device, caches.header.get()) };
+        if let Some(start) = start {
+            (core.counters).cache_lookup(host_time().saturating_sub(start));
+        }
         part.used.store(cache.is_some(), Relaxed);
         pipelines = lock(&caches.pipelines);
     }
@@ -2081,6 +2090,7 @@ impl Caches {
             part_bytes: AtomicU64::new(bounds.0),
             bound: AtomicU64::new(bounds.1),
             pending: Mutex::new(Pending::new(PENDING_BYTES)),
+            stages_used: stage::Used::default(),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             writes_stalled: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -2326,8 +2336,8 @@ impl Caches {
         lock(&self.pending).push(file, bytes)
     }
 
-    /// What the reaper does next in the cache directory: the files lookups left, then a lowering,
-    /// refusal or record. None while a test stalls the writes, which then stay in the queue.
+    /// What the reaper does next in the cache directory: the files lookups left, then a stage entry
+    /// to mark used, then a lowering, refusal or record. None while a test stalls the writes, which then stay in the queue.
     pub(crate) fn next_change(&self) -> Option<Change> {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         if self
@@ -2339,6 +2349,9 @@ impl Caches {
         if self.store.as_ref()?.is_untidy() {
             return Some(Change::Tidy);
         }
+        if let Some(key) = self.stages_used.next() {
+            return Some(Change::Used(key));
+        }
         let (file, bytes) = lock(&self.pending).pop()?;
         Some(Change::Write(file, bytes))
     }
@@ -2346,10 +2359,12 @@ impl Caches {
     /// On the reaper: makes `change`, then lists the names of a generation another store made
     /// young, where it found one.
     pub(crate) fn change(&self, change: Change, counters: &Counters) {
-        let Some(store) = &self.store else {
+        let (Some(store), Some(dir)) = (&self.store, &self.dir) else {
             return;
         };
         match change {
+            // It names no file of a generation.
+            Change::Used(key) => return stage::mark_used(&dir.join(stage::STAGES), &key),
             Change::Tidy => {
                 store.tidy();
             }

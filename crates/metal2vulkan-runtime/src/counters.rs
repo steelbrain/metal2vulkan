@@ -1168,7 +1168,8 @@ impl Counters {
         self.most(Metric::PipelineCacheLockWaitMaxNanos, nanos);
     }
 
-    /// A lookup in the cache directory that took `nanos` nanoseconds of the creating thread
+    /// A lookup in or a read of the cache directory that took `nanos` nanoseconds of the creating
+    /// thread
     /// ([`Metrics::cache_lookup_nanos`]).
     pub(crate) fn cache_lookup(&self, nanos: u64) {
         self.count_by(Metric::CacheLookupNanos, nanos);
@@ -2965,16 +2966,20 @@ counted! {
     /// The longest such wait, in nanoseconds; a maximum since the device was made, so the
     /// difference of two reads does not apply to it.
     pipeline_cache_lock_wait_max_nanos: u64 = PipelineCacheLockWaitMaxNanos,
-    /// The nanoseconds of [`host_time`](crate::host_time) threads that made states spent looking
-    /// for lowerings, refusals and render contents' records in the cache directory
+    /// The nanoseconds of [`host_time`](crate::host_time) threads that made states and pipelines
+    /// spent reading the cache directory: looking for lowerings, refusals and render contents'
+    /// records
     /// ([`DeviceOptions::pipeline_cache_dir`](crate::DeviceOptions::pipeline_cache_dir)), in
     /// total, each lookup from its start to its answer: a miss's, which asks the disk only until
-    /// the device has read the directory's file names, and a hit's, with its read, its decoding and
-    /// its move into the young generation. Not in
+    /// the device has read the directory's file names, and a hit's, with its read and its decoding;
+    /// reading a full part of the pipeline cache that no creation of the device needed before, with
+    /// the driver's call that takes its data, or waiting for a thread that reads it; and reading the
+    /// entry of a kernel's pipeline past the stage bound. No such thread writes there, but to remove
+    /// a file that does not check. Not in
     /// [`translation_nanos`](Self::translation_nanos). Metal has no counterpart: Metal's compiler
     /// service keeps its own cache.
     cache_lookup_nanos: u64 = CacheLookupNanos,
-    /// The longest such lookup, in nanoseconds; a maximum since the device was made, so the
+    /// The longest such lookup or read, in nanoseconds; a maximum since the device was made, so the
     /// difference of two reads does not apply to it.
     cache_lookup_max_nanos: u64 = CacheLookupMaxNanos,
     /// Lowerings, refusals and render contents' records not kept in the cache directory: each was

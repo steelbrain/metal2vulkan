@@ -18,8 +18,8 @@
 //! entries a device without them kept.
 
 use crate::stage::{
-    keep, keep_entry, met, read_entry, read_frame, write_frame, Entry, Framing, Met, Need,
-    StageBounds,
+    keep, keep_entry, mark_used, met, read_entry, read_frame, write_frame, Entry, Framing, Met,
+    Need, StageBounds, Used,
 };
 use crate::StageBreach;
 use std::fs::{self, File};
@@ -90,8 +90,8 @@ fn used_at(dir: &Path, at: u8, seconds: u64) {
 }
 
 /// Past its count bound and past its byte bound, the directory keeps the most recently used
-/// entries that fit, the one just written among them; a hit marks an entry used, so it outlives
-/// older ones.
+/// entries that fit, the one just written among them; an entry marked used outlives older ones, and
+/// a read alone marks none.
 #[test]
 fn the_stage_directory_keeps_its_bounds_oldest_use_out_first() {
     let scratch = Scratch::new("stage-bounds");
@@ -110,6 +110,9 @@ fn the_stage_directory_keeps_its_bounds_oldest_use_out_first() {
         read_entry(dir, &key(1), &HEADER, 0, LIFE),
         Some(Entry::Data(data(100)))
     );
+    let old = SystemTime::UNIX_EPOCH + Duration::from_secs(1001);
+    assert_eq!(use_of(dir, 1), old, "a read writes nothing");
+    mark_used(dir, &key(1));
     assert!(keep_entry(dir, &key(4), &Entry::Data(data(100)), bounds));
     assert_eq!(held(dir), [1, 3, 4], "key 2, the oldest use, went");
     // By bytes: each entry is its frame, its key and its kind beside the data. A bound of two
@@ -136,6 +139,30 @@ fn the_stage_directory_keeps_its_bounds_oldest_use_out_first() {
     assert!(keep_entry(dir, &key(6), &breach, bounds));
     assert_eq!(held(dir), [5, 6]);
     assert_eq!(read_entry(dir, &key(6), &HEADER, 0, LIFE), Some(breach));
+}
+
+/// A device's makes hand the reaper each entry they use once, in order; of more entries than the
+/// directory holds, the first is forgotten, handed over or not.
+#[test]
+fn a_used_entry_is_marked_once() {
+    let used = Used::default();
+    let entries = crate::stage::STAGE_BOUNDS.entries as u32;
+    let of = |at: u32| {
+        let mut key = [0; 32];
+        key[..4].copy_from_slice(&at.to_le_bytes());
+        key
+    };
+    assert!(used.used(&of(0)) && used.used(&of(1)));
+    assert!(!used.used(&of(0)), "waiting to be marked");
+    assert_eq!(used.next(), Some(of(0)));
+    assert!(!used.used(&of(0)), "marked");
+    for at in 2..=entries + 1 {
+        assert!(used.used(&of(at)));
+    }
+    assert!(used.used(&of(0)), "forgotten");
+    let waiting: Vec<_> = std::iter::from_fn(|| used.next()).collect();
+    let first = (3..=entries + 1).chain([0]).map(of);
+    assert_eq!(waiting, first.collect::<Vec<_>>(), "the last {entries}");
 }
 
 /// The last use of key `at`'s entry.
@@ -197,6 +224,7 @@ fn a_guess_no_make_used_goes_before_every_used_entry() {
     // A make uses guess 3, and the next guess goes as it is written.
     let read = read_entry(dir, &key(3), &HEADER, 0, LIFE);
     assert_eq!(read.as_ref(), Some(&entry));
+    mark_used(dir, &key(3));
     assert!(guess(4, &entry, bounds));
     assert_eq!(held(dir), [1, 3], "a guess goes from a full directory");
     // An asked entry takes the place of the oldest use, the used guess staying.
@@ -220,16 +248,7 @@ fn a_guess_leaves_the_last_use_of_an_entry_it_finds() {
     let bounds = crate::stage::STAGE_BOUNDS;
     let guess = |at: u8, entry: &Entry| keep(dir, &key(at), entry, bounds, Need::Guessed);
     let breach = |breach| Entry::Breach(breach, 0);
-    let read = |at: u8| {
-        let used = use_of(dir, at);
-        let read = read_entry(dir, &key(at), &HEADER, 0, LIFE);
-        let file = File::options()
-            .write(true)
-            .open(dir.join(crate::cache::hex(&key(at))));
-        file.and_then(|file| file.set_modified(used))
-            .expect("its time");
-        read
-    };
+    let read = |at: u8| read_entry(dir, &key(at), &HEADER, 0, LIFE);
     let seconds = 1_700_000_000;
     let used = SystemTime::UNIX_EPOCH + Duration::from_secs(seconds);
     assert!(keep_entry(dir, &key(1), &Entry::Data(data(64)), bounds));
@@ -843,6 +862,7 @@ fn a_request_is_a_key_a_consumer_joins_fills_by() {
 pub(crate) mod on_device {
     use super::Scratch;
     use crate::stage::{keep_entry, Entry};
+    use crate::tests::command::on_device::within;
     use crate::tests::skips::skipped;
     use crate::tests::{devices_of_the_cfgs_kind, keeps_creations};
     use crate::{
@@ -851,8 +871,10 @@ pub(crate) mod on_device {
         StageSource, StageSpans,
     };
     use metal2vulkan_devtools::{engine_dir, llvm_assemble};
+    use std::fs::File;
     use std::path::Path;
     use std::sync::atomic::Ordering::Relaxed;
+    use std::time::{Duration, SystemTime};
 
     /// The tiling kernel of the engine fixture `a1_bool_from_float.ll`, whose one `VkPipeline` the
     /// state's make makes.
@@ -1186,7 +1208,8 @@ pub(crate) mod on_device {
     }
 
     /// A guessed fill makes the pipeline as an asked one does: its entry is dated years back until
-    /// the make from it, which dates it now.
+    /// the make from it, which has the reaper date it now, once: with the reaper's writes held, the
+    /// make returns with the entry's date as it was, and a later make of the device dates it no more.
     #[test]
     fn a_guessed_fill_makes_its_pipeline_and_is_a_used_entry_from_then_on() {
         let descriptor = tiled();
@@ -1231,10 +1254,32 @@ pub(crate) mod on_device {
             fill_for(name, &instance, &device, &request, true);
             assert_eq!(device.counters().metrics().stage_fills, 1, "{name}");
             assert!(days_old() > 10_000, "{name}: a guess no make used");
+            let caches = &device.core().caches;
+            caches.stall_writes(true);
             make(&device).unwrap_or_else(|error| panic!("{name}: {error}"));
-            assert_eq!(days_old(), 0, "{name}: a used entry");
+            assert!(
+                days_old() > 10_000,
+                "{name}: the make opened no file to write"
+            );
+            let looked = device.counters().metrics().cache_lookup_nanos;
+            assert!(looked > 0, "{name}: the time the make read its entry");
+            caches.stall_writes(false);
+            device.core().reaper.poke();
+            within("the entry's date", || days_old() == 0);
+            let old = SystemTime::now() - Duration::from_secs(60 * 24 * 60 * 60);
+            let entry = std::fs::read_dir(&stages)
+                .expect("the entries")
+                .flatten()
+                .next();
+            let entry = File::options()
+                .write(true)
+                .open(entry.expect("one entry").path());
+            (entry.and_then(|entry| entry.set_modified(old))).expect("its time");
+            make(&device).unwrap_or_else(|error| panic!("{name}: {error}"));
             let made = device.counters().metrics().pipelines_from_stage_fills;
-            assert_eq!(made, 1, "{name}");
+            assert_eq!(made, 2, "{name}: each make read the entry");
+            drop(device);
+            assert_eq!(days_old(), 60, "{name}: marked once a device");
             println!("{name}: a guessed fill made its pipeline, and its entry counts as used");
         }
     }
