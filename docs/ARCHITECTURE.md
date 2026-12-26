@@ -167,7 +167,7 @@ The structurizer reads the CFG through a view: blocks are opaque units and termi
 8. Emit the tree through the builder, each block lowered by the plan's strategies.
 9. Promote single-store variables back to values where dominance allows.
 
-The output size is checked against `Limit::OutputBlocks` before anything is emitted.
+The output is linear in the blocks and edges of the input.
 
 ## Bounded work
 

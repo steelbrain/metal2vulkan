@@ -2630,7 +2630,6 @@ fn	metal2vulkan-air::abi::decode	pub fn decode(module: &Module, pointees: &Point
 fn	metal2vulkan-air::bitcode::decode_module	pub fn decode_module(stream: &[u8], opts: DecodeOptions, meter: &mut Meter) -> Result<ModuleTables, Error>
 fn	metal2vulkan-air::bitcode::decode_with	pub fn decode_with(bitcode: &[u8], opts: DecodeOptions, m: &mut Meter) -> Result<Decoded, Error>
 fn	metal2vulkan-air::budget::map_bytes	pub fn map_bytes<K, V, S>(m: &std::collections::HashMap<K, V, S>) -> usize
-fn	metal2vulkan-air::budget::output_blocks_cap	pub fn output_blocks_cap(blocks: u64, edges: u64) -> u64
 fn	metal2vulkan-air::budget::tree_bytes	pub fn tree_bytes(len: usize, entry: usize) -> usize
 fn	metal2vulkan-air::budget::vec_bytes	pub fn vec_bytes<T>(v: &Vec<T>) -> usize
 fn	metal2vulkan-air::canon::constants_read	pub fn constants_read(module: &Module, abi: &AirAbi, func: FuncId, m: &mut Meter) -> Result<Option<Vec<ConstantRead>>, Error>
@@ -5883,7 +5882,6 @@ method	metal2vulkan-air::budget::CancelToken::new	pub fn new() -> CancelToken
 method	metal2vulkan-air::budget::Growth::charge_to	pub fn charge_to(&mut self, footprint: usize, m: &mut Meter) -> Result<(), Error>
 method	metal2vulkan-air::budget::Growth::charged	pub fn charged(&self) -> usize
 method	metal2vulkan-air::budget::Growth::from_charged	pub fn from_charged(charged: usize) -> Growth
-method	metal2vulkan-air::budget::Meter::bound	pub fn bound(&self, limit: Limit, value: u64, max: u64) -> Result<(), Error>
 method	metal2vulkan-air::budget::Meter::cap	pub fn cap(&self, limit: Limit, value: u64) -> Result<(), Error>
 method	metal2vulkan-air::budget::Meter::charge	pub fn charge(&mut self, bytes: usize) -> Result<(), Error>
 method	metal2vulkan-air::budget::Meter::grow	pub fn grow<T>(&mut self, v: &mut Vec<T>, additional: usize) -> Result<(), Error>
@@ -5906,7 +5904,7 @@ method	metal2vulkan-air::container::Metallib::library_type	pub fn library_type(&
 method	metal2vulkan-air::error::DiagName::new	pub fn new(name: impl Into<Box<str>>) -> DiagName
 method	metal2vulkan-air::error::InputError::new	pub fn new(kind: InputErrorKind, at: Location) -> InputError
 method	metal2vulkan-air::error::InternalError::new	pub fn new(kind: InternalKind, detail: impl Into<String>) -> InternalError
-method	metal2vulkan-air::error::Limit::fixed_cap	pub const fn fixed_cap(self) -> Option<u64>
+method	metal2vulkan-air::error::Limit::fixed_cap	pub const fn fixed_cap(self) -> u64
 method	metal2vulkan-air::error::Location::attachment	pub fn attachment(&self) -> Option<Attachment>
 method	metal2vulkan-air::error::Location::bitstream	pub fn bitstream(bit: u64, blocks: &[u32], record: Option<u32>) -> Location
 method	metal2vulkan-air::error::Location::container	pub fn container(offset: u64) -> Location
@@ -6820,7 +6818,7 @@ method	metal2vulkan::error::Error::basis	pub fn basis(&self) -> Option<RefusalBa
 method	metal2vulkan::error::Error::retry	pub fn retry(&self) -> Retry
 method	metal2vulkan::error::InputError::new	pub fn new(kind: InputErrorKind, at: Location) -> InputError
 method	metal2vulkan::error::InternalError::new	pub fn new(kind: InternalKind, detail: impl Into<String>) -> InternalError
-method	metal2vulkan::error::Limit::fixed_cap	pub const fn fixed_cap(self) -> Option<u64>
+method	metal2vulkan::error::Limit::fixed_cap	pub const fn fixed_cap(self) -> u64
 method	metal2vulkan::error::Location::attachment	pub fn attachment(&self) -> Option<Attachment>
 method	metal2vulkan::error::Location::bitstream	pub fn bitstream(bit: u64, blocks: &[u32], record: Option<u32>) -> Location
 method	metal2vulkan::error::Location::container	pub fn container(offset: u64) -> Location
@@ -8177,7 +8175,6 @@ variant	metal2vulkan-air::error::Limit::IrreducibleDepth	IrreducibleDepth
 variant	metal2vulkan-air::error::Limit::LayoutNesting	LayoutNesting
 variant	metal2vulkan-air::error::Limit::LedgerBytes	LedgerBytes
 variant	metal2vulkan-air::error::Limit::MetadataNodes	MetadataNodes
-variant	metal2vulkan-air::error::Limit::OutputBlocks	OutputBlocks
 variant	metal2vulkan-air::error::Limit::PrivateArenaBytes	PrivateArenaBytes
 variant	metal2vulkan-air::error::Limit::SpirvWords	SpirvWords
 variant	metal2vulkan-air::error::Limit::TypeCount	TypeCount
@@ -10383,7 +10380,6 @@ variant	metal2vulkan::error::Limit::IrreducibleDepth	IrreducibleDepth
 variant	metal2vulkan::error::Limit::LayoutNesting	LayoutNesting
 variant	metal2vulkan::error::Limit::LedgerBytes	LedgerBytes
 variant	metal2vulkan::error::Limit::MetadataNodes	MetadataNodes
-variant	metal2vulkan::error::Limit::OutputBlocks	OutputBlocks
 variant	metal2vulkan::error::Limit::PrivateArenaBytes	PrivateArenaBytes
 variant	metal2vulkan::error::Limit::SpirvWords	SpirvWords
 variant	metal2vulkan::error::Limit::TypeCount	TypeCount

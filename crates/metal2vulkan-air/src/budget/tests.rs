@@ -309,66 +309,6 @@ fn meter_caps_override_the_defaults() {
 }
 
 #[test]
-fn relative_limits_go_through_bound() {
-    let meter = Meter::new(&Budget::default());
-    let err = meter.cap(Limit::OutputBlocks, 1).unwrap_err();
-    assert!(matches!(
-        err,
-        Error::Internal(InternalError {
-            kind: InternalKind::Invariant,
-            ..
-        })
-    ));
-    let max = output_blocks_cap(10, 12);
-    assert_eq!(max, 4 * 22 + 1024);
-    meter.bound(Limit::OutputBlocks, max, max).unwrap();
-    assert_eq!(
-        meter.bound(Limit::OutputBlocks, max + 1, max).unwrap_err(),
-        Error::LimitExceeded(Limit::OutputBlocks)
-    );
-    assert_eq!(output_blocks_cap(u64::MAX, 1), u64::MAX);
-}
-
-#[test]
-fn every_limit_has_a_cap_policy() {
-    // Exhaustive: a new `Limit` must decide between a fixed cap and an input-relative one.
-    for limit in [
-        Limit::InlinedInstructions,
-        Limit::OutputBlocks,
-        Limit::IrreducibleDepth,
-        Limit::SpirvWords,
-        Limit::WorkUnits,
-        Limit::LedgerBytes,
-        Limit::TypeCount,
-        Limit::MetadataNodes,
-        Limit::BitstreamNesting,
-        Limit::InstructionCount,
-        Limit::LayoutNesting,
-        Limit::ConstructNesting,
-        Limit::PrivateArenaBytes,
-        Limit::CallStackBytes,
-    ] {
-        let relative = match limit {
-            Limit::OutputBlocks => true,
-            Limit::InlinedInstructions
-            | Limit::IrreducibleDepth
-            | Limit::SpirvWords
-            | Limit::WorkUnits
-            | Limit::LedgerBytes
-            | Limit::TypeCount
-            | Limit::MetadataNodes
-            | Limit::BitstreamNesting
-            | Limit::InstructionCount
-            | Limit::LayoutNesting
-            | Limit::ConstructNesting
-            | Limit::PrivateArenaBytes
-            | Limit::CallStackBytes => false,
-        };
-        assert_eq!(limit.fixed_cap().is_none(), relative, "{limit:?}");
-    }
-}
-
-#[test]
 fn budget_types_are_send_and_sync() {
     fn send_sync<T: Send + Sync>() {}
     send_sync::<Meter>();

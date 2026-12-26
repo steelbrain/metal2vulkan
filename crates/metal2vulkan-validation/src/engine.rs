@@ -174,7 +174,6 @@ impl LimitKind {
         match limit {
             Limit::WorkUnits | Limit::LedgerBytes => Some(LimitKind::Budget),
             Limit::InlinedInstructions
-            | Limit::OutputBlocks
             | Limit::IrreducibleDepth
             | Limit::SpirvWords
             | Limit::TypeCount
@@ -1185,7 +1184,6 @@ mod tests {
         let budget = [Limit::WorkUnits, Limit::LedgerBytes];
         let structural = [
             Limit::InlinedInstructions,
-            Limit::OutputBlocks,
             Limit::IrreducibleDepth,
             Limit::SpirvWords,
             Limit::TypeCount,

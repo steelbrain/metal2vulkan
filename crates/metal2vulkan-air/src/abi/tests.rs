@@ -3093,7 +3093,7 @@ fn a_nested_layout_named_after_its_member_is_refused() {
 /// layouts, directly or through argument-buffer members, arbitrarily deep.
 #[test]
 fn deeply_nested_layouts_are_refused_without_recursing() {
-    let cap = Limit::LayoutNesting.fixed_cap().unwrap();
+    let cap = Limit::LayoutNesting.fixed_cap();
     for wrap in [wrap_layout, indirect_layout] {
         // 100k levels, a few bytes of metadata each.
         let deep = layout_kernel(|b| {
@@ -3135,7 +3135,7 @@ fn deeply_nested_layouts_are_refused_without_recursing() {
 #[test]
 fn layouts_at_the_nesting_cap_decode_on_a_small_stack() {
     const STACK: usize = 256 * 1024;
-    let cap = Limit::LayoutNesting.fixed_cap().unwrap();
+    let cap = Limit::LayoutNesting.fixed_cap();
     for wrap in [wrap_layout, indirect_layout] {
         let chain = |levels: u64| {
             layout_module(|b| {

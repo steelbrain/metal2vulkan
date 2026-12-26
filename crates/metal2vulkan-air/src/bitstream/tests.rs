@@ -401,7 +401,7 @@ fn nesting_is_capped() {
         }
         w.finish()
     };
-    let cap = Limit::BitstreamNesting.fixed_cap().unwrap();
+    let cap = Limit::BitstreamNesting.fixed_cap();
     assert!(walk(&nest(cap)).is_ok());
     assert_eq!(
         walk(&nest(cap + 1)).unwrap_err(),

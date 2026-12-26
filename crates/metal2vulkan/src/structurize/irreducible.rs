@@ -16,41 +16,28 @@
 //! run the same blocks, as a barrier asks, stay together throughout.
 //!
 //! A round adds at most `2k + 1` blocks per irreducible loop, so the output is O((n + e)·d) for
-//! irreducible nesting depth `d`. Refusals, all before the round allocates anything:
-//!
-//! - nesting deeper than `Limit::IrreducibleDepth` (the loop forest refuses it);
-//! - more nodes than `Limit::OutputBlocks` allows for the pruned input (`4(n+e)+1024`).
+//! irreducible nesting depth `d`. Nesting deeper than `Limit::IrreducibleDepth` is refused, by the
+//! loop forest, before the round allocates anything.
 //!
 //! Node splitting is never used (worst case exponential, and it would duplicate tangled code).
 
 use super::cfg::{Block, Content, Node, StructCfg, Term};
 use super::loops::LoopGraph;
 use crate::budget::{Meter, IRREDUCIBLE_DEPTH};
-use crate::error::{invariant, Error, Limit};
+use crate::error::{invariant, Error};
 use crate::graph::{Cfg, LoopForest, LoopId};
 
-/// P1 with the standard output cap for the graph as P0 left it. On error, the ledger holds
-/// exactly what `sc` holds (`sc` may have grown before a later round refused).
-#[cfg(test)]
-pub fn resolve(sc: &mut StructCfg, meter: &mut Meter) -> Result<(), Error> {
-    let cap = crate::budget::output_blocks_cap(sc.len() as u64, sc.edge_count() as u64);
-    resolve_capped(sc, meter, cap).map(|graph| graph.release(meter))
-}
-
-/// P1 with an explicit output-node cap. The answer is the control flow and the loops of the graph
-/// it leaves, still charged, which P2 reads ([`super::loops::Loops`]).
-pub(super) fn resolve_capped(
-    sc: &mut StructCfg,
-    meter: &mut Meter,
-    cap: u64,
-) -> Result<LoopGraph, Error> {
+/// P1. The answer is the control flow and the loops of the graph it leaves, still charged, which
+/// P2 reads ([`super::loops::Loops`]). On error, the ledger holds exactly what `sc` holds (`sc` may
+/// have grown before a later round refused).
+pub(super) fn resolve(sc: &mut StructCfg, meter: &mut Meter) -> Result<LoopGraph, Error> {
     // Each round removes one level of irreducible nesting; the forest refuses deeper nests.
     for _ in 0..=IRREDUCIBLE_DEPTH {
         let graph = LoopGraph::of(sc, meter)?;
         if graph.forest.is_reducible_graph() {
             return Ok(graph);
         }
-        let resolved = round(sc, &graph.cfg, &graph.forest, meter, cap);
+        let resolved = round(sc, &graph.cfg, &graph.forest, meter);
         graph.release(meter);
         resolved?;
     }
@@ -65,7 +52,6 @@ fn round(
     cfg: &Cfg<Node>,
     forest: &LoopForest<Node>,
     meter: &mut Meter,
-    cap: u64,
 ) -> Result<(), Error> {
     let mut resolved: Option<LoopId> = None;
     for l in forest.loops() {
@@ -74,11 +60,6 @@ fn round(
             continue;
         }
         resolved = Some(l);
-        let k = forest.entries(l).len();
-        let added = (sc.len() as u64)
-            .saturating_add(2u64.saturating_mul(k as u64))
-            .saturating_add(1);
-        meter.bound(Limit::OutputBlocks, added, cap)?;
         dispatch(sc, cfg, forest, l, meter)?;
     }
     Ok(())

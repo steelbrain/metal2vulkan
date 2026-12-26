@@ -27,7 +27,7 @@ use super::testkit::generate::{self, Rng};
 use super::testkit::interp::{check_trace_equivalence, describe};
 use super::testkit::TestCfg;
 use super::{prepare, Prepared};
-use crate::budget::{output_blocks_cap, Budget, Meter, IRREDUCIBLE_DEPTH};
+use crate::budget::{Budget, Meter, IRREDUCIBLE_DEPTH};
 use crate::error::{Error, Limit};
 use crate::graph::{Cfg, DomTree, Graph, LoopForest};
 
@@ -171,6 +171,16 @@ fn check_loops(sc: &StructCfg, loops: &Loops) {
     }
 }
 
+/// The most blocks the output for an input of `n` blocks and `e` edges may have.
+fn output_blocks(n: u64, e: u64) -> u64 {
+    4 * (n + e) + 1024
+}
+
+/// P1 on `sc`, the answer's ledger bytes returned.
+fn resolve(sc: &mut StructCfg, m: &mut Meter) -> Result<(), Error> {
+    irreducible::resolve(sc, m).map(|graph| graph.release(m))
+}
+
 /// Run P0–P2 step by step on `g`, checking every pass. Returns the typed refusal, if any.
 fn check(g: &TestCfg, seeds: Range<u64>) -> Result<(), Error> {
     let mut m = meter();
@@ -186,7 +196,7 @@ fn check(g: &TestCfg, seeds: Range<u64>) -> Result<(), Error> {
 
     let (n0, e0) = (sc.len() as u64, sc.edge_count() as u64);
     let depth = irreducible_depth(&sc);
-    if let Err(e) = irreducible::resolve(&mut sc, &mut m) {
+    if let Err(e) = resolve(&mut sc, &mut m) {
         assert_eq!(
             m.ledger(),
             sc.ledger_bytes() as u64,
@@ -203,7 +213,7 @@ fn check(g: &TestCfg, seeds: Range<u64>) -> Result<(), Error> {
     check_trace_equivalence(g, &sc, seeds.clone(), EVENTS)
         .unwrap_or_else(|e| panic!("P1 changed the traces: {e}\n{g:?}\n{}", describe(&sc)));
     let grown = sc.len() as u64;
-    assert!(grown <= output_blocks_cap(n0, e0));
+    assert!(grown <= output_blocks(n0, e0));
     assert!(
         grown <= n0 + 3 * n0 * depth,
         "P1 output {grown} exceeds n + 3·n·d for n = {n0}, d = {depth}"
@@ -222,12 +232,8 @@ fn check(g: &TestCfg, seeds: Range<u64>) -> Result<(), Error> {
         "P2 scratch not released"
     );
     check_loops(&sc, &loops);
-    let prepared = Prepared {
-        cfg: sc,
-        loops,
-        output_cap: output_blocks_cap(n0, e0),
-    };
-    trees::check_stages(g, &prepared, seeds, &mut m);
+    let prepared = Prepared { cfg: sc, loops };
+    trees::check_stages(g, &prepared, output_blocks(n0, e0), seeds, &mut m);
     prepared.release(&mut m);
     assert_eq!(m.ledger(), 0);
     Ok(())
@@ -439,23 +445,6 @@ fn irreducible_nesting_beyond_the_cap_is_refused() {
     assert_eq!(m.ledger(), 0);
 }
 
-#[test]
-fn output_cap_is_checked_before_allocating() {
-    let g = generate::irreducible_ladder(3);
-    let mut m = meter();
-    let mut sc = prune::prune(&g, &mut m).unwrap();
-    let (len, bytes) = (sc.len(), sc.ledger_bytes());
-    assert_eq!(
-        irreducible::resolve_capped(&mut sc, &mut m, len as u64 + 2).err(),
-        Some(Error::LimitExceeded(Limit::OutputBlocks))
-    );
-    assert_eq!(sc.len(), len, "a refused round added nodes");
-    assert_eq!(sc.ledger_bytes(), bytes);
-    assert_eq!(m.ledger(), bytes as u64);
-    // The standard cap is far above what dispatch needs.
-    irreducible::resolve(&mut sc, &mut m).unwrap();
-}
-
 /// Run `prepare` under a sweep of ledger and work caps: every refusal leaves the ledger empty.
 fn check_release_on_error(g: &TestCfg) {
     let budget = Budget::default();
@@ -531,7 +520,7 @@ fn work_and_output_grow_linearly() {
         let mut m = meter();
         let p = prepare(&large, &mut m).unwrap();
         let (n, e) = (large.blocks.len() as u64, large.edge_count() as u64);
-        assert!((p.cfg.len() as u64) <= output_blocks_cap(n, e));
+        assert!((p.cfg.len() as u64) <= output_blocks(n, e));
         p.release(&mut m);
     }
 }

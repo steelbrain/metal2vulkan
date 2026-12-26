@@ -12,7 +12,7 @@
 //! - **P0** ([`prune`]): copy the reachable blocks into a [`cfg::StructCfg`], fold `CondBr(c,t,t)`
 //!   to `Br(t)`, group switch literals by target.
 //! - **P1** ([`irreducible`]): multi-entry dispatch until the graph is reducible,
-//!   refusing nesting deeper than `Limit::IrreducibleDepth`, and output above `Limit::OutputBlocks`.
+//!   refusing nesting deeper than `Limit::IrreducibleDepth`.
 //! - **P2** ([`loops`]): the loops of the reducible graph, its natural loops.
 //! - No pass has the number P3. No loop-exit tail joins its loop: an Apple GPU runs a tail after
 //!   the loop it leaves, with every invocation that left through it, and so does P5's exit
@@ -28,8 +28,8 @@
 //!   loop first, with `Block`/`Jump` for forward jumps.
 //! - **P7** ([`pending`]): tail jumps fall out; other jumps go through one `pending` variable.
 //!
-//! The output size is checked against `Limit::OutputBlocks` (`4(n+e)+1024` for the pruned
-//! graph) before anything is emitted. P8/P9 (emit and promote) consume [`tree::Structured`].
+//! The output is linear in the input's blocks and edges, which the properties' tests hold. P8/P9
+//! (emit and promote) consume [`tree::Structured`].
 //!
 //! # Budget
 //!
@@ -59,8 +59,8 @@ pub mod tree;
 mod structurizer_properties;
 
 use crate::air::ir::{BlockId, ValueId};
-use crate::budget::{output_blocks_cap, Meter};
-use crate::error::{Error, Limit};
+use crate::budget::Meter;
+use crate::error::Error;
 use crate::graph::Graph;
 use crate::spirv::ids::DemoteTy;
 use crate::spirv::ir::Unrolling;
@@ -106,8 +106,6 @@ pub trait CfgView: Graph<Node = BlockId> {
 pub struct Prepared {
     pub cfg: cfg::StructCfg,
     pub loops: loops::Loops,
-    /// `Limit::OutputBlocks` for this function: `4(n+e)+1024` of the pruned graph.
-    pub output_cap: u64,
 }
 
 impl Prepared {
@@ -121,15 +119,10 @@ impl Prepared {
 /// Run P0–P2 on `view`. On error nothing stays charged to `meter`'s ledger.
 pub fn prepare(view: &impl CfgView, meter: &mut Meter) -> Result<Prepared, Error> {
     let mut sc = prune::prune(view, meter)?;
-    let output_cap = output_blocks_cap(sc.len() as u64, sc.edge_count() as u64);
-    let prepared = irreducible::resolve_capped(&mut sc, meter, output_cap)
-        .and_then(|graph| loops::Loops::of(&sc, graph, meter));
+    let prepared =
+        irreducible::resolve(&mut sc, meter).and_then(|graph| loops::Loops::of(&sc, graph, meter));
     match prepared {
-        Ok(loops) => Ok(Prepared {
-            cfg: sc,
-            loops,
-            output_cap,
-        }),
+        Ok(loops) => Ok(Prepared { cfg: sc, loops }),
         Err(e) => {
             meter.release(sc.ledger_bytes());
             Err(e)
@@ -219,17 +212,7 @@ fn structure_loops(
     let result = selectors
         .checked_add(u32::from(pending.is_some()))
         .filter(|&s| s != u32::MAX)
-        .ok_or_else(|| crate::error::invariant("selector count exceeds u32"))
-        .and_then(|selectors| {
-            meter
-                .bound(
-                    Limit::OutputBlocks,
-                    p7.tree.lowered_blocks(),
-                    prepared.output_cap,
-                )
-                .map(|()| selectors)
-                .map_err(Error::from)
-        });
+        .ok_or_else(|| crate::error::invariant("selector count exceeds u32"));
     match result {
         Ok(selectors) => Ok(tree::Structured {
             tree: p7.tree,

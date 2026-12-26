@@ -117,7 +117,6 @@ budget TYPE_COUNT const
 budget WHOLE_UNIT const
 budget WORK_UNITS const
 budget map_bytes fn
-budget output_blocks_cap fn
 budget tree_bytes fn
 budget vec_bytes fn
 canon CallStack struct(E)

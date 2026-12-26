@@ -17,7 +17,7 @@ use crate::structurize::testkit::generate::{self, Rng};
 use crate::structurize::testkit::interp::{check_tree_equivalence, describe_tree};
 use crate::structurize::testkit::TestCfg;
 use crate::structurize::tree::{Stmt, Structured};
-use crate::structurize::{pending, prepare, regions, structure_prepared, structurize, Prepared};
+use crate::structurize::{pending, regions, structure_prepared, structurize, Prepared};
 
 /// The reachable original blocks of `g`.
 fn originals(g: &TestCfg) -> BTreeSet<BlockId> {
@@ -30,8 +30,14 @@ fn originals(g: &TestCfg) -> BTreeSet<BlockId> {
 }
 
 /// Run and check P5–P7 stage by stage on a prepared `g`, then the whole of P4–P7. The ledger
-/// ends where it started.
-pub(super) fn check_stages(g: &TestCfg, prepared: &Prepared, seeds: Range<u64>, m: &mut Meter) {
+/// ends where it started, and the output has at most `most` blocks.
+pub(super) fn check_stages(
+    g: &TestCfg,
+    prepared: &Prepared,
+    most: u64,
+    seeds: Range<u64>,
+    m: &mut Meter,
+) {
     let start = m.ledger();
     let (sc, loops) = (&prepared.cfg, &prepared.loops);
     let mut norm = Normalizer::new(loops, sc.len(), sc.selector_count() as u32, m).unwrap();
@@ -61,7 +67,7 @@ pub(super) fn check_stages(g: &TestCfg, prepared: &Prepared, seeds: Range<u64>, 
     check_structured(&s, &originals(g))
         .unwrap_or_else(|e| panic!("{e}\n{g:?}\n{}", describe_tree(&s.tree)));
     assert_eq!(s.pending.is_some(), p7.uses_pending);
-    assert!(s.tree.lowered_blocks() <= prepared.output_cap);
+    assert!(s.tree.lowered_blocks() <= most);
     s.release(m);
     m.release(p7.tree.ledger_bytes());
     m.release(p6.tree.ledger_bytes());
@@ -220,22 +226,6 @@ fn the_demotion_plan_lists_every_crossing_value_and_phi() {
     assert_eq!(m.ledger(), 0);
 }
 
-#[test]
-fn the_output_cap_is_checked_before_emission() {
-    let g = generate::break_tail_ladder(4);
-    let mut m = meter();
-    let mut prepared = prepare(&g, &mut m).unwrap();
-    let held = m.ledger();
-    prepared.output_cap = 8;
-    assert_eq!(
-        structure_prepared(&g, &prepared, &mut m).unwrap_err(),
-        Error::LimitExceeded(Limit::OutputBlocks)
-    );
-    assert_eq!(m.ledger(), held, "a refused structuring kept ledger bytes");
-    prepared.release(&mut m);
-    assert_eq!(m.ledger(), 0);
-}
-
 /// Loops whose bodies are switches, with shared targets, cases to the default (merge), and
 /// breaks/continues from the arms: `k` loops in sequence.
 fn switch_loops(k: u32, seed: u64) -> TestCfg {
@@ -279,7 +269,7 @@ fn multi_exit_programs() {
     }
 }
 
-/// `lowered_blocks / (n + e)` of the pruned input, and whether the cap held.
+/// `lowered_blocks / (n + e)` of the pruned input.
 fn size_ratio(g: &TestCfg) -> f64 {
     let mut m = meter();
     let cfg = Cfg::build(g, &mut m).unwrap();
@@ -317,10 +307,41 @@ fn output_size_is_linear_with_a_small_constant() {
         worst = worst.max(size_ratio(&generate::break_tail_ladder(k)));
         worst = worst.max(size_ratio(&generate::irreducible_ladder(k)));
     }
-    // Reported constant (output linear in n + e); the cap allows 4. Measured when
+    // Reported constant (output linear in n + e). Measured when
     // this test was written: 1.75 over these families.
     eprintln!("structurizer output: at most {worst:.3} lowered blocks per (n + e)");
     assert!(worst <= 2.0, "lowered blocks per (n + e) reached {worst}");
+}
+
+/// The families whose output grows most, at more than 100,000 blocks, structurize inside a
+/// translation's own ceilings: the ledger's bytes and the work units, which bound the output of a
+/// graph of any shape, as every block of it is charged where it is made.
+#[test]
+fn the_largest_shapes_stay_inside_the_ceilings() {
+    use crate::budget::{LEDGER_BYTES, WORK_UNITS};
+    let k = 1 << 15;
+    for g in [
+        generate::break_tail_ladder(k),
+        generate::irreducible_ladder(k + k / 2),
+    ] {
+        let (n, e) = (g.blocks.len() as u64, g.edge_count() as u64);
+        assert!(n > 100_000);
+        let mut m = Meter::new(&Budget::default());
+        let s = structurize(&g, &mut m).unwrap();
+        assert!(s.tree.lowered_blocks() <= super::output_blocks(n, e));
+        assert!(m.ledger_peak() < LEDGER_BYTES && m.work() < WORK_UNITS);
+        s.release(&mut m);
+        // A tenth of what it took refuses it by the ceiling it passes, and leaves nothing held.
+        for (work, bytes, limit) in [
+            (m.work() / 10, LEDGER_BYTES, Limit::WorkUnits),
+            (WORK_UNITS, m.ledger_peak() / 10, Limit::LedgerBytes),
+        ] {
+            let mut m = Meter::with_caps(&Budget::default(), work, bytes);
+            let err = structurize(&g, &mut m).map(|_| ()).unwrap_err();
+            assert_eq!(err, Error::LimitExceeded(limit));
+            assert_eq!(m.ledger(), 0);
+        }
+    }
 }
 
 #[test]

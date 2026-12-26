@@ -104,7 +104,6 @@ feature	IndirectRenderState	rare	render state set by a kernel on an indirect com
 feature	GlobalBuiltinInFragment	rare	Metal 3.1 global built-ins in fragment functions
 feature	(computed)	none	helpers that build a refusal for a feature their callers name: see the "via a helper" rows
 limit	InlinedInstructions	rare	very large shaders after inlining
-limit	OutputBlocks	rare	very large control flow
 limit	IrreducibleDepth	none	deeply nested irreducible loops
 limit	SpirvWords	rare	very large output modules
 limit	WorkUnits	rare	very large shaders

@@ -1343,8 +1343,6 @@ pub enum LinkProblem {
 pub enum Limit {
     /// Instructions after inlining.
     InlinedInstructions,
-    /// Structurizer output blocks, `4(n+e)+1024`.
-    OutputBlocks,
     /// Irreducible nesting depth.
     IrreducibleDepth,
     /// Emitted SPIR-V words.

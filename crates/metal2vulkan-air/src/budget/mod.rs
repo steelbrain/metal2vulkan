@@ -10,7 +10,7 @@
 //!   weight [`Meter::weighted`] gives the work it runs, fixed per kind of work.
 //! - [`Meter::charge`] (or [`Meter::reserve`]) **before** reserving any input-scaled container, so
 //!   the ledger is deterministic and refusal happens before allocation.
-//! - [`Meter::cap`] / [`Meter::bound`] for structural counts.
+//! - [`Meter::cap`] for structural counts.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -70,33 +70,23 @@ pub(crate) const CLOCK_POLLS: u32 = 64;
 /// counts much work reads it at once.
 pub(crate) const CLOCK_UNITS: u64 = 1 << 16;
 
-/// The structurizer output-block cap `4(n+e)+1024` for `n` blocks and `e` edges.
-pub fn output_blocks_cap(blocks: u64, edges: u64) -> u64 {
-    blocks
-        .saturating_add(edges)
-        .saturating_mul(4)
-        .saturating_add(1024)
-}
-
 impl Limit {
-    /// The fixed cap of this limit, or `None` when it is relative to the input (`OutputBlocks`:
-    /// `4(n+e)+1024` structurizer output blocks for an input of `n` blocks and `e` edges).
-    pub const fn fixed_cap(self) -> Option<u64> {
+    /// The cap of this limit, the same for every input.
+    pub const fn fixed_cap(self) -> u64 {
         match self {
-            Limit::InlinedInstructions => Some(INLINED_INSTRUCTIONS),
-            Limit::OutputBlocks => None,
-            Limit::IrreducibleDepth => Some(IRREDUCIBLE_DEPTH),
-            Limit::SpirvWords => Some(SPIRV_WORDS),
-            Limit::WorkUnits => Some(WORK_UNITS),
-            Limit::LedgerBytes => Some(LEDGER_BYTES),
-            Limit::TypeCount => Some(TYPE_COUNT),
-            Limit::MetadataNodes => Some(METADATA_NODES),
-            Limit::BitstreamNesting => Some(BITSTREAM_NESTING),
-            Limit::InstructionCount => Some(INSTRUCTION_COUNT),
-            Limit::LayoutNesting => Some(LAYOUT_NESTING),
-            Limit::ConstructNesting => Some(CONSTRUCT_NESTING),
-            Limit::PrivateArenaBytes => Some(PRIVATE_ARENA_BYTES),
-            Limit::CallStackBytes => Some(CALL_STACK_BYTES),
+            Limit::InlinedInstructions => INLINED_INSTRUCTIONS,
+            Limit::IrreducibleDepth => IRREDUCIBLE_DEPTH,
+            Limit::SpirvWords => SPIRV_WORDS,
+            Limit::WorkUnits => WORK_UNITS,
+            Limit::LedgerBytes => LEDGER_BYTES,
+            Limit::TypeCount => TYPE_COUNT,
+            Limit::MetadataNodes => METADATA_NODES,
+            Limit::BitstreamNesting => BITSTREAM_NESTING,
+            Limit::InstructionCount => INSTRUCTION_COUNT,
+            Limit::LayoutNesting => LAYOUT_NESTING,
+            Limit::ConstructNesting => CONSTRUCT_NESTING,
+            Limit::PrivateArenaBytes => PRIVATE_ARENA_BYTES,
+            Limit::CallStackBytes => CALL_STACK_BYTES,
         }
     }
 }
@@ -414,22 +404,12 @@ impl Meter {
     }
 
     /// Check a structural count against the fixed cap of `limit`.
-    ///
-    /// `limit` must have a fixed cap ([`Limit::fixed_cap`]); a relative limit such as
-    /// `OutputBlocks` goes through [`Meter::bound`].
     pub fn cap(&self, limit: Limit, value: u64) -> Result<(), Error> {
         let max = match limit {
             Limit::WorkUnits => self.work_cap,
             Limit::LedgerBytes => self.byte_cap,
-            _ => limit.fixed_cap().ok_or_else(|| {
-                crate::error::invariant(format!("{limit:?} has no fixed cap; use Meter::bound"))
-            })?,
+            _ => limit.fixed_cap(),
         };
-        self.bound(limit, value, max)
-    }
-
-    /// Check `value <= max` for a limit whose cap the caller computed from the input.
-    pub fn bound(&self, limit: Limit, value: u64, max: u64) -> Result<(), Error> {
         if value > max {
             Err(Error::LimitExceeded(limit))
         } else {

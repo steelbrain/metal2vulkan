@@ -83,7 +83,6 @@ feature	ExternalInitialization	no-oracle	Metal documents no way to give such a c
 feature	GenericPointer	case generic-pointers-of-two-spaces-left-for-another
 feature	PostDepthCoverage	case drawn-pdc-post-depth-coverage
 limit	InlinedInstructions	case fragment-function-of-a-million-calls
-limit	OutputBlocks	none	400 nested loops left from every level are `ConstructNesting`'s first
 limit	SpirvWords	cost
 limit	WorkUnits	cost
 limit	LedgerBytes	cost
