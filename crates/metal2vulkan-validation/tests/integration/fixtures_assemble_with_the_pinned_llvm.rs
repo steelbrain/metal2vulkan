@@ -13,6 +13,14 @@
 //! visibly, unless `METAL2VULKAN_TEST_REQUIRE_PINNED_LLVM=1` (CI's Linux job, where Ubuntu's
 //! `llvm` package is the pinned major), which makes a missing tool a failure.
 //!
+//! A `<name>.ll` beside a `<name>.air` is that bitcode's text, which `llvm-dis` wrote with opaque
+//! pointers. Metal's compiler for macOS 12 states no address space of a buffer whose size another
+//! argument gives: the bitcode's typed pointers do, and its text has lost them. There, and there
+//! alone, the bitcode is what must decode.
+//!
+//! A fixture of a feature the product refuses has that refusal as its answer, and a row in
+//! [`REFUSED`] with the reason: the test fails where the answer is another, or none.
+//!
 //! No fixture is excused from either check. A hand-written fixture is held to the same text and the
 //! same metadata grammar as one the Metal front end compiles: the two that were not (a misnumbered
 //! SSA value, and a nested `air.struct_type_info` spelled as a bare trailing node) had been listed
@@ -96,6 +104,23 @@ fn ll_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Each fixture the product refuses, with the words of its refusal.
+///
+/// `tensor_arguments` is a reflection fixture, which Metal reflects and no pipeline here is made
+/// of: a tensor the program binds as an argument is outside the tensors the translator models
+/// (`docs/REFUSALS.md`, `Tensors`).
+const REFUSED: [(&str, &str); 1] = [(
+    "public/reflection/tensor_arguments.ll",
+    "unsupported: Tensors at metadata of entry reflection_tensor_arguments, argument 0, key \
+     air.tensor",
+)];
+
+/// Whether `error` is that a buffer's metadata states no address space (module docs).
+fn states_no_address_space(error: &metal2vulkan_air::error::Error) -> bool {
+    let error = error.to_string();
+    error.contains("MissingKey") && error.contains("air.address_space")
+}
+
 #[test]
 fn every_committed_ll_fixture_assembles_with_the_pinned_llvm_and_decodes() {
     let major = pinned_major();
@@ -128,7 +153,7 @@ fn every_committed_ll_fixture_assembles_with_the_pinned_llvm_and_decodes() {
     );
     let scratch = ScratchDir::new("pinned-llvm-fixtures").expect("scratch directory");
     let bitcode = scratch.path().join("fixture.bc");
-    let (mut rejected, mut undecoded) = (Vec::new(), Vec::new());
+    let (mut rejected, mut undecoded, mut refused) = (Vec::new(), Vec::new(), 0);
     for path in &files {
         let relative = path.strip_prefix(&root).unwrap().to_string_lossy();
         let relative = relative.replace(std::path::MAIN_SEPARATOR, "/");
@@ -143,12 +168,27 @@ fn every_committed_ll_fixture_assembles_with_the_pinned_llvm_and_decodes() {
             rejected.push(format!("{relative}:\n{}", stderr.trim_end()));
             continue;
         }
-        let bytes = std::fs::read(&bitcode)
-            .unwrap_or_else(|error| panic!("read {}: {error}", bitcode.display()));
+        let decode = |at: &Path| {
+            let bytes =
+                std::fs::read(at).unwrap_or_else(|error| panic!("read {}: {error}", at.display()));
+            metal2vulkan_air::decode(&bytes, &mut Meter::new(&Budget::default()))
+        };
         // The module and its metadata ABI together: `air::decode` refuses a module whose ABI
         // does not decode.
-        if let Err(error) = metal2vulkan_air::decode(&bytes, &mut Meter::new(&Budget::default())) {
-            undecoded.push(format!("{relative}: {error}"));
+        let mut decoded = decode(&bitcode);
+        let apples = path.with_extension("air");
+        if apples.is_file() && decoded.as_ref().is_err_and(states_no_address_space) {
+            decoded = decode(&apples);
+        }
+        let answer = decoded.err().map(|error| error.to_string());
+        let expected = REFUSED.iter().find(|(name, _)| *name == relative);
+        match (answer, expected.map(|&(_, refusal)| refusal)) {
+            (None, None) => {}
+            (Some(answer), Some(refusal)) if answer == refusal => refused += 1,
+            (Some(answer), _) => undecoded.push(format!("{relative}: {answer}")),
+            (None, Some(refusal)) => undecoded.push(format!(
+                "{relative}: decodes, where REFUSED states: {refusal}"
+            )),
         }
     }
     assert!(
@@ -160,13 +200,14 @@ fn every_committed_ll_fixture_assembles_with_the_pinned_llvm_and_decodes() {
     );
     assert!(
         undecoded.is_empty(),
-        "the product does not decode {} committed .ll fixture(s) assembled by {version}; write \
-         their metadata in Apple's AIR ABI grammar:\n{}",
+        "the product does not answer as stated on {} committed .ll fixture(s) assembled by \
+         {version}; write their metadata in Apple's AIR ABI grammar:\n{}",
         undecoded.len(),
         undecoded.join("\n")
     );
+    assert_eq!(refused, REFUSED.len(), "a fixture of REFUSED is gone");
     eprintln!(
-        "{} .ll fixtures assemble with {} ({version}) and decode",
+        "{} .ll fixtures assemble with {} ({version}), and all but the {refused} of REFUSED decode",
         files.len(),
         tool.display()
     );
