@@ -1,0 +1,549 @@
+{
+  "format": 1,
+  "case": "fixture-unused-arguments-macos26",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "metadata/unused_arguments_macos26.ll",
+      "entry": "unused_buffers",
+      "source_sha256": "e311d38958e655669060d5c9873423163945fbe8e2716cdf790551501f7f4a57"
+    },
+    {
+      "fixture": "metadata/unused_arguments_macos26.air.ll",
+      "entry": "unused_buffers",
+      "source_sha256": "8295eb503f054625ea59ae3713ae58dd8d9a6a6accaba79224a6ef6c1e433573"
+    },
+    {
+      "fixture": "metadata/unused_arguments_macos26.ll",
+      "entry": "unused_argument_buffers",
+      "source_sha256": "e311d38958e655669060d5c9873423163945fbe8e2716cdf790551501f7f4a57"
+    },
+    {
+      "fixture": "metadata/unused_arguments_macos26.air.ll",
+      "entry": "unused_argument_buffers",
+      "source_sha256": "8295eb503f054625ea59ae3713ae58dd8d9a6a6accaba79224a6ef6c1e433573"
+    },
+    {
+      "fixture": "metadata/unused_arguments_macos26.ll",
+      "entry": "unused_textures",
+      "source_sha256": "e311d38958e655669060d5c9873423163945fbe8e2716cdf790551501f7f4a57"
+    },
+    {
+      "fixture": "metadata/unused_arguments_macos26.air.ll",
+      "entry": "unused_textures",
+      "source_sha256": "8295eb503f054625ea59ae3713ae58dd8d9a6a6accaba79224a6ef6c1e433573"
+    },
+    {
+      "fixture": "metadata/unused_arguments_macos26.ll",
+      "entry": "unused_grid",
+      "source_sha256": "e311d38958e655669060d5c9873423163945fbe8e2716cdf790551501f7f4a57"
+    },
+    {
+      "fixture": "metadata/unused_arguments_macos26.air.ll",
+      "entry": "unused_grid",
+      "source_sha256": "8295eb503f054625ea59ae3713ae58dd8d9a6a6accaba79224a6ef6c1e433573"
+    },
+    {
+      "fixture": "metadata/unused_arguments_macos26.ll",
+      "entry": "unused_place",
+      "source_sha256": "e311d38958e655669060d5c9873423163945fbe8e2716cdf790551501f7f4a57"
+    },
+    {
+      "fixture": "metadata/unused_arguments_macos26.air.ll",
+      "entry": "unused_place",
+      "source_sha256": "8295eb503f054625ea59ae3713ae58dd8d9a6a6accaba79224a6ef6c1e433573"
+    },
+    {
+      "fixture": "metadata/unused_arguments_macos26.ll",
+      "entry": "unused_ray_arguments",
+      "source_sha256": "e311d38958e655669060d5c9873423163945fbe8e2716cdf790551501f7f4a57"
+    },
+    {
+      "fixture": "metadata/unused_arguments_macos26.air.ll",
+      "entry": "unused_ray_arguments",
+      "source_sha256": "8295eb503f054625ea59ae3713ae58dd8d9a6a6accaba79224a6ef6c1e433573"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e311d38958e655669060d5c9873423163945fbe8e2716cdf790551501f7f4a57"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8295eb503f054625ea59ae3713ae58dd8d9a6a6accaba79224a6ef6c1e433573"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffers no instruction uses, unbound",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a79ad6d93a02ee35bd5a1550438b92f3cec8415eb941648730d4767a5202d9e1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the same buffers bound",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b2834637ab15191885211724774600e8a81ab59783cc2b35a94ae0f50a2586e8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "argument buffers no instruction uses",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2172fc082f1c6708723277004b1da788d0ba2d704f6a226bb7964800ae21ee2a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "textures and samplers no instruction uses",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "add931407a87a5856132c544f58c257a012f5df889e1090931080225bf389875"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the values of the grid, all but one unused",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "49a1f33f1742e2345b320a4dd354d0c34f9c730c3a1ecae5eaf54e37aafe489d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the place in the grid unused",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "81844588f4d045dd622a9794eaf7ad6e52d3d9ee93a84768b23f85a29269b91c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "acceleration structures and tables no instruction uses",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9ebdbef44237f66c92828c61da4d73cfda08965235f4236c6242e29952e93694"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffers no instruction uses, unbound",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AFoAAAFaAAACWgAAA1oAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the same buffers bound",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AFoAAAFaAAACWgAAA1oAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "argument buffers no instruction uses",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AFsAAAFbAAACWwAAA1sAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "textures and samplers no instruction uses",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AFwAAAFcAAACXAAAA1wAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the values of the grid, all but one unused",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AF0AAAFdAAACXQAAA10AAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the place in the grid unused",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AV4AAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 4
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 1,
+                            "image_pitch": 4,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "acceleration structures and tables no instruction uses",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AF8AAAFfAAACXwAAA18AAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "compute_pass",
+          "message": "unused binding in compute encoder at Threadgroup Memory index 0.\nunused binding in compute encoder at Threadgroup Memory index 1.\nunused binding in compute encoder at Threadgroup Memory index 2."
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,286 @@
+{
+  "format": 1,
+  "case": "fixture-nested-structs-macos26",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "metadata/nested_structs_macos26.ll",
+      "entry": "nested_plain",
+      "source_sha256": "d05658c3726c11881ecce7b93128cab310daf3595294c2287ce8a119cbf722c7"
+    },
+    {
+      "fixture": "metadata/nested_structs_macos26.air.ll",
+      "entry": "nested_plain",
+      "source_sha256": "d3c9ed39f1bad4180764d7ccd8864c7a11fcfbb0cbeb4a7aa43c27cf25e40187"
+    },
+    {
+      "fixture": "metadata/nested_structs_macos26.ll",
+      "entry": "nested_arguments",
+      "source_sha256": "d05658c3726c11881ecce7b93128cab310daf3595294c2287ce8a119cbf722c7"
+    },
+    {
+      "fixture": "metadata/nested_structs_macos26.air.ll",
+      "entry": "nested_arguments",
+      "source_sha256": "d3c9ed39f1bad4180764d7ccd8864c7a11fcfbb0cbeb4a7aa43c27cf25e40187"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d05658c3726c11881ecce7b93128cab310daf3595294c2287ce8a119cbf722c7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d3c9ed39f1bad4180764d7ccd8864c7a11fcfbb0cbeb4a7aa43c27cf25e40187"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a struct four deep, by reference, by pointer, read and written",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3908b56d7cd7dc4063b31cc5372c307382f4cdcb303238b34e40cec823ab852d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "an argument buffer of structs four deep",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5e92cba64f4413d715e4f557fa36ddcabdbaf14687c888ccd20767ecc57df23d"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a struct four deep, by reference, by pointer, read and written",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "BQAAQABAAABIAAAAZQAAQEIAAEBWAABAhQAAQLgAAECVEABAAEAAANgQAAD1EABA0hAAQOYQAEAVEQBA2BEAQAUgAEAAQAAASCAAAGUgAEBCIABAViAAQIUgAEC4IABAlTAAQABAAADYMAAA9TAAQNIwAEDmMABAFTEAQNgxAEAHAABAAEAAAGoAAABlAABAegAAQIIAAECJAABAjAAAQJcQAEAAQAAA+hAAAPUQAEAKEQBAEhEAQBkRAEAsEQBAlyAAQABAAAD6IAAA9SAAQAohAEASIQBAGSEAQDwhAECXMABAAEAAAPowAAD1MABACjEAQBIxAEAZMQBATDEAQA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADAAQAEwAEACMABAAzAAQAQwAEAFMABABjAAQAcwAEAIMABACTAAQAowAEALMABADDAAQA0wAEAOMABADzAAQBAwAEARMABAEjAAQBMwAEAUMABAFTAAQBYwAEAXMABAGDAAQBkwAEAaMABAGzAAQBwwAEAdMABAHjAAQB8wAEAgMABAITAAQCIwAEAjMABAJDAAQCUwAEAmMABAJzAAQCgwAEApMABAKjAAQCswAEAsMABALTAAQC4wAEAvMABAMDAAQDEwAEAyMABAMzAAQDQwAEA1MABANjAAQDcwAEA4MABAOTAAQDowAEA7MABAPDAAQMCrAAA+MABAPzAAQEAwAEBBMABAQjAAQEMwAEBEMABARTAAQEYwAEBHMABASDAAQEkwAEBKMABASzAAQEwwAEBNMABATjAAQE8wAEBQMABAUTAAQFIwAEBTMABAVDAAQFUwAEBWMABAVzAAQFgwAEBZMABAWjAAQFswAEBcMABAXTAAQF4wAEBfMABAYDAAQGEwAEBiMABAYzAAQGQwAEBlMABAZjAAQGcwAEBoMABAaTAAQGowAEBrMABAbDAAQG0wAEBuMABAbzAAQHAwAEBxMABAcjAAQHMwAEB0MABAdTAAQHYwAEDBqwAAeDAAQHkwAEB6MABAezAAQHwwAEB9MABAfjAAQH8wAECAMABAgTAAQIIwAECDMABAhDAAQIUwAECGMABAhzAAQIgwAECJMABAijAAQIswAECMMABAjTAAQI4wAECPMABAkDAAQJEwAECSMABAkzAAQJQwAECVMABAljAAQJcwAECYMABAmTAAQJowAECbMABAnDAAQJ0wAECeMABAnzAAQKAwAEChMABAojAAQKMwAECkMABApTAAQKYwAECnMABAqDAAQKkwAECqMABAqzAAQKwwAECtMABArjAAQK8wAECwMABAsTAAQLIwAECzMABAtDAAQLUwAEC2MABAtzAAQLgwAEC5MABAujAAQLswAEC8MABAvTAAQL4wAEC/MABAwDAAQMEwAEDCMABAwzAAQMQwAEDFMABAxjAAQMcwAEDIMABAyTAAQMowAEDLMABAzDAAQM0wAEDOMABAzzAAQNAwAEDRMABA0jAAQNMwAEDUMABA1TAAQNYwAEDXMABA2DAAQNkwAEDaMABA2zAAQNwwAEDdMABA3jAAQN8wAEDgMABA4TAAQOIwAEDjMABA5DAAQOUwAEDmMABA5zAAQOgwAEDpMABA6jAAQOswAEDsMABA7TAAQO4wAEDvMABA8DAAQPEwAEDyMABA8zAAQPQwAED1MABA9jAAQPcwAED4MABA+TAAQPowAED7MABA/DAAQP0wAED+MABA/zAAQAAxAEABMQBAAjEAQAMxAEAEMQBABTEAQAYxAEAHMQBACDEAQAkxAEAKMQBACzEAQAwxAEANMQBADjEAQA8xAEAQMQBAETEAQBIxAEATMQBAFDEAQBUxAEAWMQBAFzEAQBgxAEAZMQBAGjEAQBsxAEAcMQBAHTEAQB4xAEAfMQBA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1152
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 288,
+                            "row_pitch": 1152,
+                            "rows": 1,
+                            "image_pitch": 1152,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "an argument buffer of structs four deep",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAEAABECAAAKAAAABQAAAD0AAEAzAAAAAAAAAAcAAAABAQAAIwIAAA4AAAAGAAAAdwAAQEQAAAABAAAABwAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "8N4AAPHeAACZAAAAmQAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "compute_pass",
+          "message": "unused binding in compute encoder at Buffer index 2."
+        }
+      }
+    }
+  ]
+}

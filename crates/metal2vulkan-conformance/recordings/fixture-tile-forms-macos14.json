@@ -1,0 +1,219 @@
+{
+  "format": 1,
+  "case": "fixture-tile-forms-macos14",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "metadata/tile_forms_macos14.ll",
+      "entry": "gated_block",
+      "source_sha256": "9b46101ceb5976d05a1dc6e2f10bd1ff980873cb1298899fc65517afd6a8168b"
+    },
+    {
+      "fixture": "metadata/tile_forms_macos14.air.ll",
+      "entry": "gated_block",
+      "source_sha256": "f0c9278b34ef5c7895d11fcb0ade1a5fc0d4be00546b1ba6452d1c534539c070"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9b46101ceb5976d05a1dc6e2f10bd1ff980873cb1298899fc65517afd6a8168b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f0c9278b34ef5c7895d11fcb0ade1a5fc0d4be00546b1ba6452d1c534539c070"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a block of its own there",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e98b2f4c82ad8a551089ef6bef6c98a9b3764f48ab3604f183e186921be15613"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a block of its own left out",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b1c4d15c09a9ad9e9ee841b186dbe7126d30a5c868fc65889c572438847ed85a"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a block of its own there",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAIA/AACAPwAAgD8AAAAAAAAAQAAAgD8AAABAAAAAAAAAQEAAAIA/AABAQAAAAAAAAIBAAACAPwAAAAAAAIA/AACAPwAAAEAAAIA/AACAPwAAAEAAAABAAAAAQAAAgD8AAEBAAAAAQAAAQEAAAIA/AACAQAAAAEAAAAAAAAAAQAAAgD8AAEBAAACAPwAAAEAAAABAAABAQAAAAEAAAABAAABAQAAAQEAAAEBAAAAAQAAAgEAAAEBAAAAAAAAAQEAAAIA/AACAQAAAgD8AAEBAAAAAQAAAgEAAAABAAABAQAAAQEAAAIBAAABAQAAAQEAAAIBAAACAQA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a block of its own left out",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAABAQAAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AACAPwAAAAAAAAAAAAAAQAAAgD8AAAAAAAAAAAAAQEAAAIA/AAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAACAPwAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAEBAAAAAQAAAAAAAAAAAAAAAAAAAQEAAAAAAAAAAAAAAgD8AAEBAAAAAAAAAAAAAAABAAABAQAAAAAAAAAAAAABAQAAAQEAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

@@ -1,0 +1,988 @@
+{
+  "format": 1,
+  "case": "fixture-placed-by-constants-macos26",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "metadata/placed_by_constants_macos26.ll",
+      "entry": "placed_textures",
+      "source_sha256": "7cf742b6e768e9279ccf44ab4bb2dd4db47b5143aa7e76eaab3cc843e78746f9"
+    },
+    {
+      "fixture": "metadata/placed_by_constants_macos26.air.ll",
+      "entry": "placed_textures",
+      "source_sha256": "bf3c12a87999b1d4ea10f6f54786b960c0b2816c93a500e0ee040b9415fcdad8"
+    },
+    {
+      "fixture": "metadata/placed_by_constants_macos26.ll",
+      "entry": "placed_texture_arrays",
+      "source_sha256": "7cf742b6e768e9279ccf44ab4bb2dd4db47b5143aa7e76eaab3cc843e78746f9"
+    },
+    {
+      "fixture": "metadata/placed_by_constants_macos26.air.ll",
+      "entry": "placed_texture_arrays",
+      "source_sha256": "bf3c12a87999b1d4ea10f6f54786b960c0b2816c93a500e0ee040b9415fcdad8"
+    },
+    {
+      "fixture": "metadata/placed_by_constants_macos26.ll",
+      "entry": "placed_buffers_by_constants",
+      "source_sha256": "7cf742b6e768e9279ccf44ab4bb2dd4db47b5143aa7e76eaab3cc843e78746f9"
+    },
+    {
+      "fixture": "metadata/placed_by_constants_macos26.air.ll",
+      "entry": "placed_buffers_by_constants",
+      "source_sha256": "bf3c12a87999b1d4ea10f6f54786b960c0b2816c93a500e0ee040b9415fcdad8"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7cf742b6e768e9279ccf44ab4bb2dd4db47b5143aa7e76eaab3cc843e78746f9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bf3c12a87999b1d4ea10f6f54786b960c0b2816c93a500e0ee040b9415fcdad8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "textures at places 1 and 4, the gated ones there",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3bdb615a5135fdd6a4f6792d794b1c8c70b589f4e42bce4345c1b1cd0cfaa51f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "arrays at places 1 and 4, the gated ones there",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "55e1a0514f3c7a59e62489d8d93c79ff4ff52713a047f8bb33820738a8230589"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffers at places 1 and 4, the gated ones there",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d5aa3c93c2386ab5712e6dd8090704b6aa269b08af97ff700f62633785780c2b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "textures at places 1 and 4, the gated ones left out",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "47989eef839c4885b8d417d7a5056e1abd5f0e19f3418bbb30810c157dd7e1a0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "arrays at places 1 and 4, the gated ones left out",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a9d82b9791952425185145491a8a047020128499850b08c3c89dc9d74246f523"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffers at places 1 and 4, the gated ones left out",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3cb579813c032ce43c5c38b566a852cf1ee08edca472b722bde53f2570170666"
+                        }
+                      }
+                    },
+                    {
+                      "name": "textures at places 3 and 8, the gated ones there",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cd218b578055113a86d89bb8493b09e000cbb7ed5e665ce344c78f153d17037a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "arrays at places 3 and 8, the gated ones there",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f71616a1e53e97b9bc305411983aa0618d0a8d9a8bac6310e21e95f5dfaf0e43"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffers at places 3 and 8, the gated ones there",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b117f054d82d0730d4533444eb24ec398fba2dc3a9eb40f222a97b614f14c780"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "textures at places 1 and 4, the gated ones there",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AIBURQBwVUUAYFZFAFBXRQBAWEUAMFlFACBaRQAQW0UAAFxFAPBcRQDgXUUA0F5FAMBfRQCwYEUAoGFFAJBiRQCAY0UAcGRFAGBlRQBQZkUAQGdFADBoRQAgaUUAEGpFAABrRQDwa0UA4GxFANBtRQDAbkUAsG9FAKBwRQCQcUUAgHJFAHBzRQBgdEUAUHVFAEB2RQAwd0UAIHhFABB5RQAAekUA8HpFAOB7RQDQfEUAwH1FALB+RQCgf0UASIBFAMCARQA4gUUAsIFFACiCRQCggkUAGINFAJCDRQAIhEUAgIRFAPiERQBwhUUA6IVFAGCGRQDYhkUAUIdFAMiHRQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABIQwAAS0MAAE5DAABRQwAAVEMAAFdDAABaQwAAXUMAAGBDAABjQwAAZkMAAGlDAABsQwAAb0MAAHJDAAB1QwAAeEMAAHtDAAB+QwCAgEMAAIJDAICDQwAAhUMAgIZDAACIQwCAiUMAAItDAICMQwAAjkMAgI9DAACRQwCAkkMAAJRDAICVQwAAl0MAgJhDAACaQwCAm0MAAJ1DAICeQwAAoEMAgKFDAACjQwCApEMAAKZDAICnQwAAqUMAgKpDAACsQwCArUMAAK9DAICwQwAAskMAgLNDAAC1QwCAtkMAALhDAIC5QwAAu0MAgLxDAAC+QwCAv0MAAMFDAIDCQw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 3",
+                      "observed": {
+                        "value": {
+                          "bytes": "AIBURQBwVUUAYFZFAFBXRQBAWEUAMFlFACBaRQAQW0UAAFxFAPBcRQDgXUUA0F5FAMBfRQCwYEUAoGFFAJBiRQCAY0UAcGRFAGBlRQBQZkUAQGdFADBoRQAgaUUAEGpFAABrRQDwa0UA4GxFANBtRQDAbkUAsG9FAKBwRQCQcUUAgHJFAHBzRQBgdEUAUHVFAEB2RQAwd0UAIHhFABB5RQAAekUA8HpFAOB7RQDQfEUAwH1FALB+RQCgf0UASIBFAMCARQA4gUUAsIFFACiCRQCggkUAGINFAJCDRQAIhEUAgIRFAPiERQBwhUUA6IVFAGCGRQDYhkUAUIdFAMiHRQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "arrays at places 1 and 4, the gated ones there",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAB6RADAe0QAgH1EAEB/RACAgEQAYIFEAECCRAAgg0QAAIREAOCERADAhUQAoIZEAICHRABgiEQAQIlEACCKRAAAi0QA4ItEAMCMRACgjUQAgI5EAGCPRABAkEQAIJFEAACSRADgkkQAwJNEAKCURACAlUQAYJZEAECXRAAgmEQAAJlEAOCZRADAmkQAoJtEAICcRABgnUQAQJ5EACCfRAAAoEQA4KBEAMChRACgokQAgKNEAGCkRABApUQAIKZEAACnRADgp0QAwKhEAKCpRACAqkQAYKtEAECsRAAgrUQAAK5EAOCuRADAr0QAoLBEAICxRABgskQAQLNEACC0RA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAB6RADAe0QAgH1EAEB/RACAgEQAYIFEAECCRAAgg0QAAIREAOCERADAhUQAoIZEAICHRABgiEQAQIlEACCKRAAAi0QA4ItEAMCMRACgjUQAgI5EAGCPRABAkEQAIJFEAACSRADgkkQAwJNEAKCURACAlUQAYJZEAECXRAAgmEQAAJlEAOCZRADAmkQAoJtEAICcRABgnUQAQJ5EACCfRAAAoEQA4KBEAMChRACgokQAgKNEAGCkRABApUQAIKZEAACnRADgp0QAwKhEAKCpRACAqkQAYKtEAECsRAAgrUQAAK5EAOCuRADAr0QAoLBEAICxRABgskQAQLNEACC0RA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 3",
+                      "observed": {
+                        "value": {
+                          "bytes": "AEB6RAAAfEQAwH1EAIB/RACggEQAgIFEAGCCRABAg0QAIIREAACFRADghUQAwIZEAKCHRACAiEQAYIlEAECKRAAgi0QAAIxEAOCMRADAjUQAoI5EAICPRABgkEQAQJFEACCSRAAAk0QA4JNEAMCURACglUQAgJZEAGCXRABAmEQAIJlEAACaRADgmkQAwJtEAKCcRACAnUQAYJ5EAECfRAAgoEQAAKFEAOChRADAokQAoKNEAICkRABgpUQAQKZEACCnRAAAqEQA4KhEAMCpRACgqkQAgKtEAGCsRABArUQAIK5EAACvRADgr0QAwLBEAKCxRACAskQAYLNEAEC0RA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "buffers at places 1 and 4, the gated ones there",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "dwAAAHgAAAB5AAAAegAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "NwEAADcBAAA3AQAANwEAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 3",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAdwAAAHgAAAB5AAAAegAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "textures at places 1 and 4, the gated ones left out",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABIQwAAS0MAAE5DAABRQwAAVEMAAFdDAABaQwAAXUMAAGBDAABjQwAAZkMAAGlDAABsQwAAb0MAAHJDAAB1QwAAeEMAAHtDAAB+QwCAgEMAAIJDAICDQwAAhUMAgIZDAACIQwCAiUMAAItDAICMQwAAjkMAgI9DAACRQwCAkkMAAJRDAICVQwAAl0MAgJhDAACaQwCAm0MAAJ1DAICeQwAAoEMAgKFDAACjQwCApEMAAKZDAICnQwAAqUMAgKpDAACsQwCArUMAAK9DAICwQwAAskMAgLNDAAC1QwCAtkMAALhDAIC5QwAAu0MAgLxDAAC+QwCAv0MAAMFDAIDCQw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABIQwAAS0MAAE5DAABRQwAAVEMAAFdDAABaQwAAXUMAAGBDAABjQwAAZkMAAGlDAABsQwAAb0MAAHJDAAB1QwAAeEMAAHtDAAB+QwCAgEMAAIJDAICDQwAAhUMAgIZDAACIQwCAiUMAAItDAICMQwAAjkMAgI9DAACRQwCAkkMAAJRDAICVQwAAl0MAgJhDAACaQwCAm0MAAJ1DAICeQwAAoEMAgKFDAACjQwCApEMAAKZDAICnQwAAqUMAgKpDAACsQwCArUMAAK9DAICwQwAAskMAgLNDAAC1QwCAtkMAALhDAIC5QwAAu0MAgLxDAAC+QwCAv0MAAMFDAIDCQw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "arrays at places 1 and 4, the gated ones left out",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAB6RADAe0QAgH1EAEB/RACAgEQAYIFEAECCRAAgg0QAAIREAOCERADAhUQAoIZEAICHRABgiEQAQIlEACCKRAAAi0QA4ItEAMCMRACgjUQAgI5EAGCPRABAkEQAIJFEAACSRADgkkQAwJNEAKCURACAlUQAYJZEAECXRAAgmEQAAJlEAOCZRADAmkQAoJtEAICcRABgnUQAQJ5EACCfRAAAoEQA4KBEAMChRACgokQAgKNEAGCkRABApUQAIKZEAACnRADgp0QAwKhEAKCpRACAqkQAYKtEAECsRAAgrUQAAK5EAOCuRADAr0QAoLBEAICxRABgskQAQLNEACC0RA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "buffers at places 1 and 4, the gated ones left out",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "NwAAADcAAAA3AAAANwAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "NwEAADcBAAA3AQAANwEAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "textures at places 3 and 8, the gated ones there",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AIBURQBwVUUAYFZFAFBXRQBAWEUAMFlFACBaRQAQW0UAAFxFAPBcRQDgXUUA0F5FAMBfRQCwYEUAoGFFAJBiRQCAY0UAcGRFAGBlRQBQZkUAQGdFADBoRQAgaUUAEGpFAABrRQDwa0UA4GxFANBtRQDAbkUAsG9FAKBwRQCQcUUAgHJFAHBzRQBgdEUAUHVFAEB2RQAwd0UAIHhFABB5RQAAekUA8HpFAOB7RQDQfEUAwH1FALB+RQCgf0UASIBFAMCARQA4gUUAsIFFACiCRQCggkUAGINFAJCDRQAIhEUAgIRFAPiERQBwhUUA6IVFAGCGRQDYhkUAUIdFAMiHRQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABIQwAAS0MAAE5DAABRQwAAVEMAAFdDAABaQwAAXUMAAGBDAABjQwAAZkMAAGlDAABsQwAAb0MAAHJDAAB1QwAAeEMAAHtDAAB+QwCAgEMAAIJDAICDQwAAhUMAgIZDAACIQwCAiUMAAItDAICMQwAAjkMAgI9DAACRQwCAkkMAAJRDAICVQwAAl0MAgJhDAACaQwCAm0MAAJ1DAICeQwAAoEMAgKFDAACjQwCApEMAAKZDAICnQwAAqUMAgKpDAACsQwCArUMAAK9DAICwQwAAskMAgLNDAAC1QwCAtkMAALhDAIC5QwAAu0MAgLxDAAC+QwCAv0MAAMFDAIDCQw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 3",
+                      "observed": {
+                        "value": {
+                          "bytes": "AIBURQBwVUUAYFZFAFBXRQBAWEUAMFlFACBaRQAQW0UAAFxFAPBcRQDgXUUA0F5FAMBfRQCwYEUAoGFFAJBiRQCAY0UAcGRFAGBlRQBQZkUAQGdFADBoRQAgaUUAEGpFAABrRQDwa0UA4GxFANBtRQDAbkUAsG9FAKBwRQCQcUUAgHJFAHBzRQBgdEUAUHVFAEB2RQAwd0UAIHhFABB5RQAAekUA8HpFAOB7RQDQfEUAwH1FALB+RQCgf0UASIBFAMCARQA4gUUAsIFFACiCRQCggkUAGINFAJCDRQAIhEUAgIRFAPiERQBwhUUA6IVFAGCGRQDYhkUAUIdFAMiHRQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "arrays at places 3 and 8, the gated ones there",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAB6RADAe0QAgH1EAEB/RACAgEQAYIFEAECCRAAgg0QAAIREAOCERADAhUQAoIZEAICHRABgiEQAQIlEACCKRAAAi0QA4ItEAMCMRACgjUQAgI5EAGCPRABAkEQAIJFEAACSRADgkkQAwJNEAKCURACAlUQAYJZEAECXRAAgmEQAAJlEAOCZRADAmkQAoJtEAICcRABgnUQAQJ5EACCfRAAAoEQA4KBEAMChRACgokQAgKNEAGCkRABApUQAIKZEAACnRADgp0QAwKhEAKCpRACAqkQAYKtEAECsRAAgrUQAAK5EAOCuRADAr0QAoLBEAICxRABgskQAQLNEACC0RA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAB6RADAe0QAgH1EAEB/RACAgEQAYIFEAECCRAAgg0QAAIREAOCERADAhUQAoIZEAICHRABgiEQAQIlEACCKRAAAi0QA4ItEAMCMRACgjUQAgI5EAGCPRABAkEQAIJFEAACSRADgkkQAwJNEAKCURACAlUQAYJZEAECXRAAgmEQAAJlEAOCZRADAmkQAoJtEAICcRABgnUQAQJ5EACCfRAAAoEQA4KBEAMChRACgokQAgKNEAGCkRABApUQAIKZEAACnRADgp0QAwKhEAKCpRACAqkQAYKtEAECsRAAgrUQAAK5EAOCuRADAr0QAoLBEAICxRABgskQAQLNEACC0RA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 3",
+                      "observed": {
+                        "value": {
+                          "bytes": "AEB6RAAAfEQAwH1EAIB/RACggEQAgIFEAGCCRABAg0QAIIREAACFRADghUQAwIZEAKCHRACAiEQAYIlEAECKRAAgi0QAAIxEAOCMRADAjUQAoI5EAICPRABgkEQAQJFEACCSRAAAk0QA4JNEAMCURACglUQAgJZEAGCXRABAmEQAIJlEAACaRADgmkQAwJtEAKCcRACAnUQAYJ5EAECfRAAgoEQAAKFEAOChRADAokQAoKNEAICkRABgpUQAQKZEACCnRAAAqEQA4KhEAMCpRACgqkQAgKtEAGCsRABArUQAIK5EAACvRADgr0QAwLBEAKCxRACAskQAYLNEAEC0RA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "buffers at places 3 and 8, the gated ones there",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "dwAAAHgAAAB5AAAAegAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "NwEAADcBAAA3AQAANwEAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 3",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAdwAAAHgAAAB5AAAAegAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

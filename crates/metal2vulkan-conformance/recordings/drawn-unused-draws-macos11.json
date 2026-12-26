@@ -1,0 +1,304 @@
+{
+  "format": 1,
+  "case": "drawn-unused-draws-macos11",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "metadata/unused_draws_macos11.ll",
+      "entry": "unused_vertex",
+      "source_sha256": "11af058102abb6d7da8e7a2e0d45eb5eee36f18e48ba1a4902a35de4b317e916"
+    },
+    {
+      "fixture": "metadata/unused_draws_macos11.air.ll",
+      "entry": "unused_vertex",
+      "source_sha256": "8897ba9f9bf969b768298c6cc75638f91a1b96570516e1118bb90578e6d04735"
+    },
+    {
+      "fixture": "metadata/unused_draws_macos11.ll",
+      "entry": "shown",
+      "source_sha256": "11af058102abb6d7da8e7a2e0d45eb5eee36f18e48ba1a4902a35de4b317e916"
+    },
+    {
+      "fixture": "metadata/unused_draws_macos11.air.ll",
+      "entry": "shown",
+      "source_sha256": "8897ba9f9bf969b768298c6cc75638f91a1b96570516e1118bb90578e6d04735"
+    },
+    {
+      "fixture": "metadata/unused_draws_macos11.ll",
+      "entry": "unused_fragment",
+      "source_sha256": "11af058102abb6d7da8e7a2e0d45eb5eee36f18e48ba1a4902a35de4b317e916"
+    },
+    {
+      "fixture": "metadata/unused_draws_macos11.air.ll",
+      "entry": "unused_fragment",
+      "source_sha256": "8897ba9f9bf969b768298c6cc75638f91a1b96570516e1118bb90578e6d04735"
+    },
+    {
+      "fixture": "metadata/unused_draws_macos11.ll",
+      "entry": "unused_vertex_writes",
+      "source_sha256": "11af058102abb6d7da8e7a2e0d45eb5eee36f18e48ba1a4902a35de4b317e916"
+    },
+    {
+      "fixture": "metadata/unused_draws_macos11.air.ll",
+      "entry": "unused_vertex_writes",
+      "source_sha256": "8897ba9f9bf969b768298c6cc75638f91a1b96570516e1118bb90578e6d04735"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:metadata/unused_draws_macos11",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "11af058102abb6d7da8e7a2e0d45eb5eee36f18e48ba1a4902a35de4b317e916"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:metadata/unused_draws_macos11",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8897ba9f9bf969b768298c6cc75638f91a1b96570516e1118bb90578e6d04735"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a vertex function that uses its number alone",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "964a0d65fdc738eb85623873b08e539cbcc4e138cc71e95c9da39ca643d8f7c3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a fragment function that uses nothing",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0aa24f689aa789e6b82dd8be024249d262e3affbb597b65bbf2f596441c85325"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffers a vertex function could write, unused",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "54002670b5f5795e0693b6a6abf68857863e35308de779ac3192653792b1c24b"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library metadata/unused_draws_macos11",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a vertex function that uses its number alone",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADQAOAA6ADsANAA4ADoAOwA0ADgAOgA7ADQAOAA6ADsANAA4ADoAOwA0ADgAOgA7ADQAOAA6ADsANAA4ADoAOwA0ADgAOgA7ADQAOAA6ADsANAA4ADoAOwA0ADgAOgA7ADQAOAA6ADsANAA4ADoAOwA0ADgAOgA7ADQAOAA6ADs="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a fragment function that uses nothing",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADwAOAA0ADoAPAA4ADQAOgA8ADgANAA6ADwAOAA0ADoAPAA4ADQAOgA8ADgANAA6ADwAOAA0ADoAPAA4ADQAOgA8ADgANAA6ADwAOAA0ADoAPAA4ADQAOgA8ADgANAA6ADwAOAA0ADoAPAA4ADQAOgA8ADgANAA6ADwAOAA0ADo="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "buffers a vertex function could write, unused",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 5",
+                      "observed": {
+                        "value": {
+                          "bytes": "AGoAAAFqAAACagAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

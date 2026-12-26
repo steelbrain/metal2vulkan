@@ -1,0 +1,1430 @@
+{
+  "format": 1,
+  "case": "fixture-counted-by-constants-macos13",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "metadata/counted_by_constants_macos13.ll",
+      "entry": "counted_buffers",
+      "source_sha256": "50392a3c862fe115a1cb2114cfdbc13ba4c9723fd4b297577fb2202d5dce4194"
+    },
+    {
+      "fixture": "metadata/counted_by_constants_macos13.air.ll",
+      "entry": "counted_buffers",
+      "source_sha256": "a27e2aae4b04351f1d52a94ac1b3a1663e1dbc8ce00bc672cebb29d08e56a13e"
+    },
+    {
+      "fixture": "metadata/counted_by_constants_macos13.ll",
+      "entry": "counted_textures",
+      "source_sha256": "50392a3c862fe115a1cb2114cfdbc13ba4c9723fd4b297577fb2202d5dce4194"
+    },
+    {
+      "fixture": "metadata/counted_by_constants_macos13.air.ll",
+      "entry": "counted_textures",
+      "source_sha256": "a27e2aae4b04351f1d52a94ac1b3a1663e1dbc8ce00bc672cebb29d08e56a13e"
+    },
+    {
+      "fixture": "metadata/counted_by_constants_macos13.ll",
+      "entry": "counted_writes",
+      "source_sha256": "50392a3c862fe115a1cb2114cfdbc13ba4c9723fd4b297577fb2202d5dce4194"
+    },
+    {
+      "fixture": "metadata/counted_by_constants_macos13.air.ll",
+      "entry": "counted_writes",
+      "source_sha256": "a27e2aae4b04351f1d52a94ac1b3a1663e1dbc8ce00bc672cebb29d08e56a13e"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "50392a3c862fe115a1cb2114cfdbc13ba4c9723fd4b297577fb2202d5dce4194"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a27e2aae4b04351f1d52a94ac1b3a1663e1dbc8ce00bc672cebb29d08e56a13e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "tables of three buffers, the gated one there",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "48015617aae9b15d24aa7569fd745132d43856204998f6fbe65366b2e13e5c5b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "textures read at three places from 4, the gated tables there",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "041788bc08dc82faa7e4834916bcffd875d5f3c0d0a3b2d2d7f33e9bd1401c18"
+                        }
+                      }
+                    },
+                    {
+                      "name": "textures written at three places from 4, the gated tables there",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8473835d8c36efe70da6b9d72f9ea756e63ef806087adca801a66e67bd355066"
+                        }
+                      }
+                    },
+                    {
+                      "name": "tables of three buffers, the gated one left out",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cd851accb46b3fdee55ad8a4e00e28d55c0d144b57bdaa4cbb4d86fb1e899ccf"
+                        }
+                      }
+                    },
+                    {
+                      "name": "textures read at three places from 4, the gated tables left out",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "23c2ce1aa75033e9e6ae3686bfd37b4c790e921d44eda7501a414ebbcb328f0c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "textures written at three places from 4, the gated tables left out",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1cce27606e47627c5c874739e862a67c14d70221c7129dbdcb3fd0358507d7a7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "tables of two buffers, the gated one there",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6d21909ab5df33f53df08c892a831984b41f8308feea8d6d7d2edcfb186cd015"
+                        }
+                      }
+                    },
+                    {
+                      "name": "textures read at two places from 6, the gated tables there",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3632df1f23fba59f7f514317c95c3e0a4478f939ccb0d51aeec85f2d12f8d9fe"
+                        }
+                      }
+                    },
+                    {
+                      "name": "textures written at two places from 6, the gated tables there",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1f35687dda271772b9628937513c22ed1df499479d8b2c5da3a558a2c1aee954"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "tables of three buffers, the gated one there",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AGYAAAZmAAAMZgAAEmYAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAEAAAEBAAACAQAAAwEAAAABAAABAQAAAgEAAAMBAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 3",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAIAAAECAAACAgAAAwIAAAADAAACAwAABAMAAAYDAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 4",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAMAAAEDAAACAwAAAwMAAAAGAAADBgAABgYAAAkGAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 5",
+                      "observed": {
+                        "value": {
+                          "bytes": "ABAAAAEQAAACEAAAAxAAAAAWAAAEFgAACBYAAAwWAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 6",
+                      "observed": {
+                        "value": {
+                          "bytes": "ACAAAAEgAAACIAAAAyAAAAA2AAAFNgAACjYAAA82AAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 7",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADAAAAEwAAACMAAAAzAAAABmAAAGZgAADGYAABJmAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "textures read at three places from 4, the gated tables there",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AHA8RQBgPUUAUD5FAEA/RQAwQEUAIEFFABBCRQAAQ0UA8ENFAOBERQDQRUUAwEZFALBHRQCgSEUAkElFAIBKRQBwS0UAYExFAFBNRQBATkUAME9FACBQRQAQUUUAAFJFAPBSRQDgU0UA0FRFAMBVRQCwVkUAoFdFAJBYRQCAWUUAcFpFAGBbRQBQXEUAQF1FADBeRQAgX0UAEGBFAABhRQDwYUUA4GJFANBjRQDAZEUAsGVFAKBmRQCQZ0UAgGhFAHBpRQBgakUAUGtFAEBsRQAwbUUAIG5FABBvRQAAcEUA8HBFAOBxRQDQckUAwHNFALB0RQCgdUUAkHZFAIB3RQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "textures written at three places from 4, the gated tables there",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAQQQAAkEEAANhBAAAQQgAAEEEAAJBBAADYQQAAEEIAABBBAACQQQAA2EEAABBCAAAQQQAAkEEAANhBAAAQQgAAEEEAAJBBAADYQQAAEEIAABBBAACQQQAA2EEAABBCAAAQQQAAkEEAANhBAAAQQgAAEEEAAJBBAADYQQAAEEIAABBBAACQQQAA2EEAABBCAAAQQQAAkEEAANhBAAAQQgAAEEEAAJBBAADYQQAAEEIAABBBAACQQQAA2EEAABBCAAAQQQAAkEEAANhBAAAQQgAAEEEAAJBBAADYQQAAEEIAABBBAACQQQAA2EEAABBCAAAQQQAAkEEAANhBAAAQQg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAAEAAAEBAAACAQAAAgD8AAABAAABAQAAAgEAAAIA/AAAAQAAAQEAAAIBAAACAPwAAAEAAAEBAAACAQAAAgD8AAABAAABAQAAAgEAAAIA/AAAAQAAAQEAAAIBAAACAPwAAAEAAAEBAAACAQAAAgD8AAABAAABAQAAAgEAAAIA/AAAAQAAAQEAAAIBAAACAPwAAAEAAAEBAAACAQAAAgD8AAABAAABAQAAAgEAAAIA/AAAAQAAAQEAAAIBAAACAPwAAAEAAAEBAAACAQAAAgD8AAABAAABAQAAAgEAAAIA/AAAAQAAAQEAAAIBAAACAPwAAAEAAAEBAAACAQA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 3",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAQAAAgEAAAMBAAAAAQQAAAEAAAIBAAADAQAAAAEEAAABAAACAQAAAwEAAAABBAAAAQAAAgEAAAMBAAAAAQQAAAEAAAIBAAADAQAAAAEEAAABAAACAQAAAwEAAAABBAAAAQAAAgEAAAMBAAAAAQQAAAEAAAIBAAADAQAAAAEEAAABAAACAQAAAwEAAAABBAAAAQAAAgEAAAMBAAAAAQQAAAEAAAIBAAADAQAAAAEEAAABAAACAQAAAwEAAAABBAAAAQAAAgEAAAMBAAAAAQQAAAEAAAIBAAADAQAAAAEEAAABAAACAQAAAwEAAAABBAAAAQAAAgEAAAMBAAAAAQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 4",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAQAAAwEAAABBBAABAQQAAQEAAAMBAAAAQQQAAQEEAAEBAAADAQAAAEEEAAEBBAABAQAAAwEAAABBBAABAQQAAQEAAAMBAAAAQQQAAQEEAAEBAAADAQAAAEEEAAEBBAABAQAAAwEAAABBBAABAQQAAQEAAAMBAAAAQQQAAQEEAAEBAAADAQAAAEEEAAEBBAABAQAAAwEAAABBBAABAQQAAQEAAAMBAAAAQQQAAQEEAAEBAAADAQAAAEEEAAEBBAABAQAAAwEAAABBBAABAQQAAQEAAAMBAAAAQQQAAQEEAAEBAAADAQAAAEEEAAEBBAABAQAAAwEAAABBBAABAQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 5",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAQAAAAEEAAEBBAACAQQAAgEAAAABBAABAQQAAgEEAAIBAAAAAQQAAQEEAAIBBAACAQAAAAEEAAEBBAACAQQAAgEAAAABBAABAQQAAgEEAAIBAAAAAQQAAQEEAAIBBAACAQAAAAEEAAEBBAACAQQAAgEAAAABBAABAQQAAgEEAAIBAAAAAQQAAQEEAAIBBAACAQAAAAEEAAEBBAACAQQAAgEAAAABBAABAQQAAgEEAAIBAAAAAQQAAQEEAAIBBAACAQAAAAEEAAEBBAACAQQAAgEAAAABBAABAQQAAgEEAAIBAAAAAQQAAQEEAAIBBAACAQAAAAEEAAEBBAACAQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 6",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACgQAAAIEEAAHBBAACgQQAAoEAAACBBAABwQQAAoEEAAKBAAAAgQQAAcEEAAKBBAACgQAAAIEEAAHBBAACgQQAAoEAAACBBAABwQQAAoEEAAKBAAAAgQQAAcEEAAKBBAACgQAAAIEEAAHBBAACgQQAAoEAAACBBAABwQQAAoEEAAKBAAAAgQQAAcEEAAKBBAACgQAAAIEEAAHBBAACgQQAAoEAAACBBAABwQQAAoEEAAKBAAAAgQQAAcEEAAKBBAACgQAAAIEEAAHBBAACgQQAAoEAAACBBAABwQQAAoEEAAKBAAAAgQQAAcEEAAKBBAACgQAAAIEEAAHBBAACgQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 7",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAQAAAQEEAAJBBAADAQQAAwEAAAEBBAACQQQAAwEEAAMBAAABAQQAAkEEAAMBBAADAQAAAQEEAAJBBAADAQQAAwEAAAEBBAACQQQAAwEEAAMBAAABAQQAAkEEAAMBBAADAQAAAQEEAAJBBAADAQQAAwEAAAEBBAACQQQAAwEEAAMBAAABAQQAAkEEAAMBBAADAQAAAQEEAAJBBAADAQQAAwEAAAEBBAACQQQAAwEEAAMBAAABAQQAAkEEAAMBBAADAQAAAQEEAAJBBAADAQQAAwEAAAEBBAACQQQAAwEEAAMBAAABAQQAAkEEAAMBBAADAQAAAQEEAAJBBAADAQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 8",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADgQAAAYEEAAKhBAADgQQAA4EAAAGBBAACoQQAA4EEAAOBAAABgQQAAqEEAAOBBAADgQAAAYEEAAKhBAADgQQAA4EAAAGBBAACoQQAA4EEAAOBAAABgQQAAqEEAAOBBAADgQAAAYEEAAKhBAADgQQAA4EAAAGBBAACoQQAA4EEAAOBAAABgQQAAqEEAAOBBAADgQAAAYEEAAKhBAADgQQAA4EAAAGBBAACoQQAA4EEAAOBAAABgQQAAqEEAAOBBAADgQAAAYEEAAKhBAADgQQAA4EAAAGBBAACoQQAA4EEAAOBAAABgQQAAqEEAAOBBAADgQAAAYEEAAKhBAADgQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 9",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAQQAAgEEAAMBBAAAAQgAAAEEAAIBBAADAQQAAAEIAAABBAACAQQAAwEEAAABCAAAAQQAAgEEAAMBBAAAAQgAAAEEAAIBBAADAQQAAAEIAAABBAACAQQAAwEEAAABCAAAAQQAAgEEAAMBBAAAAQgAAAEEAAIBBAADAQQAAAEIAAABBAACAQQAAwEEAAABCAAAAQQAAgEEAAMBBAAAAQgAAAEEAAIBBAADAQQAAAEIAAABBAACAQQAAwEEAAABCAAAAQQAAgEEAAMBBAAAAQgAAAEEAAIBBAADAQQAAAEIAAABBAACAQQAAwEEAAABCAAAAQQAAgEEAAMBBAAAAQg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 10",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAQQQAAkEEAANhBAAAQQgAAEEEAAJBBAADYQQAAEEIAABBBAACQQQAA2EEAABBCAAAQQQAAkEEAANhBAAAQQgAAEEEAAJBBAADYQQAAEEIAABBBAACQQQAA2EEAABBCAAAQQQAAkEEAANhBAAAQQgAAEEEAAJBBAADYQQAAEEIAABBBAACQQQAA2EEAABBCAAAQQQAAkEEAANhBAAAQQgAAEEEAAJBBAADYQQAAEEIAABBBAACQQQAA2EEAABBCAAAQQQAAkEEAANhBAAAQQgAAEEEAAJBBAADYQQAAEEIAABBBAACQQQAA2EEAABBCAAAQQQAAkEEAANhBAAAQQg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "tables of three buffers, the gated one left out",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAYAAAMGAAAGBgAACQYAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAEAAAEBAAACAQAAAwEAAAABAAABAQAAAgEAAAMBAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 3",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAIAAAECAAACAgAAAwIAAAADAAACAwAABAMAAAYDAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 4",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAMAAAEDAAACAwAAAwMAAAAGAAADBgAABgYAAAkGAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "textures read at three places from 4, the gated tables left out",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACZQwAAnEMAAJ9DAACiQwAApUMAAKhDAACrQwAArkMAALFDAAC0QwAAt0MAALpDAAC9QwAAwEMAAMNDAADGQwAAyUMAAMxDAADPQwAA0kMAANVDAADYQwAA20MAAN5DAADhQwAA5EMAAOdDAADqQwAA7UMAAPBDAADzQwAA9kMAAPlDAAD8QwAA/0MAAAFEAIACRAAABEQAgAVEAAAHRACACEQAAApEAIALRAAADUQAgA5EAAAQRACAEUQAABNEAIAURAAAFkQAgBdEAAAZRACAGkQAABxEAIAdRAAAH0QAgCBEAAAiRACAI0QAACVEAIAmRAAAKEQAgClEAAArRA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "textures written at three places from 4, the gated tables left out",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAQAAAwEAAABBBAABAQQAAQEAAAMBAAAAQQQAAQEEAAEBAAADAQAAAEEEAAEBBAABAQAAAwEAAABBBAABAQQAAQEAAAMBAAAAQQQAAQEEAAEBAAADAQAAAEEEAAEBBAABAQAAAwEAAABBBAABAQQAAQEAAAMBAAAAQQQAAQEEAAEBAAADAQAAAEEEAAEBBAABAQAAAwEAAABBBAABAQQAAQEAAAMBAAAAQQQAAQEEAAEBAAADAQAAAEEEAAEBBAABAQAAAwEAAABBBAABAQQAAQEAAAMBAAAAQQQAAQEEAAEBAAADAQAAAEEEAAEBBAABAQAAAwEAAABBBAABAQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAAEAAAEBAAACAQAAAgD8AAABAAABAQAAAgEAAAIA/AAAAQAAAQEAAAIBAAACAPwAAAEAAAEBAAACAQAAAgD8AAABAAABAQAAAgEAAAIA/AAAAQAAAQEAAAIBAAACAPwAAAEAAAEBAAACAQAAAgD8AAABAAABAQAAAgEAAAIA/AAAAQAAAQEAAAIBAAACAPwAAAEAAAEBAAACAQAAAgD8AAABAAABAQAAAgEAAAIA/AAAAQAAAQEAAAIBAAACAPwAAAEAAAEBAAACAQAAAgD8AAABAAABAQAAAgEAAAIA/AAAAQAAAQEAAAIBAAACAPwAAAEAAAEBAAACAQA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 3",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAQAAAgEAAAMBAAAAAQQAAAEAAAIBAAADAQAAAAEEAAABAAACAQAAAwEAAAABBAAAAQAAAgEAAAMBAAAAAQQAAAEAAAIBAAADAQAAAAEEAAABAAACAQAAAwEAAAABBAAAAQAAAgEAAAMBAAAAAQQAAAEAAAIBAAADAQAAAAEEAAABAAACAQAAAwEAAAABBAAAAQAAAgEAAAMBAAAAAQQAAAEAAAIBAAADAQAAAAEEAAABAAACAQAAAwEAAAABBAAAAQAAAgEAAAMBAAAAAQQAAAEAAAIBAAADAQAAAAEEAAABAAACAQAAAwEAAAABBAAAAQAAAgEAAAMBAAAAAQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 4",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAQAAAwEAAABBBAABAQQAAQEAAAMBAAAAQQQAAQEEAAEBAAADAQAAAEEEAAEBBAABAQAAAwEAAABBBAABAQQAAQEAAAMBAAAAQQQAAQEEAAEBAAADAQAAAEEEAAEBBAABAQAAAwEAAABBBAABAQQAAQEAAAMBAAAAQQQAAQEEAAEBAAADAQAAAEEEAAEBBAABAQAAAwEAAABBBAABAQQAAQEAAAMBAAAAQQQAAQEEAAEBAAADAQAAAEEEAAEBBAABAQAAAwEAAABBBAABAQQAAQEAAAMBAAAAQQQAAQEEAAEBAAADAQAAAEEEAAEBBAABAQAAAwEAAABBBAABAQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "tables of two buffers, the gated one there",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADMAAAQzAAAIMwAADDMAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAEAAAEBAAACAQAAAwEAAAABAAABAQAAAgEAAAMBAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 3",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAIAAAECAAACAgAAAwIAAAADAAACAwAABAMAAAYDAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 4",
+                      "observed": {
+                        "value": {
+                          "bytes": "ABAAAAEQAAACEAAAAxAAAAATAAADEwAABhMAAAkTAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 5",
+                      "observed": {
+                        "value": {
+                          "bytes": "ACAAAAEgAAACIAAAAyAAAAAzAAAEMwAACDMAAAwzAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "textures read at two places from 6, the gated tables there",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AKD6RADg+0QAIP1EAGD+RACg/0QAcABFABABRQCwAUUAUAJFAPACRQCQA0UAMARFANAERQBwBUUAEAZFALAGRQBQB0UA8AdFAJAIRQAwCUUA0AlFAHAKRQAQC0UAsAtFAFAMRQDwDEUAkA1FADAORQDQDkUAcA9FABAQRQCwEEUAUBFFAPARRQCQEkUAMBNFANATRQBwFEUAEBVFALAVRQBQFkUA8BZFAJAXRQAwGEUA0BhFAHAZRQAQGkUAsBpFAFAbRQDwG0UAkBxFADAdRQDQHUUAcB5FABAfRQCwH0UAUCBFAPAgRQCQIUUAMCJFANAiRQBwI0UAECRFALAkRQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "textures written at two places from 6, the gated tables there",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAQAAAQEEAAJBBAADAQQAAwEAAAEBBAACQQQAAwEEAAMBAAABAQQAAkEEAAMBBAADAQAAAQEEAAJBBAADAQQAAwEAAAEBBAACQQQAAwEEAAMBAAABAQQAAkEEAAMBBAADAQAAAQEEAAJBBAADAQQAAwEAAAEBBAACQQQAAwEEAAMBAAABAQQAAkEEAAMBBAADAQAAAQEEAAJBBAADAQQAAwEAAAEBBAACQQQAAwEEAAMBAAABAQQAAkEEAAMBBAADAQAAAQEEAAJBBAADAQQAAwEAAAEBBAACQQQAAwEEAAMBAAABAQQAAkEEAAMBBAADAQAAAQEEAAJBBAADAQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAAEAAAEBAAACAQAAAgD8AAABAAABAQAAAgEAAAIA/AAAAQAAAQEAAAIBAAACAPwAAAEAAAEBAAACAQAAAgD8AAABAAABAQAAAgEAAAIA/AAAAQAAAQEAAAIBAAACAPwAAAEAAAEBAAACAQAAAgD8AAABAAABAQAAAgEAAAIA/AAAAQAAAQEAAAIBAAACAPwAAAEAAAEBAAACAQAAAgD8AAABAAABAQAAAgEAAAIA/AAAAQAAAQEAAAIBAAACAPwAAAEAAAEBAAACAQAAAgD8AAABAAABAQAAAgEAAAIA/AAAAQAAAQEAAAIBAAACAPwAAAEAAAEBAAACAQA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 3",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAQAAAgEAAAMBAAAAAQQAAAEAAAIBAAADAQAAAAEEAAABAAACAQAAAwEAAAABBAAAAQAAAgEAAAMBAAAAAQQAAAEAAAIBAAADAQAAAAEEAAABAAACAQAAAwEAAAABBAAAAQAAAgEAAAMBAAAAAQQAAAEAAAIBAAADAQAAAAEEAAABAAACAQAAAwEAAAABBAAAAQAAAgEAAAMBAAAAAQQAAAEAAAIBAAADAQAAAAEEAAABAAACAQAAAwEAAAABBAAAAQAAAgEAAAMBAAAAAQQAAAEAAAIBAAADAQAAAAEEAAABAAACAQAAAwEAAAABBAAAAQAAAgEAAAMBAAAAAQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 4",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAQAAAwEAAABBBAABAQQAAQEAAAMBAAAAQQQAAQEEAAEBAAADAQAAAEEEAAEBBAABAQAAAwEAAABBBAABAQQAAQEAAAMBAAAAQQQAAQEEAAEBAAADAQAAAEEEAAEBBAABAQAAAwEAAABBBAABAQQAAQEAAAMBAAAAQQQAAQEEAAEBAAADAQAAAEEEAAEBBAABAQAAAwEAAABBBAABAQQAAQEAAAMBAAAAQQQAAQEEAAEBAAADAQAAAEEEAAEBBAABAQAAAwEAAABBBAABAQQAAQEAAAMBAAAAQQQAAQEEAAEBAAADAQAAAEEEAAEBBAABAQAAAwEAAABBBAABAQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 5",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAQAAAAEEAAEBBAACAQQAAgEAAAABBAABAQQAAgEEAAIBAAAAAQQAAQEEAAIBBAACAQAAAAEEAAEBBAACAQQAAgEAAAABBAABAQQAAgEEAAIBAAAAAQQAAQEEAAIBBAACAQAAAAEEAAEBBAACAQQAAgEAAAABBAABAQQAAgEEAAIBAAAAAQQAAQEEAAIBBAACAQAAAAEEAAEBBAACAQQAAgEAAAABBAABAQQAAgEEAAIBAAAAAQQAAQEEAAIBBAACAQAAAAEEAAEBBAACAQQAAgEAAAABBAABAQQAAgEEAAIBAAAAAQQAAQEEAAIBBAACAQAAAAEEAAEBBAACAQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 6",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACgQAAAIEEAAHBBAACgQQAAoEAAACBBAABwQQAAoEEAAKBAAAAgQQAAcEEAAKBBAACgQAAAIEEAAHBBAACgQQAAoEAAACBBAABwQQAAoEEAAKBAAAAgQQAAcEEAAKBBAACgQAAAIEEAAHBBAACgQQAAoEAAACBBAABwQQAAoEEAAKBAAAAgQQAAcEEAAKBBAACgQAAAIEEAAHBBAACgQQAAoEAAACBBAABwQQAAoEEAAKBAAAAgQQAAcEEAAKBBAACgQAAAIEEAAHBBAACgQQAAoEAAACBBAABwQQAAoEEAAKBAAAAgQQAAcEEAAKBBAACgQAAAIEEAAHBBAACgQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 7",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAQAAAQEEAAJBBAADAQQAAwEAAAEBBAACQQQAAwEEAAMBAAABAQQAAkEEAAMBBAADAQAAAQEEAAJBBAADAQQAAwEAAAEBBAACQQQAAwEEAAMBAAABAQQAAkEEAAMBBAADAQAAAQEEAAJBBAADAQQAAwEAAAEBBAACQQQAAwEEAAMBAAABAQQAAkEEAAMBBAADAQAAAQEEAAJBBAADAQQAAwEAAAEBBAACQQQAAwEEAAMBAAABAQQAAkEEAAMBBAADAQAAAQEEAAJBBAADAQQAAwEAAAEBBAACQQQAAwEEAAMBAAABAQQAAkEEAAMBBAADAQAAAQEEAAJBBAADAQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

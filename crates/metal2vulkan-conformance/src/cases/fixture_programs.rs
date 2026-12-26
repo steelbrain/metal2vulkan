@@ -48,7 +48,11 @@ const LIST: &str = include_str!("../../fixture-kernels.jsonl");
 const NOTICES: &[(Degradation, &[&str])] = &[
     (
         Degradation::ArgumentPixelSamplerScaling,
-        &["fixture-unbound-handles"],
+        &[
+            "fixture-held-members-macos11",
+            "fixture-held-members-macos26",
+            "fixture-unbound-handles",
+        ],
     ),
     (
         Degradation::BicubicFilterArithmetic,
@@ -68,8 +72,12 @@ const NOTICES: &[(Degradation, &[&str])] = &[
             "fixture-forms-texture-functions",
             "fixture-fpv-rgbx-textures",
             "fixture-function-constant-interface",
+            "fixture-gated-arguments-macos12",
+            "fixture-gated-arguments-macos26",
             "fixture-gsm2-cubic-samplers",
             "fixture-heap-samples",
+            "fixture-placed-by-constants-macos12",
+            "fixture-placed-by-constants-macos26",
             "fixture-rgbx-sample-half",
             "fixture-rows",
             "fixture-sampling",

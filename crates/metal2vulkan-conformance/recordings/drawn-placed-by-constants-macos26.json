@@ -1,0 +1,719 @@
+{
+  "format": 1,
+  "case": "drawn-placed-by-constants-macos26",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "metadata/placed_by_constants_macos26.ll",
+      "entry": "placed_vertex",
+      "source_sha256": "7cf742b6e768e9279ccf44ab4bb2dd4db47b5143aa7e76eaab3cc843e78746f9"
+    },
+    {
+      "fixture": "metadata/placed_by_constants_macos26.air.ll",
+      "entry": "placed_vertex",
+      "source_sha256": "bf3c12a87999b1d4ea10f6f54786b960c0b2816c93a500e0ee040b9415fcdad8"
+    },
+    {
+      "fixture": "metadata/placed_by_constants_macos26.ll",
+      "entry": "placed_fragment",
+      "source_sha256": "7cf742b6e768e9279ccf44ab4bb2dd4db47b5143aa7e76eaab3cc843e78746f9"
+    },
+    {
+      "fixture": "metadata/placed_by_constants_macos26.air.ll",
+      "entry": "placed_fragment",
+      "source_sha256": "bf3c12a87999b1d4ea10f6f54786b960c0b2816c93a500e0ee040b9415fcdad8"
+    },
+    {
+      "fixture": "metadata/placed_by_constants_macos26.ll",
+      "entry": "placed_fetch",
+      "source_sha256": "7cf742b6e768e9279ccf44ab4bb2dd4db47b5143aa7e76eaab3cc843e78746f9"
+    },
+    {
+      "fixture": "metadata/placed_by_constants_macos26.air.ll",
+      "entry": "placed_fetch",
+      "source_sha256": "bf3c12a87999b1d4ea10f6f54786b960c0b2816c93a500e0ee040b9415fcdad8"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:metadata/placed_by_constants_macos26",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7cf742b6e768e9279ccf44ab4bb2dd4db47b5143aa7e76eaab3cc843e78746f9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:metadata/placed_by_constants_macos26",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bf3c12a87999b1d4ea10f6f54786b960c0b2816c93a500e0ee040b9415fcdad8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "textures, buffers and colors at places 1 and 4, the gated ones there",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c1288b80140a6518afdf5e0a59deca544e63b86e0d44727db1f209b9e0a648e8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the targets' colors at places 1 and 4, the gated ones there",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "13b6abba0b797eb6e25d346b329357e050171507bfbc6bffb1bf1af1753eaa59"
+                        }
+                      }
+                    },
+                    {
+                      "name": "textures, buffers and colors at places 1 and 4, the gated ones left out",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e754530163f15dfa05bdb19d1a209f17329f62d68cd1bdaad8941c4163a5a72c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the targets' colors at places 1 and 4, the gated ones left out",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01d70fda4e22867db4b86819eab4e7ab8e3bb0ddccc6d8a2fd4399491bd49fdb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "textures, buffers and colors at places 3 and 6, the gated ones there",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f49de9917c87ad78df6a2a69684df901c0e0b6b44c53325099e4b8033d195c1c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the targets' colors at places 3 and 6, the gated ones there",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ce87a41ccf266f82b94d18614bc0f438573fb1c65c5530444a089f7cf2b989be"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library metadata/placed_by_constants_macos26",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "textures, buffers and colors at places 1 and 4, the gated ones there",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AC8AM0A1ADcALwAzQDUANwAvADNANQA3AC8AM0A1ADcALwAzQDUANwAvADNANQA3AC8AM0A1ADcALwAzQDUANwAvADNANQA3AC8AM0A1ADcALwAzQDUANwAvADNANQA3AC8AM0A1ADcALwAzQDUANwAvADNANQA3AC8AM0A1ADc="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 4",
+                      "observed": {
+                        "value": {
+                          "bytes": "gDCANMA2gDiAMIA0wDaAOIAwgDTANoA4gDCANMA2gDiAMIA0wDaAOIAwgDTANoA4gDCANMA2gDiAMIA0wDaAOIAwgDTANoA4gDCANMA2gDiAMIA0wDaAOIAwgDTANoA4gDCANMA2gDiAMIA0wDaAOIAwgDTANoA4gDCANMA2gDg="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "fragment texture 6",
+                      "observed": {
+                        "value": {
+                          "bytes": "AC8AM0A1ADcALwAzQDUANwAvADNANQA3AC8AM0A1ADcALwAzQDUANwAvADNANQA3AC8AM0A1ADcALwAzQDUANwAvADNANQA3AC8AM0A1ADcALwAzQDUANwAvADNANQA3AC8AM0A1ADcALwAzQDUANwAvADNANQA3AC8AM0A1ADc="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the targets' colors at places 1 and 4, the gated ones there",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "QDRAOGA6QDxANEA4YDpAPEA0QDhgOkA8QDRAOGA6QDxANEA4YDpAPEA0QDhgOkA8QDRAOGA6QDxANEA4YDpAPEA0QDhgOkA8QDRAOGA6QDxANEA4YDpAPEA0QDhgOkA8QDRAOGA6QDxANEA4YDpAPEA0QDhgOkA8QDRAOGA6QDw="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AC0AMYAzADUALQAxgDMANQAtADGAMwA1AC0AMYAzADUALQAxgDMANQAtADGAMwA1AC0AMYAzADUALQAxgDMANQAtADGAMwA1AC0AMYAzADUALQAxgDMANQAtADGAMwA1AC0AMYAzADUALQAxgDMANQAtADGAMwA1AC0AMYAzADU="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 4",
+                      "observed": {
+                        "value": {
+                          "bytes": "AC4AMoA0ADYALgAygDQANgAuADKANAA2AC4AMoA0ADYALgAygDQANgAuADKANAA2AC4AMoA0ADYALgAygDQANgAuADKANAA2AC4AMoA0ADYALgAygDQANgAuADKANAA2AC4AMoA0ADYALgAygDQANgAuADKANAA2AC4AMoA0ADY="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "textures, buffers and colors at places 1 and 4, the gated ones left out",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AC0AMYAzADUALQAxgDMANQAtADGAMwA1AC0AMYAzADUALQAxgDMANQAtADGAMwA1AC0AMYAzADUALQAxgDMANQAtADGAMwA1AC0AMYAzADUALQAxgDMANQAtADGAMwA1AC0AMYAzADUALQAxgDMANQAtADGAMwA1AC0AMYAzADU="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "fragment texture 6",
+                      "observed": {
+                        "value": {
+                          "bytes": "AC0AMYAzADUALQAxgDMANQAtADGAMwA1AC0AMYAzADUALQAxgDMANQAtADGAMwA1AC0AMYAzADUALQAxgDMANQAtADGAMwA1AC0AMYAzADUALQAxgDMANQAtADGAMwA1AC0AMYAzADUALQAxgDMANQAtADGAMwA1AC0AMYAzADU="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the targets' colors at places 1 and 4, the gated ones left out",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "gDKANMA1ADeAMoA0wDUAN4AygDTANQA3gDKANMA1ADeAMoA0wDUAN4AygDTANQA3gDKANMA1ADeAMoA0wDUAN4AygDTANQA3gDKANMA1ADeAMoA0wDUAN4AygDTANQA3gDKANMA1ADeAMoA0wDUAN4AygDTANQA3gDKANMA1ADc="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AC0AMYAzADUALQAxgDMANQAtADGAMwA1AC0AMYAzADUALQAxgDMANQAtADGAMwA1AC0AMYAzADUALQAxgDMANQAtADGAMwA1AC0AMYAzADUALQAxgDMANQAtADGAMwA1AC0AMYAzADUALQAxgDMANQAtADGAMwA1AC0AMYAzADU="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "textures, buffers and colors at places 3 and 6, the gated ones there",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 3",
+                      "observed": {
+                        "value": {
+                          "bytes": "AC8AM0A1ADcALwAzQDUANwAvADNANQA3AC8AM0A1ADcALwAzQDUANwAvADNANQA3AC8AM0A1ADcALwAzQDUANwAvADNANQA3AC8AM0A1ADcALwAzQDUANwAvADNANQA3AC8AM0A1ADcALwAzQDUANwAvADNANQA3AC8AM0A1ADc="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 6",
+                      "observed": {
+                        "value": {
+                          "bytes": "gDCANMA2gDiAMIA0wDaAOIAwgDTANoA4gDCANMA2gDiAMIA0wDaAOIAwgDTANoA4gDCANMA2gDiAMIA0wDaAOIAwgDTANoA4gDCANMA2gDiAMIA0wDaAOIAwgDTANoA4gDCANMA2gDiAMIA0wDaAOIAwgDTANoA4gDCANMA2gDg="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "fragment texture 8",
+                      "observed": {
+                        "value": {
+                          "bytes": "AC8AM0A1ADcALwAzQDUANwAvADNANQA3AC8AM0A1ADcALwAzQDUANwAvADNANQA3AC8AM0A1ADcALwAzQDUANwAvADNANQA3AC8AM0A1ADcALwAzQDUANwAvADNANQA3AC8AM0A1ADcALwAzQDUANwAvADNANQA3AC8AM0A1ADc="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the targets' colors at places 3 and 6, the gated ones there",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "QDRAOGA6QDxANEA4YDpAPEA0QDhgOkA8QDRAOGA6QDxANEA4YDpAPEA0QDhgOkA8QDRAOGA6QDxANEA4YDpAPEA0QDhgOkA8QDRAOGA6QDxANEA4YDpAPEA0QDhgOkA8QDRAOGA6QDxANEA4YDpAPEA0QDhgOkA8QDRAOGA6QDw="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 3",
+                      "observed": {
+                        "value": {
+                          "bytes": "AC0AMYAzADUALQAxgDMANQAtADGAMwA1AC0AMYAzADUALQAxgDMANQAtADGAMwA1AC0AMYAzADUALQAxgDMANQAtADGAMwA1AC0AMYAzADUALQAxgDMANQAtADGAMwA1AC0AMYAzADUALQAxgDMANQAtADGAMwA1AC0AMYAzADU="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 6",
+                      "observed": {
+                        "value": {
+                          "bytes": "AC4AMoA0ADYALgAygDQANgAuADKANAA2AC4AMoA0ADYALgAygDQANgAuADKANAA2AC4AMoA0ADYALgAygDQANgAuADKANAA2AC4AMoA0ADYALgAygDQANgAuADKANAA2AC4AMoA0ADYALgAygDQANgAuADKANAA2AC4AMoA0ADY="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

@@ -1,0 +1,475 @@
+{
+  "format": 1,
+  "case": "drawn-held-members-macos26",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "metadata/held_members_macos26.ll",
+      "entry": "held_by_vertex",
+      "source_sha256": "38b98d9d21262fe7fde511530e3de8fad047ebe43819e6e874c3b57cc87339ee"
+    },
+    {
+      "fixture": "metadata/held_members_macos26.air.ll",
+      "entry": "held_by_vertex",
+      "source_sha256": "081febae999a85aa76434afa062caa1918f9787dfae7d4f0405ca71740123040"
+    },
+    {
+      "fixture": "metadata/held_members_macos26.ll",
+      "entry": "held_by_fragment",
+      "source_sha256": "38b98d9d21262fe7fde511530e3de8fad047ebe43819e6e874c3b57cc87339ee"
+    },
+    {
+      "fixture": "metadata/held_members_macos26.air.ll",
+      "entry": "held_by_fragment",
+      "source_sha256": "081febae999a85aa76434afa062caa1918f9787dfae7d4f0405ca71740123040"
+    },
+    {
+      "fixture": "metadata/held_members_macos26.ll",
+      "entry": "unnamed_vertex",
+      "source_sha256": "38b98d9d21262fe7fde511530e3de8fad047ebe43819e6e874c3b57cc87339ee"
+    },
+    {
+      "fixture": "metadata/held_members_macos26.air.ll",
+      "entry": "unnamed_vertex",
+      "source_sha256": "081febae999a85aa76434afa062caa1918f9787dfae7d4f0405ca71740123040"
+    },
+    {
+      "fixture": "metadata/held_members_macos26.ll",
+      "entry": "unnamed_fragment",
+      "source_sha256": "38b98d9d21262fe7fde511530e3de8fad047ebe43819e6e874c3b57cc87339ee"
+    },
+    {
+      "fixture": "metadata/held_members_macos26.air.ll",
+      "entry": "unnamed_fragment",
+      "source_sha256": "081febae999a85aa76434afa062caa1918f9787dfae7d4f0405ca71740123040"
+    },
+    {
+      "fixture": "metadata/held_members_macos26.ll",
+      "entry": "written_by_vertex",
+      "source_sha256": "38b98d9d21262fe7fde511530e3de8fad047ebe43819e6e874c3b57cc87339ee"
+    },
+    {
+      "fixture": "metadata/held_members_macos26.air.ll",
+      "entry": "written_by_vertex",
+      "source_sha256": "081febae999a85aa76434afa062caa1918f9787dfae7d4f0405ca71740123040"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:metadata/held_members_macos26",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "38b98d9d21262fe7fde511530e3de8fad047ebe43819e6e874c3b57cc87339ee"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:metadata/held_members_macos26",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "081febae999a85aa76434afa062caa1918f9787dfae7d4f0405ca71740123040"
+                        }
+                      }
+                    },
+                    {
+                      "name": "members and buffers of no type in both stages",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "55f1843436a8166543d08ef65c707f889d33112061f7f02f7c9efedda30cb7ef"
+                        }
+                      }
+                    },
+                    {
+                      "name": "arguments without names in both stages",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1ea813660aa157d50aea77cfcbd663eddfbe66e9e7aa4bd7da66131a597c0237"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffers and members a vertex function writes",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b46454ef6be23fd29243ad02c849b597dfdf0e78d7b00562b2058368f7cc9f9a"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library metadata/held_members_macos26",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "members and buffers of no type in both stages",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "wDTgOMA5ADtANQA54DkgO8A1IDkAOkA7QDZAOSA6YDvANAA5wDkAO0A1IDngOSA7wDVAOQA6QDtANmA5IDpgO8A0IDnAOQA7QDVAOeA5IDvANWA5ADpAO0A2gDkgOmA7wDRAOcA5ADtANWA54DkgO8A1gDkAOkA7QDagOSA6YDs="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "fragment buffer 5",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAYAAAEGAAACBgAAAwYAAAQGAAAFBgAABgYAAAcGAAAIBgAACQYAAAoGAAALBgAADAYAAA0GAAAOBgAADwYAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "arguments without names in both stages",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADgANAA6ADwAOAA0ADoAPAA4ADQAOgA8ADgANAA6ADwAOAA0ADoAPAA4ADQAOgA8ADgANAA6ADwAOAA0ADoAPAA4ADQAOgA8ADgANAA6ADwAOAA0ADoAPAA4ADQAOgA8ADgANAA6ADwAOAA0ADoAPAA4ADQAOgA8ADgANAA6ADw="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "buffers and members a vertex function writes",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAcAAAEHAAACBwAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAEIAAACCAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAkAAAEJAAACCQAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 3",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAKAAABCgAAAgoAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 5",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAALAAABCwAAAgsAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 6",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAMAAABDAAAAgwAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "render",
+          "message": "End Encoding Validation\nunused vertex binding in render encoder at Buffer index 5.\nunused vertex binding in render encoder at Buffer index 6."
+        }
+      }
+    }
+  ]
+}
