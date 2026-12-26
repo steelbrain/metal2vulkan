@@ -247,7 +247,7 @@ rt:Gap	TextureView:SurfacePixelFormat	case bytes-viewed-in-other-formats
 rt:Gap	TextureView:TextureType	metal ?	the casts left change the image's dimension or its samples
 rt:Gap	TextureView:CubeOfArray	host	Every test device makes a square array of six slices cube-compatible
 rt:Gap	TextureView:TextureBuffer	metal
-rt:Gap	TextureView:SecondPlane	owed
+rt:Gap	TextureView:SecondPlane	metal	Metal's validation layer stops such a view, of an `RGB10A8_2P_XR10` texture as `BGR10_XR` or `R32Uint` and of a `BGR10_XR` one as it (macOS 27.0.1): "source texture pixelFormat (MTLPixelFormatRGB10A8_2P_XR10) not compatible with texture view pixelFormat (MTLPixelFormatBGR10_XR)"; the view as its sRGB twin is `TextureFormat`'s, which `texture-forms-read` holds
 rt:Gap	RenderPass:DepthStencilViews	metal	An M3 Max's validation layer stops it (macOS 27.0.1): "the texture bound to the depth and stencil render pass attachments must be the same depth and stencil texture"
 rt:Gap	RenderPass:ClearDepth	metal	An M3 Max's validation layer stops it (macOS 27.0.1): "clear depth (1.500000) is outside of the range [0..1]"
 rt:Gap	RenderPass:SampleCounts	metal	Metal's validation layer refuses attachments of 1 and of 4 samples in one pass (macOS 27.0.1)
