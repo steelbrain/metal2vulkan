@@ -105,6 +105,13 @@ pub(crate) struct Stands {
     /// the storage usage that lists `A2B10G10R10_UNORM_PACK32`, as Intel's Windows driver for the
     /// UHD Graphics 630 (101.2140) refuses it. Read in `Core::image_format_properties`.
     pub(crate) extended_storage_refused: AtomicBool,
+    /// Every draw asks all a draw asks (`RenderCommandEncoder::draw`), and none is recorded through
+    /// what the last one left (`RenderCommandEncoder::draw_again`): what `tests::drawn_again` holds
+    /// the short path to.
+    pub(crate) draws_ask: AtomicBool,
+    /// The one thing that has an encoder's next draw ask all a draw asks which leaves the encoder
+    /// settled instead, by its place among `render_encoder::Unsettles`, counted from 1.
+    pub(crate) left_settled: AtomicU32,
     /// The image format query refuses an image of extended usage with the colour attachment usage
     /// where its own format's optimal features lack that usage, as a device may answer for an image
     /// only a view of another format it lists renders. Read in `Core::image_format_properties`.
@@ -203,6 +210,11 @@ pub(crate) struct Stands {
 }
 
 impl Stands {
+    /// Whether `by` leaves the encoder settled ([`left_settled`](Self::left_settled)).
+    pub(crate) fn leaves_settled(&self, by: crate::render_encoder::Unsettles) -> bool {
+        self.left_settled.load(Ordering::Relaxed) == by as u32 + 1
+    }
+
     /// What stands in for the next read of a command buffer's timestamps at a loss
     /// ([`loss_reads`](Self::loss_reads)); None where the driver is asked.
     pub(crate) fn loss_read(&self) -> Option<Result<(bool, bool), ash::vk::Result>> {

@@ -664,6 +664,12 @@ impl Aliased {
 }
 
 impl Placement {
+    /// For the device tests: whether it keeps a use by a command numbered `number` or later.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn used_since(&self, number: u64) -> bool {
+        self.shared.used.load(Relaxed) >= number
+    }
+
     /// For the device tests: its links.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn links(&self) -> usize {
@@ -690,6 +696,14 @@ impl Placement {
             .flat_map(Moved::barriers)
             .map(|b| (b.image, b.new_layout, b.subresource_range.aspect_mask))
             .collect()
+    }
+}
+
+impl Marks {
+    /// For the device tests: the placements marked.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn count(&self) -> usize {
+        self.marks.len()
     }
 }
 

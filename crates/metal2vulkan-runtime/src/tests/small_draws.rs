@@ -43,24 +43,24 @@ pub(crate) mod on_device {
     use metal2vulkan_devtools::fixtures_dir;
 
     /// The slot of the vertex function's uniform block, and of the fragment function's.
-    const PLACEMENT: u32 = 3;
-    const LIGHT: u32 = 0;
+    pub(crate) const PLACEMENT: u32 = 3;
+    pub(crate) const LIGHT: u32 = 0;
     /// The bytes from one uniform block to the next in an upload buffer, and its length.
-    const STEP: u64 = 256;
+    pub(crate) const STEP: u64 = 256;
     const UPLOAD: u64 = 64 * 1024;
     /// The bytes of the vertex function's block as `set_vertex_bytes` takes it: the block and the
     /// rest a layer uploads with it.
     const BLOCK_BYTES: usize = 208;
 
     /// The device test's fixture.
-    fn functions() -> Library {
+    pub(crate) fn functions() -> Library {
         library(&fixtures_dir().join("examples/small_draws.ll"))
     }
 
     /// The state the draws take: a vertex stream for each attribute, and the fragment function's
     /// colour blended by `blended` as it is (one, zero) or not at all, which makes two states that
     /// draw alike.
-    fn small_descriptor(library: &Library, blended: bool) -> RenderPipelineDescriptor {
+    pub(crate) fn small_descriptor(library: &Library, blended: bool) -> RenderPipelineDescriptor {
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(
                 library.function(name).expect("the function"),
@@ -130,7 +130,7 @@ pub(crate) mod on_device {
     }
 
     /// The vertex function's block that places the streams' triangle over pixel `pixel` alone.
-    fn placement(pixel: u32) -> Vec<u8> {
+    pub(crate) fn placement(pixel: u32) -> Vec<u8> {
         let step = 2.0 / SIDE as f32;
         let (x, y) = ((pixel % SIDE) as f32, (pixel / SIDE) as f32);
         // The triangle's corners, (-1, -1), (3, -1) and (-1, 3), to the pixel's bottom left corner
@@ -149,13 +149,13 @@ pub(crate) mod on_device {
     }
 
     /// The fragment function's block of light `light`, of red `light`, green and blue.
-    fn light(light: u8) -> Vec<u8> {
+    pub(crate) fn light(light: u8) -> Vec<u8> {
         let red = f32::from(light) / 255.0;
         floats(&[red, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, 0.0])
     }
 
     /// `blocks`, one every [`STEP`] bytes.
-    fn spaced(blocks: impl IntoIterator<Item = Vec<u8>>) -> Vec<u8> {
+    pub(crate) fn spaced(blocks: impl IntoIterator<Item = Vec<u8>>) -> Vec<u8> {
         (blocks.into_iter())
             .flat_map(|mut block| {
                 block.resize(STEP as usize, 0);
@@ -304,11 +304,11 @@ pub(crate) mod on_device {
     }
 
     /// A pseudo-random sequence (xorshift64).
-    struct Random(u64);
+    pub(crate) struct Random(pub(crate) u64);
 
     impl Random {
         /// A number below `below`.
-        fn below(&mut self, below: u64) -> usize {
+        pub(crate) fn below(&mut self, below: u64) -> usize {
             self.0 ^= self.0 << 13;
             self.0 ^= self.0 >> 7;
             self.0 ^= self.0 << 17;
@@ -431,12 +431,12 @@ pub(crate) mod on_device {
     /// The textures of [`every_device_draws_each_small_draw_after_a_change_of_its_textures_kinds`],
     /// each of one colour over its whole level: what a draw samples there, by the sampler state
     /// that samples it ([`Kinds::samplers`]).
-    struct Kinds {
+    pub(crate) struct Kinds {
         /// The first [`Kinds::ORDINARY`] are ordinary: a draw reads each through its resource ID
         /// alone. Every other is read, or bound, in a way of its own.
-        textures: Vec<(&'static str, Texture, [[u8; 4]; 2])>,
+        pub(crate) textures: Vec<(&'static str, Texture, [[u8; 4]; 2])>,
         /// The second samples from level 1 on.
-        samplers: [SamplerState; 2],
+        pub(crate) samplers: [SamplerState; 2],
     }
 
     impl Kinds {
@@ -444,7 +444,7 @@ pub(crate) mod on_device {
 
         /// The textures, at indices from 4096, the last the pass's own `target`, which holds
         /// opaque black where no draw reached it.
-        fn new(name: &str, device: &Device, buffers: &mut Buffers) -> (Kinds, Texture) {
+        pub(crate) fn new(name: &str, device: &Device, buffers: &mut Buffers) -> (Kinds, Texture) {
             use PixelFormat as P;
             const READ: TextureUsage = TextureUsage::SHADER_READ;
             (device.grant_indices(IndexClass::Texture, 4096, 32))
@@ -892,29 +892,29 @@ pub(crate) mod on_device {
     /// to 26 between the two and between commits that change nothing of a draw, and a change that
     /// adds more than 50 to a draw goes over its bar.
     const CHANGES: [(Change, [u64; 2]); 14] = [
-        (Change::Nothing, [1_138, 1_138]),
-        (Change::Upload, [1_666, 1_666]),
-        (Change::Aliased, [2_074, 2_074]),
-        (Change::Offsets, [1_758, 1_758]),
-        (Change::Bytes, [1_708, 1_708]),
-        (Change::Buffer, [1_731, 1_731]),
-        (Change::Streams, [2_714, 2_714]),
-        (Change::Texture, [1_826, 1_826]),
-        (Change::Unnamed, [1_511, 1_511]),
-        (Change::Declared, [1_466, 1_466]),
-        (Change::DeclaredWrite, [1_470, 1_470]),
-        (Change::Empty, [1_141, 1_141]),
-        (Change::Repeated, [1_354, 1_354]),
-        (Change::Scissor, [1_715, 1_715]),
+        (Change::Nothing, [401, 401]),
+        (Change::Upload, [930, 930]),
+        (Change::Aliased, [1_013, 1_013]),
+        (Change::Offsets, [1_060, 1_060]),
+        (Change::Bytes, [1_088, 1_088]),
+        (Change::Buffer, [1_005, 1_005]),
+        (Change::Streams, [1_580, 1_580]),
+        (Change::Texture, [1_175, 1_175]),
+        (Change::Unnamed, [779, 779]),
+        (Change::Declared, [729, 729]),
+        (Change::DeclaredWrite, [695, 695]),
+        (Change::Empty, [404, 404]),
+        (Change::Repeated, [617, 617]),
+        (Change::Scissor, [992, 992]),
     ];
 
     /// The changes before an indexed draw whose own arguments are in a buffer, with their bars, as
     /// [`CHANGES`]'.
     const INDIRECT: [(Change, [u64; 2]); 4] = [
-        (Change::Nothing, [1_238, 1_238]),
-        (Change::Offsets, [1_862, 1_862]),
-        (Change::Bytes, [1_812, 1_812]),
-        (Change::Buffer, [1_835, 1_835]),
+        (Change::Nothing, [500, 500]),
+        (Change::Offsets, [1_159, 1_159]),
+        (Change::Bytes, [1_187, 1_187]),
+        (Change::Buffer, [1_104, 1_104]),
     ];
 
     impl Change {
@@ -1455,7 +1455,7 @@ declare {{ <4 x float>, i8 }} @air.read_texture_2d.v4f32(ptr addrspace(1), ptr a
     /// The most user-space instructions a draw and the pipeline state set before it may retire, two
     /// states in turn whose fragment function reads so many textures: lavapipe's count in the
     /// lavapipe image, as [`CHANGES`]' bars.
-    const STATES: [(usize, u64); 2] = [(1, 2_327), (16, 3_349)];
+    const STATES: [(usize, u64); 2] = [(1, 1_745), (16, 2_690)];
 
     /// The user-space instructions a draw and the pipeline state set before it retire on the
     /// encoding thread, two states of one layout in turn, the textures bound once and ordinary:

@@ -492,12 +492,26 @@ impl Tally {
 
     /// Counts `n` more of `metric`; none leaves it uncounted.
     pub(crate) fn count_by(&mut self, metric: Metric, n: u64) {
+        // A draw the check records again counts nothing (`crate::render_encoder::checked`).
+        #[cfg(m2v_draws_checked)]
+        if crate::render_encoder::checked::checks() {
+            return;
+        }
         if n == 0 {
             return;
         }
         let at = metric as usize;
         self.counts[at] += n;
         self.counted[at / 64] |= 1 << (at % 64);
+    }
+
+    /// For the device tests: each metric counted since the tally was last added, by its place among
+    /// them, with its count.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn counts(&self) -> Vec<(usize, u64)> {
+        let counted = |at: &usize| self.counted[at / 64] >> (at % 64) & 1 == 1;
+        let places = (0..METRICS).filter(counted);
+        places.map(|at| (at, self.counts[at])).collect()
     }
 }
 
@@ -877,11 +891,16 @@ impl Counters {
 
     /// Counts one more of `metric`.
     pub(crate) fn count(&self, metric: Metric) {
-        self.atomics.counts[metric].fetch_add(1, Relaxed);
+        self.count_by(metric, 1);
     }
 
     /// Counts `n` more of `metric`.
     pub(crate) fn count_by(&self, metric: Metric, n: u64) {
+        // A draw the check records again counts nothing (`crate::render_encoder::checked`).
+        #[cfg(m2v_draws_checked)]
+        if crate::render_encoder::checked::checks() {
+            return;
+        }
         self.atomics.counts[metric].fetch_add(n, Relaxed);
     }
 

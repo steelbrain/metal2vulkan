@@ -135,7 +135,42 @@ pub(crate) struct Unordered {
     joined: bool,
 }
 
+/// What an [`Unordered`] holds ([`Unordered::standing`]).
+#[cfg(m2v_draws_checked)]
+#[derive(PartialEq)]
+pub(crate) struct Standing {
+    /// Whether any memory, a stage before the fragments and a task stage wait.
+    waits: [bool; 3],
+    /// The images written, each with its range.
+    written: Vec<(vk::Image, [u32; 5])>,
+    /// Those the fragment stages alone wait for.
+    waiting: Vec<(vk::Image, [u32; 5])>,
+}
+
 impl Unordered {
+    /// What it holds, to compare, for a build that checks its draws
+    /// (`crate::render_encoder::checked`).
+    #[cfg(m2v_draws_checked)]
+    pub(crate) fn standing(&self) -> Standing {
+        let images = |held: &[(vk::Image, vk::ImageSubresourceRange)]| {
+            (held.iter())
+                .map(|&(image, r)| {
+                    let (levels, layers) = (r.level_count, r.layer_count);
+                    let first = [r.aspect_mask.as_raw(), r.base_mip_level, levels];
+                    (
+                        image,
+                        [first[0], first[1], first[2], r.base_array_layer, layers],
+                    )
+                })
+                .collect()
+        };
+        Standing {
+            waits: [self.memory, self.behind, self.joined],
+            written: images(&self.images[..self.len]),
+            waiting: images(&self.waiting[..self.waiting_len]),
+        }
+    }
+
     /// A command may have written, or read, anything.
     pub(crate) fn memory(&mut self) {
         self.memory = true;

@@ -454,6 +454,24 @@ pub(crate) struct ByKind {
 }
 
 impl ByKind {
+    /// How many it keeps of each kind a draw may keep.
+    #[cfg(m2v_draws_checked)]
+    pub(crate) fn counts(&self) -> [usize; 11] {
+        [
+            self.buffers.list.len(),
+            self.textures.list.len(),
+            self.samplers.list.len(),
+            self.render_pipelines.list.len(),
+            self.variants.list.len(),
+            self.attachment_views.list.len(),
+            self.blocks.list.len(),
+            self.read_blocks.list.len(),
+            self.managed.len(),
+            self.wrote_blocks.len(),
+            self.handed.len(),
+        ]
+    }
+
     /// The pipeline states the recording set, in the order first set, render states first, then
     /// the variants its dispatches ran, each with the driver calls that made its pipelines: what
     /// a loss names of a command buffer in flight.

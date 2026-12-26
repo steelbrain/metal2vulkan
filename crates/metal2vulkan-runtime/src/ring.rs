@@ -521,6 +521,19 @@ impl Ring {
         lock(&self.state).next == Next::Maker
     }
 
+    /// For the device tests: the 16 bytes of the ring at the offset `at` answers for the buffer of the
+    /// block that holds them.
+    #[cfg(any(all(test, any(m2v_gpu, m2v_cpu_icd)), m2v_draws_checked))]
+    pub(crate) fn bytes_at(&self, at: impl Fn(&OwnBuffer) -> Option<u64>) -> Option<[u8; 16]> {
+        let state = lock(&self.state);
+        let (own, offset) = (state.blocks.iter())
+            .find_map(|block| at(&block.own).map(|offset| (&block.own, offset)))?;
+        assert!(offset + 16 <= own.len, "bytes of the ring");
+        // SAFETY: the bytes lie in the block's buffer, which the lock keeps, mapped whole, and the
+        // test's thread alone writes the parameters it looks at.
+        Some(unsafe { own.host().at(offset).cast::<[u8; 16]>().read() })
+    }
+
     /// For the device tests: meets the test at [`park`](Self::park) twice where it is set.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn meet_park(&self) {

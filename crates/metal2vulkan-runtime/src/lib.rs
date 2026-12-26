@@ -78,6 +78,8 @@ mod reaching;
 mod readback;
 mod reaper;
 mod record;
+#[cfg(any(all(test, any(m2v_gpu, m2v_cpu_icd)), m2v_draws_checked))]
+mod recorded_calls;
 mod render;
 mod render_encoder;
 mod render_pass;

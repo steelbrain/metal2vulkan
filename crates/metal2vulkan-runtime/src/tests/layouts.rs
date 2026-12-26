@@ -735,6 +735,44 @@ const UNRECORDED: [&CStr; 9] = [
     c"vkCmdBeginRenderPass",
 ];
 
+/// This module's command of `name`, which calls the driver's, where [`RECORDING`] is set.
+pub(crate) fn ours(name: &CStr) -> Option<*const c_void> {
+    if !RECORDING.load(Ordering::Relaxed) {
+        return None;
+    }
+    let function: *const c_void = match name.to_bytes() {
+        b"vkBeginCommandBuffer" => begin_command_buffer as *const c_void,
+        b"vkCreateImage" => create_image as *const c_void,
+        b"vkGetDeviceQueue" => get_device_queue as *const c_void,
+        b"vkGetDeviceQueue2" => get_device_queue2 as *const c_void,
+        b"vkQueueSubmit2" => queue_submit2 as *const c_void,
+        b"vkAllocateCommandBuffers" => allocate_command_buffers as *const c_void,
+        b"vkCreateImageView" => create_image_view as *const c_void,
+        b"vkUpdateDescriptorSets" => update_descriptor_sets as *const c_void,
+        b"vkCmdPipelineBarrier2" => cmd_pipeline_barrier2 as *const c_void,
+        b"vkCmdCopyImage" => cmd_copy_image as *const c_void,
+        b"vkCmdCopyBufferToImage" => cmd_copy_buffer_to_image as *const c_void,
+        b"vkCmdCopyImageToBuffer" => cmd_copy_image_to_buffer as *const c_void,
+        b"vkCmdBlitImage" => cmd_blit_image as *const c_void,
+        b"vkCmdResolveImage" => cmd_resolve_image as *const c_void,
+        b"vkCmdClearColorImage" => cmd_clear_color_image as *const c_void,
+        b"vkCmdClearDepthStencilImage" => cmd_clear_depth_stencil_image as *const c_void,
+        b"vkCmdBeginRendering" => cmd_begin_rendering as *const c_void,
+        b"vkCreateRenderPass2" => create_render_pass2 as *const c_void,
+        b"vkCreateFramebuffer" => create_framebuffer as *const c_void,
+        b"vkCmdBeginRenderPass2" => cmd_begin_render_pass2 as *const c_void,
+        b"vkCmdWriteTimestamp2" => cmd_write_timestamp2 as *const c_void,
+        b"vkCmdDispatch" => cmd_dispatch as *const c_void,
+        b"vkMapMemory" => map_memory as *const c_void,
+        b"vkAllocateMemory" => allocate_memory as *const c_void,
+        b"vkBindImageMemory" => bind_image_memory as *const c_void,
+        b"vkFlushMappedMemoryRanges" => flush_mapped_memory_ranges as *const c_void,
+        b"vkInvalidateMappedMemoryRanges" => invalidate_mapped_memory_ranges as *const c_void,
+        _ => return None,
+    };
+    Some(function)
+}
+
 /// `device`, made from `instance` just now with `info`, with its commands' layouts recorded, and
 /// `info`'s queue create infos kept ([`queues_asked`]), where [`RECORDING`] is set; else `device`
 /// itself.
@@ -873,39 +911,6 @@ pub(crate) unsafe fn recorded(
     fresh.imported.retain(|&(device, _)| device != handle);
     fresh.foreign.retain(|&(device, _)| device != handle);
     drop(fresh);
-    let ours = |name: &CStr| -> Option<*const c_void> {
-        let function: *const c_void = match name.to_bytes() {
-            b"vkBeginCommandBuffer" => begin_command_buffer as *const c_void,
-            b"vkCreateImage" => create_image as *const c_void,
-            b"vkGetDeviceQueue" => get_device_queue as *const c_void,
-            b"vkGetDeviceQueue2" => get_device_queue2 as *const c_void,
-            b"vkQueueSubmit2" => queue_submit2 as *const c_void,
-            b"vkAllocateCommandBuffers" => allocate_command_buffers as *const c_void,
-            b"vkCreateImageView" => create_image_view as *const c_void,
-            b"vkUpdateDescriptorSets" => update_descriptor_sets as *const c_void,
-            b"vkCmdPipelineBarrier2" => cmd_pipeline_barrier2 as *const c_void,
-            b"vkCmdCopyImage" => cmd_copy_image as *const c_void,
-            b"vkCmdCopyBufferToImage" => cmd_copy_buffer_to_image as *const c_void,
-            b"vkCmdCopyImageToBuffer" => cmd_copy_image_to_buffer as *const c_void,
-            b"vkCmdBlitImage" => cmd_blit_image as *const c_void,
-            b"vkCmdResolveImage" => cmd_resolve_image as *const c_void,
-            b"vkCmdClearColorImage" => cmd_clear_color_image as *const c_void,
-            b"vkCmdClearDepthStencilImage" => cmd_clear_depth_stencil_image as *const c_void,
-            b"vkCmdBeginRendering" => cmd_begin_rendering as *const c_void,
-            b"vkCreateRenderPass2" => create_render_pass2 as *const c_void,
-            b"vkCreateFramebuffer" => create_framebuffer as *const c_void,
-            b"vkCmdBeginRenderPass2" => cmd_begin_render_pass2 as *const c_void,
-            b"vkCmdWriteTimestamp2" => cmd_write_timestamp2 as *const c_void,
-            b"vkCmdDispatch" => cmd_dispatch as *const c_void,
-            b"vkMapMemory" => map_memory as *const c_void,
-            b"vkAllocateMemory" => allocate_memory as *const c_void,
-            b"vkBindImageMemory" => bind_image_memory as *const c_void,
-            b"vkFlushMappedMemoryRanges" => flush_mapped_memory_ranges as *const c_void,
-            b"vkInvalidateMappedMemoryRanges" => invalidate_mapped_memory_ranges as *const c_void,
-            _ => return None,
-        };
-        Some(function)
-    };
     // SAFETY: each entry is the driver's command of its name, or this module's of the same type,
     // which calls the driver's; an unrecorded one is null, which ash loads as a stub that panics.
     unsafe {

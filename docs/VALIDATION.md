@@ -49,9 +49,26 @@ hang the host. So everything that opens a device is explicit, bounded and refusa
 | `--cfg m2v_cpu_icd` | Vulkan execution tests | a CPU ICD only (lavapipe) | Linux CI, with `LP_NUM_THREADS=1` |
 | `--cfg m2v_gpu` | Vulkan and Metal execution tests | a real GPU | explicitly, on a host with a GPU |
 | `--cfg m2v_gpu --cfg m2v_gpu_hazards` | the GPU hazards too | a real GPU | only to test that feature, by name |
+| `--cfg m2v_draws_checked` | a check of the runtime's short draws, in the library itself | any | the conformance replay and a recorded stream's play, after a change of the draw path |
 
 `m2v_cpu_icd` and `m2v_gpu` are mutually exclusive; `m2v_gpu_hazards` adds to `m2v_gpu` and means
 nothing alone.
+
+`m2v_draws_checked` goes with either or with neither. A render encoder records a draw through what
+the last one left where nothing else changed; under this cfg each such draw is followed by the one
+that asks everything, of the same call, with nothing taken as found, and the driver records none of
+it. The program stops where that one has more than the draw itself to record, or notes anything else
+of the pass or the command buffer. As a device ends, a line on stderr says how many draws the
+process compared:
+
+```sh
+CARGO_PROFILE_DEV_RUSTFLAGS='--cfg m2v_draws_checked' \
+  cargo run -p metal2vulkan-conformance --bin conformance -- replay --cpu
+```
+
+CI replays so on lavapipe as it is. A change of the draw path replays so once more through the shims
+of `scripts/lavapipe-image/shimmed`, one that leaves the attachment feedback loop out and one that
+leaves unified image layouts out, where a pass takes other forms.
 
 Ask for a cfg through the rustflags of the profile the command builds:
 `CARGO_PROFILE_DEV_RUSTFLAGS='--cfg m2v_gpu'` for a dev or test build, and

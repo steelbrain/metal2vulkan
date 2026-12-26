@@ -194,6 +194,8 @@ fn draws(fields: Vec<(DrawPlace, usize, FieldValue)>) -> Draws {
         patch_records: false,
         selects_viewport: false,
         stencil_bit: None,
+        lasts: true,
+        plain: false,
     }
 }
 

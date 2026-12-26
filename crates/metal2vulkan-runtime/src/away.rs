@@ -83,6 +83,11 @@ impl Away {
         self.images.iter().map(Sampled::back)
     }
 
+    /// Whether [`met`](Self::met) has a move to make.
+    pub(crate) fn meets(&self) -> bool {
+        self.images.iter().any(Sampled::linked)
+    }
+
     /// The moves home of the images it moved whose bytes another placement's have met since,
     /// which go before the encoder's next command, and which it moves no more.
     pub(crate) fn met(&mut self) -> Vec<vk::ImageMemoryBarrier2<'static>> {

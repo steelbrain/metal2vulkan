@@ -61,7 +61,44 @@ pub(crate) fn needed<T: Copy + PartialEq>(held: &mut Option<T>, value: T) -> boo
     true
 }
 
+/// What it holds, to compare: Vulkan's structures as their words.
+#[cfg(m2v_draws_checked)]
+#[derive(PartialEq)]
+pub(crate) struct Held {
+    viewports: Vec<[u32; 6]>,
+    scissors: Vec<[i64; 4]>,
+    faces: (Option<vk::CullModeFlags>, Option<vk::FrontFace>),
+    tests: (Option<Tests>, Option<[u32; 2]>),
+    colors: (Option<[u32; 4]>, Option<[u32; 3]>, Option<bool>),
+    drawn: (Option<(vk::PrimitiveTopology, bool)>, Option<u32>),
+}
+
 impl Dynamic {
+    #[cfg(m2v_draws_checked)]
+    pub(crate) fn standing(&self) -> Held {
+        let viewports = self.viewports[..self.viewport_count].iter();
+        let scissors = self.scissors[..self.scissor_count].iter();
+        Held {
+            viewports: viewports
+                .map(|v| [v.x, v.y, v.width, v.height, v.min_depth, v.max_depth].map(f32::to_bits))
+                .collect(),
+            scissors: scissors
+                .map(|s| {
+                    [
+                        s.offset.x.into(),
+                        s.offset.y.into(),
+                        s.extent.width.into(),
+                        s.extent.height.into(),
+                    ]
+                })
+                .collect(),
+            faces: (self.cull, self.front),
+            tests: (self.tests, self.reference),
+            colors: (self.blend, self.bias, self.biased),
+            drawn: (self.topology, self.line_width),
+        }
+    }
+
     /// The command buffer holds no state that is known.
     pub(crate) fn forget(&mut self) {
         let Dynamic {

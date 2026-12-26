@@ -18,6 +18,9 @@
 //!   `pe_argument_sample` and `pe_argument_gather`), set in turn with one dispatch each, 1,000
 //!   times, while the `GBGR422` texture lives, then dispatched twice with it gone and twice with
 //!   another made, nothing set between: two contents, two lookups;
+//! - one such render state, drawn in one encoder three times while no `GBGR422` texture lives, twice
+//!   more with one made, and three times with it gone, nothing set between: the two draws while it
+//!   lives alone run the content lowered for it;
 //! - with the map held to 8 entries, twelve such render states of twelve write masks, each drawn
 //!   once in each of three rounds while the `GBGR422` texture lives: twelve contents made at
 //!   encode (`Metrics::translations_at_encode`), not one a draw;
@@ -316,6 +319,59 @@ mod on_device {
             assert_eq!(
                 lookups, 2,
                 "{name}: dispatches: the map looked up once a state"
+            );
+        });
+    }
+
+    /// A render state that may reach a texture through a handle, drawn in one encoder with nothing
+    /// set between its draws: a draw runs the content lowered for 4:2:2 textures reached through
+    /// handles where one lives as it is made, though the draw before it ran the state's own.
+    #[test]
+    fn every_device_s_next_draw_takes_the_content_a_texture_made_between_two_draws_asks() {
+        let engine = library(&engine_dir().join("resident_draws.ll"));
+        each_device(|name, _, device| {
+            let mut buffers = Buffers::new(&device);
+            let named = Named::new(name, &device, &mut buffers);
+            let entry = named.entry(&device, &mut buffers);
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let state = state(name, &device, &entry_descriptor(&engine, 0xf));
+            let queue = device.new_command_queue(2).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let done = |result: Result<(), crate::Error>| {
+                result.unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            done(encoder.use_resource(Resource::Texture(&named.texture), ResourceUsage::READ));
+            done(encoder.use_resource(Resource::Buffer(&named.position), ResourceUsage::READ));
+            done(encoder.set_vertex_buffer(Some(&entry), 0, 0));
+            done(encoder.set_fragment_buffer(Some(&entry), 0, 0));
+            done(encoder.set_render_pipeline_state(&state));
+            let mut draws = |count: u32| {
+                for _ in 0..count {
+                    done(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                }
+            };
+            let before = device.counters().metrics();
+            draws(3);
+            let texture = four_two_two(name, &device);
+            draws(2);
+            drop(texture);
+            draws(3);
+            encoder.end_encoding();
+            ran(name, &command_buffer);
+            let [.., launches] = moved(&before, &device.counters().metrics());
+            println!(
+                "{name}: {launches} of 8 draws ran a 4:2:2 content, 2 while the texture lived"
+            );
+            assert_eq!(
+                launches, 2,
+                "{name}: the draws that ran a 4:2:2 content, of 3 before the texture, 2 beside it \
+                 and 3 after it"
             );
         });
     }

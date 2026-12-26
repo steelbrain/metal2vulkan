@@ -1,11 +1,19 @@
 //! Readback rule: every read the runtime makes of memory the GPU writes is in `readback.rs`, and
 //! each function there states the bound on what its value can decide. The check reads every
-//! product source file with line comments removed.
+//! product source file with line comments removed, but [`HOST_FILE`].
 
 use crate::tests::product_sources;
 
 /// The file that holds every read of GPU-written memory.
 const READBACK_FILE: &str = "readback.rs";
+
+/// The file whose raw reads are of host memory alone: the arrays that the caller of a Vulkan command
+/// passes it. No product build holds it ([`HOST_FILE_DECLARED`]).
+const HOST_FILE: &str = "recorded_calls.rs";
+
+/// How `lib.rs` declares [`HOST_FILE`]: for the device tests and the checked draws alone.
+const HOST_FILE_DECLARED: &str =
+    "#[cfg(any(all(test, any(m2v_gpu, m2v_cpu_icd)), m2v_draws_checked))]\nmod recorded_calls;\n";
 
 /// What reading GPU-written memory looks like in source: query results, and reads through a raw
 /// pointer, which a mapping of device memory is.
@@ -62,7 +70,7 @@ fn every_device_read_is_in_the_readback_module_with_its_bound() {
     let sources = product_sources();
     let outside: Vec<(String, usize, &str)> = sources
         .iter()
-        .filter(|(label, _)| label != READBACK_FILE)
+        .filter(|(label, _)| label != READBACK_FILE && label != HOST_FILE)
         .flat_map(|(label, text)| {
             scan(text)
                 .into_iter()
@@ -73,10 +81,19 @@ fn every_device_read_is_in_the_readback_module_with_its_bound() {
         outside.is_empty(),
         "a read of GPU-written memory outside {READBACK_FILE}: {outside:#?}"
     );
-    let (_, readback) = sources
-        .iter()
-        .find(|(label, _)| label == READBACK_FILE)
-        .expect("the readback module");
+    let source = |file: &str| {
+        let held = sources.iter().find(|(label, _)| label == file);
+        &held.unwrap_or_else(|| panic!("no {file}")).1
+    };
+    assert!(
+        !scan(source(HOST_FILE)).is_empty(),
+        "{HOST_FILE} reads nothing"
+    );
+    assert!(
+        source("lib.rs").contains(HOST_FILE_DECLARED),
+        "{HOST_FILE} is in a product build"
+    );
+    let readback = source(READBACK_FILE);
     assert!(!scan(readback).is_empty(), "{READBACK_FILE} reads nothing");
     assert_eq!(
         unbounded(readback),

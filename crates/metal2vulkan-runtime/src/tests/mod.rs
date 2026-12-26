@@ -71,6 +71,8 @@ mod dispatch_tiles;
 mod dma_buf_modifier;
 mod dma_bufs;
 pub(crate) mod draw;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod drawn_again;
 mod driver_bugs;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod dynamic;
@@ -262,6 +264,7 @@ mod readback;
 pub(crate) mod real_size;
 mod real_size_overs;
 mod real_size_renders;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod recorded_forms;
 mod recorders;
 mod reflection_answers;

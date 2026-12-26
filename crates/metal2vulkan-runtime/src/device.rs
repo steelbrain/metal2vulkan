@@ -819,6 +819,10 @@ impl Device {
         // used it.
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         let device = unsafe { crate::tests::layouts::recorded(vk_instance, &info, device) };
+        // The commands its threads record, where a test compares them (`crate::recorded_calls`).
+        // SAFETY: as above.
+        #[cfg(any(all(test, any(m2v_gpu, m2v_cpu_icd)), m2v_draws_checked))]
+        let device = unsafe { crate::recorded_calls::recorded(vk_instance, device) };
         drop(links);
         let Queried {
             properties,
@@ -2319,6 +2323,16 @@ impl Core {
         has
     }
 
+    /// Whether no resource of the device has a draw look for a copy or a move it may owe: no texture
+    /// over a buffer, nor over a Managed buffer's device copy, lives in an image of its own
+    /// (`crate::over`), and no heap placement takes part (`crate::alias`).
+    #[inline]
+    pub(crate) fn tracks_no_copies(&self) -> bool {
+        self.copied_overs.load(Ordering::Relaxed) == 0
+            && self.counters.live(Gauge::ManagedOvers) == 0
+            && !self.heap_ids.any_linked()
+    }
+
     /// Whether a read in place that the reading pipeline orders (`floor::Capabilities::raster_order`)
     /// misses the colour a draw before it wrote through a pipeline without the order's flag, one
     /// that reads no input attachment: the driver-bug row `floor::DriverBug::RasterOrderWrites`.
@@ -2674,6 +2688,8 @@ impl Drop for Shared {
 
 impl Drop for Core {
     fn drop(&mut self) {
+        #[cfg(m2v_draws_checked)]
+        crate::render_encoder::checked::report();
         self.wait_idle();
         // The stage entries go with the core.
         self.counters.set(Gauge::StageEntries, 0);

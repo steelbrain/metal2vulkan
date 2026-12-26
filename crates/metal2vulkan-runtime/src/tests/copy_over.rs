@@ -2428,18 +2428,33 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
         device: &Device,
         usage: TextureUsage,
     ) -> (Block, Buffer, Texture) {
+        copied_at(name, device, (usage, false), 4096)
+    }
+
+    /// [`copied`]'s three, the texture at `index`, which the device has granted, over a Shared
+    /// buffer or, `managed`, over a Managed buffer's device copy.
+    pub(crate) fn copied_at(
+        name: &str,
+        device: &Device,
+        (usage, managed): (TextureUsage, bool),
+        index: u32,
+    ) -> (Block, Buffer, Texture) {
         let cpu =
             (device.take_block(MemoryClass::Shared, 1)).unwrap_or_else(|e| panic!("{name}: {e}"));
-        let buffer =
-            (device.new_buffer(cpu.id, 0, LEN, Some(0))).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let buffer = match managed {
+            true => crate::tests::managed::on_device::new_managed(device, cpu.id, 0, LEN, 0),
+            false => device.new_buffer(cpu.id, 0, LEN, Some(0)),
+        };
+        let buffer = buffer.unwrap_or_else(|e| panic!("{name}: {e}"));
         let mut d = descriptor();
         d.usage = usage;
-        let texture = (buffer.new_texture(&d, Some(4096), 0, pitch(device)))
+        let texture = (buffer.new_texture(&d, Some(index), 0, pitch(device)))
             .unwrap_or_else(|e| panic!("{name}: {e}"));
-        assert!(
-            texture.copied_over().is_some(),
-            "{name}: an image of its own"
-        );
+        let held = match managed {
+            true => texture.managed_over().is_some(),
+            false => texture.copied_over().is_some(),
+        };
+        assert!(held, "{name}: an image of its own");
         (cpu, buffer, texture)
     }
 

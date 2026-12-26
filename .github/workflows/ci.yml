@@ -125,6 +125,14 @@ jobs:
           CARGO_PROFILE_DEV_RUSTFLAGS: --cfg m2v_gpu
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
+      # The check of the runtime's short draws compiles only under its own cfg (docs/VALIDATION.md),
+      # in the library itself.
+      - name: Clippy under --cfg m2v_draws_checked (warnings denied)
+        if: runner.os == 'Linux'
+        env:
+          CARGO_PROFILE_DEV_RUSTFLAGS: --cfg m2v_draws_checked
+        run: cargo clippy -p metal2vulkan-runtime -p metal2vulkan-conformance --all-targets --all-features -- -D warnings
+
       # The published crates (and devtools, which their tests use) and the conformance suite, which
       # the Windows host replays, for Windows, checked from Linux: clippy links nothing, so neither
       # target needs a Windows SDK or linker. gnullvm is the primary Windows target, msvc the second.
@@ -461,6 +469,20 @@ jobs:
           grep -q "lacks the storage: \[YCBCR84202P, YCBCR84442P, YCBCR104202P\]" "$out/unstored.txt"
           grep -q "counted copy for their store: \[YCBCR84202P luma, YCBCR84202P chroma, YCBCR84442P luma, YCBCR84442P chroma, YCBCR104202P luma, YCBCR104202P chroma\]" "$out/unstored.txt"
           grep -q "a pass of unknown usage refused for its planes' linear storage" "$out/unstored.txt"
+
+      # The conformance replay once more, by a build whose runtime follows each draw it records
+      # through what the last one left with the draw that asks everything, and stops where the two
+      # differ (docs/VALIDATION.md, `m2v_draws_checked`). The step fails where no draw was compared.
+      - name: Replay the conformance suite with each draw checked on the CPU Vulkan ICD (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          out=target/cpu-icd
+          CARGO_PROFILE_DEV_RUSTFLAGS='--cfg m2v_draws_checked' \
+            cargo build -p metal2vulkan-conformance --all-features --bin conformance
+          cp -f target/debug/conformance "$out/conformance-checked"
+          scripts/lavapipe-image/lavapipe-image replay "$out/conformance-checked" 2>&1 | tee "$out/checked.txt"
+          grep -E '^draws checked: [1-9]' "$out/checked.txt"
 
       # Machine-specific semantic qualification remains explicit. On lavapipe in the image, it
       # executes the owned public cases with the engine, in both robustness legs, against their

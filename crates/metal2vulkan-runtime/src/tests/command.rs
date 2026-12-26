@@ -256,6 +256,26 @@ fn draws_push_only_words_between_the_first_and_last_change() {
     assert_eq!(pushed.draw_range(&push), Some(0..20));
 }
 
+/// For each length to 20 words, the words that changed, one or two of them: the run found is from the
+/// first to the last, and the bytes held are the new ones after it.
+#[test]
+fn a_draw_pushes_from_the_first_word_changed_to_the_last() {
+    for words in 1..=20 {
+        for first in 0..words {
+            for last in first..words {
+                let mut push = vec![7; words * 4];
+                let mut pushed = Pushed::default();
+                assert_eq!(pushed.draw_range(&push), Some(0..words * 4));
+                push[first * 4 + 3] = 8;
+                push[last * 4] = 9;
+                let changed = first * 4..last * 4 + 4;
+                assert_eq!(pushed.draw_range(&push), Some(changed), "of {words} words");
+                assert_eq!(pushed.draw_range(&push), None, "of {words} words");
+            }
+        }
+    }
+}
+
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::buffer::BufferObject;

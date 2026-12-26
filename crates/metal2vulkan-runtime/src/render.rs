@@ -704,6 +704,17 @@ pub(crate) struct Draws {
     /// (`RuntimeFact::StencilBitDraws`): each draw takes the draws of
     /// [`BitDraws`](crate::depth_stencil::BitDraws), each pushing its bit there.
     pub(crate) stencil_bit: Option<u32>,
+    /// Whether a draw of the content asks nothing that its base instance, the stencil reference or
+    /// what else lives on the device may change, and nothing each draw does again: it draws no
+    /// patches, takes any base instance, draws by no bits, copies no commands, pushes no level element and reaches no
+    /// texture through a handle whose kind asks another content (`crate::render_encoder`'s
+    /// `settles`).
+    pub(crate) lasts: bool,
+    /// Whether what a draw of the content asks beside that is its bound resources alone, in a pass
+    /// whose draws read no attachment: it reaches nothing past its slots, writes no memory, reads
+    /// no attachment, set 2 or set 3, spills no parameter block, rasterizes, and makes no pass wait
+    /// with every stage (`crate::render_encoder`'s `facts_again`).
+    pub(crate) plain: bool,
 }
 
 /// The state Vulkan 1.3 lets a draw set, which every render `VkPipeline` takes as dynamic.
@@ -1047,9 +1058,10 @@ impl DepthClip {
 /// dynamic, and the floor does not require it, and whether its pass sets sample positions, which
 /// only a pipeline made with `sampleLocationsEnable` takes, and whether its pass is in OpenGL mode.
 /// The default is Metal's, `Clip`, `Fill` and the first vertex, at the default positions, in a pass
-/// that is not. Four fields of a byte each, one 32-bit word: each state a program sets and each new
-/// state of a draw compares and copies it.
+/// that is not. Four fields of a byte each, laid out as one 32-bit word ([`word`](Self::word)): each
+/// state a program sets and each new state of a draw compares and copies it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[repr(C, align(4))]
 pub(crate) struct Raster {
     /// `setDepthClipMode:`, and whether the pass is in OpenGL mode.
     pub(crate) clip: DepthClip,
@@ -1070,6 +1082,18 @@ pub(crate) struct Raster {
 }
 
 impl Raster {
+    /// The state as the word its fields are, in their order: compared with one that is no constant,
+    /// it is one comparison where the fields are four.
+    pub(crate) fn word(self) -> u32 {
+        let Raster {
+            clip,
+            polygon,
+            positions,
+            last,
+        } = self;
+        u32::from_ne_bytes([clip as u8, polygon as u8, positions.into(), last.into()])
+    }
+
     /// What a draw takes of the encoder's: all of it, but the first vertex for an execution of an
     /// indirect command buffer's commands (`executes`), which read their flat inputs from it under
     /// either provoking vertex mode, as Metal's do.
@@ -2423,7 +2447,7 @@ fn draws(
         false if writes => Some(Early::VertexWrite),
         false => addresses_early.then_some(Early::VertexAddress),
     };
-    let draws = Draws {
+    let mut draws = Draws {
         constant_data,
         buffers,
         textures,
@@ -2476,7 +2500,25 @@ fn draws(
             && pipeline.graphics.tessellation.is_some(),
         selects_viewport: pipeline.graphics.writes_viewport_index,
         stencil_bit,
+        lasts: false,
+        plain: false,
     };
+    draws.lasts = !(draws.patches
+        || draws.first_instance_zero
+        || draws.pushes_levels
+        || draws.handle_float_images
+        || draws.handle_float_writes
+        || draws.copies_commands
+        || draws.stencil_bit.is_some());
+    draws.plain = draws.lasts
+        && draws.early.is_none()
+        && draws.fetched.is_empty()
+        && draws.in_place_colors.is_empty()
+        && draws.offsets.is_some()
+        && !(draws.reads_unbound || draws.writes_unbound || draws.reaches_unbound)
+        && !(draws.unbound_storage || draws.writes_memory)
+        && !(draws.planes || draws.inputs || draws.records || mesh)
+        && !pipeline.graphics.rasterizer_discard;
     Ok((draws, (numbered, constexprs)))
 }
 
@@ -3441,6 +3483,23 @@ impl RenderCompiled {
         WordsRun::of(&self.core, bound, self.word_handles, heaps)
     }
 
+    /// Whether a draw runs the words twin ([`binds_words`](Self::binds_words)) for what lives on
+    /// the device, or for a heap declared, though nothing bound changes.
+    fn words_through_handles(&self) -> bool {
+        self.word_handles && self.own.words.is_some()
+    }
+
+    /// Whether a draw asks nothing of what lives on the device ([`Draws::lasts`]), its words twin
+    /// included.
+    pub(crate) fn lasts(&self) -> bool {
+        self.draws.lasts && !self.words_through_handles()
+    }
+
+    /// Whether a draw asks its bound resources alone ([`Draws::plain`]), its words twin included.
+    pub(crate) fn plain(&self) -> bool {
+        self.draws.plain && !self.words_through_handles()
+    }
+
     /// The `VkPipeline` of `cells` for `class` under `raster`, made by `make` where it is not, by
     /// [`Main::pipeline`]: a main one's cell, or another's ([`Cells::later`]), made by the first
     /// draw that takes it, a first-use wait, as [`RenderCompiled::pipeline`] counts them.
@@ -3453,7 +3512,7 @@ impl RenderCompiled {
         use vk::PrimitiveTopology as T;
         let polygons = matches!(class, T::TRIANGLE_LIST | T::PATCH_LIST);
         let counters = (&self.core.counters, &self.origin);
-        let usual = raster == self.usual;
+        let usual = raster.word() == self.usual.word();
         if polygons && usual {
             return (cells.primary).pipeline(counters, FirstUse::Unfinished, make);
         }
@@ -3581,7 +3640,7 @@ impl RenderCompiled {
         (class, raster): (vk::PrimitiveTopology, Raster),
         make: impl FnOnce() -> Result<vk::Pipeline, Error>,
     ) -> Result<(), Error> {
-        match (class, raster == self.usual) {
+        match (class, raster.word() == self.usual.word()) {
             (vk::PrimitiveTopology::TRIANGLE_LIST | vk::PrimitiveTopology::PATCH_LIST, true) => {
                 cells.primary.make_ahead(make).map(drop)
             }

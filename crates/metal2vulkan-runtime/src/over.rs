@@ -192,13 +192,7 @@ pub(crate) fn managed_image(through: Through<'_>) -> bool {
     }
 }
 
-/// Whether a command that reaches `through` writes Shared memory: a Shared buffer, or a texture
-/// over one or in a Shared heap.
-pub(crate) fn writes_shared<'a>(mut through: impl Iterator<Item = (Through<'a>, Access)>) -> bool {
-    through.any(|(through, access)| access.writes() && is_shared(through))
-}
-
-/// Whether `through` reaches Shared memory: what [`writes_shared`] asks of what a command writes.
+/// Whether `through` is Shared memory: a Shared buffer, or a texture over one or in a Shared heap.
 #[inline]
 pub(crate) fn is_shared(through: Through<'_>) -> bool {
     match through {
@@ -599,12 +593,20 @@ impl Overs {
     /// A command recorded while no such texture lived: its writes, untracked, count as a write
     /// through an address that reaches every block. Where one was already, with no such texture
     /// used in the segment since its begin, that leaves nothing to mark.
+    #[inline]
     pub(crate) fn untracked(&mut self) {
         if self.untracked && self.used.is_empty() {
             return;
         }
         self.after([], true);
         self.untracked = true;
+    }
+
+    /// Whether a command's writes went untracked through an address, or images are ahead, for the device
+    /// tests and a build that checks its draws (`crate::render_encoder::checked`).
+    #[cfg(any(all(test, any(m2v_gpu, m2v_cpu_icd)), m2v_draws_checked))]
+    pub(crate) fn standing(&self) -> (bool, bool, usize) {
+        (self.untracked, self.unbound, self.ahead)
     }
 
     /// The commands that looked at it or changed it. What [`after`](Self::after) leaves of a
