@@ -1,5 +1,6 @@
 //! The generators under `scripts/` are held here where nothing else runs them: the lint of the
-//! committed device profiles, which rejects one edited by hand, and each generator's own suite.
+//! committed device profiles, which rejects one edited by hand, each generator's own suite and the
+//! lavapipe image's.
 //! None needs the network, a device or a pinned tool: the fixture generator's suite brings
 //! stand-ins of the compilers it calls.
 
@@ -42,4 +43,11 @@ fn every_generators_suite_passes() {
         let suite = format!("scripts/{generator}");
         python(&["-m", "unittest", "discover", "-s", &suite]);
     }
+}
+
+/// The suite of the lavapipe image's test runner passes: a test ended by a signal ends the runner by
+/// the same one.
+#[test]
+fn the_lavapipe_images_suite_passes() {
+    python(&["-m", "unittest", "discover", "-s", "scripts/lavapipe-image"]);
 }

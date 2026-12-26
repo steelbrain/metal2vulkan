@@ -7,7 +7,9 @@ own, so that signal reaches this runner alone, and declared traceable by any pro
 (Yama's PR_SET_PTRACER, since Yama's ptrace_scope 1 lets a process trace only its descendants). On
 SIGTERM the runner prints each thread's stack of the test with eu-stack (the image's elfutils) to
 its stderr, which nextest prints with the timeout, then sends the test the signal. The test dies
-with the runner (PR_SET_PDEATHSIG), and the runner ends as the test ended.
+with the runner (PR_SET_PDEATHSIG), and the runner ends as the test ended. Of a test that SIGKILL
+ended it says so in a line first: no test sends itself that signal, and the kernel does where memory
+runs out.
 
 Run as `python3 -I runner.py BINARY [ARG]...`."""
 
@@ -66,7 +68,15 @@ def main() -> None:
     if code < 0:
         # Ended by a signal: end so too, with no core of this runner.
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-        signal.signal(-code, signal.SIG_DFL)
+        if -code == signal.SIGKILL:  # a signal no process may set a handler for
+            print(
+                f"lavapipe-image: {' '.join(sys.argv[1:])} was ended by SIGKILL, which the kernel "
+                "sends where memory runs out",
+                file=sys.stderr,
+                flush=True,
+            )
+        else:
+            signal.signal(-code, signal.SIG_DFL)
         os.kill(os.getpid(), -code)
     sys.exit(code)
 
