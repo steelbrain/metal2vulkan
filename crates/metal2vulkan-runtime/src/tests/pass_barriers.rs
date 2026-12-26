@@ -267,6 +267,7 @@ const WRITES: &[(&str, &str, Ordered)] = &[
     ("indirect.rs", "template", Ordered::Caller),
     ("submit.rs", "restore", Ordered::Caller),
     ("texture.rs", "copy", Ordered::Caller),
+    ("replaces.rs", "record", Ordered::Caller),
     ("texture.rs", "record", Ordered::Caller),
     // The CPU's accesses of a surface's plane in the copy form: `replace_region`'s bytes go into the
     // block in the uploads' command buffer (`Work::write`), ahead of the next submission's command

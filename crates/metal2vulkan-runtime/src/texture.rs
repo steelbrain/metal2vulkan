@@ -62,6 +62,7 @@ use crate::over::{Reached, Span};
 use crate::pass::moved;
 use crate::places::{Place, IMAGE_UNIT};
 use crate::reaper::{Free, Job};
+use crate::replaces::{Names, Replace};
 use crate::shadow::{self, Area};
 use crate::staging::{self, Band};
 use crate::submit::Held;
@@ -2401,6 +2402,12 @@ impl Image {
             true => self.home,
             false => transfer,
         }
+    }
+
+    /// Whether the image's contents are its own, in memory of its own or placed in a heap: not one
+    /// in place over a buffer, a surface plane's or an import's, whose bytes another reaches.
+    fn contents_own(&self) -> bool {
+        self.first == vk::ImageLayout::UNDEFINED && !self.surface() && self.imported.is_none()
     }
 
     /// Whether the image is a surface plane's in place ([`Device::new_exported_surface`]), which
@@ -8477,14 +8484,11 @@ impl TextureInner {
     /// (one level, its one layer, every aspect): `aspect` is every aspect of the image, and the
     /// region starts at the level's first texel and reaches its edge on every axis, a 3D level's
     /// depth included (its barrier names every slice), a compressed level's edge as
-    /// [`place`] clamps the region to it. Only an image whose contents are its own, in memory of
-    /// its own or placed in a heap: one in place over a buffer, a surface plane's and an
-    /// import's keep the bytes another reaches, and a copy into them never discards.
+    /// [`place`] clamps the region to it. Only an image whose contents are its own
+    /// ([`Image::contents_own`]): a copy into any other never discards.
     fn writes_whole(&self, placed: &Placed, aspect: vk::ImageAspectFlags) -> bool {
         let image = self.imaged();
-        let own = image.first == vk::ImageLayout::UNDEFINED
-            && !image.surface()
-            && image.imported.is_none();
+        let own = image.contents_own();
         let Some(level) = placed.level.checked_sub(self.base()[0]) else {
             return false;
         };
@@ -8618,6 +8622,29 @@ impl TextureInner {
             end: start + (copy.rows - 1) * place.bytes_per_row + copy.row,
             copies: (0..rows).map(staged).collect(),
         })
+    }
+
+    /// The copy of `region` of `buffer` into the image at `copy`'s place, with its moves away from
+    /// home and back, for an upload that records it with others' ([`Replace`]). `write` is
+    /// [`record`](Self::record)'s.
+    fn replace(
+        &self,
+        copy: &Transfer,
+        (buffer, region): (vk::Buffer, vk::BufferImageCopy),
+        write: &Placed,
+    ) -> Replace {
+        let layout = vk::ImageLayout::TRANSFER_DST_OPTIMAL;
+        let image = self.imaged();
+        Replace {
+            names: Names {
+                buffer,
+                image: image.image,
+                layout: image.copy_layout(layout),
+            },
+            region,
+            away: self.away_into(write, copy.unit.aspect),
+            back: self.back(&copy.placed, layout),
+        }
     }
 
     /// Records `copy` between `region` of `buffer` and the image, a replace's where `write`
@@ -10622,10 +10649,18 @@ impl Texture {
                 0 => &copy.placed,
                 _ => &band.placed,
             };
+            let image = Arc::clone(inner.imaged());
+            let region = band.buffer_image_copy(stage.offset);
+            // No other resource names the texels: the copy may wait for the ones beside it.
+            if inner.placement().is_none() && image.contents_own() {
+                let replace = inner.replace(&band, (stage.buffer, region), write);
+                core.work.replace(core, &stage, image, replace)?;
+                continue;
+            }
             core.work.upload(
                 core,
                 Some(&stage),
-                [Held::Texture(Arc::clone(inner.imaged()))],
+                [Held::Texture(image)],
                 // SAFETY: recording under the work lock, the upload holding the image and the
                 // stage.
                 |device, command| unsafe {
@@ -10634,7 +10669,6 @@ impl Texture {
                     if let Some(place) = inner.placement() {
                         crate::alias::host_write(core, command, place);
                     }
-                    let region = band.buffer_image_copy(stage.offset);
                     inner.record(
                         device,
                         &core.counters,

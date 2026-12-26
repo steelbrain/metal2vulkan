@@ -89,6 +89,7 @@ mod recorded_calls;
 mod render;
 mod render_encoder;
 mod render_pass;
+mod replaces;
 mod replay;
 mod restart;
 mod ring;

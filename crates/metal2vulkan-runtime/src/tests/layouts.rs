@@ -2176,7 +2176,7 @@ mod on_device {
         barriers, feedback_moves, forget, home_moves, moves, named, submit_thread_barriers,
         submitted, Ordered, Recording, COPY_IN,
     };
-    use crate::tests::command::on_device::{each_device, finished, ran};
+    use crate::tests::command::on_device::{each_device, ran};
     use crate::tests::draw::on_device::{put, texels_of};
     use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
@@ -2546,9 +2546,9 @@ mod on_device {
     /// uses before a command buffer's submission, which blits one into another: the submit thread
     /// moves them home, zeroing them, and ends the upload, so every barrier of theirs is its own,
     /// and the blit's and the segment's end are recorded at the calls. Then, over those textures,
-    /// home now: a replace, a blit, a pass and a read, whose staging copies' and command buffer's
-    /// barriers are recorded at the calls, and each upload's end on the submit thread, with no
-    /// zeroing. Counted against the barrier commands the device's table saw on each thread.
+    /// home now: a replace, a blit, a pass and a read. The read's and the command buffer's barriers
+    /// are recorded at the calls; the two around the replace's copy, its upload's last, and each
+    /// upload's end on the submit thread, with no zeroing. Counted against the barrier commands the device's table saw on each thread.
     #[test]
     fn the_submit_thread_s_barriers_are_counted_apart() {
         let _recording = Recording::start();
@@ -2631,15 +2631,15 @@ mod on_device {
                  thread; counted {all}, {submit} at submission, {clears} after clears"
             );
             assert_eq!(clears, 0, "{name}: no texture zeroed");
-            // At least the replace's upload's end and the read's.
-            assert!(submit >= 2, "{name}: {submit} submit barriers");
-            // At least two for the replace, two for the blit, two for the pass (none under
-            // unified image layouts, where the target moves nothing), the segment's end and two
-            // for the read.
+            // At least two for the replace, the last copy of its upload, that upload's end and the
+            // read's.
+            assert!(submit >= 4, "{name}: {submit} submit barriers");
+            // At least two for the blit, two for the pass (none under unified image layouts, where
+            // the target moves nothing), the segment's end and two for the read.
             let least = if device.core().capabilities.unified_layouts {
-                7
+                5
             } else {
-                9
+                7
             };
             assert!(
                 all - submit >= least,
@@ -2869,10 +2869,8 @@ mod on_device {
             ran(name, &command_buffer);
             let texels = vec![0x5a; (ROW * u64::from(HEIGHT)) as usize];
             put(&texture, 0, 0, &texels);
-            // The upload runs ahead of a command buffer committed after it.
-            let after = queue.command_buffer().expect("a command buffer");
-            after.commit().expect("a commit");
-            finished(name, &after);
+            // The read's submission takes the upload, which records its last copies then.
+            assert_eq!(texels_of(&texture, 0, 0, texels.len()), texels, "{name}");
             // Each copy's old layout, by its number: the last barrier's for the image before it.
             let (mut old, mut froms) = (None, Vec::new());
             for n in named(handle, texture.image()) {
@@ -2892,7 +2890,7 @@ mod on_device {
                 "{name}: the blit's whole copy from undefined (0), its short copy from home, \
                  replace_region's whole copy from undefined: {froms:?}"
             );
-            drop((after, command_buffer, queue, texture, source));
+            drop((command_buffer, queue, texture, source));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
     }

@@ -44,7 +44,8 @@
 //! takes in one barrier where the textures still live. Copies stage their bytes in the device's
 //! staging regions ([`crate::staging`]), which a lock of their own guards ([`Staging`]): a copy
 //! takes its span under it alone, and the work lock once, to record its copy; the uploads go
-//! without a wait once their copies' spans take half a region.
+//! without a wait once their copies' spans take half a region. The copies of `replaceRegion` calls
+//! with nothing else recorded between them share their two barriers (`crate::replaces`).
 //!
 //! A command buffer's commit takes the ranges named and not yet taken of the Managed buffers its
 //! encoders name ([`crate::capture`]): its copy-in, GPU copies from the consumers' blocks into the
@@ -72,6 +73,7 @@ use crate::memory::{Block, BlockId, Due, Loose, Pass, Wake, QUIET_NANOS};
 use crate::over::{self, Leans, PrivateOvers, Sides};
 use crate::queue::QueueInner;
 use crate::record::{self, Reach, Recorder};
+use crate::replaces::{Replace, Replaces};
 use crate::staging::{At, Oldest, Region, Stage, BAND_LEN, REGIONS, REGION_LEN};
 use crate::texture::{Homing, Image, OverCopy, Restoring, TextureInner, TextureObject, Zeroing};
 use crate::tiled;
@@ -528,6 +530,9 @@ pub(crate) struct Upload {
     /// first, which a fill of an upload before it in the same submission may meet
     /// ([`order_fills`]).
     leading: Option<Vec<Filled>>,
+    /// The copies of `replaceRegion` calls it has yet to record, which go ahead of whatever else
+    /// it records ([`command`](Self::command)).
+    replaces: Replaces,
 }
 
 /// The buffer and the range of bytes of a zero fill, or of another ordered write
@@ -688,11 +693,34 @@ impl Upload {
             restores: Vec::new(),
             filled: Vec::new(),
             leading: None,
+            replaces: Replaces::default(),
         }
+    }
+
+    /// Its command buffer, for a caller that records into it or is about to end it: the copies it
+    /// kept ([`replace`](Self::replace)) are recorded first.
+    fn command(&mut self, core: &Core) -> vk::CommandBuffer {
+        // SAFETY: the upload's command buffer is recording, outside any rendering, and only this
+        // thread records into it (a call under the work lock, or the submit thread once it took
+        // the upload), which holds each image and stage a call's copy names until it retires
+        // (`Work::record_upload`).
+        unsafe { self.replaces.record(core, self.command) };
+        self.command
+    }
+
+    /// Keeps `replace`, a copy whose texels no commands but the upload's own reach until it is
+    /// submitted, behind those kept, which are recorded first where they do not take it
+    /// ([`Replaces::takes`]).
+    fn replace(&mut self, core: &Core, replace: Replace) {
+        if !self.replaces.takes(&replace) {
+            self.command(core);
+        }
+        self.replaces.push(replace);
     }
 
     /// Ends the upload's command buffer ([`record::end_own`]).
     fn end(&self, core: &Core) -> Result<(), vk::Result> {
+        debug_assert!(self.replaces.is_empty(), "copies kept past the end");
         record::end_own(core, self.command)
     }
 
@@ -723,6 +751,10 @@ impl Upload {
     /// that second one ([`Metrics::texture_clear_barriers`](crate::Metrics::texture_clear_barriers)
     /// counts it), for a caller that counts them again.
     fn home(&mut self, core: &Core, homes: &[Homing]) -> u64 {
+        if homes.is_empty() {
+            return 0;
+        }
+        let command = self.command(core);
         let (restored, homes): (Vec<&Homing>, Vec<&Homing>) =
             homes.iter().partition(|home| home.restore.is_some());
         let restores = self.restore(core, &restored);
@@ -739,7 +771,7 @@ impl Upload {
             // it (a call under the work lock, or the submit thread once it took the upload); each
             // image is the device's and held by the upload, and holds the import whose buffer an
             // acquire names, a dma-buf's, whose foreign family is enabled (`check_over`).
-            unsafe { device.cmd_pipeline_barrier2(self.command, &dependency) };
+            unsafe { device.cmd_pipeline_barrier2(command, &dependency) };
             core.counters.count(Metric::UploadBarriers);
             core.counters.count_by(Metric::HomeMoves, home_moves(moves));
         };
@@ -761,7 +793,7 @@ impl Upload {
         for zeroing in &zeroings {
             // SAFETY: as above, outside any render pass; the first barrier moved the image to
             // the transfer destination layout.
-            unsafe { zeroing.record(device, self.command, zeros) };
+            unsafe { zeroing.record(device, command, zeros) };
             core.counters.texture_cleared(zeroing.bytes);
         }
         let moves: Vec<_> = zeroings.iter().map(|zeroing| zeroing.home).collect();
@@ -1577,15 +1609,25 @@ impl Work {
         held: [Held; N],
         record: impl FnOnce(&ash::Device, vk::CommandBuffer),
     ) -> Result<(), Error> {
-        let recorded = self.record_upload(core, stage, held, |device, upload| {
-            record(device, upload.command)
-        });
-        if recorded.is_err() {
-            if let Some(stage) = stage {
-                self.give_up(stage);
-            }
-        }
-        recorded
+        self.record_upload(core, stage, held, |device, upload| {
+            record(device, upload.command(core))
+        })
+    }
+
+    /// [`upload`](Self::upload) of a copy from `stage` into `image`, which the upload keeps with
+    /// those of the calls beside it, all between two barriers (`crate::replaces`).
+    ///
+    /// Err: as [`upload`](Self::upload).
+    pub(crate) fn replace(
+        &self,
+        core: &Core,
+        stage: &Stage,
+        image: Arc<Image>,
+        replace: Replace,
+    ) -> Result<(), Error> {
+        self.record_upload(core, Some(stage), [Held::Texture(image)], |_, upload| {
+            upload.replace(core, replace)
+        })
     }
 
     /// The work lock, once the uploads not yet submitted have room for a call: where they are full
@@ -1702,9 +1744,23 @@ impl Work {
         error
     }
 
-    /// [`upload`](Self::upload) up to the span's give-up on a failure, `record` given the upload
-    /// itself.
+    /// [`upload`](Self::upload), `record` given the upload itself.
     fn record_upload<const N: usize>(
+        &self,
+        core: &Core,
+        stage: Option<&Stage>,
+        held: [Held; N],
+        record: impl FnOnce(&ash::Device, &mut Upload),
+    ) -> Result<(), Error> {
+        let recorded = self.record_held(core, stage, held, record);
+        if let (true, Some(stage)) = (recorded.is_err(), stage) {
+            self.give_up(stage);
+        }
+        recorded
+    }
+
+    /// [`record_upload`](Self::record_upload) up to the span's give-up on a failure.
+    fn record_held<const N: usize>(
         &self,
         core: &Core,
         stage: Option<&Stage>,
@@ -2332,7 +2388,7 @@ impl Work {
         self.record_upload(core, stage, held, |device, upload| {
             let meets = |&(filled, from, to): &Filled| filled == buffer && from < end && start < to;
             if upload.filled.iter().any(meets) {
-                record::barrier(device, upload.command, Reach::Commands);
+                record::barrier(device, upload.command(core), Reach::Commands);
                 core.counters.count(Metric::UploadBarriers);
                 if upload.leading.is_none() {
                     upload.leading = Some(upload.filled.clone());
@@ -2340,7 +2396,7 @@ impl Work {
                 upload.filled.clear();
             }
             upload.filled.push((buffer, start, end));
-            record(device, upload.command);
+            record(device, upload.command(core));
         })
     }
 
@@ -4549,6 +4605,14 @@ fn submit(
         (false, None) => {}
     }
     let mut uploads = kept;
+    // The copies each has yet to record, between two barriers (`Upload::replace`).
+    for upload in uploads
+        .iter_mut()
+        .filter(|upload| !upload.replaces.is_empty())
+    {
+        upload.command(core);
+        core.counters.count_by(Metric::SubmitBarriers, 2);
+    }
     order_fills(core, &uploads);
     // The command buffers withdrawn from the submission ([`withdraw`]).
     let mut withdrawn: Vec<Withdrawn> = Vec::new();

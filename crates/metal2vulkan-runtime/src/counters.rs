@@ -2332,7 +2332,8 @@ counted! {
     /// Of [`barriers`](Self::barriers), those in the device's uploads and in Managed buffers'
     /// copy-ins: new textures' moves home and those after their zeroing
     /// ([`texture_clear_barriers`](Self::texture_clear_barriers)), the two around each staging copy
-    /// (`replaceRegion` and `getBytes`), a heap texture's move before a host write, the acquires of
+    /// of a `getBytes` and around those of up to 64 `replaceRegion` calls with nothing else
+    /// recorded between them, a heap texture's move before a host write, the acquires of
     /// exported blocks and surfaces, an exported surface's planes' moves at its making, before its
     /// release, Direct3D 11 planes' hand-overs, those between zero fills that
     /// meet, a new indirect command buffer's, the two around each side of the copies of textures
@@ -2365,10 +2366,10 @@ counted! {
     /// Of [`upload_barriers`](Self::upload_barriers), those the submit thread records as it
     /// sends a submission: the moves home of the textures its uploads keep (with the saves and
     /// write-backs around those in place over host memory's import), a barrier between two of its
-    /// uploads whose zero fills meet, the two around each side of the copies of textures over a
-    /// buffer its leading upload carries, the end of its last upload, and in uploads of their own,
-    /// the hand-overs of memory another API shares and the moves of a command buffer withdrawn
-    /// from it. The barrier after the zeroing of the textures it moves home counts in
+    /// uploads whose zero fills meet, the two around the `replaceRegion` copies each of its uploads
+    /// ends with, the two around each side of the copies of textures over a buffer its leading
+    /// upload carries, the end of its last upload, and in uploads of their own, the hand-overs of
+    /// memory another API shares and the moves of a command buffer withdrawn from it. The barrier after the zeroing of the textures it moves home counts in
     /// [`texture_clear_barriers`](Self::texture_clear_barriers) and not here. Which submission
     /// takes an upload follows the grouping of command buffers into submissions, which depends on
     /// completions, so two runs of one program may count these differently; the rest of

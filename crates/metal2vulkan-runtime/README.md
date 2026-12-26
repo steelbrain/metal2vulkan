@@ -3050,7 +3050,11 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   take them, a compressed format's rows being rows of blocks (`Refusal::TextureBytesLayout` where they
   overlap or the bytes are too few). `replace_region` copies the bytes into the staging regions
   before it returns, and the upload copies them into the image, leaving home for the transfer
-  layout and coming back, ahead of every command buffer committed after the call. It takes the
+  layout and coming back, ahead of every command buffer committed after the call. The copies of
+  calls with nothing else recorded in the upload between them, over any textures, share the barrier
+  that leaves home and the one that comes back, up to 64 of them and until one writes a texel
+  another of them wrote; a copy into a heap's texture or over memory another resource names has two
+  of its own. It takes the
   bytes as `HostBytes`: from a slice, or from a pointer and a length (`HostBytes::from_raw`, for
   memory another party may write meanwhile, such as a guest's RAM), and reads them in place, each
   byte of the region once, by raw copies, deciding nothing from their values and keeping no
