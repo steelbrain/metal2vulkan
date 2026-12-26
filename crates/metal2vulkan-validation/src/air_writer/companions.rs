@@ -98,20 +98,68 @@ fn named(text: &str, name: &str, value: &str, over: bool) -> String {
         .collect()
 }
 
+/// The lines of `text` the fixture and the writer decide. The `llvm-as` that assembles the fixture
+/// decides two things more, each otherwise from one version to the next: what LLVM's own intrinsics
+/// are declared with, whatever the text says (LLVM 23 gives `llvm.memcpy` a `nosync` LLVM 21 does
+/// not, and LLVM 21 keeps a second declaration of a lifetime marker, of its older form), and so the
+/// empty lines [`as_metal_takes_it`] leaves of a declaration it takes out. The types of an intrinsic
+/// stand in its calls too.
+fn decided(text: &str) -> impl Iterator<Item = &str> {
+    (text.lines()).filter(|line| {
+        !line.is_empty() && !(line.starts_with("declare ") && line.contains("@\"llvm."))
+    })
+}
+
 #[test]
 fn each_typed_text_the_writer_made_is_its_fixtures() {
-    let mut checked = 0;
+    let (mut checked, mut stale) = (0, Vec::new());
     for (ll, at) in fixtures() {
         match std::fs::read_to_string(&at) {
             Ok(held) if held.starts_with(HEAD) => {
                 checked += 1;
                 let now = typed(&ll).unwrap_or_else(|why| panic!("{}: {why}", ll.display()));
-                assert!(held == now, "{} is stale: {WRITE}", at.display());
+                if let Some((held, now)) = first_difference(&held, &now) {
+                    stale.push(format!("{}:\n- {held}\n+ {now}", at.display()));
+                }
             }
             _ => {}
         }
     }
+    assert!(stale.is_empty(), "stale: {WRITE}\n{}", stale.join("\n"));
     assert!(checked > 0, "no typed text of the writer's is committed");
+}
+
+/// The first line `held` and `now` differ at, of the [`decided`] ones; `None` where they agree.
+fn first_difference<'a>(held: &'a str, now: &'a str) -> Option<(&'a str, &'a str)> {
+    let (mut held, mut now) = (decided(held), decided(now));
+    loop {
+        match (held.next(), now.next()) {
+            (None, None) => return None,
+            (held, now) if held == now => {}
+            (held, now) => return Some((held.unwrap_or("(its end)"), now.unwrap_or("(its end)"))),
+        }
+    }
+}
+
+/// What LLVM 21 and LLVM 23 write otherwise of one fixture is no difference; anything else is one.
+#[test]
+fn what_the_assembler_decides_is_no_difference() {
+    let of =
+        |declared: &str| as_metal_takes_it(&format!("define void @\"f\"() {{\n}}\n{declared}\n"));
+    let marked = of("\ndeclare void @\"llvm.lifetime.start.i64\"(i64)\n");
+    assert_ne!(marked, of(""));
+    assert_eq!(first_difference(&marked, &of("")), None);
+    let copy = "\ndeclare void @\"llvm.memcpy.p0.p0.i64\"(i8*, i8*, i64, i1 immarg) nounwind";
+    assert_eq!(
+        first_difference(&of(copy), &of(&format!("{copy} nosync"))),
+        None
+    );
+    let own = "declare void @\"air.wait\"() nounwind";
+    assert_eq!(
+        first_difference(own, "declare void @\"air.wait\"()"),
+        Some((own, "declare void @\"air.wait\"()"))
+    );
+    assert_eq!(first_difference("a\nb\n", "a\n"), Some(("b", "(its end)")));
 }
 
 const WRITE: &str = "cargo nextest run -p metal2vulkan-validation --all-features --run-ignored \
