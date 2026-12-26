@@ -829,7 +829,8 @@ fn plan<'c>(
                 RequestError::FunctionConstantIndex { index },
             )));
         }
-        let plan = reach(l.module.parts(), Item::Func(func), imports, m, held)?;
+        let plan = reach(l.module.parts(), Item::Func(func), imports, m, held)?
+            .and_then(|plan| known(&l.abi, name, plan));
         return Ok(plan.map(|plan| (Source::Module(l), plan)));
     }
     specialize((l, f, func), imports, m, held)
@@ -996,6 +997,10 @@ fn specialized_copy(
     if let Err(e) = evaluated.known(kept) {
         return refusal(e);
     }
+    let plan = match known(&l.abi, &f.name, plan) {
+        Ok(plan) => plan,
+        Err(refused) => return Ok(Err(refused)),
+    };
     let module = match Module::new(parts, m) {
         Ok(module) => module,
         Err(e) => return refusal(e),
@@ -1062,6 +1067,17 @@ fn reach(
         keep_g: globals.keep,
         keep_f: funcs.keep,
     }))
+}
+
+/// `plan`, the import of the linked item `name` from a module `abi` describes, or its refusal
+/// where it reaches a constant that takes its value from outside that module.
+fn known(abi: &AirAbi, name: &[u8], plan: Plan) -> Result<Plan, Error> {
+    let kept = |g: GlobalId| plan.keep_g.get(g.index()).copied().unwrap_or(false);
+    let Some(refused) = super::external(abi, kept) else {
+        return Ok(plan);
+    };
+    let at = Location::metadata(Some(diag(name)), None, Some(super::EXTERNAL));
+    Err(refused.at(at).into())
 }
 
 /// Where an import puts one item it keeps.
@@ -1756,7 +1772,14 @@ fn resolve(
             };
             let src_imports = imports(parts, m)?;
             *held += src_imports.len() * std::mem::size_of::<Item>();
-            let plan = match reach(parts, def, &src_imports, m, held)? {
+            let symbol = match def {
+                Item::Func(f) => parts.funcs.get(f).map(|f| f.name),
+                Item::Global(g) => parts.globals.get(g).map(|g| g.name),
+            };
+            let symbol = symbol.and_then(|s| parts.symbols.get(s)).unwrap_or(b"?");
+            let plan = reach(parts, def, &src_imports, m, held)?
+                .and_then(|plan| known(&code.abi, symbol, plan));
+            let plan = match plan {
                 Ok(plan) => plan,
                 Err(e) => return refuse_import(&mut brought.stubs, item, e, m),
             };

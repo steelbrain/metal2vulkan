@@ -924,6 +924,14 @@ pub fn specialize_dynamic(
     global_binding::left(&ep.name, &abi.global_bindings, |g| {
         pruned.gmap.get(g.index()).copied().flatten().is_some()
     })?;
+    // A constant that takes its value from outside the module, which nothing here gives.
+    if let Some(e) = external(abi, |g| {
+        pruned.gmap.get(g.index()).copied().flatten().is_some()
+    }) {
+        return Err(e
+            .at(Location::metadata(Some(name.clone()), None, Some(EXTERNAL)))
+            .into());
+    }
     ep.func = pruned.func;
     remap_control_points(&mut ep, &pruned.fmap);
     // The module's constexpr samplers and those of the linked functions it imported.
@@ -1644,6 +1652,21 @@ fn post_check(
         }
     }
     Ok(())
+}
+
+/// The metadata list of the constants that take their values from outside a module, for error
+/// locations.
+const EXTERNAL: &str = "air.external_initializations";
+
+/// The refusal of a function of the module `abi` describes that `reaches` one of its constants
+/// that take their values from outside it, naming the first.
+fn external(abi: &AirAbi, reaches: impl Fn(GlobalId) -> bool) -> Option<Unsupported> {
+    let read = abi
+        .external_initializations
+        .iter()
+        .find(|e| reaches(e.global))?;
+    let refusal = Unsupported::not_implemented(Feature::ExternalInitialization);
+    Some(refusal.naming(read.name.clone()))
 }
 
 /// Refuse the first use in `body` of a variable import that is still a declaration: no dynamic

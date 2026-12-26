@@ -416,8 +416,8 @@ fn an_unknown_key_names_what_it_read() {
         saw(at(None, None, Some("air.signature")), "air.other_signature")
     );
     assert_eq!(
-        module("llvm.module.flags", |_| vec![I(8), S("PIC Level"), I(2)]),
-        saw(at(None, None, Some("llvm.module.flags")), "PIC Level")
+        module("llvm.module.flags", |_| vec![I(8), S("PIE Level"), I(2)]),
+        saw(at(None, None, Some("llvm.module.flags")), "PIE Level")
     );
 }
 
@@ -3201,6 +3201,7 @@ fn pointee_size_and_layout_checks() {
         function_constants: vec![],
         static_samplers: vec![],
         global_bindings: vec![],
+        external_initializations: vec![],
         visible_function_refs: vec![],
         visible_functions: vec![],
         intersection_functions: vec![],
@@ -3518,7 +3519,7 @@ fn closed_module_level_sets() {
     // Unknown module flag.
     expect_abi(
         module_with(|b| {
-            let n = node(b, &[I(8), S("PIC Level"), I(2)]);
+            let n = node(b, &[I(8), S("PIE Level"), I(2)]);
             b.named_md("llvm.module.flags", &[n]);
         }),
         AbiError::UnknownKey,
@@ -4179,6 +4180,7 @@ fn visible_functions_decode() {
                 kind: VisibleParamKind::Input {
                     type_name: Some(DiagName::new("int")),
                     name: Some(DiagName::new("x")),
+                    unused: false,
                 },
             },
             VisibleParam {
@@ -4271,7 +4273,7 @@ fn visible_function_grammar_is_strict() {
     };
     // A key the visible grammar does not define, a known role of another list, and a repeat.
     expect_abi(
-        with_input(&[I(0), S("air.visible_input"), S("air.arg_unused")]),
+        with_input(&[I(0), S("air.visible_input"), S("air.read")]),
         AbiError::UnknownKey,
     );
     expect_abi(
@@ -4940,6 +4942,7 @@ fn core_image_kernels_decode() {
     let param = |param, role, type_name: Option<DiagName>, name: Option<DiagName>| CoreImageParam {
         param,
         role,
+        unused: false,
         type_name,
         name,
     };
@@ -4974,6 +4977,7 @@ fn core_image_kernels_decode() {
                     access: Access::Read,
                     size: 64,
                     align: 16,
+                    layout: None,
                 },
                 name("float4x4"),
                 None,
@@ -5057,9 +5061,278 @@ fn core_image_kernels_decode() {
                 access: want,
                 size: 12,
                 align: 4,
+                layout: None,
             }
         );
     }
+}
+
+/// An input the function does not read is marked `air.arg_unused` in either list of what a module
+/// exports, on every kind of input, after its names and without them. It stays a parameter: the
+/// inputs are still held to the function's, one for one.
+#[test]
+fn an_unread_input_of_an_exported_function_stays_its_parameter() {
+    let unread = |b: &mut ModuleBuilder, ops: &[O<'static>]| {
+        let mut ops = ops.to_vec();
+        ops.push(S("air.arg_unused"));
+        node(b, &ops)
+    };
+    let inputs: [&[O<'static>]; 7] = [
+        &[
+            I(0),
+            S("air.ci_texture"),
+            S("air.location_count"),
+            I(1),
+            S("air.write"),
+            S("air.arg_type_name"),
+            S("texture2d<float, write>"),
+            S("air.arg_name"),
+            S("dst"),
+        ],
+        &[
+            I(1),
+            S("air.ci_sampler"),
+            S("air.arg_type_name"),
+            S("sampler"),
+            S("air.arg_name"),
+            S("s"),
+        ],
+        &[
+            I(2),
+            S("air.ci_pointer"),
+            S("air.read"),
+            S("air.arg_type_size"),
+            I(64),
+            S("air.arg_type_align_size"),
+            I(16),
+            S("air.arg_type_name"),
+            S("float4x4"),
+            S("air.arg_name"),
+            S("p"),
+        ],
+        &[
+            I(3),
+            S("air.ci_builtin"),
+            S("air.arg_type_name"),
+            S("float2"),
+        ],
+        &[
+            I(4),
+            S("air.ci_matrix"),
+            S("air.arg_type_name"),
+            S("float4x4"),
+            S("air.arg_name"),
+            S("m"),
+        ],
+        &[I(5), S("air.ci_matrix")],
+        &[
+            I(6),
+            S("air.ci_builtin"),
+            S("air.arg_type_name"),
+            S("float"),
+            S("air.arg_name"),
+            S("x"),
+        ],
+    ];
+    let of = |marked: bool, count: usize| {
+        core_image_module(move |b, f| {
+            let outputs = ci_output(b);
+            let nodes: Vec<_> = inputs[..count]
+                .iter()
+                .map(|ops| if marked { unread(b, ops) } else { node(b, ops) })
+                .collect();
+            vec![ci_entry(b, f.k, outputs, &nodes)]
+        })
+    };
+    let kernel = |marked| {
+        let abi = of(marked, 7).unwrap_or_else(|e| panic!("marked {marked}: {e}"));
+        abi.core_image_kernels[0].params.clone()
+    };
+    let (read, marked) = (kernel(false), kernel(true));
+    assert!(read.iter().all(|p| !p.unused));
+    assert!(marked.iter().all(|p| p.unused));
+    let cleared: Vec<_> = marked
+        .into_iter()
+        .map(|p| CoreImageParam { unused: false, ..p })
+        .collect();
+    assert_eq!(cleared, read, "nothing else differs");
+    expect_abi(of(true, 6), AbiError::SignatureMismatch);
+
+    let visible = |ops: &'static [O<'static>]| {
+        visible_module(move |b, f, _| {
+            let outputs = visible_output(b);
+            let x = unread(b, ops);
+            let pad = node(b, &[I(1), S("air.visible_padding")]);
+            let inputs = node(b, &[N(x), N(pad)]);
+            vec![node(b, &[F(f), N(outputs), N(inputs)])]
+        })
+    };
+    for (ops, name) in [
+        (
+            &[
+                I(0),
+                S("air.visible_input"),
+                S("air.arg_type_name"),
+                S("int"),
+                S("air.arg_name"),
+                S("x"),
+            ][..],
+            Some(DiagName::new("x")),
+        ),
+        (
+            &[
+                I(0),
+                S("air.visible_input"),
+                S("air.arg_type_name"),
+                S("int"),
+            ],
+            None,
+        ),
+    ] {
+        let abi = visible(ops).unwrap();
+        assert_eq!(
+            abi.visible_functions[0].params[0],
+            VisibleParam {
+                param: 0,
+                kind: VisibleParamKind::Input {
+                    type_name: Some(DiagName::new("int")),
+                    name,
+                    unused: true,
+                },
+            }
+        );
+    }
+    // Stated twice, and of a return value or a parameter the function's text does not have.
+    expect_abi(
+        visible(&[I(0), S("air.visible_input"), S("air.arg_unused")]),
+        AbiError::BadValue,
+    );
+    expect_abi(
+        visible(&[I(0), S("air.visible_padding")]),
+        AbiError::UnknownKey,
+    );
+    expect_abi(
+        core_image_module(|b, f| {
+            let output = unread(b, &[S("air.ci_builtin")]);
+            let outputs = node(b, &[N(output)]);
+            let inputs = ci_k_inputs(b);
+            vec![ci_entry(b, f.k, outputs, &inputs)]
+        }),
+        AbiError::UnknownKey,
+    );
+}
+
+/// A Core Image kernel's pointer to a struct names the struct's layout, which is read as any
+/// buffer's: a layout that is none is refused, and so is one on another kind of input.
+#[test]
+fn a_core_image_pointer_names_the_layout_it_points_to() {
+    let with_layout = |fields: &'static [O<'static>], role: &'static [O<'static>], index: usize| {
+        core_image_module(move |b, f| {
+            let layout = node(b, fields);
+            let mut ops = role.to_vec();
+            ops.extend([
+                S("air.struct_type_info"),
+                N(layout),
+                S("air.arg_type_size"),
+                I(32),
+                S("air.arg_type_align_size"),
+                I(16),
+                S("air.arg_type_name"),
+                S("S"),
+            ]);
+            let outputs = ci_output(b);
+            let mut inputs = ci_k_inputs(b);
+            inputs[index] = node(b, &ops);
+            vec![ci_entry(b, f.k, outputs, &inputs)]
+        })
+    };
+    const FIELDS: &[O<'static>] = &[
+        I(0),
+        I(16),
+        I(0),
+        S("float4"),
+        S("a"),
+        I(16),
+        I(4),
+        I(0),
+        S("float"),
+        S("b"),
+    ];
+    const POINTER: &[O<'static>] = &[I(2), S("air.ci_pointer"), S("air.read")];
+    let abi = with_layout(FIELDS, POINTER, 2).unwrap();
+    let CoreImageRole::Pointer {
+        access: Access::Read,
+        size: 32,
+        align: 16,
+        layout: Some(layout),
+    } = abi.core_image_kernels[0].params[2].role
+    else {
+        panic!("{:?}", abi.core_image_kernels[0].params[2]);
+    };
+    let members = &abi.struct_info(layout).expect("the layout").members;
+    let at: Vec<_> = members.iter().map(|m| (m.offset, m.size)).collect();
+    assert_eq!(at, [(0, 16), (16, 4)]);
+    expect_abi(
+        with_layout(&[I(0), I(16)], POINTER, 2),
+        AbiError::MissingKey,
+    );
+    expect_abi(
+        with_layout(FIELDS, &[I(4), S("air.ci_matrix")], 4),
+        AbiError::UnknownKey,
+    );
+}
+
+/// `PIC Level` is LLVM's flag of code compiled to run at any address: an integer that changes
+/// nothing.
+#[test]
+fn the_flag_of_position_independent_code_changes_nothing() {
+    let with = |ops: &'static [O<'static>]| {
+        module_with(move |b| {
+            let limit = node(b, &[I(7), S("air.max_textures"), I(128)]);
+            let flag = node(b, ops);
+            b.named_md("llvm.module.flags", &[limit, flag]);
+        })
+    };
+    let abi = with(&[I(8), S("PIC Level"), I(2)]).unwrap();
+    assert_eq!(abi, with(&[I(1), S("wchar_size"), I(4)]).unwrap());
+    assert_eq!(abi.limits.max_textures, Some(128));
+    expect_abi(with(&[I(8), S("PIC Level"), S("2")]), AbiError::BadValue);
+    expect_abi(with(&[I(8), S("PIC Level")]), AbiError::MissingKey);
+    expect_abi(
+        with(&[I(8), S("PIC Level"), I(2), I(2)]),
+        AbiError::UnknownKey,
+    );
+}
+
+/// The list of the constants that take their values from outside the module: each names a global
+/// that says so of itself, its type and its name.
+#[test]
+fn constants_given_their_values_from_outside_are_listed() {
+    let with = |external: bool, ops: fn(GlobalId) -> Vec<O<'static>>| {
+        module_with(move |b| {
+            let g = bound_global(b, external);
+            let n = node(b, &ops(g));
+            b.named_md("air.external_initializations", &[n]);
+        })
+    };
+    let whole = |g| vec![S("air.externally_initialized"), G(g), S("float"), S("gain")];
+    let abi = with(true, whole).unwrap();
+    let [e] = abi.external_initializations.as_slice() else {
+        panic!("{:?}", abi.external_initializations);
+    };
+    assert_eq!(e.type_name, DiagName::new("float"));
+    assert_eq!(e.name, DiagName::new("gain"));
+    expect_abi(with(false, whole), AbiError::BadValue);
+    expect_abi(
+        with(true, |g| vec![S("air.externally_set"), G(g)]),
+        AbiError::UnknownKey,
+    );
+    expect_abi(
+        with(true, |g| {
+            vec![S("air.externally_initialized"), G(g), S("float")]
+        }),
+        AbiError::MissingKey,
+    );
 }
 
 #[test]
@@ -5078,7 +5351,7 @@ fn core_image_grammar_is_strict() {
         AbiError::UnknownKey,
     );
     expect_abi(
-        ci_with_input(3, &[I(3), S("air.ci_builtin"), S("air.arg_unused")]),
+        ci_with_input(3, &[I(3), S("air.ci_builtin"), S("air.arg_type_size")]),
         AbiError::UnknownKey,
     );
     // A key another Core Image role defines.
@@ -5372,6 +5645,7 @@ fn core_image_pointer_sizes_are_checked_against_typed_pointees() {
         let p = CoreImageParam {
             param: 0,
             role,
+            unused: false,
             type_name: None,
             name: None,
         };
@@ -5381,6 +5655,7 @@ fn core_image_pointer_sizes_are_checked_against_typed_pointees() {
         access: Access::Read,
         size,
         align,
+        layout: None,
     };
     assert_eq!(check(pointer(64, 16), m4), Ok(()));
     // The size disagrees with the pointee, and the alignment is not a power of two.

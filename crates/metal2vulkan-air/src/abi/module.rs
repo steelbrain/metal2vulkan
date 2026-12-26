@@ -7,9 +7,10 @@ use super::md::{
 use super::sampler::decode_global;
 use super::structs::Structs;
 use super::{
-    AirAbi, Builtin, CompileOptions, EntryPoint, FunctionConstantDecl, GlobalBinding,
-    LanguageVersion, LinkageSignature, LinkageSignatureKind, ModuleLimits, ParamRole, PatchInfo,
-    PatchKind, Stage, StaticSampler, Version, VisibleFunctionRef, VisibleSymbol, VisibleTarget,
+    AirAbi, Builtin, CompileOptions, EntryPoint, ExternalInitialization, FunctionConstantDecl,
+    GlobalBinding, LanguageVersion, LinkageSignature, LinkageSignatureKind, ModuleLimits,
+    ParamRole, PatchInfo, PatchKind, Stage, StaticSampler, Version, VisibleFunctionRef,
+    VisibleSymbol, VisibleTarget,
 };
 use crate::bitcode::PointeeTable;
 use crate::budget::Meter;
@@ -31,6 +32,7 @@ enum Named {
     FunctionConstants,
     SamplerStates,
     GlobalBindings,
+    ExternalInitializations,
     VisibleFunctionReferences,
     Visible,
     Intersection,
@@ -57,6 +59,10 @@ const NAMED: &[(&str, Named)] = &[
     ("air.function_constants", Named::FunctionConstants),
     ("air.sampler_states", Named::SamplerStates),
     ("air.global_bindings", Named::GlobalBindings),
+    (
+        "air.external_initializations",
+        Named::ExternalInitializations,
+    ),
     (
         "air.visible_function_references",
         Named::VisibleFunctionReferences,
@@ -108,6 +114,7 @@ pub(super) fn decode(
         function_constants: Vec::new(),
         static_samplers: Vec::new(),
         global_bindings: Vec::new(),
+        external_initializations: Vec::new(),
         visible_function_refs: Vec::new(),
         visible_functions: Vec::new(),
         intersection_functions: Vec::new(),
@@ -227,6 +234,15 @@ pub(super) fn decode(
                         .push(global_binding(&mut cx, id, &site)?);
                 }
             }
+            Named::ExternalInitializations => {
+                cx.meter
+                    .reserve(&mut abi.external_initializations, ops.len())?;
+                for &id in ops {
+                    cx.meter.tick(1)?;
+                    abi.external_initializations
+                        .push(external_initialization(m, id, &site, cx.meter)?);
+                }
+            }
             Named::VisibleFunctionReferences => {
                 cx.meter
                     .reserve(&mut abi.visible_function_refs, ops.len())?;
@@ -268,7 +284,7 @@ pub(super) fn decode(
                 cx.meter.reserve(&mut abi.core_image_kernels, ops.len())?;
                 for &id in ops {
                     abi.core_image_kernels
-                        .push(super::core_image::kernel(m, id, cx.meter)?);
+                        .push(super::core_image::kernel(&mut cx, id)?);
                 }
             }
             Named::Signature => {
@@ -428,7 +444,8 @@ fn plain_signature(n: &mut Ops<'_>, site: &Site) -> Result<LinkageSignature, Err
 /// decoded, and returned with whether `agx.allow_mismatched_component_counts` (an integer, 0 or
 /// 1, stated at most once) is 1, which the module's vertex and mesh functions carry
 /// (`EntryPoint::mismatched_component_counts`, which says what it changes). `wchar_size`,
-/// `frame-pointer`, `SDK Version`, and debug info's `Dwarf Version` and `Debug Info Version` are
+/// `frame-pointer`, `SDK Version`, `PIC Level` (an integer: code compiled to run at any address,
+/// where AIR holds no address), and debug info's `Dwarf Version` and `Debug Info Version` are
 /// LLVM's and carry nothing the translation reads, and neither do `irc.version_major`,
 /// `irc.version_minor` and `irc.version_patch` (integers), each stated once: their shapes are
 /// checked and nothing is kept (a measured render pipeline linked the same whatever they state).
@@ -482,6 +499,11 @@ fn module_flags(
             | b"Dwarf Version"
             | b"Debug Info Version" => {
                 n.next(key)?;
+                n.finish()?;
+                continue;
+            }
+            b"PIC Level" => {
+                n.u32(key)?;
                 n.finish()?;
                 continue;
             }
@@ -564,6 +586,38 @@ fn global_binding(cx: &mut Cx<'_, '_>, id: MdId, site: &Site) -> Result<GlobalBi
         return Err(site.err(AbiError::BadValue, key));
     }
     cx.global_binding(node, global)
+}
+
+/// `!{!"air.externally_initialized", ptr @g, !"<type>", !"<name>"}`: a program-scope constant that
+/// takes its value from outside the module. The global states the same of itself
+/// (`externally_initialized`).
+fn external_initialization(
+    m: &Module,
+    id: MdId,
+    site: &Site,
+    meter: &mut Meter,
+) -> Result<ExternalInitialization, Error> {
+    let key = Some("air.external_initializations");
+    let mut n = Ops::node(m, id, site.clone())?;
+    let tag = n.string(key)?;
+    if tag != b"air.externally_initialized" {
+        return Err(site.unknown(key, saw_str(tag)));
+    }
+    let global = n.global(key)?;
+    let type_name = n.diag(key, meter)?;
+    let name = n.diag(key, meter)?;
+    n.finish()?;
+    let given = m
+        .global(global)
+        .is_some_and(|g| g.space == AddrSpace::Constant && g.constant && g.externally_initialized);
+    if !given {
+        return Err(site.err(AbiError::BadValue, key));
+    }
+    Ok(ExternalInitialization {
+        global,
+        type_name,
+        name,
+    })
 }
 
 /// An entry node: `!{ptr @fn, !outputs, !inputs, <stage attribute>...}`, of a module whose

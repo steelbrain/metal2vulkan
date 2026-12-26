@@ -121,6 +121,9 @@ pub struct AirAbi {
     pub static_samplers: Vec<StaticSampler>,
     /// `!air.global_bindings`: the program-scope bindings, in list order.
     pub global_bindings: Vec<GlobalBinding>,
+    /// `!air.external_initializations`: the program-scope constants that take their values from
+    /// outside the module, in list order.
+    pub external_initializations: Vec<ExternalInitialization>,
     /// `!air.visible_function_references`.
     pub visible_function_refs: Vec<VisibleFunctionRef>,
     /// `!air.visible`: the functions this module exports to the Metal linker, in list order.
@@ -1218,6 +1221,21 @@ pub struct GlobalBinding {
     pub name: Option<DiagName>,
 }
 
+/// A program-scope constant that takes its value from outside the module, one entry of
+/// `!air.external_initializations`. Metal documents no way for a program to give one, and what the
+/// module's own initializer holds (null, for a pointer) is not that value: a function that reads the
+/// constant is refused (`Feature::ExternalInitialization`), and one that does not is a function as
+/// any other.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExternalInitialization {
+    /// The constant's global.
+    pub global: GlobalId,
+    /// The constant's type as the metadata spells it, for diagnostics.
+    pub type_name: DiagName,
+    /// The constant's name, for diagnostics.
+    pub name: DiagName,
+}
+
 /// What an `air.visible_function_reference` names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum VisibleTarget {
@@ -1278,6 +1296,9 @@ pub enum VisibleParamKind {
         type_name: Option<DiagName>,
         /// `air.arg_name`, for diagnostics.
         name: Option<DiagName>,
+        /// `air.arg_unused`: the function does not read the parameter. It is one of its parameters
+        /// all the same, and every call passes it.
+        unused: bool,
     },
     /// `air.visible_padding`: a parameter the MSL signature does not have.
     Padding,
@@ -1354,6 +1375,9 @@ pub struct CoreImageParam {
     pub param: u32,
     /// The parameter's `air.ci_<role>` and its role attributes.
     pub role: CoreImageRole,
+    /// `air.arg_unused`: the function does not read the parameter. It is one of its parameters all
+    /// the same.
+    pub unused: bool,
     /// `air.arg_type_name`, for diagnostics.
     pub type_name: Option<DiagName>,
     /// `air.arg_name`, for diagnostics.
@@ -1388,6 +1412,8 @@ pub enum CoreImageRole {
         size: u32,
         /// `air.arg_type_align_size`: Metal's alignment of the pointee.
         align: u32,
+        /// `air.struct_type_info`: the layout of the struct it points to.
+        layout: Option<StructRef>,
     },
 }
 

@@ -27,6 +27,7 @@ mod constant_hoist;
 mod constant_sets;
 mod conversions;
 mod expansions;
+mod external_initializations;
 mod float_compares;
 mod float_folds;
 mod forwarding;
@@ -64,6 +65,7 @@ pub(super) fn abi(entries: Vec<EntryPoint>, fcs: Vec<FunctionConstantDecl>) -> A
         function_constants: fcs,
         static_samplers: Vec::new(),
         global_bindings: Vec::new(),
+        external_initializations: Vec::new(),
         visible_function_refs: Vec::new(),
         visible_functions: Vec::new(),
         intersection_functions: Vec::new(),

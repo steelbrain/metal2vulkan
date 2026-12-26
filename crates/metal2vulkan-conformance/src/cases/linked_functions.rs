@@ -16,6 +16,7 @@
 //! | [`UNSET_CONSTANTS`] | a kernel made with constant values that hold none of its own: the constant is undefined, and the argument it gates is absent; and the same kernels with a value |
 //! | [`OVERLAPPING_SLOTS`] | a constant that puts two textures on one slot, which Metal refuses, and one that does not |
 //! | [`OVERLAPPING_ARGUMENTS`] | two arguments at overlapping indices, each there by a constant: buffers, an argument buffer or a function table beside a buffer, samplers, a texture in an array's range, threadgroup memory, two no code uses; refused where both are there, made with either alone or none; arguments of four tables at one index; and a buffer whose index a constant sets, or no value does |
+//! | [`UNREAD_ARGUMENTS`] | functions of a library whose metadata marks the arguments they do not read, as one built for macOS 12 does, each listed as a Core Image kernel too: an unread argument before, between and after the ones a function reads, a structure's address among them, and a function that reads none |
 //!
 //! No run makes a pipeline of a kernel that declares constants and was made by
 //! `newFunctionWithName:`, where Metal ends the process.
@@ -47,6 +48,8 @@ pub const UNSET_CONSTANTS: &str = "function-constants-left-unset";
 pub const OVERLAPPING_SLOTS: &str = "function-constants-overlapping-slots";
 pub const OVERLAPPING_ARGUMENTS: &str = "function-constants-overlapping-arguments";
 
+pub const UNREAD_ARGUMENTS: &str = "linked-functions-with-unread-arguments";
+
 /// The threads of a dispatch, but for the kernels that write two words from one thread.
 const THREADS: u32 = 8;
 
@@ -62,7 +65,7 @@ pub struct LinkedFunctions {
 }
 
 /// The family.
-pub fn all() -> [LinkedFunctions; 14] {
+pub fn all() -> [LinkedFunctions; 15] {
     [
         LinkedFunctions {
             name: BY_NAME,
@@ -161,6 +164,13 @@ pub fn all() -> [LinkedFunctions; 14] {
             functions: "placed_arguments",
             another: None,
             runs: overlapping_arguments,
+        },
+        LinkedFunctions {
+            name: UNREAD_ARGUMENTS,
+            caller: "exported_unread_caller",
+            functions: "exported_unread_functions",
+            another: None,
+            runs: unread_arguments,
         },
     ]
 }
@@ -269,6 +279,30 @@ fn under_another_name() -> Vec<(String, LinkedRun)> {
         ),
     ];
     runs.map(|(site, run)| (site.to_owned(), run)).to_vec()
+}
+
+/// The two `Levels` the kernels of `exported_unread_caller` read, no two of their words alike: a
+/// `uint4` gain, a `uint2` bias, and the 8 bytes that fill the structure.
+const LEVELS: [u32; 16] = [
+    101, 102, 103, 104, 105, 106, 107, 108, 201, 202, 203, 204, 205, 206, 207, 208,
+];
+
+fn unread_arguments() -> Vec<(String, LinkedRun)> {
+    let run = |(entry, function): (&'static str, &'static str)| {
+        let run = LinkedRun {
+            linked: vec![Linked::named(function)],
+            second: Second::Words(LEVELS.to_vec()),
+            ..LinkedRun::new(entry, THREADS)
+        };
+        (function.to_owned(), run)
+    };
+    [
+        ("exported_unread_between", "unread_between"),
+        ("exported_unread_level", "unread_level"),
+        ("exported_unread_all", "unread_all"),
+    ]
+    .map(run)
+    .to_vec()
 }
 
 /// `visible_table_dispatch` calls the entries of a table of the linked functions, in their order,
@@ -816,6 +850,9 @@ mod tests {
                 }
             }),
             (CHOSEN, _) => each(|x| chosen(site, buffer, x)),
+            (UNREAD_ARGUMENTS, "unread_between") => each(|x| x * 3 + 205),
+            (UNREAD_ARGUMENTS, "unread_level") => each(|x| x * 203 + 206),
+            (UNREAD_ARGUMENTS, _) => each(|x| x + 41),
             (UNSET_CONSTANTS, "guarded/unset") => each(|_| 7),
             (UNSET_CONSTANTS, "guarded/set") => each(|_| 5),
             (UNSET_CONSTANTS, "gate/set") => Some(extra()),

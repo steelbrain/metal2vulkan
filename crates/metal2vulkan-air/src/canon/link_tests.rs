@@ -144,7 +144,7 @@ fn code(l: &mut LinkedModule) -> &mut Decoded {
     Arc::make_mut(l.code.as_mut().expect("a decoded linked module"))
 }
 
-fn link(linked: &[LinkedModule]) -> Result<Entry, Error> {
+pub(super) fn link(linked: &[LinkedModule]) -> Result<Entry, Error> {
     let (module, abi) = caller(false);
     specialize_linked(module, &abi, &request(&[]), linked, &mut meter())
 }

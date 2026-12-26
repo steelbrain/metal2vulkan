@@ -3832,6 +3832,7 @@ mod uniform_varyings_tests {
             function_constants: Vec::new(),
             static_samplers: Vec::new(),
             global_bindings: Vec::new(),
+            external_initializations: Vec::new(),
             visible_function_refs: Vec::new(),
             visible_functions: Vec::new(),
             intersection_functions: Vec::new(),

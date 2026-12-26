@@ -844,6 +844,7 @@ field	metal2vulkan-air::abi::AirAbi.air_version	pub air_version: Option<Version>
 field	metal2vulkan-air::abi::AirAbi.compile	pub compile: CompileOptions
 field	metal2vulkan-air::abi::AirAbi.core_image_kernels	pub core_image_kernels: Vec<CoreImageKernel>
 field	metal2vulkan-air::abi::AirAbi.entries	pub entries: Vec<EntryPoint>
+field	metal2vulkan-air::abi::AirAbi.external_initializations	pub external_initializations: Vec<ExternalInitialization>
 field	metal2vulkan-air::abi::AirAbi.function_constants	pub function_constants: Vec<FunctionConstantDecl>
 field	metal2vulkan-air::abi::AirAbi.global_bindings	pub global_bindings: Vec<GlobalBinding>
 field	metal2vulkan-air::abi::AirAbi.intersection_functions	pub intersection_functions: Vec<IntersectionFunction>
@@ -882,6 +883,7 @@ field	metal2vulkan-air::abi::CoreImageParam.name	pub name: Option<DiagName>
 field	metal2vulkan-air::abi::CoreImageParam.param	pub param: u32
 field	metal2vulkan-air::abi::CoreImageParam.role	pub role: CoreImageRole
 field	metal2vulkan-air::abi::CoreImageParam.type_name	pub type_name: Option<DiagName>
+field	metal2vulkan-air::abi::CoreImageParam.unused	pub unused: bool
 field	metal2vulkan-air::abi::EntryPoint.func	pub func: FuncId
 field	metal2vulkan-air::abi::EntryPoint.mismatched_component_counts	pub mismatched_component_counts: bool
 field	metal2vulkan-air::abi::EntryPoint.name	pub name: DiagName
@@ -889,6 +891,9 @@ field	metal2vulkan-air::abi::EntryPoint.outputs	pub outputs: Vec<OutputBinding>
 field	metal2vulkan-air::abi::EntryPoint.params	pub params: Vec<ParamBinding>
 field	metal2vulkan-air::abi::EntryPoint.stage	pub stage: Stage
 field	metal2vulkan-air::abi::EntryPoint.user_annotation	pub user_annotation: Option<DiagName>
+field	metal2vulkan-air::abi::ExternalInitialization.global	pub global: GlobalId
+field	metal2vulkan-air::abi::ExternalInitialization.name	pub name: DiagName
+field	metal2vulkan-air::abi::ExternalInitialization.type_name	pub type_name: DiagName
 field	metal2vulkan-air::abi::FunctionConstantDecl.data_type	pub data_type: Option<crate::metal::DataType>
 field	metal2vulkan-air::abi::FunctionConstantDecl.flag	pub flag: Option<bool>
 field	metal2vulkan-air::abi::FunctionConstantDecl.global	pub global: GlobalId
@@ -7082,6 +7087,7 @@ struct	metal2vulkan-air::abi::CoreImageKernel	#[derive(Clone, Debug, PartialEq, 
 struct	metal2vulkan-air::abi::CoreImageOutput	#[derive(Clone, Debug, PartialEq, Eq)] pub struct CoreImageOutput
 struct	metal2vulkan-air::abi::CoreImageParam	#[derive(Clone, Debug, PartialEq, Eq)] pub struct CoreImageParam
 struct	metal2vulkan-air::abi::EntryPoint	#[derive(Clone, Debug, PartialEq, Eq)] pub struct EntryPoint
+struct	metal2vulkan-air::abi::ExternalInitialization	#[derive(Clone, Debug, PartialEq, Eq)] pub struct ExternalInitialization
 struct	metal2vulkan-air::abi::FunctionConstantDecl	#[derive(Clone, Debug, PartialEq, Eq)] pub struct FunctionConstantDecl
 struct	metal2vulkan-air::abi::GlobalBinding	#[derive(Clone, Debug, PartialEq, Eq)] pub struct GlobalBinding
 struct	metal2vulkan-air::abi::Half	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct Half(pub u16)
@@ -7763,7 +7769,7 @@ variant	metal2vulkan-air::abi::Coordinates::Normalized	Normalized
 variant	metal2vulkan-air::abi::Coordinates::Pixel	Pixel
 variant	metal2vulkan-air::abi::CoreImageRole::Builtin	Builtin
 variant	metal2vulkan-air::abi::CoreImageRole::Matrix	Matrix
-variant	metal2vulkan-air::abi::CoreImageRole::Pointer	Pointer { access: Access, size: u32, align: u32 }
+variant	metal2vulkan-air::abi::CoreImageRole::Pointer	Pointer { access: Access, size: u32, align: u32, layout: Option<StructRef> }
 variant	metal2vulkan-air::abi::CoreImageRole::Sampler	Sampler
 variant	metal2vulkan-air::abi::CoreImageRole::Texture	Texture { location_count: u32, access: Access }
 variant	metal2vulkan-air::abi::DepthQualifier::Any	Any
@@ -7847,7 +7853,7 @@ variant	metal2vulkan-air::abi::Stage::Kernel	Kernel { max_total_threads: Option<
 variant	metal2vulkan-air::abi::Stage::Mesh	Mesh { max_total_threads: Option<u32> }
 variant	metal2vulkan-air::abi::Stage::Object	Object { max_total_threads: Option<u32>, max_mesh_threadgroups: Option<u32> }
 variant	metal2vulkan-air::abi::Stage::Vertex	Vertex { patch: Option<PatchInfo> }
-variant	metal2vulkan-air::abi::VisibleParamKind::Input	Input { type_name: Option<DiagName>, name: Option<DiagName> }
+variant	metal2vulkan-air::abi::VisibleParamKind::Input	Input { type_name: Option<DiagName>, name: Option<DiagName>, unused: bool }
 variant	metal2vulkan-air::abi::VisibleParamKind::Padding	Padding
 variant	metal2vulkan-air::abi::VisibleTarget::Function	Function(FuncId)
 variant	metal2vulkan-air::abi::VisibleTarget::Global	Global(GlobalId)
@@ -7962,6 +7968,7 @@ variant	metal2vulkan-air::error::Feature::DirectCall	DirectCall
 variant	metal2vulkan-air::error::Feature::DivergentImplicitLod	DivergentImplicitLod
 variant	metal2vulkan-air::error::Feature::DualSourceBlending	DualSourceBlending
 variant	metal2vulkan-air::error::Feature::DynamicCall	DynamicCall
+variant	metal2vulkan-air::error::Feature::ExternalInitialization	ExternalInitialization
 variant	metal2vulkan-air::error::Feature::Float64Arithmetic	Float64Arithmetic
 variant	metal2vulkan-air::error::Feature::Format	Format
 variant	metal2vulkan-air::error::Feature::FramebufferFetch	FramebufferFetch
@@ -10116,6 +10123,7 @@ variant	metal2vulkan::error::Feature::DirectCall	DirectCall
 variant	metal2vulkan::error::Feature::DivergentImplicitLod	DivergentImplicitLod
 variant	metal2vulkan::error::Feature::DualSourceBlending	DualSourceBlending
 variant	metal2vulkan::error::Feature::DynamicCall	DynamicCall
+variant	metal2vulkan::error::Feature::ExternalInitialization	ExternalInitialization
 variant	metal2vulkan::error::Feature::Float64Arithmetic	Float64Arithmetic
 variant	metal2vulkan::error::Feature::Format	Format
 variant	metal2vulkan::error::Feature::FramebufferFetch	FramebufferFetch

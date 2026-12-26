@@ -28,7 +28,7 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 
 | Kind | Variants | With a site | Reach system | Reach app | Reach rare | Reach none | Unassessed |
 |---|---|---|---|---|---|---|---|
-| Translator and front-end refusals | 101 | 101 | 6 | 19 | 57 | 19 | 0 |
+| Translator and front-end refusals | 102 | 102 | 7 | 19 | 57 | 19 | 0 |
 | Translation caps | 14 | 14 | 0 | 0 | 7 | 7 | 0 |
 | Rate maps the compile layer does not compile | 5 | 5 | 0 | 0 | 4 | 1 | 0 |
 | The translation deadline | 1 | 1 | 0 | 0 | 0 | 1 | 0 |
@@ -41,7 +41,7 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 
 | Kind | `metal-measured` | `metal-documented` | `metal-takes` | `device` | `ours` | `unknown` | `delegated` | `-` |
 |---|---|---|---|---|---|---|---|---|
-| Translator and front-end refusals | 0 | 0 | 2 | 38 | 61 | 0 | 0 | 0 |
+| Translator and front-end refusals | 0 | 0 | 2 | 38 | 62 | 0 | 0 | 0 |
 | Translation caps | 0 | 0 | 0 | 0 | 14 | 0 | 0 | 0 |
 | Rate maps the compile layer does not compile | 0 | 0 | 0 | 0 | 5 | 0 | 0 | 0 |
 | The translation deadline | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
@@ -153,6 +153,7 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 | `ProgramScopeSharedSlot` | An argument bound at program scope (MSL 3.2's `!air.global_bindings`) at a slot that a parameter of the entry, or another binding it reads, binds... | every device (not implemented) | `metal-takes`: an Apple M3 Max under macOS 27.0.1 | via a helper: 1: `crates/metal2vulkan-air/src/canon/global_binding.rs (shared_slot)` | `rare`: MSL 3.2 program-scope arguments aliasing another argument of another type at one index |
 | `ProgramScopeLinked` | A program-scope binding in the module of a function a pipeline links (a visible function, or a dynamic library's) | every device (not implemented) | `metal-takes`: an Apple M3 Max under macOS 27.0.1 | 1: `crates/metal2vulkan-air/src/canon/link.rs (bound)` | `rare`: MSL 3.2 program-scope bindings in a linked visible function or a dynamic library |
 | `ProgramScopeRead` | A read of an argument bound at program scope other than a load of the pointer or handle its global holds (`xcrun metal` 32023.928 writes every... | every device (not implemented) | `ours` | via a helper: 1: `crates/metal2vulkan-air/src/canon/global_binding.rs (left)` | `none`: a read of a program-scope argument's global that Apple's compiler is not seen to write |
+| `ExternalInitialization` | A read of a program-scope constant that takes its value from outside the module (`!air.external_initializations`) | every device (not implemented) | `ours` | 1: `crates/metal2vulkan-air/src/canon/mod.rs (external)` | `system`: a constant of a library of the system's own that takes its value from outside it |
 | `GenericPointer` | A generic pointer (MSL 4.1's `addrspace(8)`) that canonicalization cannot make a pointer of one address space, by how it comes to hold a space... | every device (not implemented) | `ours` | 2: `crates/metal2vulkan-air/src/canon/generic.rs (refuse)`, `crates/metal2vulkan-air/src/canon/generic.rs (refused)` | `system`: MSL 4.1 generic pointers held in memory or of two spaces (macOS 27 and later) |
 | `PostDepthCoverage` | The coverage after the depth and stencil tests (`[[sample_mask, post_depth_coverage]]`) | every device (not implemented) | `ours` | 1: `crates/metal2vulkan/src/lower/stage_io/plan.rs (param)` | `rare`: the coverage after early depth and stencil tests, on every device |
 
@@ -499,6 +500,7 @@ Each refusal's sites, with the function that builds it.
 - `feature::ProgramScopeSharedSlot`: `crates/metal2vulkan-air/src/canon/global_binding.rs (shared_slot)`
 - `feature::ProgramScopeLinked`: `crates/metal2vulkan-air/src/canon/link.rs (bound)`
 - `feature::ProgramScopeRead`: `crates/metal2vulkan-air/src/canon/global_binding.rs (left)`
+- `feature::ExternalInitialization`: `crates/metal2vulkan-air/src/canon/mod.rs (external)`
 - `feature::GenericPointer`: `crates/metal2vulkan-air/src/canon/generic.rs (refuse)`; `crates/metal2vulkan-air/src/canon/generic.rs (refused)`
 - `feature::PostDepthCoverage`: `crates/metal2vulkan/src/lower/stage_io/plan.rs (param)`
 - `limit::InlinedInstructions`: `crates/metal2vulkan-air/src/canon/inline.rs (inline)`; `crates/metal2vulkan-air/src/canon/inline.rs (u32_of)`; `crates/metal2vulkan-air/src/canon/inline.rs (usize_of)`; `crates/metal2vulkan-air/src/canon/share.rs (choose)`

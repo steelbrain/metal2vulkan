@@ -5,7 +5,9 @@
 //! - `!outputs` holds at most one `!{!"air.visible_output", <attr>*}` node, the return value;
 //! - `!inputs` holds one node per LLVM parameter, `!{i32 <param>, !"air.visible_input",
 //!   <attr>*}` or `!{i32 <param>, !"air.visible_padding"}`;
-//! - the attributes are `air.arg_type_name` and `air.arg_name`, each at most once;
+//! - the attributes are `air.arg_type_name`, `air.arg_name` and (inputs only) `air.arg_unused`, the
+//!   mark of a parameter the function does not read (it stays one of its parameters), each at most
+//!   once;
 //! - `!stitching` (a `[[stitchable]]` function) is `!{!"air.stitching_info", <result>,
 //!   <argument>*}`, where the result is `null` (a `void` function) or a stitching type, each
 //!   argument is `!{!"air.stitching_argument", <stitching type>[, !"<name>"]}`, and a stitching
@@ -23,7 +25,7 @@
 //! operand, or a repeated attribute is an [`AbiError`].
 
 use super::args::key_of;
-use super::core_image::{attrs, NAMES, RESULT_NAMES};
+use super::core_image::{attrs, INPUT, RESULT_NAMES};
 use super::keys::Key;
 use super::md::{saw_str, EntryHead, Ops, Site, Tok};
 use super::{
@@ -73,10 +75,11 @@ pub(super) fn function(m: &Module, id: MdId, meter: &mut Meter) -> Result<Visibl
         let (param, mut i) = head.input(m, op, key, meter)?;
         let kind = match key_of(&mut i)? {
             Key::VisibleInput => {
-                let a = attrs(&mut i, &[NAMES], meter)?;
+                let a = attrs(&mut i, &[INPUT], meter)?;
                 VisibleParamKind::Input {
                     type_name: a.type_name,
                     name: a.name,
+                    unused: a.unused,
                 }
             }
             Key::VisiblePadding => {

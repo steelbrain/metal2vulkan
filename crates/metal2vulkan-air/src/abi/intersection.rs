@@ -19,7 +19,7 @@
 //! gates): `Unsupported`, as any use of an intersection function is. Nothing lowers one, so only
 //! the function, its name and its annotation are kept.
 
-use super::core_image::{attrs, NAMES, RESULT_NAMES};
+use super::core_image::{attrs, INPUT, RESULT_NAMES};
 use super::keys::Key;
 use super::md::{saw_str, EntryHead, Ops, Tok};
 use super::IntersectionFunction;
@@ -159,7 +159,7 @@ pub(super) fn function(
         if !VALUES.contains(&role) {
             return Err(i.site.unknown(key, saw_str(role)));
         }
-        attrs(&mut i, &[NAMES, &[Key::ArgUnused]], meter)?;
+        attrs(&mut i, &[INPUT], meter)?;
         params.push(param);
     }
     super::check::intersection_function(m, &head, &params, meter)?;

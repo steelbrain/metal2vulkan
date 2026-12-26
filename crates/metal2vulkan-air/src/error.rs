@@ -1062,6 +1062,10 @@ pub enum Feature {
     /// textures included), a read of an acceleration structure or a function table bound there, and
     /// one of an argument whose index a function constant sets.
     ProgramScopeRead,
+    /// A read of a program-scope constant that takes its value from outside the module
+    /// (`!air.external_initializations`). Metal documents no way for a program to give the value, so
+    /// what a function reads is not known.
+    ExternalInitialization,
     /// A generic pointer (MSL 4.1's `addrspace(8)`) that canonicalization cannot make a pointer of
     /// one address space, by how it comes to hold a space only the run knows
     /// ([`GenericPointer`]). Vulkan's logical addressing has no pointer that may point into either
