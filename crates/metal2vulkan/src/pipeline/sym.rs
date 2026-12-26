@@ -656,6 +656,15 @@ pub enum PushField {
     /// slot the header counts. For a direct draw, and for commands that inherit the encoder's
     /// buffers, the address of a header of zeros, which counts none.
     CommandStrides,
+    /// Device address (`u64`) of the header of the indirect command buffer whose commands an
+    /// execution draws (its `gpuResourceID`), past which its commands lie. A vertex function
+    /// compiled under `LoweringInputs::indirect_range` without `LoweringInputs::indirect_records`
+    /// has it only where words of its buffer slots spill into its parameter block, which an
+    /// execution's commands share: it reads the word of each spilled slot the header counts in its
+    /// command's record (`IndirectDrawLayout::vertex_slot`) in place of the slot's own
+    /// [`PushField::SlotGuestBase`]. For a direct draw, and for commands that inherit the encoder's
+    /// buffers, the address of a header of zeros, which counts none.
+    CommandHeader,
     // The check's fields come last in the order: what every access reads is placed ahead of what
     // only a checked access reads, so where a function's fields spill into its parameter block
     // they are the first to go.

@@ -438,7 +438,10 @@ the runtime's, the command line's, the compile worker's and every validation too
   (`MTLBufferLayoutStrideDynamic`), the function finds the stride its command bound the buffer with by
   `PushField::CommandStrides`, the address of the buffer's header, past which the commands lie: a
   header of zeros, which a direct draw pushes, and commands that inherit the encoder's buffers, leaves
-  each stride the pushed one.
+  each stride the pushed one. Where the function's push window does not hold every buffer slot's word,
+  it finds the words past it in its command's record too, by `PushField::CommandHeader`, the same
+  address under the same rule, so a caller pushes a command's word only where the placement is a push
+  offset.
   A caller that runs a buffer's commands as the draws of a multi-draw over their records compiles
   the state's functions under `VariantKey::indirect_records` (`Device::compile_render_variant`):
   each function reads what its command states in the command's record, found from

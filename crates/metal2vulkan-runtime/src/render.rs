@@ -2458,6 +2458,9 @@ fn draws(
                 }
                 // Where such a vertex function finds the strides its command binds buffers with.
                 PushField::CommandStrides if at == VERTEX => FieldValue::CommandStrides,
+                // And, where the function's push window does not hold every slot's word, the words
+                // past it.
+                PushField::CommandHeader if at == VERTEX => FieldValue::CommandHeader,
                 // The bit a fragment function whose stencil output is drawn by bits keeps its
                 // fragments for: every fragment, but in a draw's bit draws, which write their own
                 // bit over it. One in the parameter block is not supplied.

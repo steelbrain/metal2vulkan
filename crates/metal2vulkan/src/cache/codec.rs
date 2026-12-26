@@ -890,6 +890,7 @@ codec_enum! {
         ConstantDataAddress,
         TextureSize(f0),
         CommandStrides,
+        CommandHeader,
     }
     Symbol { Binding(f0), DescriptorSet(f0), Location(f0), Component(f0), SpecId(f0) }
 }

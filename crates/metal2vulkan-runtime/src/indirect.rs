@@ -1541,15 +1541,16 @@ fn check_inputs(draws: &Draws) -> Result<(), IndirectCommandsKind> {
 
 /// The tokens of an execution of `draws`' content's commands of `commands` drawing `draw`
 /// ([`Tokens`]): a push constant token for each slot word the content pushes of a slot the
-/// command binds itself, and for each of a patch draw's addresses the content pushes (its factors',
+/// command binds itself (one in the vertex function's parameter block takes none: the function
+/// reads it in the command's record, `FieldValue::CommandHeader`), and for each of a patch draw's addresses the content pushes (its factors',
 /// its patch indices' and an indexed patch draw's control-point indices') and its factor scale,
 /// then, for indexed draws but those of strips, the index buffer, then the sequence index at the
 /// content's `IndirectSequence` field and the draw; the part's first command goes at its
 /// `IndirectBase` field.
 ///
 /// Err: [`IndirectCommandsKind::UnflaggedState`] for a content whose vertex function reads no
-/// execution range; [`IndirectCommandsKind::DrawInput`] for one that reads a slot the command
-/// binds, a patch draw's address or its command outside its push constants, a fixed-function
+/// execution range; [`IndirectCommandsKind::DrawInput`] for one that reads a fragment slot the
+/// command binds, a patch draw's address or its command outside its push constants, a fixed-function
 /// vertex binding, or that must draw at base instance 0.
 pub(crate) fn tokens(
     draws: &Draws,
@@ -1559,8 +1560,13 @@ pub(crate) fn tokens(
     let layout = commands.layout;
     let mut words = Vec::new();
     let (mut sequence, mut base, mut scale) = (None, None, None);
+    let mut fields = draws.fields.iter();
+    let reads_spilled = fields.any(|&(_, _, value)| matches!(value, FieldValue::CommandHeader));
     for &(place, table, value) in &draws.fields {
         match value {
+            // The vertex function reads such a slot's word in its command's record.
+            FieldValue::BufferAddress { .. }
+                if reads_spilled && matches!(place, DrawPlace::Block(VERTEX, _)) => {}
             FieldValue::BufferAddress { slot, .. } if slot < commands.own_slots(table) => {
                 let at = match table {
                     VERTEX => layout.vertex_slot(slot),

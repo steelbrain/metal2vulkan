@@ -10320,8 +10320,11 @@ fn fill_push(
             | FieldValue::IndirectLayout => bytes[at..at + 4].fill(0),
             // The record a direct draw's functions read in place of a command's is the zeros past
             // the whole range's bytes; patches' and an execution's are written after (`call_push`).
-            // As is the header its vertex function looks for a command's strides by.
-            FieldValue::IndirectRecords | FieldValue::CommandStrides => {
+            // As is the header its vertex function looks for a command's strides and its spilled
+            // slots' words by.
+            FieldValue::IndirectRecords
+            | FieldValue::CommandStrides
+            | FieldValue::CommandHeader => {
                 bytes[at..at + 8].copy_from_slice(&(whole + DIRECT_RECORD).to_le_bytes());
             }
             // A mesh draw's region and group counts, which it writes after (`call_push`).
@@ -10421,6 +10424,9 @@ fn commands_push(
                 bytes[at..at + 4].fill(0);
             }
             FieldValue::CommandStrides if layout.holds_strides() && !commands.inherits_buffers => {
+                bytes[at..at + 8].copy_from_slice(&buffer.gpu_resource_id().to_le_bytes());
+            }
+            FieldValue::CommandHeader if !commands.inherits_buffers => {
                 bytes[at..at + 8].copy_from_slice(&buffer.gpu_resource_id().to_le_bytes());
             }
             FieldValue::IndirectRange => bytes[at..at + 8].copy_from_slice(&range.to_le_bytes()),

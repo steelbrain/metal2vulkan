@@ -3096,7 +3096,8 @@ impl Parameters {
                 | FieldValue::IndirectRange
                 | FieldValue::IndirectSequence
                 | FieldValue::IndirectBase
-                | FieldValue::CommandStrides => {}
+                | FieldValue::CommandStrides
+                | FieldValue::CommandHeader => {}
             }
         }
     }

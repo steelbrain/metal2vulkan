@@ -99,7 +99,8 @@
 //!   - a state whose fourteen slots apart take 17 tokens is `IndirectCommandsKind::Tokens` on a
 //!     device that takes fewer (lavapipe's 16), and executes on one that takes as many, in a push
 //!     window of 256 bytes; in one of 128 (`push_window_128`), whose vertex function pushes 9 slot
-//!     words at most, it is `IndirectCommandsKind::DrawInput` on every device.
+//!     words at most and reads the rest in its command's record, it executes on every device, each
+//!     command's draw as its draw direct.
 //!   - commands placed in a block the consumer names, and kept across a device's end, draw as
 //!     their draws direct (`indirect_placed`).
 //!   - the device's caches hold at most their capacities past them: 16 templates, 256 execution
@@ -357,9 +358,25 @@ fn an_executions_tokens_are_a_token_per_slot_word() {
         vec![(DrawPlace::Push(0), VERTEX, slot(0))],
         IndirectCommandsKind::UnflaggedState,
     );
-    // A slot word the command holds in a parameter block.
+    // A slot word the command holds in a parameter block, which takes no token where the vertex
+    // function reads such words in its command's record. A fragment function reads none there.
+    let vertex = (DrawPlace::Block(VERTEX, 0), VERTEX, slot(1));
+    refused(ranged(vec![vertex]), IndirectCommandsKind::DrawInput);
+    let header = (
+        DrawPlace::Block(VERTEX, 8),
+        VERTEX,
+        FieldValue::CommandHeader,
+    );
+    let fields = vec![(DrawPlace::Push(0), VERTEX, slot(0)), vertex, header];
+    let spilled = tokens(&draws(ranged(fields)), bind(layout), CommandDraw::Indexed);
+    let spilled = spilled.expect("tokens");
+    assert_eq!(
+        (spilled.pushes.as_slice(), spilled.count()),
+        (&[(0, 0)][..], 4)
+    );
+    let fragment = (DrawPlace::Block(FRAGMENT, 0), FRAGMENT, slot(1));
     refused(
-        ranged(vec![(DrawPlace::Block(VERTEX, 0), VERTEX, slot(1))]),
+        ranged(vec![vertex, header, fragment]),
         IndirectCommandsKind::DrawInput,
     );
     let mut bound = draws(ranged(vec![(DrawPlace::Push(0), VERTEX, slot(0))]));
@@ -4364,14 +4381,14 @@ pub(crate) mod on_device {
                 // the sequence and the part's first command, below its tail word: 25 at 256
                 // bytes, 9 at 128.
                 let window = device.translator().profile().push_window();
+                // Past them the function reads its command's record, which takes no token.
                 let words = (window - 8 - 16 - 28) / 8;
-                let want = match (words >= 14, tokens < 17) {
+                let want = match words >= 14 && tokens < 17 {
                     // Multi-draws over the records take no tokens, and their functions read a
                     // command's slots from its record, wherever its own words would lie.
                     _ if !generates(name, &device) => None,
-                    (false, _) => Some(IndirectCommandsKind::DrawInput),
-                    (true, true) => Some(IndirectCommandsKind::Tokens),
-                    (true, false) => None,
+                    true => Some(IndirectCommandsKind::Tokens),
+                    false => None,
                 };
                 drawn(name, &device, &wide, |e| {
                     match (e.execute_commands_in_buffer(&commands, 0..1), want) {
@@ -4390,6 +4407,89 @@ pub(crate) mod on_device {
                     "{name}: a state of 17 tokens on a device that takes {tokens}, \
                      the push window {window} bytes, {words} slot words"
                 );
+            });
+        }
+    }
+
+    /// In a push window of 128 bytes the vertex function of `icb_extras_wide_vertex` pushes eight of
+    /// its fourteen buffer slots' words. Two commands bind a buffer of their own at each of the
+    /// fourteen, and each draws as its draw direct, in one execution: a quad moved by the thirteen
+    /// words' sum, a word of the other command's or of no command's a pixel or more away. Commands
+    /// that inherit the encoder's buffers draw through those.
+    #[test]
+    fn every_device_reads_the_slots_past_its_push_window_in_the_commands_record() {
+        let extras = library(&engine_dir().join("icb_indexed_extras.ll"));
+        let records = || DeviceOptions {
+            without: &[crate::dgc::NAME],
+            ..push_window_128()
+        };
+        for options in [push_window_128 as Options, records] {
+            each_device_with(options, |name, _, device| {
+                let mut d = descriptor(27, 0);
+                d.command_types = IndirectCommandType::DRAW;
+                let Some(own) = commands(name, &device, &d, 2) else {
+                    return;
+                };
+                d.inherit_buffers = true;
+                let inherits = commands(name, &device, &d, 2).expect("a second buffer");
+                let entries = ("icb_extras_wide_vertex", "icb_extras_fragment");
+                let wide = flagged(name, &device, &extras, entries);
+                let mut buffers = Buffers::new(&device);
+                // Command `i`'s word at slot `2 * n`, one of 13 past the corners at slot 0, and the
+                // corners less their sum: the strip of a quad of 4 pixels a side.
+                let word = |i: u32, n: u32| (1.0 - 2.0 * i as f32) * 0.25 * (1 + n % 2) as f32;
+                let data: Vec<f32> = (0..2)
+                    .flat_map(|i| {
+                        let sum: f32 = (1..14).map(|n| word(i, n)).sum();
+                        let from = i as f32 - 1.0 - sum;
+                        let corners = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]];
+                        let corners = corners.map(|corner: [f32; 2]| corner.map(|at| from + at));
+                        let words = (0..14).map(move |n| word(i, n));
+                        corners.into_iter().flatten().chain(words).chain([0.0; 2])
+                    })
+                    .collect();
+                let data = buffers.of(&device, &floats(&data));
+                let at = |i: u32, n: u32| match n {
+                    0 => 96 * u64::from(i),
+                    _ => 96 * u64::from(i) + 32 + 4 * u64::from(n),
+                };
+                let strip = PrimitiveType::TriangleStrip;
+                for i in 0..2 {
+                    let command = ok(name, own.indirect_render_command(i));
+                    for n in 0..14 {
+                        let bound = command.set_vertex_buffer(Some(&data), at(i, n), 2 * n);
+                        ok(name, bound);
+                    }
+                    ok(name, command.draw_primitives(strip, 0, 4, 1, 0));
+                    let command = ok(name, inherits.indirect_render_command(i));
+                    ok(name, command.draw_primitives(strip, 0, 4, 1, 0));
+                }
+                let bind = |e: &mut RenderCommandEncoder, i: u32| {
+                    for n in 0..14 {
+                        ok(name, e.set_vertex_buffer(Some(&data), at(i, n), 2 * n));
+                    }
+                };
+                let direct = |of: std::ops::Range<u32>| {
+                    drawn(name, &device, &wide, |e| {
+                        for i in of {
+                            bind(e, i);
+                            ok(name, e.draw_primitives(strip, 0, 4, 1, 0));
+                        }
+                    })
+                };
+                let executed = |commands: &IndirectCommandBuffer, range: std::ops::Range<u32>| {
+                    drawn(name, &device, &wide, |e| {
+                        bind(e, 1);
+                        ok(name, e.execute_commands_in_buffer(commands, range))
+                    })
+                };
+                let (both, second) = (direct(0..2), direct(1..2));
+                let covered = |texels: &[u8]| texels.chunks(16).filter(|p| p[0] != 0).count();
+                assert_eq!((covered(&both), covered(&second)), (32, 16), "{name}");
+                assert_eq!(executed(&own, 0..2), both, "{name}: both commands");
+                assert_eq!(executed(&own, 1..2), second, "{name}: the second alone");
+                assert_eq!(executed(&inherits, 0..2), second, "{name}: the encoder's");
+                println!("{name}: a command's slots past the push window are its record's");
             });
         }
     }

@@ -226,11 +226,12 @@ pub const fn shape(f: PushField) -> FieldShape {
         // under the identity domains.
         PushField::SlotBounds(_) => FieldShape::UVec2,
         // The identity domains' zero range, an indirect command buffer's execution range, its
-        // commands' records and the header its strides are found by.
+        // commands' records and the header its strides or its spilled slots' words are found by.
         PushField::ZeroAddress
         | PushField::IndirectRange
         | PushField::IndirectRecords
-        | PushField::CommandStrides => FieldShape::U64,
+        | PushField::CommandStrides
+        | PushField::CommandHeader => FieldShape::U64,
         // A rows-capable slot's pitch, width and height.
         PushField::TextureRows(_) => FieldShape::UVec2,
         // The command of an indirect command buffer's execution, its part's first, and its
@@ -899,8 +900,9 @@ mod tests {
     /// indirect draw pushes the execution range's address, its sequence word and its part's first
     /// command (16 bytes), then its buffer slots' addresses, below the tail word. Its window ends at
     /// `W - 8`, so it pushes 25 slot addresses at 256 bytes and 9 at 128, and where its fields
-    /// spill (its block's address first) 24 and 8. An execution refuses a command whose slot's
-    /// address is in the block (`IndirectCommandsKind::DrawInput`, in the runtime).
+    /// spill (its block's address first) 24 and 8. It reads the words past those in its command's
+    /// record, found by the header's address, which it places past the slots' words
+    /// (`PushField::CommandHeader`) and which moves none of the pushed fields.
     #[test]
     fn an_indirect_draw_s_vertex_function_pushes_25_or_9_slot_words() {
         let indirect = |n: u32, spilled: bool| -> BTreeSet<PushField> {
@@ -926,6 +928,11 @@ mod tests {
             assert!(spills(Stage::Vertex, 0, bytes, &indirect(most + 1, false)));
             let p = check_in(Stage::Vertex, 0, bytes, &indirect(31, true));
             assert_eq!(slots(&p), spilling, "{bytes}, spilled");
+            let mut fields = indirect(31, true);
+            fields.insert(PushField::CommandHeader);
+            let with = check_in(Stage::Vertex, 0, bytes, &fields);
+            assert_eq!(with.push_range, p.push_range, "{bytes}, with the header");
+            assert_eq!(slots(&with), spilling, "{bytes}, with the header");
         }
     }
 

@@ -10513,8 +10513,8 @@ and the count kernel are the same in both forms.
 - A direct draw of such a state runs the same functions, over a record of zeros, or for patches one
   the draw writes that holds its own addresses and a factor scale of 1.
 - The two forms differ in what they take. This one takes no token, so
-  `maxIndirectCommandsTokenCount` refuses no execution (`Tokens`), and a command's slot may lie in
-  a parameter block (`DrawInput`), since its function reads the record in its place; its
+  `maxIndirectCommandsTokenCount` refuses no execution (`Tokens`), and a command's fragment slot may
+  lie in a parameter block (`DrawInput`), since its function reads the record in its place; its
   device needs no `supportedIndirectCommandsShaderStages` for patch draws (`TessellationStages`),
   nor `maxIndirectSequenceCount` for a buffer's commands (`Capacity`). Every
   other refusal below is both forms'.
@@ -10745,10 +10745,14 @@ of the record's address, on every device: no extension, and no kernel beside the
   (`UndeclaredCommands`), as a kernel that encodes dispatches must, below. Where the encoder declares one buffer and the function
   writes another, which Metal does not allow, a command of a type that other was never given draws as
   the type it was given.
-- A command's buffer slots reach its functions through the push bytes alone, so each slot a
-  command binds needs its word in the state's push window, `W` bytes (256, or 128 on a device
-  whose `maxPushConstantsSize` is 128), which the vertex and fragment
-  functions and all their other fields share. The translator places the vertex function's fields
+- A generated command's fragment buffer slots reach the fragment function through the push bytes
+  alone, so each needs its word in the state's push window, `W` bytes (256, or 128 on a device whose
+  `maxPushConstantsSize` is 128), which the vertex and fragment functions and all their other fields
+  share: an execution whose fragment function has the word of a slot the commands bind in its parameter
+  block is refused (`IndirectCommandsKind::DrawInput`), as that function does not know which command
+  draws it. A vertex function does, so it reads the words its window does not hold in its command's
+  record, and an execution takes every one of Metal's 31 vertex slots: two loads of the buffer's
+  header and one a slot read so, each vertex. The translator places the vertex function's fields
   from byte 0 to byte `W - 8` (the last 8 bytes are kept for the fragment function's parameter block
   address), in a fixed order:
   1. its parameter block's address (8 bytes), where any of its fields spill;
@@ -10758,8 +10762,9 @@ of the record's address, on every device: no extension, and no kernel beside the
   4. its buffer slots' words, in slot order (8 bytes each);
   5. its other fields, including, for each slot it reads at an offset that is not a
      translation-time constant or by a load made where the program did not run it, that slot's
-     bounds and the zero range's address (8 bytes each), and, of a state with a layout whose stride
-     is set per bind, the address its command's strides are found by (8 bytes);
+     bounds and the zero range's address (8 bytes each), of a state with a layout whose stride
+     is set per bind, the address its command's strides are found by, and where slot words spill,
+     the address they are found by (8 bytes each);
   6. 24 bytes of gap and a 4-byte tail word, or its last bounds field as the tail.
   From the first field that does not fit, its fields sit in its parameter block. So a vertex
   function with no other leading address pushes 25 slot words ((248 - 16 - 28) / 8, rounded down)
@@ -10771,19 +10776,15 @@ of the record's address, on every device: no extension, and no kernel beside the
   function whose only field is one slot word fits beside a vertex function of 24 or 25 words. Its
   room past one slot is not measured.
 - On a device whose push window is 128 bytes (its `maxPushConstantsSize` is 128), the vertex
-  function's fields end by byte 120, so a command reaches 9 vertex slots ((120 - 16 - 28) / 8,
-  rounded down) where the vertex function pushes nothing past them but one 4-byte word or one bounds
+  function's fields end by byte 120, so it pushes 9 slot words ((120 - 16 - 28) / 8,
+  rounded down) where it pushes nothing past them but one 4-byte word or one bounds
   field, and 8 where its fields spill, against 25 and 24 at 256 bytes (from code: the translator's
-  `lower::push` test `an_indirect_draw_s_vertex_function_pushes_25_or_9_slot_words`). A fragment
-  function whose only field is one slot word fits beside a vertex function of 8 or 9 words. A state
-  whose vertex function reads more slots than that is refused at its execution
-  (`IndirectCommandsKind::DrawInput`), where at 256 bytes it executes. No lab card reports under
-  256: this form runs on lavapipe with its translator told of 128 bytes (the runtime's tests'
-  `push_window_128`), and on no card. An execution whose command binds a slot whose word sits in a
-  parameter block is refused (`IndirectCommandsKind::DrawInput`). Measured on an RTX 3090 and a
-  Radeon RX 7900 XTX: a vertex function reading N buffer slots with a fragment function reading 1
-  draws for N up to 24, and is refused as `DrawInput` for N from 25 to 29; with 28 slots read,
-  commands that bind up to 24 vertex slots draw. The token count binds first only on lavapipe in a
+  `lower::push` test `an_indirect_draw_s_vertex_function_pushes_25_or_9_slot_words`), and reads the
+  rest in the record. A fragment
+  function whose only field is one slot word fits beside a vertex function of 8 or 9 words. No lab
+  card reports under
+  256: this form runs on each device with its translator told of 128 bytes (the runtime's tests'
+  `push_window_128`). The token count binds first only on lavapipe in a
   window of 256 bytes (13 slot words, below).
 - Each slot word a command holds is a push constant token of its own, on every device, where a run
   of words at consecutive offsets could share one: on NVIDIA's driver (620.70.06, an RTX 2080) a
@@ -10823,9 +10824,8 @@ of the record's address, on every device: no extension, and no kernel beside the
   such a state set on a command (`UnflaggedState`), one whose slots take more tokens than `maxIndirectCommandsTokenCount`
   (`Tokens`, which only lavapipe's 16 reach before the push bytes run out, in a window of 256
   bytes), and one whose functions
-  read what a command cannot carry: a slot the command holds or a patch draw's address outside the
-  push bytes (at most 24
-  vertex slots once the vertex function spills, 8 in a window of 128 bytes, above), a fixed-function vertex binding, or a
+  read what a command cannot carry: a fragment slot the command holds or a patch draw's address outside
+  the push bytes (above), a fixed-function vertex binding, or a
   vertex layout that must draw from base instance 0 (`DrawInput`).
 - Commands draw with the executing encoder's render states, their pipeline state apart, whatever the
   descriptor's other `inherit*` properties say. Not built: a function's copies of compute commands, its
@@ -11321,7 +11321,7 @@ public device reports with Vulkan 1.3 or 1.4, of the UHD 630 to the Arc B series
 window, and the pipeline layout's one push range, is the device's `maxPushConstantsSize` up to 256
 bytes (`metal2vulkan::device::DeviceProfile::push_window`), at least Vulkan's least, 128, and a
 function's fields past it go to a parameter block whose address the window holds. On a device below
-256 an indirect command reaches fewer vertex slots (Known gaps of indirect command buffers).
+256 an indirect command's vertex function pushes fewer slot words (Known gaps of indirect command buffers).
 
 | Limit | Minimum | Used for |
 |---|---|---|

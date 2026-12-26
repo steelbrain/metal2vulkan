@@ -184,7 +184,7 @@ rt:Gap	IndirectCommandBuffers:CommandCopies	case commands-set-again-behind-their
 rt:Gap	IndirectCommandBuffers:Capacity	host	No test device's `maxIndirectSequenceCount` is below the most commands Metal's page allows a buffer
 rt:Gap	IndirectCommandBuffers:BindCount	metal	Metal's validation layer refuses 32 buffers a command: at most 31 (macOS 27.0.1)
 rt:Gap	IndirectCommandBuffers:UnflaggedState	metal	Metal's validation layer refuses an execution under a state made without `supportIndirectCommandBuffers` (macOS 27.0.1)
-rt:Gap	IndirectCommandBuffers:Tokens	host ?
+rt:Gap	IndirectCommandBuffers:Tokens	case indirect-commands-of-every-buffer-slot
 rt:Gap	IndirectCommandBuffers:DrawInput	owed
 rt:Gap	IndirectCommandBuffers:DispatchInput	metal	Metal answers nil for a compute pipeline state of supportIndirectCommandBuffers whose kernel has a texture or sampler argument: command-pipelines-direct-arguments, texture_kernel
 rt:Gap	IndirectCommandBuffers:DispatchCounts	case indirect-dispatches-of-many-threadgroups

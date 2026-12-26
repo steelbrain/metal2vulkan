@@ -2338,12 +2338,12 @@ pub enum IndirectCommandsKind {
     UnflaggedState,
     /// An execution whose pipeline state's buffer slots need more tokens than the device takes in
     /// one command (`maxIndirectCommandsTokenCount`): one per buffer slot of the command its
-    /// functions read, the sequence index, the index buffer and the draw. Multi-draws over the
+    /// functions read whose word their push constants hold, the sequence index, the index buffer and the draw. Multi-draws over the
     /// commands' records, on a device without generated commands, take none.
     Tokens,
     /// An execution whose pipeline state reads what a command cannot carry: on a device that runs
-    /// generated commands, a buffer slot the command binds placed outside the push constants (in a
-    /// parameter block); on any, a fixed-function vertex binding, or a draw that must be at base
+    /// generated commands, a fragment buffer slot the command binds placed outside the push constants
+    /// (in a parameter block); on any, a fixed-function vertex binding, or a draw that must be at base
     /// instance 0.
     DrawInput,
     /// An execution of dispatches that bind their own buffers with the state of a kernel that has a

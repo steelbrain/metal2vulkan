@@ -1383,6 +1383,10 @@ pub(crate) enum FieldValue {
     /// (`PushField::CommandStrides`): that of the buffer an execution runs, where its commands bind
     /// buffers of their own with strides, else a record of zeros, whose commands hold none.
     CommandStrides,
+    /// A `u64`: the header a vertex function finds the words of its spilled slots by
+    /// (`PushField::CommandHeader`): that of the buffer an execution runs, where its commands bind
+    /// buffers of their own, else a record of zeros, whose commands bind none.
+    CommandHeader,
     /// A `u64`: the address of a mesh draw's three threadgroup counts, Metal's
     /// `MTLDispatchThreadgroupsIndirectArguments`, which a mesh render pipeline's object function,
     /// or its launcher where it has none, reads (`PushField::GroupCountsAddress`); or, in a kernel

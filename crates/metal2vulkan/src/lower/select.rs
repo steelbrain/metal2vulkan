@@ -1570,7 +1570,12 @@ fn finish(
     }
 
     texture::push_sizes(&mut cx);
-    let placement = push::place(stage, push::base(&cx), p.push_window(), &cx.push);
+    let mut placement = push::place(stage, push::base(&cx), p.push_window(), &cx.push);
+    // A vertex function reads the slots its commands bind past its push window in its command's
+    // record. The field that finds it lies past every slot's word, so no pushed field moves.
+    if stage_io::record::plan_spilled_slots(&mut cx, &placement) {
+        placement = push::place(stage, push::base(&cx), p.push_window(), &cx.push);
+    }
     access::accept_placement(&cx, &placement)?;
     // On the floor every stage that pushes more than one short field ends with its tail, a hole
     // above the others, so every load a driver widens from them stays inside its upload.
@@ -1778,7 +1783,8 @@ fn identity_pushes(field: PushField, loc: PushLoc, views: bool) -> bool {
         | PushField::IndirectBase
         | PushField::IndirectRecords
         | PushField::IndirectLayout
-        | PushField::CommandStrides => true,
+        | PushField::CommandStrides
+        | PushField::CommandHeader => true,
         PushField::TessellationFactorInstanceStride
         | PushField::TessellationFactorScale
         | PushField::PatchControlPoints
