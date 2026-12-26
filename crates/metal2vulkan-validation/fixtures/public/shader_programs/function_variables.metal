@@ -147,3 +147,33 @@ kernel void fv_plan(ARGS) {
     next.tasks[tid & 1u].step = tripled;
     out[tid] = next.tasks[1].step(next.words[tid & 1u]) + (next.tasks[0].step != nullptr ? 100u : 0u);
 }
+
+// Beside a pointer to a word of the kernel's own, in a struct copied whole to a place the run picks out
+// of two arrays, so no store names the array it lands in.
+struct Beside {
+    Step step;
+    thread uint *at;
+};
+
+kernel void fv_beside(ARGS) {
+    uint word = tid + 40u;
+    Beside held[2] = {{flipped, nullptr}, {raised, nullptr}};
+    Beside spare[2] = {{raised, nullptr}, {flipped, nullptr}};
+    Beside given = {tripled, &word};
+    thread Beside &to = ((tid >> 1u) & 1u) == m ? held[tid & 1u] : spare[tid & 1u];
+    to = given;
+    uint r = 0u;
+    for (uint k = 0u; k < 2u; k++) {
+        if (held[k].at != nullptr) {
+            r += *held[k].at * 1000u;
+        }
+        if (held[k].at == held[k ^ 1u].at) {
+            r += 1u;
+        }
+        if (held[k].step == held[1].step) {
+            r += 10u;
+        }
+        r += held[k].step(k + 1u) * 100000u;
+    }
+    out[tid] = r;
+}

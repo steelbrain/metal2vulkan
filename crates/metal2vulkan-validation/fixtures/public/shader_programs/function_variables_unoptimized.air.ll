@@ -6,6 +6,7 @@ target triple = "air64_v28-apple-macosx26.0.0"
 
 %struct.Task = type { i32 (i32)*, i32 }
 %struct.Plan = type { [2 x %struct.Task], i32 addrspace(2)* }
+%struct.Beside = type { i32 (i32)*, i32* }
 
 @_ZL5tasks = internal addrspace(2) constant [4 x %struct.Task] [%struct.Task { i32 (i32)* @_ZL7flippedj, i32 1 }, %struct.Task { i32 (i32)* @_ZL6raisedj, i32 2 }, %struct.Task { i32 (i32)* @_ZL7tripledj, i32 3 }, %struct.Task { i32 (i32)* null, i32 4 }], align 8
 @_ZL5words = internal addrspace(2) constant [3 x i32] [i32 5, i32 6, i32 7], align 4
@@ -206,7 +207,7 @@ define void @fv_loop(i32 addrspace(1)* noundef "air-buffer-no-alias" %0, i32 add
   %25 = load i32, i32* %8, align 4
   %26 = add i32 %25, 1
   store i32 %26, i32* %8, align 4
-  br label %9, !llvm.loop !31
+  br label %9, !llvm.loop !32
 
 27:                                               ; preds = %9
   %28 = load i32 (i32)*, i32 (i32)** %7, align 8
@@ -513,7 +514,7 @@ define void @fv_swapped(i32 addrspace(1)* noundef "air-buffer-no-alias" %0, i32 
   %57 = load i32, i32* %10, align 4
   %58 = add i32 %57, 1
   store i32 %58, i32* %10, align 4
-  br label %38, !llvm.loop !33
+  br label %38, !llvm.loop !34
 
 59:                                               ; preds = %38
   %60 = load i32, i32* %9, align 4
@@ -666,7 +667,7 @@ define void @fv_picked(i32 addrspace(1)* noundef "air-buffer-no-alias" %0, i32 a
   %73 = load i32, i32* %9, align 4
   %74 = add i32 %73, 1
   store i32 %74, i32* %9, align 4
-  br label %47, !llvm.loop !34
+  br label %47, !llvm.loop !35
 
 75:                                               ; preds = %47
   %76 = load i32, i32* %8, align 4
@@ -746,16 +747,192 @@ define void @fv_plan(i32 addrspace(1)* noundef "air-buffer-no-alias" %0, i32 add
   ret void
 }
 
+; Function Attrs: convergent mustprogress noinline nounwind
+define void @fv_beside(i32 addrspace(1)* noundef "air-buffer-no-alias" %0, i32 addrspace(2)* noundef align 4 dereferenceable(4) "air-buffer-no-alias" %1, i32 noundef %2) #0 {
+  %4 = alloca i32 addrspace(1)*, align 8
+  %5 = alloca i32 addrspace(2)*, align 8
+  %6 = alloca i32, align 4
+  %7 = alloca i32, align 4
+  %8 = alloca [2 x %struct.Beside], align 8
+  %9 = alloca [2 x %struct.Beside], align 8
+  %10 = alloca %struct.Beside, align 8
+  %11 = alloca %struct.Beside*, align 8
+  %12 = alloca i32, align 4
+  %13 = alloca i32, align 4
+  store i32 addrspace(1)* %0, i32 addrspace(1)** %4, align 8
+  store i32 addrspace(2)* %1, i32 addrspace(2)** %5, align 8
+  store i32 %2, i32* %6, align 4
+  %14 = load i32, i32* %6, align 4
+  %15 = add i32 %14, 40
+  store i32 %15, i32* %7, align 4
+  %16 = bitcast [2 x %struct.Beside]* %8 to i8*
+  %17 = bitcast i8* %16 to %struct.Beside*
+  %18 = getelementptr %struct.Beside, %struct.Beside* %17, i64 0
+  %19 = getelementptr inbounds %struct.Beside, %struct.Beside* %18, i32 0, i32 0
+  store i32 (i32)* @_ZL7flippedj, i32 (i32)** %19, align 8
+  %20 = getelementptr inbounds %struct.Beside, %struct.Beside* %18, i32 0, i32 1
+  store i32* null, i32** %20, align 8
+  %21 = getelementptr %struct.Beside, %struct.Beside* %17, i64 1
+  %22 = getelementptr inbounds %struct.Beside, %struct.Beside* %21, i32 0, i32 0
+  store i32 (i32)* @_ZL6raisedj, i32 (i32)** %22, align 8
+  %23 = getelementptr inbounds %struct.Beside, %struct.Beside* %21, i32 0, i32 1
+  store i32* null, i32** %23, align 8
+  %24 = bitcast [2 x %struct.Beside]* %9 to i8*
+  %25 = bitcast i8* %24 to %struct.Beside*
+  %26 = getelementptr %struct.Beside, %struct.Beside* %25, i64 0
+  %27 = getelementptr inbounds %struct.Beside, %struct.Beside* %26, i32 0, i32 0
+  store i32 (i32)* @_ZL6raisedj, i32 (i32)** %27, align 8
+  %28 = getelementptr inbounds %struct.Beside, %struct.Beside* %26, i32 0, i32 1
+  store i32* null, i32** %28, align 8
+  %29 = getelementptr %struct.Beside, %struct.Beside* %25, i64 1
+  %30 = getelementptr inbounds %struct.Beside, %struct.Beside* %29, i32 0, i32 0
+  store i32 (i32)* @_ZL7flippedj, i32 (i32)** %30, align 8
+  %31 = getelementptr inbounds %struct.Beside, %struct.Beside* %29, i32 0, i32 1
+  store i32* null, i32** %31, align 8
+  %32 = getelementptr inbounds %struct.Beside, %struct.Beside* %10, i32 0, i32 0
+  store i32 (i32)* @_ZL7tripledj, i32 (i32)** %32, align 8
+  %33 = getelementptr inbounds %struct.Beside, %struct.Beside* %10, i32 0, i32 1
+  store i32* %7, i32** %33, align 8
+  %34 = load i32, i32* %6, align 4
+  %35 = lshr i32 %34, 1
+  %36 = and i32 %35, 1
+  %37 = load i32 addrspace(2)*, i32 addrspace(2)** %5, align 8
+  %38 = load i32, i32 addrspace(2)* %37, align 4
+  %39 = icmp eq i32 %36, %38
+  br i1 %39, label %40, label %45
+
+40:                                               ; preds = %3
+  %41 = load i32, i32* %6, align 4
+  %42 = and i32 %41, 1
+  %43 = zext i32 %42 to i64
+  %44 = getelementptr inbounds [2 x %struct.Beside], [2 x %struct.Beside]* %8, i64 0, i64 %43
+  br label %50
+
+45:                                               ; preds = %3
+  %46 = load i32, i32* %6, align 4
+  %47 = and i32 %46, 1
+  %48 = zext i32 %47 to i64
+  %49 = getelementptr inbounds [2 x %struct.Beside], [2 x %struct.Beside]* %9, i64 0, i64 %48
+  br label %50
+
+50:                                               ; preds = %45, %40
+  %51 = phi %struct.Beside* [ %44, %40 ], [ %49, %45 ]
+  store %struct.Beside* %51, %struct.Beside** %11, align 8
+  %52 = load %struct.Beside*, %struct.Beside** %11, align 8
+  %53 = bitcast %struct.Beside* %52 to i8*
+  %54 = bitcast %struct.Beside* %10 to i8*
+  call void @llvm.memcpy.p0i8.p0i8.i64(i8* align 8 %53, i8* align 8 %54, i64 16, i1 false)
+  store i32 0, i32* %12, align 4
+  store i32 0, i32* %13, align 4
+  br label %55
+
+55:                                               ; preds = %116, %50
+  %56 = load i32, i32* %13, align 4
+  %57 = icmp ult i32 %56, 2
+  br i1 %57, label %58, label %119
+
+58:                                               ; preds = %55
+  %59 = load i32, i32* %13, align 4
+  %60 = zext i32 %59 to i64
+  %61 = getelementptr inbounds [2 x %struct.Beside], [2 x %struct.Beside]* %8, i64 0, i64 %60
+  %62 = getelementptr inbounds %struct.Beside, %struct.Beside* %61, i32 0, i32 1
+  %63 = load i32*, i32** %62, align 8
+  %64 = icmp ne i32* %63, null
+  br i1 %64, label %65, label %75
+
+65:                                               ; preds = %58
+  %66 = load i32, i32* %13, align 4
+  %67 = zext i32 %66 to i64
+  %68 = getelementptr inbounds [2 x %struct.Beside], [2 x %struct.Beside]* %8, i64 0, i64 %67
+  %69 = getelementptr inbounds %struct.Beside, %struct.Beside* %68, i32 0, i32 1
+  %70 = load i32*, i32** %69, align 8
+  %71 = load i32, i32* %70, align 4
+  %72 = mul i32 %71, 1000
+  %73 = load i32, i32* %12, align 4
+  %74 = add i32 %73, %72
+  store i32 %74, i32* %12, align 4
+  br label %75
+
+75:                                               ; preds = %65, %58
+  %76 = load i32, i32* %13, align 4
+  %77 = zext i32 %76 to i64
+  %78 = getelementptr inbounds [2 x %struct.Beside], [2 x %struct.Beside]* %8, i64 0, i64 %77
+  %79 = getelementptr inbounds %struct.Beside, %struct.Beside* %78, i32 0, i32 1
+  %80 = load i32*, i32** %79, align 8
+  %81 = load i32, i32* %13, align 4
+  %82 = xor i32 %81, 1
+  %83 = zext i32 %82 to i64
+  %84 = getelementptr inbounds [2 x %struct.Beside], [2 x %struct.Beside]* %8, i64 0, i64 %83
+  %85 = getelementptr inbounds %struct.Beside, %struct.Beside* %84, i32 0, i32 1
+  %86 = load i32*, i32** %85, align 8
+  %87 = icmp eq i32* %80, %86
+  br i1 %87, label %88, label %91
+
+88:                                               ; preds = %75
+  %89 = load i32, i32* %12, align 4
+  %90 = add i32 %89, 1
+  store i32 %90, i32* %12, align 4
+  br label %91
+
+91:                                               ; preds = %88, %75
+  %92 = load i32, i32* %13, align 4
+  %93 = zext i32 %92 to i64
+  %94 = getelementptr inbounds [2 x %struct.Beside], [2 x %struct.Beside]* %8, i64 0, i64 %93
+  %95 = getelementptr inbounds %struct.Beside, %struct.Beside* %94, i32 0, i32 0
+  %96 = load i32 (i32)*, i32 (i32)** %95, align 8
+  %97 = getelementptr inbounds [2 x %struct.Beside], [2 x %struct.Beside]* %8, i64 0, i64 1
+  %98 = getelementptr inbounds %struct.Beside, %struct.Beside* %97, i32 0, i32 0
+  %99 = load i32 (i32)*, i32 (i32)** %98, align 8
+  %100 = icmp eq i32 (i32)* %96, %99
+  br i1 %100, label %101, label %104
+
+101:                                              ; preds = %91
+  %102 = load i32, i32* %12, align 4
+  %103 = add i32 %102, 10
+  store i32 %103, i32* %12, align 4
+  br label %104
+
+104:                                              ; preds = %101, %91
+  %105 = load i32, i32* %13, align 4
+  %106 = zext i32 %105 to i64
+  %107 = getelementptr inbounds [2 x %struct.Beside], [2 x %struct.Beside]* %8, i64 0, i64 %106
+  %108 = getelementptr inbounds %struct.Beside, %struct.Beside* %107, i32 0, i32 0
+  %109 = load i32 (i32)*, i32 (i32)** %108, align 8
+  %110 = load i32, i32* %13, align 4
+  %111 = add i32 %110, 1
+  %112 = call i32 %109(i32 noundef %111) #2
+  %113 = mul i32 %112, 100000
+  %114 = load i32, i32* %12, align 4
+  %115 = add i32 %114, %113
+  store i32 %115, i32* %12, align 4
+  br label %116
+
+116:                                              ; preds = %104
+  %117 = load i32, i32* %13, align 4
+  %118 = add i32 %117, 1
+  store i32 %118, i32* %13, align 4
+  br label %55, !llvm.loop !36
+
+119:                                              ; preds = %55
+  %120 = load i32, i32* %12, align 4
+  %121 = load i32 addrspace(1)*, i32 addrspace(1)** %4, align 8
+  %122 = load i32, i32* %6, align 4
+  %123 = zext i32 %122 to i64
+  %124 = getelementptr inbounds i32, i32 addrspace(1)* %121, i64 %123
+  store i32 %120, i32 addrspace(1)* %124, align 4
+  ret void
+}
+
 attributes #0 = { convergent mustprogress noinline nounwind "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
 attributes #1 = { argmemonly nofree nounwind willreturn }
 attributes #2 = { convergent nobuiltin "no-builtins" }
 
 !llvm.module.flags = !{!0, !1, !2, !3, !4, !5, !6, !7, !8}
-!air.kernel = !{!9, !15, !16, !17, !18, !19, !20, !21, !22, !23, !24}
-!air.compile_options = !{!25, !26, !27}
-!llvm.ident = !{!28}
-!air.version = !{!29}
-!air.language_version = !{!30}
+!air.kernel = !{!9, !15, !16, !17, !18, !19, !20, !21, !22, !23, !24, !25}
+!air.compile_options = !{!26, !27, !28}
+!llvm.ident = !{!29}
+!air.version = !{!30}
+!air.language_version = !{!31}
 
 !0 = !{i32 2, !"SDK Version", [2 x i32] [i32 27, i32 3]}
 !1 = !{i32 1, !"wchar_size", i32 4}
@@ -782,13 +959,15 @@ attributes #2 = { convergent nobuiltin "no-builtins" }
 !22 = !{void (i32 addrspace(1)*, i32 addrspace(2)*, i32)* @fv_held, !10, !11}
 !23 = !{void (i32 addrspace(1)*, i32 addrspace(2)*, i32)* @fv_picked, !10, !11}
 !24 = !{void (i32 addrspace(1)*, i32 addrspace(2)*, i32)* @fv_plan, !10, !11}
-!25 = !{!"air.compile.denorms_disable"}
-!26 = !{!"air.compile.fast_math_enable"}
-!27 = !{!"air.compile.framebuffer_fetch_enable"}
-!28 = !{!"Apple metal version 32023.928 (metalfe-32023.928.1)"}
-!29 = !{i32 2, i32 8, i32 0}
-!30 = !{!"Metal", i32 4, i32 0, i32 0}
-!31 = distinct !{!31, !32}
-!32 = !{!"llvm.loop.mustprogress"}
-!33 = distinct !{!33, !32}
-!34 = distinct !{!34, !32}
+!25 = !{void (i32 addrspace(1)*, i32 addrspace(2)*, i32)* @fv_beside, !10, !11}
+!26 = !{!"air.compile.denorms_disable"}
+!27 = !{!"air.compile.fast_math_enable"}
+!28 = !{!"air.compile.framebuffer_fetch_enable"}
+!29 = !{!"Apple metal version 32023.928 (metalfe-32023.928.1)"}
+!30 = !{i32 2, i32 8, i32 0}
+!31 = !{!"Metal", i32 4, i32 0, i32 0}
+!32 = distinct !{!32, !33}
+!33 = !{!"llvm.loop.mustprogress"}
+!34 = distinct !{!34, !33}
+!35 = distinct !{!35, !33}
+!36 = distinct !{!36, !33}

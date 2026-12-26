@@ -727,7 +727,7 @@ fn a_constant_whose_addresses_name_itself_is_followed() {
 /// such kernels with Metal's; these do not run on Metal, where one of them faults the M3 Max.
 #[test]
 fn a_function_kept_in_a_variable_is_compared_and_called() {
-    let kernels: [(&str, [u32; 8]); 11] = [
+    let kernels: [(&str, [u32; 8]); 12] = [
         ("one", [28, 29, 30, 31, 32, 33, 34, 35]),
         ("two", [128, 45, 130, 47, 132, 41, 134, 43]),
         ("branch", [9, 3, 9, 9, 9, 15, 9, 21]),
@@ -739,6 +739,13 @@ fn a_function_kept_in_a_variable_is_compared_and_called() {
         ("held", [5, 6, 5, 5, 6, 5, 5, 6]),
         ("picked", [13, 105, 15, 13, 13, 105, 15, 13]),
         ("plan", [134, 121, 134, 21, 134, 121, 134, 21]),
+        // Threads 2, 3, 6 and 7 copy the struct into `held`, at 0 or 1; the others elsewhere.
+        (
+            "beside",
+            [
+                7500012, 7500012, 3342010, 5143010, 7500012, 7500012, 3346010, 5147010,
+            ],
+        ),
     ];
     for library in ["function_variables", "function_variables_unoptimized"] {
         let bc = llvm_assemble(&engine_dir().join(format!("../shader_programs/{library}.ll")));
