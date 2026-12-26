@@ -77,7 +77,9 @@ fn counted(b: &mut Bench<'_>) {
         Nearer,
     }
     use Drawn::{Nearer, Plain, Stencils};
-    let rows: [(&str, &[(u64, &[Drawn])]); 5] = [
+    /// A visibility result's offset, and the draws that count in it.
+    type Counted = (u64, &'static [Drawn]);
+    let rows: [(&str, &[Counted]); 5] = [
         ("after-a-plain-draw", &[(0, &[Plain, Nearer])]),
         ("before-a-plain-draw", &[(0, &[Stencils, Plain])]),
         ("twice", &[(0, &[Stencils, Nearer])]),

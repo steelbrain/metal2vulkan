@@ -52,7 +52,7 @@ const TURNS: u32 = 4;
 fn samplers(b: &mut Bench<'_>) -> Result<[Handle; TURNS as usize], Abort> {
     let nearest = b.sampler(&SamplerSpec::filtered(SamplerMinMagFilter::Nearest))?;
     let linear = SamplerSpec::filtered(SamplerMinMagFilter::Linear);
-    let clamped = b.sampler(&linear.clone().addressed(SamplerAddressMode::ClampToEdge))?;
+    let clamped = b.sampler(&linear.addressed(SamplerAddressMode::ClampToEdge))?;
     let mirrored = b.sampler(&linear.addressed(SamplerAddressMode::MirrorRepeat))?;
     Ok([nearest, clamped, mirrored, nearest])
 }
