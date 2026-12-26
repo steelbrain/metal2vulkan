@@ -23,6 +23,7 @@ use crate::function_facts::ConstantValue;
 use crate::heap_query::{HeapBufferSpec, HeapSpec};
 use crate::indirect_commands::{EncodedCommand, IcbDescriptor};
 use crate::opencl_arguments::{OpenClArgument, OpenClDispatch, OpenClRange};
+use crate::pipeline_facts::ComputeStateSpec;
 use crate::recording::ShaderRef;
 use crate::render::{
     CommitsAt, Dispatch, MeshPipelineSpec, Plane, Queued, ReadAt, Released, RenderPipelineSpec,
@@ -503,6 +504,31 @@ impl Bench<'_> {
         self.make("compute-pipeline", entry.as_bytes(), Handle(0), |side| {
             side.compute_pipeline(library, entry)
         })
+    }
+
+    /// The compute pipeline `spec` describes of `fixture`'s kernel.
+    pub fn kernel_described(
+        &mut self,
+        fixture: &'static str,
+        spec: &ComputeStateSpec<'_>,
+    ) -> Result<Handle, Abort> {
+        let library = self.library(fixture)?;
+        self.runs(fixture, spec.entry.to_owned());
+        self.make("compute-pipeline-of", &spec.words(), Handle(0), |side| {
+            side.compute_pipeline_with_descriptor(library, spec)
+        })
+    }
+
+    /// Emit at `name` the `requiredThreadsPerThreadgroup` of the compute pipeline `state`.
+    pub fn shows_required_threads(&mut self, name: &str, state: Handle) -> Result<(), Abort> {
+        let facts = match &mut self.on {
+            On::Paper(_) => return Ok(()),
+            On::Side { side, .. } => side.compute_pipeline_facts(state, [1; 3]),
+        };
+        let facts = facts.map_err(|failure| self.stopped(name, failure))?;
+        let required = facts.required_threads_per_threadgroup.map(Value::Uint);
+        self.shows_value(name, Value::List(required.to_vec()));
+        Ok(())
     }
 
     /// [`Bench::kernel`] of `entry` made with `constants`, as Metal asks of a function whose library

@@ -8,6 +8,9 @@
 //!   descriptor against the function's attributes, and a layer or a point size against the topology.
 //! - `compute-pipelines-made-or-not`: a kernel's stage input with no descriptor, more threadgroup
 //!   memory than 32 KiB and more threads than Metal's 1,024.
+//! - `kernels-that-state-their-threadgroups`: a kernel of `[[required_threads_per_threadgroup]]`
+//!   under a descriptor that requires no size, the same and others. A state of the first two shows
+//!   the size it requires and runs at the size the kernel states.
 //!
 //! - `pipelines-of-a-function-table`: a vertex, a fragment, an object and a mesh function that call
 //!   through a visible function table at a buffer index. Metal makes a state of each.
@@ -21,14 +24,15 @@
 //!
 //! # Why this family is safe
 //!
-//! It makes pipelines and runs nothing.
+//! It makes pipelines, and runs two kernels without a loop, each at the threadgroup size it states.
 
+use crate::pipeline_facts::ComputeStateSpec;
 use crate::render::{
-    ColorState, MeshPipelineSpec, RenderPipelineSpec, StageFunction, VertexAttribute,
-    VertexBufferLayout, VertexLayout,
+    ColorState, Dispatch, MeshPipelineSpec, RenderPipelineSpec, RenderWork, StageFunction,
+    VertexAttribute, VertexBufferLayout, VertexLayout,
 };
 use crate::scene::{Bench, Scene};
-use crate::transcript::Value;
+use crate::transcript::{Element, Value};
 use metal2vulkan::metal::{BlendFactor, PixelFormat, PrimitiveTopologyClass, VertexFormat};
 
 /// Every case of the family.
@@ -48,7 +52,57 @@ pub fn all() -> Vec<Scene> {
                 });
             }
         }),
+        Scene::new("kernels-that-state-their-threadgroups", stated_threadgroups),
     ]
+}
+
+const STATED: &str = "shader_programs/fixed_threadgroups";
+
+/// The grid of each dispatch.
+const GRID: [u32; 3] = [16, 6, 1];
+
+/// The threadgroup size every kernel of the fixture states.
+const SIZE: [u32; 3] = [4, 2, 1];
+
+/// A row, its kernel, and the size its descriptor requires.
+const STATED_ROWS: [(&str, &str, Option<[u32; 3]>); 5] = [
+    ("none", "ft_none", None),
+    ("the-same", "ft_same", Some(SIZE)),
+    ("another-shape", "ft_shape", Some([2, 4, 1])),
+    ("fewer", "ft_fewer", Some([2, 2, 1])),
+    ("more", "ft_more", Some([8, 2, 1])),
+];
+
+fn stated_threadgroups(b: &mut Bench<'_>) {
+    for (row, entry, required) in STATED_ROWS {
+        b.row(row, |b| {
+            let mut spec = ComputeStateSpec::new(entry);
+            spec.required_threads_per_threadgroup = required;
+            let mut state = None;
+            b.shows_whether_made("made", |b| {
+                let made = b.kernel_described(STATED, &spec)?;
+                state = Some(made);
+                Ok(made)
+            })?;
+            // MSL says that no state is made of a kernel whose descriptor requires another size.
+            let Some(pipeline) = state.filter(|_| required.is_none_or(|size| size == SIZE)) else {
+                return Ok(());
+            };
+            b.shows_required_threads("required", pipeline)?;
+            let length = (GRID[0] * GRID[1] * 16) as usize;
+            let into = b.zeroed(length)?;
+            b.render(&[RenderWork::Dispatch(Dispatch {
+                pipeline,
+                buffers: vec![(into, 0)],
+                textures: Vec::new(),
+                grid: GRID,
+                threads: SIZE,
+            })])?;
+            let told = b.read(into, length)?;
+            b.shows("threads", told, Element::U32, 4);
+            Ok(())
+        });
+    }
 }
 
 const FORMS: &str = "shader_programs/pipeline_forms";

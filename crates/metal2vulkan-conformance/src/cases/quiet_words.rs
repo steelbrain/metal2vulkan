@@ -33,6 +33,9 @@
 //!   counted so that the order a GPU numbers them in is not compared, and how many quadgroups a
 //!   whole threadgroup and a shorter last one have.
 //! - `ten-bit-codes-unpacked`: words of signed and unsigned ten-bit codes.
+//! - `squared-lengths-and-curves`: squared lengths and distances, determinants, and the points and
+//!   both derivatives of the Bezier, B-spline, Hermite and Catmull-Rom curves, of whole numbers
+//!   whose answers are whole numbers of 64ths.
 //!
 //! # Why this family is safe
 //!
@@ -63,13 +66,14 @@ type Program = (&'static str, fn() -> Vec<Row>);
 
 /// Every case of the family.
 pub fn all() -> Vec<Box<dyn Case>> {
-    let programs: [Program; 6] = [
+    let programs: [Program; 7] = [
         ("constants-gathered-before-a-run", gathered),
         ("fields-at-odd-places", placed),
         ("words-moved-and-held", moved),
         ("points-of-a-rate-map", mapped),
         ("places-in-a-quadgroup", quad_places),
         ("ten-bit-codes-unpacked", codes),
+        ("squared-lengths-and-curves", lengths),
     ];
     let mut cases: Vec<Box<dyn Case>> = Vec::new();
     for (name, rows) in programs {
@@ -218,6 +222,19 @@ fn placed() -> Vec<Row> {
                 answer(1, 32, U32),
                 answer(2, 2, U32),
             ]),
+    ]
+}
+
+fn lengths() -> Vec<Row> {
+    const FIXTURE: &str = "shader_programs/lengths_and_curves";
+    // Five points a thread, each component a whole number from -12 to 12.
+    let points =
+        |threads: u32| (0..20 * threads).map(|at| ((at * 7 + at / 5) % 25).wrapping_sub(12));
+    vec![
+        Row::new("lengths", FIXTURE, &["lc_lengths"], 8)
+            .buffers([given(0, points(8)), answer(1, 8 * 24, I32)]),
+        Row::new("curves", FIXTURE, &["lc_curves"], 5)
+            .buffers([given(0, points(1)), answer(1, 5 * 60, I32)]),
     ]
 }
 
