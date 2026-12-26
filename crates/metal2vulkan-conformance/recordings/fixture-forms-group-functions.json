@@ -1,0 +1,2959 @@
+{
+  "format": 1,
+  "case": "fixture-forms-group-functions",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "simd_folds_char",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "simd_folds_char",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "simd_moves_char",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "simd_moves_char",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "simd_bits_char",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "simd_bits_char",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "quad_folds_char",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "quad_folds_char",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "quad_moves_char",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "quad_moves_char",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "quad_bits_char",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "quad_bits_char",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "simd_folds_uchar",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "simd_folds_uchar",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "simd_moves_uchar",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "simd_moves_uchar",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "simd_bits_uchar",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "simd_bits_uchar",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "quad_folds_uchar",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "quad_folds_uchar",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "quad_moves_uchar",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "quad_moves_uchar",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "quad_bits_uchar",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "quad_bits_uchar",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "simd_folds_short",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "simd_folds_short",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "simd_moves_short",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "simd_moves_short",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "simd_bits_short",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "simd_bits_short",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "quad_folds_short",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "quad_folds_short",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "quad_moves_short",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "quad_moves_short",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "quad_bits_short",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "quad_bits_short",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "simd_folds_ushort",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "simd_folds_ushort",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "simd_moves_ushort",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "simd_moves_ushort",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "simd_bits_ushort",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "simd_bits_ushort",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "quad_folds_ushort",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "quad_folds_ushort",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "quad_moves_ushort",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "quad_moves_ushort",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "quad_bits_ushort",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "quad_bits_ushort",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "simd_folds_int",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "simd_folds_int",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "simd_moves_int",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "simd_moves_int",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "simd_bits_int",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "simd_bits_int",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "quad_folds_int",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "quad_folds_int",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "quad_moves_int",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "quad_moves_int",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "quad_bits_int",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "quad_bits_int",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "simd_folds_uint",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "simd_folds_uint",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "simd_moves_uint",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "simd_moves_uint",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "simd_bits_uint",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "simd_bits_uint",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "quad_folds_uint",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "quad_folds_uint",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "quad_moves_uint",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "quad_moves_uint",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "quad_bits_uint",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "quad_bits_uint",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "simd_folds_half",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "simd_folds_half",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "simd_moves_half",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "simd_moves_half",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "quad_folds_half",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "quad_folds_half",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "quad_moves_half",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "quad_moves_half",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "simd_folds_float",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "simd_folds_float",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "simd_moves_float",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "simd_moves_float",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "quad_folds_float",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "quad_folds_float",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    },
+    {
+      "fixture": "forms/group_functions.ll",
+      "entry": "quad_moves_float",
+      "source_sha256": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+    },
+    {
+      "fixture": "forms/group_functions.air.ll",
+      "entry": "quad_moves_float",
+      "source_sha256": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "22559d0891a04d5b6af45c636b7f528c065f673395ce122b5a234a44bd096298"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7be995642da79b95d5355dd738384cb602568c0dec1fa4cb171e527f380f3253"
+                        }
+                      }
+                    },
+                    {
+                      "name": "SIMD-group folds of char",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "22eb98db0e8b6c4de344a536f5b69703df4e1494ac32fabb6586415e7f0c4ce5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "SIMD-group moves of char",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cc8919099076354747859c53ffc621830a21c4768a8491ac19cda73142ea6ff8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "SIMD-group bits of char",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4205ae7f09d403e56590e6e485b0ccf25524ba74bbe0dfc4040298fea860305a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quad-group folds of char",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "234bcc42dea6db5239a8f210d3f57973efcb1456b6afa178a1f3c856da783cba"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quad-group moves of char",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ee9b6047ec54523bdb3546515320afa73f5927de9d7f66ecc91430d85ddf95d3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quad-group bits of char",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9ed43c1ea4961de1a6fa48c41b879911e6dcb83165711718ac9aea4063dbe4c4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "SIMD-group folds of uchar",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c440b07149d21103e7b33c730aa44961cbdc57390afa07bb313664c77084074e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "SIMD-group moves of uchar",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8acaf5e024e67afe4f67e8f70aa3f98ee83a3fd282b02a3c33ab25ae60bff4fa"
+                        }
+                      }
+                    },
+                    {
+                      "name": "SIMD-group bits of uchar",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f6d5ae54128daa90b4a3a12e9c1e79f3b37096b66f8c72d7771711d0c3b93b4a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quad-group folds of uchar",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1010ceb022e8a79c298bfcee9c91687102bb1e455d10a55b8631ac25d3038d05"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quad-group moves of uchar",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "637f61643a704cd42498d7cdd4441de81c5ca225e9edba5b017e9e03f453547e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quad-group bits of uchar",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d5f792570dc0400c1b9c4f7f11b36d7b437f11d9f93b3635cf8972389938e5cc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "SIMD-group folds of short",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9c7b68ec4d5f063b963f77c0a1804499c72688c87f6440550b5b26c24ffa7f01"
+                        }
+                      }
+                    },
+                    {
+                      "name": "SIMD-group moves of short",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5c9cb5565a02534e99582279bbb0a4878faf0dc1719f73e9679105c7f960dd8a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "SIMD-group bits of short",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5fdaf808480662f00c66155d816b448b0f51780f65aa87d6bda7a71eeaa08479"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quad-group folds of short",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1890fcbb91d3c755cfc9f04f28691272ea1c5fc57763e34b29635d1f4ef5dfa7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quad-group moves of short",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a0f49e01a82c11572694001a09f61c281e6c379918ef57e8d9d1d49b57f2db3c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quad-group bits of short",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "857d4cdfc402d31105d452ce7ba3b772e0c3c23b5db6b262c1e485aefa5e40e6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "SIMD-group folds of ushort",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "51b77f7c490beac3609d892dd515fd453b34fa90dae533c7e3f6776f9593267f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "SIMD-group moves of ushort",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "366d597cae126d6a47ef8679fb5e9276bfbce9891cab57bbff79a86f09c44882"
+                        }
+                      }
+                    },
+                    {
+                      "name": "SIMD-group bits of ushort",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "68c0d02dd50f5f087a1dba58edaaeefa014301bc609c1050b7eb1ab1e90e5268"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quad-group folds of ushort",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c8d4964ca17d9908346774a812bf302aeee9266af5be023e97427c6eeb5e967a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quad-group moves of ushort",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "184bb2e528ef4187fedac6393b0056e1d7f1867cbf5de37fa7314a25c71d95cb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quad-group bits of ushort",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a609d0227e4ca7c6fbc5f75341724850a439556e2430e5ef5acc94abb4ec6171"
+                        }
+                      }
+                    },
+                    {
+                      "name": "SIMD-group folds of int",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ed9f65d3f9e4715f9d3e9891262d1a4e5d6630bd6e2a492aeb54924eb60d6991"
+                        }
+                      }
+                    },
+                    {
+                      "name": "SIMD-group moves of int",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "248a7d41bc6c494778fb822bcf854fe829663896a71fc180daa48033df36949d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "SIMD-group bits of int",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e2ecdabb05492d720512a58ef1090688ce231de8cbdb0cb19fe4fd9b573eb8d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quad-group folds of int",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b4a006a0c11bec6283a5ae207d66dd236f952a5ce807605231b8f0b1bca86e54"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quad-group moves of int",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0ceefb93821d4539a62bbf5c70cdd2861c11d10950186ef74a83e9e5e8e6b667"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quad-group bits of int",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ba4e5a474797a1d920ccc1f82ed7bcfb619822134aee1cfc8d02fbd6fc03c296"
+                        }
+                      }
+                    },
+                    {
+                      "name": "SIMD-group folds of uint",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4237efb834586668faa2d3f18d94d79fdd4b78a879a53c864273f075668cdcf8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "SIMD-group moves of uint",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "09e837fa6fbb95c21ba92aab1f9dd247dd3e1ca2c952cca2e2f906eb2582d88c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "SIMD-group bits of uint",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a4e47d5da18f3e81785d7291f030264385d723b2f679aafc040148ebfad56860"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quad-group folds of uint",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d033751c47cf80ef9add077efade9c0ac483d493f5792d37cc2426cda2e2f080"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quad-group moves of uint",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d0c13b19a8336181ef7485d45e606968fe399ff2fb5417ec4d82fcade0c74206"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quad-group bits of uint",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8d18b2cd62cd646b1e000217372852cc24a72c6b666354e9e9acde0cb52f9921"
+                        }
+                      }
+                    },
+                    {
+                      "name": "SIMD-group folds of half",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3ad4141a013c818bd978599f8d557126bf1c708ab08c28680e0fb998c6c9eac4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "SIMD-group moves of half",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0b62699c4eb76120bd092acf07714fe7cf135c2dba1aacf063efacc2e16c3b8f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quad-group folds of half",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f7873f925405dbe1555601a437a778988cfbae00a07dc13a35a906aa468e3be3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quad-group moves of half",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "13143b6e27422941cfa830638faf0a4d6962e34ae3104e93463e16aea0d3a3b9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "SIMD-group folds of float",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "43c6ae37249005ba243b6cfa86eb07cc1240cb60ccbe9d1f3650fbca39525c30"
+                        }
+                      }
+                    },
+                    {
+                      "name": "SIMD-group moves of float",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d6c4da84e893460b9e4808c7f63fe0f0ca774640a9c31e122ff56186515bd538"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quad-group folds of float",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ce02c711c0f74f34759e85b1b400faf149b61f258991c3646b53b51e249b02c0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quad-group moves of float",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ad831b79db84a8dc784565c39b905f5305f360bef9a8988043cab4904324a0be"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "SIMD-group folds of char",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "YIN+p+CzfyE++xcS+OxfSAAAAAAzQsgjPvsXEj77FxIzQsgjYIN+p+CzfyE++xcS+OxfSDNCyCPUTHprPvsXEqrEGBIzQsgjYIN+p+CzfyE++xcS+OxfSNRMemvJxOOhqsQYEoevfxIzQsgjYIN+p+CzfyE++xcS+OxfSMnE46FQdGO0h69/EoevfxIzQsgjYIN+p+CzfyE++xcS+OxfSFB0Y7T/rFv8h69/EoevfxIzQsgjYIN+p+CzfyE++xcS+OxfSP+sW/xAHWogh69/EuGoDSQzQsgjYIN+p+CzfyE++xcS+OxfSEAdaiDV+i8z4agNJOGoDSQzQsgjYIN+p+CzfyE++xcS+OxfSNX6LzPYoN9p4agNJHz2LyQzQsgjYIN+p+CzfyE++xcS+OxfSNig32kL46eNfPYvJHz2LyQzQsgjYIN+p+CzfyE++xcS+OxfSAvjp42s7VnVfPYvJFSJMSQzQsgjYIN+p+CzfyE++xcS+OxfSKztWdWhZcMLVIkxJA5f/yQzQsgjYIN+p+CzfyE++xcS+OxfSKFlwwsoFUMeDl//JA5f/yQzQsgjYIN+p+CzfyE++xcS+OxfSCgVQx7XTTtmDl//JA5f/yQzQsgjYIN+p+CzfyE++xcS+OxfSNdNO2YYvkmKDl//JMJRG0gzQsgjYIN+p+CzfyE++xcS+OxfSBi+SYqtmw+dwlEbSMJRG0gzQsgjYIN+p+CzfyE++xcS+OxfSK2bD52wQb/TwlEbSPjsX0gzQsgjYIN+p+CzfyE++xcS+OxfSLBBv9Pjg4f3+OxfSPjsX0gzQsgjYIN+p+CzfyE++xcS+OxfSOODh/eEjjk/+OxfSKgSY0gzQsgjYIN+p+CzfyE++xcS+OxfSISOOT95BqN1qBJjSBy+/kkzQsgjYIN+p+CzfyE++xcS+OxfSHkGo3UAtiKIHL7+SRy+/kkzQsgjYIN+p+CzfyE++xcS+OxfSAC2Ioiv7hrQHL7+SRy+/kkzQsgjYIN+p+CzfyE++xcS+OxfSK/uGtDwXin0HL7+SYSjNpAzQsgjYIN+p+CzfyE++xcS+OxfSPBeKfSFPO8GhKM2kISjNpAzQsgjYIN+p+CzfyE++xcS+OxfSIU87waI4p49hKM2kPDZv5AzQsgjYIN+p+CzfyE++xcS+OxfSIjinj27JGdh8Nm/kPDZv5AzQsgjYIN+p+CzfyE++xcS+OxfSLskZ2FcLxmp8Nm/kFAlxpAzQsgjYIN+p+CzfyE++xcS+OxfSFwvGalRp4LfUCXGkDh8/ZMzQsgjYIN+p+CzfyE++xcS+OxfSFGngt/YVgLyOHz9kzh8/ZMzQsgjYIN+p+CzfyE++xcS+OxfSNhWAvKHj/o5OHz9kzh8/ZMzQsgjYIN+p+CzfyE++xcS+OxfSIeP+jnI/wheOHz9kwhHbSAzQsgjYIN+p+CzfyE++xcS+OxfSMj/CF5d3c5wCEdtIAhHbSAzQsgjYIN+p+CzfyE++xcS+OxfSF3dznBgg36nCEdtIOCzfyEzQsgj"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1152
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 288,
+                            "row_pitch": 1152,
+                            "rows": 1,
+                            "image_pitch": 1152,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "SIMD-group moves of char",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "QXAOJEFwDiQAAAAAQXAOJEFwDiSHr38SQXAOJD77FxJBcA4kPvsXEqrEGBJBcA4k9XdpNgAAAACV3cUSrzj4R684+EeV3cUSPvsXEpXdxRI++xcSG+Z+EkFwDiQDpq82AAAAAAOmrzYDpq82QXAOJAOmrzaY9KUjA6avNqrEGBI++xcSQXAOJK84+EcAAAAAM0LII5XdxRKV3cUSM0LIIz77FxIzQsgjG+Z+Ej77FxJBcA4koQqyRwAAAAChCrJHoQqyRwOmrzahCrJH2Ug6EqEKskfZSDoSmPSlI0FwDiSV3cUSM0LII/V3aTYzQsgjM0LII/V3aTYzQsgj9XdpNj77FxI++xcSQXAOJIevfxKhCrJHh69/EoevfxKhCrJHh69/EqEKskeHr38SmPSlI9lIOhJBcA4kM0LII/V3aTavOPhH9XdpNvV3aTavOPhH9XdpNq84+Ec++xcSPvsXEkFwDiRBcA4kh69/EkFwDiRBcA4kh69/EkFwDiSHr38SQXAOJD77FxKqxBgSQXAOJPV3aTavOPhHld3FEq84+EevOPhHld3FEq84+EeV3cUSPvsXEhvmfhJBcA4kA6avNkFwDiQDpq82A6avNkFwDiQDpq82QXAOJAOmrzaqxBgSPvsXEkFwDiSvOPhHld3FEjNCyCOV3cUSld3FEjNCyCOV3cUSM0LIIxvmfhI++xcSQXAOJKEKskcDpq82oQqyR6EKskcDpq82oQqyRwOmrzahCrJH2Ug6Epj0pSNBcA4kld3FEjNCyCP1d2k2M0LIIzNCyCP1d2k2M0LII/V3aTY++xcSPvsXEkFwDiSHr38SoQqyR4evfxKHr38SoQqyR4evfxKhCrJHh69/Epj0pSPZSDoSQXAOJDNCyCP1d2k2rzj4R/V3aTb1d2k2rzj4R/V3aTavOPhHPvsXEj77FxJBcA4kQXAOJIevfxJBcA4kQXAOJIevfxJBcA4kh69/EkFwDiQ++xcSqsQYEkFwDiT1d2k2rzj4R5XdxRKvOPhHrzj4R5XdxRKvOPhHld3FEj77FxIb5n4SQXAOJAOmrzZBcA4kA6avNgOmrzZBcA4kA6avNkFwDiQDpq82qsQYEj77FxJBcA4krzj4R5XdxRIzQsgjld3FEpXdxRIzQsgjld3FEjNCyCMb5n4SPvsXEkFwDiShCrJHA6avNqEKskehCrJHA6avNqEKskcDpq82oQqyR9lIOhKY9KUjQXAOJJXdxRIzQsgj9XdpNjNCyCMzQsgj9XdpNjNCyCP1d2k2PvsXEj77FxJBcA4kh69/EqEKskeHr38Sh69/EqEKskeHr38SoQqyR4evfxKY9KUj2Ug6EkFwDiQzQsgj9XdpNq84+Ef1d2k29XdpNq84+Ef1d2k2rzj4Rz77FxI++xcSQXAOJEFwDiSHr38SQXAOJEFwDiSHr38SQXAOJIevfxJBcA4kPvsXEqrEGBJBcA4k9XdpNq84+EeV3cUSrzj4R684+EeV3cUSrzj4R5XdxRI++xcSG+Z+EkFwDiQDpq82QXAOJAOmrzYDpq82QXAOJAOmrzZBcA4kA6avNqrEGBI++xcSQXAOJK84+EeV3cUSAAAAAJXdxRKV3cUSM0LII5XdxRI++xcSG+Z+Ej77FxJBcA4koQqyRwOmrzYAAAAAoQqyRwOmrzahCrJHA6avNqrEGBLZSDoSmPSlI0FwDiSV3cUSM0LIIwAAAAAzQsgjM0LII/V3aTYzQsgjG+Z+Ej77FxI++xcSQXAOJIevfxKhCrJHAAAAAIevfxKhCrJHh69/EqEKskc++xcSmPSlI9lIOhJBcA4kM0LII/V3aTYAAAAA9XdpNvV3aTavOPhH9XdpNj77FxI++xcSPvsXEg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1408
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 352,
+                            "row_pitch": 1408,
+                            "rows": 1,
+                            "image_pitch": 1408,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "SIMD-group bits of char",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 384
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 96,
+                            "row_pitch": 384,
+                            "rows": 1,
+                            "image_pitch": 384,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-group folds of char",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "UHRjtIevfxI++xcS6r4ZSAAAAAAzQsgjPvsXEj77FxIzQsgjUHRjtIevfxI++xcS6r4ZSDNCyCPUTHprPvsXEqrEGBIzQsgjUHRjtIevfxI++xcS6r4ZSNRMemvJxOOhqsQYEoevfxIzQsgjUHRjtIevfxI++xcS6r4ZSMnE46FQdGO0h69/EoevfxIzQsgj"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 144
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 36,
+                            "row_pitch": 144,
+                            "rows": 1,
+                            "image_pitch": 144,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-group moves of char",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "oQqyR6EKskcAAAAAoQqyR6EKskeHr38SoQqyRz77FxKhCrJHPvsXEqEKskehCrJH9XdpNjNCyCP1d2k2M0LIIzNCyCP1d2k2M0LII/V3aTYzQsgj9XdpNqEKskeHr38SoQqyR4evfxKHr38SoQqyR4evfxKhCrJHh69/EqEKskeHr38SoQqyRzNCyCP1d2k2AAAAAPV3aTb1d2k2M0LII/V3aTY++xcS9XdpNj77FxI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 176
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 44,
+                            "row_pitch": 176,
+                            "rows": 1,
+                            "image_pitch": 176,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-group bits of char",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "LILMbwLiH/HckNNHLILMbwLiH/HckNNHLILMbwLiH/HckNNHLILMbwLiH/HckNNH"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "SIMD-group folds of uchar",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "YIN+p+CzfyE++xcS+OxfSAAAAAAzQsgjPvsXEj77FxIzQsgjYIN+p+CzfyE++xcS+OxfSDNCyCPUTHprPvsXEqrEGBIzQsgjYIN+p+CzfyE++xcS+OxfSNRMemvJxOOhqsQYEoevfxIzQsgjYIN+p+CzfyE++xcS+OxfSMnE46FQdGO0h69/EoevfxIzQsgjYIN+p+CzfyE++xcS+OxfSFB0Y7T/rFv8h69/EoevfxIzQsgjYIN+p+CzfyE++xcS+OxfSP+sW/xAHWogh69/EuGoDSQzQsgjYIN+p+CzfyE++xcS+OxfSEAdaiDV+i8z4agNJOGoDSQzQsgjYIN+p+CzfyE++xcS+OxfSNX6LzPYoN9p4agNJHz2LyQzQsgjYIN+p+CzfyE++xcS+OxfSNig32kL46eNfPYvJHz2LyQzQsgjYIN+p+CzfyE++xcS+OxfSAvjp42s7VnVfPYvJFSJMSQzQsgjYIN+p+CzfyE++xcS+OxfSKztWdWhZcMLVIkxJA5f/yQzQsgjYIN+p+CzfyE++xcS+OxfSKFlwwsoFUMeDl//JA5f/yQzQsgjYIN+p+CzfyE++xcS+OxfSCgVQx7XTTtmDl//JA5f/yQzQsgjYIN+p+CzfyE++xcS+OxfSNdNO2YYvkmKDl//JMJRG0gzQsgjYIN+p+CzfyE++xcS+OxfSBi+SYqtmw+dwlEbSMJRG0gzQsgjYIN+p+CzfyE++xcS+OxfSK2bD52wQb/TwlEbSPjsX0gzQsgjYIN+p+CzfyE++xcS+OxfSLBBv9Pjg4f3+OxfSPjsX0gzQsgjYIN+p+CzfyE++xcS+OxfSOODh/eEjjk/+OxfSKgSY0gzQsgjYIN+p+CzfyE++xcS+OxfSISOOT95BqN1qBJjSBy+/kkzQsgjYIN+p+CzfyE++xcS+OxfSHkGo3UAtiKIHL7+SRy+/kkzQsgjYIN+p+CzfyE++xcS+OxfSAC2Ioiv7hrQHL7+SRy+/kkzQsgjYIN+p+CzfyE++xcS+OxfSK/uGtDwXin0HL7+SYSjNpAzQsgjYIN+p+CzfyE++xcS+OxfSPBeKfSFPO8GhKM2kISjNpAzQsgjYIN+p+CzfyE++xcS+OxfSIU87waI4p49hKM2kPDZv5AzQsgjYIN+p+CzfyE++xcS+OxfSIjinj27JGdh8Nm/kPDZv5AzQsgjYIN+p+CzfyE++xcS+OxfSLskZ2FcLxmp8Nm/kFAlxpAzQsgjYIN+p+CzfyE++xcS+OxfSFwvGalRp4LfUCXGkDh8/ZMzQsgjYIN+p+CzfyE++xcS+OxfSFGngt/YVgLyOHz9kzh8/ZMzQsgjYIN+p+CzfyE++xcS+OxfSNhWAvKHj/o5OHz9kzh8/ZMzQsgjYIN+p+CzfyE++xcS+OxfSIeP+jnI/wheOHz9kwhHbSAzQsgjYIN+p+CzfyE++xcS+OxfSMj/CF5d3c5wCEdtIAhHbSAzQsgjYIN+p+CzfyE++xcS+OxfSF3dznBgg36nCEdtIOCzfyEzQsgj"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1152
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 288,
+                            "row_pitch": 1152,
+                            "rows": 1,
+                            "image_pitch": 1152,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "SIMD-group moves of uchar",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "QXAOJEFwDiQAAAAAQXAOJEFwDiSHr38SQXAOJD77FxJBcA4kPvsXEqrEGBJBcA4k9XdpNgAAAACV3cUSrzj4R684+EeV3cUSPvsXEpXdxRI++xcSG+Z+EkFwDiQDpq82AAAAAAOmrzYDpq82QXAOJAOmrzaY9KUjA6avNqrEGBI++xcSQXAOJK84+EcAAAAAM0LII5XdxRKV3cUSM0LIIz77FxIzQsgjG+Z+Ej77FxJBcA4koQqyRwAAAAChCrJHoQqyRwOmrzahCrJH2Ug6EqEKskfZSDoSmPSlI0FwDiSV3cUSM0LII/V3aTYzQsgjM0LII/V3aTYzQsgj9XdpNj77FxI++xcSQXAOJIevfxKhCrJHh69/EoevfxKhCrJHh69/EqEKskeHr38SmPSlI9lIOhJBcA4kM0LII/V3aTavOPhH9XdpNvV3aTavOPhH9XdpNq84+Ec++xcSPvsXEkFwDiRBcA4kh69/EkFwDiRBcA4kh69/EkFwDiSHr38SQXAOJD77FxKqxBgSQXAOJPV3aTavOPhHld3FEq84+EevOPhHld3FEq84+EeV3cUSPvsXEhvmfhJBcA4kA6avNkFwDiQDpq82A6avNkFwDiQDpq82QXAOJAOmrzaqxBgSPvsXEkFwDiSvOPhHld3FEjNCyCOV3cUSld3FEjNCyCOV3cUSM0LIIxvmfhI++xcSQXAOJKEKskcDpq82oQqyR6EKskcDpq82oQqyRwOmrzahCrJH2Ug6Epj0pSNBcA4kld3FEjNCyCP1d2k2M0LIIzNCyCP1d2k2M0LII/V3aTY++xcSPvsXEkFwDiSHr38SoQqyR4evfxKHr38SoQqyR4evfxKhCrJHh69/Epj0pSPZSDoSQXAOJDNCyCP1d2k2rzj4R/V3aTb1d2k2rzj4R/V3aTavOPhHPvsXEj77FxJBcA4kQXAOJIevfxJBcA4kQXAOJIevfxJBcA4kh69/EkFwDiQ++xcSqsQYEkFwDiT1d2k2rzj4R5XdxRKvOPhHrzj4R5XdxRKvOPhHld3FEj77FxIb5n4SQXAOJAOmrzZBcA4kA6avNgOmrzZBcA4kA6avNkFwDiQDpq82qsQYEj77FxJBcA4krzj4R5XdxRIzQsgjld3FEpXdxRIzQsgjld3FEjNCyCMb5n4SPvsXEkFwDiShCrJHA6avNqEKskehCrJHA6avNqEKskcDpq82oQqyR9lIOhKY9KUjQXAOJJXdxRIzQsgj9XdpNjNCyCMzQsgj9XdpNjNCyCP1d2k2PvsXEj77FxJBcA4kh69/EqEKskeHr38Sh69/EqEKskeHr38SoQqyR4evfxKY9KUj2Ug6EkFwDiQzQsgj9XdpNq84+Ef1d2k29XdpNq84+Ef1d2k2rzj4Rz77FxI++xcSQXAOJEFwDiSHr38SQXAOJEFwDiSHr38SQXAOJIevfxJBcA4kPvsXEqrEGBJBcA4k9XdpNq84+EeV3cUSrzj4R684+EeV3cUSrzj4R5XdxRI++xcSG+Z+EkFwDiQDpq82QXAOJAOmrzYDpq82QXAOJAOmrzZBcA4kA6avNqrEGBI++xcSQXAOJK84+EeV3cUSAAAAAJXdxRKV3cUSM0LII5XdxRI++xcSG+Z+Ej77FxJBcA4koQqyRwOmrzYAAAAAoQqyRwOmrzahCrJHA6avNqrEGBLZSDoSmPSlI0FwDiSV3cUSM0LIIwAAAAAzQsgjM0LII/V3aTYzQsgjG+Z+Ej77FxI++xcSQXAOJIevfxKhCrJHAAAAAIevfxKhCrJHh69/EqEKskc++xcSmPSlI9lIOhJBcA4kM0LII/V3aTYAAAAA9XdpNvV3aTavOPhH9XdpNj77FxI++xcSPvsXEg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1408
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 352,
+                            "row_pitch": 1408,
+                            "rows": 1,
+                            "image_pitch": 1408,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "SIMD-group bits of uchar",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "EGQ7h8Kj5fkAAAAAEGQ7h8Kj5fkAAAAAEGQ7h8Kj5fkAAAAAEGQ7h8Kj5fkAAAAAEGQ7h8Kj5fkAAAAAEGQ7h8Kj5fkAAAAAEGQ7h8Kj5fkAAAAAEGQ7h8Kj5fkAAAAAEGQ7h8Kj5fkAAAAAEGQ7h8Kj5fkAAAAAEGQ7h8Kj5fkAAAAAEGQ7h8Kj5fkAAAAAEGQ7h8Kj5fkAAAAAEGQ7h8Kj5fkAAAAAEGQ7h8Kj5fkAAAAAEGQ7h8Kj5fkAAAAAEGQ7h8Kj5fkAAAAAEGQ7h8Kj5fkAAAAAEGQ7h8Kj5fkAAAAAEGQ7h8Kj5fkAAAAAEGQ7h8Kj5fkAAAAAEGQ7h8Kj5fkAAAAAEGQ7h8Kj5fkAAAAAEGQ7h8Kj5fkAAAAAEGQ7h8Kj5fkAAAAAEGQ7h8Kj5fkAAAAAEGQ7h8Kj5fkAAAAAEGQ7h8Kj5fkAAAAAEGQ7h8Kj5fkAAAAAEGQ7h8Kj5fkAAAAAEGQ7h8Kj5fkAAAAAEGQ7h8Kj5fkAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 384
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 96,
+                            "row_pitch": 384,
+                            "rows": 1,
+                            "image_pitch": 384,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-group folds of uchar",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "UHRjtIevfxI++xcS6r4ZSAAAAAAzQsgjPvsXEj77FxIzQsgjUHRjtIevfxI++xcS6r4ZSDNCyCPUTHprPvsXEqrEGBIzQsgjUHRjtIevfxI++xcS6r4ZSNRMemvJxOOhqsQYEoevfxIzQsgjUHRjtIevfxI++xcS6r4ZSMnE46FQdGO0h69/EoevfxIzQsgj"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 144
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 36,
+                            "row_pitch": 144,
+                            "rows": 1,
+                            "image_pitch": 144,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-group moves of uchar",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "oQqyR6EKskcAAAAAoQqyR6EKskeHr38SoQqyRz77FxKhCrJHPvsXEqEKskehCrJH9XdpNjNCyCP1d2k2M0LIIzNCyCP1d2k2M0LII/V3aTYzQsgj9XdpNqEKskeHr38SoQqyR4evfxKHr38SoQqyR4evfxKhCrJHh69/EqEKskeHr38SoQqyRzNCyCP1d2k2AAAAAPV3aTb1d2k2M0LII/V3aTY++xcS9XdpNj77FxI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 176
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 44,
+                            "row_pitch": 176,
+                            "rows": 1,
+                            "image_pitch": 176,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-group bits of uchar",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "LMDHhwLiH/HckNNHLMDHhwLiH/HckNNHLMDHhwLiH/HckNNHLMDHhwLiH/HckNNH"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "SIMD-group folds of short",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "YIN+p+CzfyE++xcS+OxfSAAAAAAzQsgjPvsXEj77FxIzQsgjYIN+p+CzfyE++xcS+OxfSDNCyCPUTHprPvsXEqrEGBIzQsgjYIN+p+CzfyE++xcS+OxfSNRMemvJxOOhqsQYEoevfxIzQsgjYIN+p+CzfyE++xcS+OxfSMnE46FQdGO0h69/EoevfxIzQsgjYIN+p+CzfyE++xcS+OxfSFB0Y7T/rFv8h69/EoevfxIzQsgjYIN+p+CzfyE++xcS+OxfSP+sW/xAHWogh69/EuGoDSQzQsgjYIN+p+CzfyE++xcS+OxfSEAdaiDV+i8z4agNJOGoDSQzQsgjYIN+p+CzfyE++xcS+OxfSNX6LzPYoN9p4agNJHz2LyQzQsgjYIN+p+CzfyE++xcS+OxfSNig32kL46eNfPYvJHz2LyQzQsgjYIN+p+CzfyE++xcS+OxfSAvjp42s7VnVfPYvJFSJMSQzQsgjYIN+p+CzfyE++xcS+OxfSKztWdWhZcMLVIkxJA5f/yQzQsgjYIN+p+CzfyE++xcS+OxfSKFlwwsoFUMeDl//JA5f/yQzQsgjYIN+p+CzfyE++xcS+OxfSCgVQx7XTTtmDl//JA5f/yQzQsgjYIN+p+CzfyE++xcS+OxfSNdNO2YYvkmKDl//JMJRG0gzQsgjYIN+p+CzfyE++xcS+OxfSBi+SYqtmw+dwlEbSMJRG0gzQsgjYIN+p+CzfyE++xcS+OxfSK2bD52wQb/TwlEbSPjsX0gzQsgjYIN+p+CzfyE++xcS+OxfSLBBv9Pjg4f3+OxfSPjsX0gzQsgjYIN+p+CzfyE++xcS+OxfSOODh/eEjjk/+OxfSKgSY0gzQsgjYIN+p+CzfyE++xcS+OxfSISOOT95BqN1qBJjSBy+/kkzQsgjYIN+p+CzfyE++xcS+OxfSHkGo3UAtiKIHL7+SRy+/kkzQsgjYIN+p+CzfyE++xcS+OxfSAC2Ioiv7hrQHL7+SRy+/kkzQsgjYIN+p+CzfyE++xcS+OxfSK/uGtDwXin0HL7+SYSjNpAzQsgjYIN+p+CzfyE++xcS+OxfSPBeKfSFPO8GhKM2kISjNpAzQsgjYIN+p+CzfyE++xcS+OxfSIU87waI4p49hKM2kPDZv5AzQsgjYIN+p+CzfyE++xcS+OxfSIjinj27JGdh8Nm/kPDZv5AzQsgjYIN+p+CzfyE++xcS+OxfSLskZ2FcLxmp8Nm/kFAlxpAzQsgjYIN+p+CzfyE++xcS+OxfSFwvGalRp4LfUCXGkDh8/ZMzQsgjYIN+p+CzfyE++xcS+OxfSFGngt/YVgLyOHz9kzh8/ZMzQsgjYIN+p+CzfyE++xcS+OxfSNhWAvKHj/o5OHz9kzh8/ZMzQsgjYIN+p+CzfyE++xcS+OxfSIeP+jnI/wheOHz9kwhHbSAzQsgjYIN+p+CzfyE++xcS+OxfSMj/CF5d3c5wCEdtIAhHbSAzQsgjYIN+p+CzfyE++xcS+OxfSF3dznBgg36nCEdtIOCzfyEzQsgj"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1152
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 288,
+                            "row_pitch": 1152,
+                            "rows": 1,
+                            "image_pitch": 1152,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "SIMD-group moves of short",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "QXAOJEFwDiQAAAAAQXAOJEFwDiSHr38SQXAOJD77FxJBcA4kPvsXEqrEGBJBcA4k9XdpNgAAAACV3cUSrzj4R684+EeV3cUSPvsXEpXdxRI++xcSG+Z+EkFwDiQDpq82AAAAAAOmrzYDpq82QXAOJAOmrzaY9KUjA6avNqrEGBI++xcSQXAOJK84+EcAAAAAM0LII5XdxRKV3cUSM0LIIz77FxIzQsgjG+Z+Ej77FxJBcA4koQqyRwAAAAChCrJHoQqyRwOmrzahCrJH2Ug6EqEKskfZSDoSmPSlI0FwDiSV3cUSM0LII/V3aTYzQsgjM0LII/V3aTYzQsgj9XdpNj77FxI++xcSQXAOJIevfxKhCrJHh69/EoevfxKhCrJHh69/EqEKskeHr38SmPSlI9lIOhJBcA4kM0LII/V3aTavOPhH9XdpNvV3aTavOPhH9XdpNq84+Ec++xcSPvsXEkFwDiRBcA4kh69/EkFwDiRBcA4kh69/EkFwDiSHr38SQXAOJD77FxKqxBgSQXAOJPV3aTavOPhHld3FEq84+EevOPhHld3FEq84+EeV3cUSPvsXEhvmfhJBcA4kA6avNkFwDiQDpq82A6avNkFwDiQDpq82QXAOJAOmrzaqxBgSPvsXEkFwDiSvOPhHld3FEjNCyCOV3cUSld3FEjNCyCOV3cUSM0LIIxvmfhI++xcSQXAOJKEKskcDpq82oQqyR6EKskcDpq82oQqyRwOmrzahCrJH2Ug6Epj0pSNBcA4kld3FEjNCyCP1d2k2M0LIIzNCyCP1d2k2M0LII/V3aTY++xcSPvsXEkFwDiSHr38SoQqyR4evfxKHr38SoQqyR4evfxKhCrJHh69/Epj0pSPZSDoSQXAOJDNCyCP1d2k2rzj4R/V3aTb1d2k2rzj4R/V3aTavOPhHPvsXEj77FxJBcA4kQXAOJIevfxJBcA4kQXAOJIevfxJBcA4kh69/EkFwDiQ++xcSqsQYEkFwDiT1d2k2rzj4R5XdxRKvOPhHrzj4R5XdxRKvOPhHld3FEj77FxIb5n4SQXAOJAOmrzZBcA4kA6avNgOmrzZBcA4kA6avNkFwDiQDpq82qsQYEj77FxJBcA4krzj4R5XdxRIzQsgjld3FEpXdxRIzQsgjld3FEjNCyCMb5n4SPvsXEkFwDiShCrJHA6avNqEKskehCrJHA6avNqEKskcDpq82oQqyR9lIOhKY9KUjQXAOJJXdxRIzQsgj9XdpNjNCyCMzQsgj9XdpNjNCyCP1d2k2PvsXEj77FxJBcA4kh69/EqEKskeHr38Sh69/EqEKskeHr38SoQqyR4evfxKY9KUj2Ug6EkFwDiQzQsgj9XdpNq84+Ef1d2k29XdpNq84+Ef1d2k2rzj4Rz77FxI++xcSQXAOJEFwDiSHr38SQXAOJEFwDiSHr38SQXAOJIevfxJBcA4kPvsXEqrEGBJBcA4k9XdpNq84+EeV3cUSrzj4R684+EeV3cUSrzj4R5XdxRI++xcSG+Z+EkFwDiQDpq82QXAOJAOmrzYDpq82QXAOJAOmrzZBcA4kA6avNqrEGBI++xcSQXAOJK84+EeV3cUSAAAAAJXdxRKV3cUSM0LII5XdxRI++xcSG+Z+Ej77FxJBcA4koQqyRwOmrzYAAAAAoQqyRwOmrzahCrJHA6avNqrEGBLZSDoSmPSlI0FwDiSV3cUSM0LIIwAAAAAzQsgjM0LII/V3aTYzQsgjG+Z+Ej77FxI++xcSQXAOJIevfxKhCrJHAAAAAIevfxKhCrJHh69/EqEKskc++xcSmPSlI9lIOhJBcA4kM0LII/V3aTYAAAAA9XdpNvV3aTavOPhH9XdpNj77FxI++xcSPvsXEg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1408
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 352,
+                            "row_pitch": 1408,
+                            "rows": 1,
+                            "image_pitch": 1408,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "SIMD-group bits of short",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 384
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 96,
+                            "row_pitch": 384,
+                            "rows": 1,
+                            "image_pitch": 384,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-group folds of short",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "UHRjtIevfxI++xcS6r4ZSAAAAAAzQsgjPvsXEj77FxIzQsgjUHRjtIevfxI++xcS6r4ZSDNCyCPUTHprPvsXEqrEGBIzQsgjUHRjtIevfxI++xcS6r4ZSNRMemvJxOOhqsQYEoevfxIzQsgjUHRjtIevfxI++xcS6r4ZSMnE46FQdGO0h69/EoevfxIzQsgj"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 144
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 36,
+                            "row_pitch": 144,
+                            "rows": 1,
+                            "image_pitch": 144,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-group moves of short",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "oQqyR6EKskcAAAAAoQqyR6EKskeHr38SoQqyRz77FxKhCrJHPvsXEqEKskehCrJH9XdpNjNCyCP1d2k2M0LIIzNCyCP1d2k2M0LII/V3aTYzQsgj9XdpNqEKskeHr38SoQqyR4evfxKHr38SoQqyR4evfxKhCrJHh69/EqEKskeHr38SoQqyRzNCyCP1d2k2AAAAAPV3aTb1d2k2M0LII/V3aTY++xcS9XdpNj77FxI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 176
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 44,
+                            "row_pitch": 176,
+                            "rows": 1,
+                            "image_pitch": 176,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-group bits of short",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "LILMbwLiH/HckNNHLILMbwLiH/HckNNHLILMbwLiH/HckNNHLILMbwLiH/HckNNH"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "SIMD-group folds of ushort",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "YIN+p+CzfyE++xcS+OxfSAAAAAAzQsgjPvsXEj77FxIzQsgjYIN+p+CzfyE++xcS+OxfSDNCyCPUTHprPvsXEqrEGBIzQsgjYIN+p+CzfyE++xcS+OxfSNRMemvJxOOhqsQYEoevfxIzQsgjYIN+p+CzfyE++xcS+OxfSMnE46FQdGO0h69/EoevfxIzQsgjYIN+p+CzfyE++xcS+OxfSFB0Y7T/rFv8h69/EoevfxIzQsgjYIN+p+CzfyE++xcS+OxfSP+sW/xAHWogh69/EuGoDSQzQsgjYIN+p+CzfyE++xcS+OxfSEAdaiDV+i8z4agNJOGoDSQzQsgjYIN+p+CzfyE++xcS+OxfSNX6LzPYoN9p4agNJHz2LyQzQsgjYIN+p+CzfyE++xcS+OxfSNig32kL46eNfPYvJHz2LyQzQsgjYIN+p+CzfyE++xcS+OxfSAvjp42s7VnVfPYvJFSJMSQzQsgjYIN+p+CzfyE++xcS+OxfSKztWdWhZcMLVIkxJA5f/yQzQsgjYIN+p+CzfyE++xcS+OxfSKFlwwsoFUMeDl//JA5f/yQzQsgjYIN+p+CzfyE++xcS+OxfSCgVQx7XTTtmDl//JA5f/yQzQsgjYIN+p+CzfyE++xcS+OxfSNdNO2YYvkmKDl//JMJRG0gzQsgjYIN+p+CzfyE++xcS+OxfSBi+SYqtmw+dwlEbSMJRG0gzQsgjYIN+p+CzfyE++xcS+OxfSK2bD52wQb/TwlEbSPjsX0gzQsgjYIN+p+CzfyE++xcS+OxfSLBBv9Pjg4f3+OxfSPjsX0gzQsgjYIN+p+CzfyE++xcS+OxfSOODh/eEjjk/+OxfSKgSY0gzQsgjYIN+p+CzfyE++xcS+OxfSISOOT95BqN1qBJjSBy+/kkzQsgjYIN+p+CzfyE++xcS+OxfSHkGo3UAtiKIHL7+SRy+/kkzQsgjYIN+p+CzfyE++xcS+OxfSAC2Ioiv7hrQHL7+SRy+/kkzQsgjYIN+p+CzfyE++xcS+OxfSK/uGtDwXin0HL7+SYSjNpAzQsgjYIN+p+CzfyE++xcS+OxfSPBeKfSFPO8GhKM2kISjNpAzQsgjYIN+p+CzfyE++xcS+OxfSIU87waI4p49hKM2kPDZv5AzQsgjYIN+p+CzfyE++xcS+OxfSIjinj27JGdh8Nm/kPDZv5AzQsgjYIN+p+CzfyE++xcS+OxfSLskZ2FcLxmp8Nm/kFAlxpAzQsgjYIN+p+CzfyE++xcS+OxfSFwvGalRp4LfUCXGkDh8/ZMzQsgjYIN+p+CzfyE++xcS+OxfSFGngt/YVgLyOHz9kzh8/ZMzQsgjYIN+p+CzfyE++xcS+OxfSNhWAvKHj/o5OHz9kzh8/ZMzQsgjYIN+p+CzfyE++xcS+OxfSIeP+jnI/wheOHz9kwhHbSAzQsgjYIN+p+CzfyE++xcS+OxfSMj/CF5d3c5wCEdtIAhHbSAzQsgjYIN+p+CzfyE++xcS+OxfSF3dznBgg36nCEdtIOCzfyEzQsgj"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1152
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 288,
+                            "row_pitch": 1152,
+                            "rows": 1,
+                            "image_pitch": 1152,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "SIMD-group moves of ushort",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "QXAOJEFwDiQAAAAAQXAOJEFwDiSHr38SQXAOJD77FxJBcA4kPvsXEqrEGBJBcA4k9XdpNgAAAACV3cUSrzj4R684+EeV3cUSPvsXEpXdxRI++xcSG+Z+EkFwDiQDpq82AAAAAAOmrzYDpq82QXAOJAOmrzaY9KUjA6avNqrEGBI++xcSQXAOJK84+EcAAAAAM0LII5XdxRKV3cUSM0LIIz77FxIzQsgjG+Z+Ej77FxJBcA4koQqyRwAAAAChCrJHoQqyRwOmrzahCrJH2Ug6EqEKskfZSDoSmPSlI0FwDiSV3cUSM0LII/V3aTYzQsgjM0LII/V3aTYzQsgj9XdpNj77FxI++xcSQXAOJIevfxKhCrJHh69/EoevfxKhCrJHh69/EqEKskeHr38SmPSlI9lIOhJBcA4kM0LII/V3aTavOPhH9XdpNvV3aTavOPhH9XdpNq84+Ec++xcSPvsXEkFwDiRBcA4kh69/EkFwDiRBcA4kh69/EkFwDiSHr38SQXAOJD77FxKqxBgSQXAOJPV3aTavOPhHld3FEq84+EevOPhHld3FEq84+EeV3cUSPvsXEhvmfhJBcA4kA6avNkFwDiQDpq82A6avNkFwDiQDpq82QXAOJAOmrzaqxBgSPvsXEkFwDiSvOPhHld3FEjNCyCOV3cUSld3FEjNCyCOV3cUSM0LIIxvmfhI++xcSQXAOJKEKskcDpq82oQqyR6EKskcDpq82oQqyRwOmrzahCrJH2Ug6Epj0pSNBcA4kld3FEjNCyCP1d2k2M0LIIzNCyCP1d2k2M0LII/V3aTY++xcSPvsXEkFwDiSHr38SoQqyR4evfxKHr38SoQqyR4evfxKhCrJHh69/Epj0pSPZSDoSQXAOJDNCyCP1d2k2rzj4R/V3aTb1d2k2rzj4R/V3aTavOPhHPvsXEj77FxJBcA4kQXAOJIevfxJBcA4kQXAOJIevfxJBcA4kh69/EkFwDiQ++xcSqsQYEkFwDiT1d2k2rzj4R5XdxRKvOPhHrzj4R5XdxRKvOPhHld3FEj77FxIb5n4SQXAOJAOmrzZBcA4kA6avNgOmrzZBcA4kA6avNkFwDiQDpq82qsQYEj77FxJBcA4krzj4R5XdxRIzQsgjld3FEpXdxRIzQsgjld3FEjNCyCMb5n4SPvsXEkFwDiShCrJHA6avNqEKskehCrJHA6avNqEKskcDpq82oQqyR9lIOhKY9KUjQXAOJJXdxRIzQsgj9XdpNjNCyCMzQsgj9XdpNjNCyCP1d2k2PvsXEj77FxJBcA4kh69/EqEKskeHr38Sh69/EqEKskeHr38SoQqyR4evfxKY9KUj2Ug6EkFwDiQzQsgj9XdpNq84+Ef1d2k29XdpNq84+Ef1d2k2rzj4Rz77FxI++xcSQXAOJEFwDiSHr38SQXAOJEFwDiSHr38SQXAOJIevfxJBcA4kPvsXEqrEGBJBcA4k9XdpNq84+EeV3cUSrzj4R684+EeV3cUSrzj4R5XdxRI++xcSG+Z+EkFwDiQDpq82QXAOJAOmrzYDpq82QXAOJAOmrzZBcA4kA6avNqrEGBI++xcSQXAOJK84+EeV3cUSAAAAAJXdxRKV3cUSM0LII5XdxRI++xcSG+Z+Ej77FxJBcA4koQqyRwOmrzYAAAAAoQqyRwOmrzahCrJHA6avNqrEGBLZSDoSmPSlI0FwDiSV3cUSM0LIIwAAAAAzQsgjM0LII/V3aTYzQsgjG+Z+Ej77FxI++xcSQXAOJIevfxKhCrJHAAAAAIevfxKhCrJHh69/EqEKskc++xcSmPSlI9lIOhJBcA4kM0LII/V3aTYAAAAA9XdpNvV3aTavOPhH9XdpNj77FxI++xcSPvsXEg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1408
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 352,
+                            "row_pitch": 1408,
+                            "rows": 1,
+                            "image_pitch": 1408,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "SIMD-group bits of ushort",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ECZ+asKj5fkAAAAAECZ+asKj5fkAAAAAECZ+asKj5fkAAAAAECZ+asKj5fkAAAAAECZ+asKj5fkAAAAAECZ+asKj5fkAAAAAECZ+asKj5fkAAAAAECZ+asKj5fkAAAAAECZ+asKj5fkAAAAAECZ+asKj5fkAAAAAECZ+asKj5fkAAAAAECZ+asKj5fkAAAAAECZ+asKj5fkAAAAAECZ+asKj5fkAAAAAECZ+asKj5fkAAAAAECZ+asKj5fkAAAAAECZ+asKj5fkAAAAAECZ+asKj5fkAAAAAECZ+asKj5fkAAAAAECZ+asKj5fkAAAAAECZ+asKj5fkAAAAAECZ+asKj5fkAAAAAECZ+asKj5fkAAAAAECZ+asKj5fkAAAAAECZ+asKj5fkAAAAAECZ+asKj5fkAAAAAECZ+asKj5fkAAAAAECZ+asKj5fkAAAAAECZ+asKj5fkAAAAAECZ+asKj5fkAAAAAECZ+asKj5fkAAAAAECZ+asKj5fkAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 384
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 96,
+                            "row_pitch": 384,
+                            "rows": 1,
+                            "image_pitch": 384,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-group folds of ushort",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "UHRjtIevfxI++xcS6r4ZSAAAAAAzQsgjPvsXEj77FxIzQsgjUHRjtIevfxI++xcS6r4ZSDNCyCPUTHprPvsXEqrEGBIzQsgjUHRjtIevfxI++xcS6r4ZSNRMemvJxOOhqsQYEoevfxIzQsgjUHRjtIevfxI++xcS6r4ZSMnE46FQdGO0h69/EoevfxIzQsgj"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 144
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 36,
+                            "row_pitch": 144,
+                            "rows": 1,
+                            "image_pitch": 144,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-group moves of ushort",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "oQqyR6EKskcAAAAAoQqyR6EKskeHr38SoQqyRz77FxKhCrJHPvsXEqEKskehCrJH9XdpNjNCyCP1d2k2M0LIIzNCyCP1d2k2M0LII/V3aTYzQsgj9XdpNqEKskeHr38SoQqyR4evfxKHr38SoQqyR4evfxKhCrJHh69/EqEKskeHr38SoQqyRzNCyCP1d2k2AAAAAPV3aTb1d2k2M0LII/V3aTY++xcS9XdpNj77FxI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 176
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 44,
+                            "row_pitch": 176,
+                            "rows": 1,
+                            "image_pitch": 176,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-group bits of ushort",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "LIIKawLiH/HckNNHLIIKawLiH/HckNNHLIIKawLiH/HckNNHLIIKawLiH/HckNNH"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "SIMD-group folds of int",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "YIN+p+CzfyE++xcS+OxfSAAAAAAzQsgjPvsXEj77FxIzQsgjYIN+p+CzfyE++xcS+OxfSDNCyCPUTHprPvsXEqrEGBIzQsgjYIN+p+CzfyE++xcS+OxfSNRMemvJxOOhqsQYEoevfxIzQsgjYIN+p+CzfyE++xcS+OxfSMnE46FQdGO0h69/EoevfxIzQsgjYIN+p+CzfyE++xcS+OxfSFB0Y7T/rFv8h69/EoevfxIzQsgjYIN+p+CzfyE++xcS+OxfSP+sW/xAHWogh69/EuGoDSQzQsgjYIN+p+CzfyE++xcS+OxfSEAdaiDV+i8z4agNJOGoDSQzQsgjYIN+p+CzfyE++xcS+OxfSNX6LzPYoN9p4agNJHz2LyQzQsgjYIN+p+CzfyE++xcS+OxfSNig32kL46eNfPYvJHz2LyQzQsgjYIN+p+CzfyE++xcS+OxfSAvjp42s7VnVfPYvJFSJMSQzQsgjYIN+p+CzfyE++xcS+OxfSKztWdWhZcMLVIkxJA5f/yQzQsgjYIN+p+CzfyE++xcS+OxfSKFlwwsoFUMeDl//JA5f/yQzQsgjYIN+p+CzfyE++xcS+OxfSCgVQx7XTTtmDl//JA5f/yQzQsgjYIN+p+CzfyE++xcS+OxfSNdNO2YYvkmKDl//JMJRG0gzQsgjYIN+p+CzfyE++xcS+OxfSBi+SYqtmw+dwlEbSMJRG0gzQsgjYIN+p+CzfyE++xcS+OxfSK2bD52wQb/TwlEbSPjsX0gzQsgjYIN+p+CzfyE++xcS+OxfSLBBv9Pjg4f3+OxfSPjsX0gzQsgjYIN+p+CzfyE++xcS+OxfSOODh/eEjjk/+OxfSKgSY0gzQsgjYIN+p+CzfyE++xcS+OxfSISOOT95BqN1qBJjSBy+/kkzQsgjYIN+p+CzfyE++xcS+OxfSHkGo3UAtiKIHL7+SRy+/kkzQsgjYIN+p+CzfyE++xcS+OxfSAC2Ioiv7hrQHL7+SRy+/kkzQsgjYIN+p+CzfyE++xcS+OxfSK/uGtDwXin0HL7+SYSjNpAzQsgjYIN+p+CzfyE++xcS+OxfSPBeKfSFPO8GhKM2kISjNpAzQsgjYIN+p+CzfyE++xcS+OxfSIU87waI4p49hKM2kPDZv5AzQsgjYIN+p+CzfyE++xcS+OxfSIjinj27JGdh8Nm/kPDZv5AzQsgjYIN+p+CzfyE++xcS+OxfSLskZ2FcLxmp8Nm/kFAlxpAzQsgjYIN+p+CzfyE++xcS+OxfSFwvGalRp4LfUCXGkDh8/ZMzQsgjYIN+p+CzfyE++xcS+OxfSFGngt/YVgLyOHz9kzh8/ZMzQsgjYIN+p+CzfyE++xcS+OxfSNhWAvKHj/o5OHz9kzh8/ZMzQsgjYIN+p+CzfyE++xcS+OxfSIeP+jnI/wheOHz9kwhHbSAzQsgjYIN+p+CzfyE++xcS+OxfSMj/CF5d3c5wCEdtIAhHbSAzQsgjYIN+p+CzfyE++xcS+OxfSF3dznBgg36nCEdtIOCzfyEzQsgj"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1152
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 288,
+                            "row_pitch": 1152,
+                            "rows": 1,
+                            "image_pitch": 1152,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "SIMD-group moves of int",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "QXAOJEFwDiQAAAAAQXAOJEFwDiSHr38SQXAOJD77FxJBcA4kPvsXEqrEGBJBcA4k9XdpNgAAAACV3cUSrzj4R684+EeV3cUSPvsXEpXdxRI++xcSG+Z+EkFwDiQDpq82AAAAAAOmrzYDpq82QXAOJAOmrzaY9KUjA6avNqrEGBI++xcSQXAOJK84+EcAAAAAM0LII5XdxRKV3cUSM0LIIz77FxIzQsgjG+Z+Ej77FxJBcA4koQqyRwAAAAChCrJHoQqyRwOmrzahCrJH2Ug6EqEKskfZSDoSmPSlI0FwDiSV3cUSM0LII/V3aTYzQsgjM0LII/V3aTYzQsgj9XdpNj77FxI++xcSQXAOJIevfxKhCrJHh69/EoevfxKhCrJHh69/EqEKskeHr38SmPSlI9lIOhJBcA4kM0LII/V3aTavOPhH9XdpNvV3aTavOPhH9XdpNq84+Ec++xcSPvsXEkFwDiRBcA4kh69/EkFwDiRBcA4kh69/EkFwDiSHr38SQXAOJD77FxKqxBgSQXAOJPV3aTavOPhHld3FEq84+EevOPhHld3FEq84+EeV3cUSPvsXEhvmfhJBcA4kA6avNkFwDiQDpq82A6avNkFwDiQDpq82QXAOJAOmrzaqxBgSPvsXEkFwDiSvOPhHld3FEjNCyCOV3cUSld3FEjNCyCOV3cUSM0LIIxvmfhI++xcSQXAOJKEKskcDpq82oQqyR6EKskcDpq82oQqyRwOmrzahCrJH2Ug6Epj0pSNBcA4kld3FEjNCyCP1d2k2M0LIIzNCyCP1d2k2M0LII/V3aTY++xcSPvsXEkFwDiSHr38SoQqyR4evfxKHr38SoQqyR4evfxKhCrJHh69/Epj0pSPZSDoSQXAOJDNCyCP1d2k2rzj4R/V3aTb1d2k2rzj4R/V3aTavOPhHPvsXEj77FxJBcA4kQXAOJIevfxJBcA4kQXAOJIevfxJBcA4kh69/EkFwDiQ++xcSqsQYEkFwDiT1d2k2rzj4R5XdxRKvOPhHrzj4R5XdxRKvOPhHld3FEj77FxIb5n4SQXAOJAOmrzZBcA4kA6avNgOmrzZBcA4kA6avNkFwDiQDpq82qsQYEj77FxJBcA4krzj4R5XdxRIzQsgjld3FEpXdxRIzQsgjld3FEjNCyCMb5n4SPvsXEkFwDiShCrJHA6avNqEKskehCrJHA6avNqEKskcDpq82oQqyR9lIOhKY9KUjQXAOJJXdxRIzQsgj9XdpNjNCyCMzQsgj9XdpNjNCyCP1d2k2PvsXEj77FxJBcA4kh69/EqEKskeHr38Sh69/EqEKskeHr38SoQqyR4evfxKY9KUj2Ug6EkFwDiQzQsgj9XdpNq84+Ef1d2k29XdpNq84+Ef1d2k2rzj4Rz77FxI++xcSQXAOJEFwDiSHr38SQXAOJEFwDiSHr38SQXAOJIevfxJBcA4kPvsXEqrEGBJBcA4k9XdpNq84+EeV3cUSrzj4R684+EeV3cUSrzj4R5XdxRI++xcSG+Z+EkFwDiQDpq82QXAOJAOmrzYDpq82QXAOJAOmrzZBcA4kA6avNqrEGBI++xcSQXAOJK84+EeV3cUSAAAAAJXdxRKV3cUSM0LII5XdxRI++xcSG+Z+Ej77FxJBcA4koQqyRwOmrzYAAAAAoQqyRwOmrzahCrJHA6avNqrEGBLZSDoSmPSlI0FwDiSV3cUSM0LIIwAAAAAzQsgjM0LII/V3aTYzQsgjG+Z+Ej77FxI++xcSQXAOJIevfxKhCrJHAAAAAIevfxKhCrJHh69/EqEKskc++xcSmPSlI9lIOhJBcA4kM0LII/V3aTYAAAAA9XdpNvV3aTavOPhH9XdpNj77FxI++xcSPvsXEg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1408
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 352,
+                            "row_pitch": 1408,
+                            "rows": 1,
+                            "image_pitch": 1408,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "SIMD-group bits of int",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 384
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 96,
+                            "row_pitch": 384,
+                            "rows": 1,
+                            "image_pitch": 384,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-group folds of int",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "UHRjtIevfxI++xcS6r4ZSAAAAAAzQsgjPvsXEj77FxIzQsgjUHRjtIevfxI++xcS6r4ZSDNCyCPUTHprPvsXEqrEGBIzQsgjUHRjtIevfxI++xcS6r4ZSNRMemvJxOOhqsQYEoevfxIzQsgjUHRjtIevfxI++xcS6r4ZSMnE46FQdGO0h69/EoevfxIzQsgj"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 144
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 36,
+                            "row_pitch": 144,
+                            "rows": 1,
+                            "image_pitch": 144,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-group moves of int",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "oQqyR6EKskcAAAAAoQqyR6EKskeHr38SoQqyRz77FxKhCrJHPvsXEqEKskehCrJH9XdpNjNCyCP1d2k2M0LIIzNCyCP1d2k2M0LII/V3aTYzQsgj9XdpNqEKskeHr38SoQqyR4evfxKHr38SoQqyR4evfxKhCrJHh69/EqEKskeHr38SoQqyRzNCyCP1d2k2AAAAAPV3aTb1d2k2M0LII/V3aTY++xcS9XdpNj77FxI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 176
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 44,
+                            "row_pitch": 176,
+                            "rows": 1,
+                            "image_pitch": 176,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-group bits of int",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "LILMbwLiH/HckNNHLILMbwLiH/HckNNHLILMbwLiH/HckNNHLILMbwLiH/HckNNH"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "SIMD-group folds of uint",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "YIN+p+CzfyE++xcS+OxfSAAAAAAzQsgjPvsXEj77FxIzQsgjYIN+p+CzfyE++xcS+OxfSDNCyCPUTHprPvsXEqrEGBIzQsgjYIN+p+CzfyE++xcS+OxfSNRMemvJxOOhqsQYEoevfxIzQsgjYIN+p+CzfyE++xcS+OxfSMnE46FQdGO0h69/EoevfxIzQsgjYIN+p+CzfyE++xcS+OxfSFB0Y7T/rFv8h69/EoevfxIzQsgjYIN+p+CzfyE++xcS+OxfSP+sW/xAHWogh69/EuGoDSQzQsgjYIN+p+CzfyE++xcS+OxfSEAdaiDV+i8z4agNJOGoDSQzQsgjYIN+p+CzfyE++xcS+OxfSNX6LzPYoN9p4agNJHz2LyQzQsgjYIN+p+CzfyE++xcS+OxfSNig32kL46eNfPYvJHz2LyQzQsgjYIN+p+CzfyE++xcS+OxfSAvjp42s7VnVfPYvJFSJMSQzQsgjYIN+p+CzfyE++xcS+OxfSKztWdWhZcMLVIkxJA5f/yQzQsgjYIN+p+CzfyE++xcS+OxfSKFlwwsoFUMeDl//JA5f/yQzQsgjYIN+p+CzfyE++xcS+OxfSCgVQx7XTTtmDl//JA5f/yQzQsgjYIN+p+CzfyE++xcS+OxfSNdNO2YYvkmKDl//JMJRG0gzQsgjYIN+p+CzfyE++xcS+OxfSBi+SYqtmw+dwlEbSMJRG0gzQsgjYIN+p+CzfyE++xcS+OxfSK2bD52wQb/TwlEbSPjsX0gzQsgjYIN+p+CzfyE++xcS+OxfSLBBv9Pjg4f3+OxfSPjsX0gzQsgjYIN+p+CzfyE++xcS+OxfSOODh/eEjjk/+OxfSKgSY0gzQsgjYIN+p+CzfyE++xcS+OxfSISOOT95BqN1qBJjSBy+/kkzQsgjYIN+p+CzfyE++xcS+OxfSHkGo3UAtiKIHL7+SRy+/kkzQsgjYIN+p+CzfyE++xcS+OxfSAC2Ioiv7hrQHL7+SRy+/kkzQsgjYIN+p+CzfyE++xcS+OxfSK/uGtDwXin0HL7+SYSjNpAzQsgjYIN+p+CzfyE++xcS+OxfSPBeKfSFPO8GhKM2kISjNpAzQsgjYIN+p+CzfyE++xcS+OxfSIU87waI4p49hKM2kPDZv5AzQsgjYIN+p+CzfyE++xcS+OxfSIjinj27JGdh8Nm/kPDZv5AzQsgjYIN+p+CzfyE++xcS+OxfSLskZ2FcLxmp8Nm/kFAlxpAzQsgjYIN+p+CzfyE++xcS+OxfSFwvGalRp4LfUCXGkDh8/ZMzQsgjYIN+p+CzfyE++xcS+OxfSFGngt/YVgLyOHz9kzh8/ZMzQsgjYIN+p+CzfyE++xcS+OxfSNhWAvKHj/o5OHz9kzh8/ZMzQsgjYIN+p+CzfyE++xcS+OxfSIeP+jnI/wheOHz9kwhHbSAzQsgjYIN+p+CzfyE++xcS+OxfSMj/CF5d3c5wCEdtIAhHbSAzQsgjYIN+p+CzfyE++xcS+OxfSF3dznBgg36nCEdtIOCzfyEzQsgj"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1152
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 288,
+                            "row_pitch": 1152,
+                            "rows": 1,
+                            "image_pitch": 1152,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "SIMD-group moves of uint",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "QXAOJEFwDiQAAAAAQXAOJEFwDiSHr38SQXAOJD77FxJBcA4kPvsXEqrEGBJBcA4k9XdpNgAAAACV3cUSrzj4R684+EeV3cUSPvsXEpXdxRI++xcSG+Z+EkFwDiQDpq82AAAAAAOmrzYDpq82QXAOJAOmrzaY9KUjA6avNqrEGBI++xcSQXAOJK84+EcAAAAAM0LII5XdxRKV3cUSM0LIIz77FxIzQsgjG+Z+Ej77FxJBcA4koQqyRwAAAAChCrJHoQqyRwOmrzahCrJH2Ug6EqEKskfZSDoSmPSlI0FwDiSV3cUSM0LII/V3aTYzQsgjM0LII/V3aTYzQsgj9XdpNj77FxI++xcSQXAOJIevfxKhCrJHh69/EoevfxKhCrJHh69/EqEKskeHr38SmPSlI9lIOhJBcA4kM0LII/V3aTavOPhH9XdpNvV3aTavOPhH9XdpNq84+Ec++xcSPvsXEkFwDiRBcA4kh69/EkFwDiRBcA4kh69/EkFwDiSHr38SQXAOJD77FxKqxBgSQXAOJPV3aTavOPhHld3FEq84+EevOPhHld3FEq84+EeV3cUSPvsXEhvmfhJBcA4kA6avNkFwDiQDpq82A6avNkFwDiQDpq82QXAOJAOmrzaqxBgSPvsXEkFwDiSvOPhHld3FEjNCyCOV3cUSld3FEjNCyCOV3cUSM0LIIxvmfhI++xcSQXAOJKEKskcDpq82oQqyR6EKskcDpq82oQqyRwOmrzahCrJH2Ug6Epj0pSNBcA4kld3FEjNCyCP1d2k2M0LIIzNCyCP1d2k2M0LII/V3aTY++xcSPvsXEkFwDiSHr38SoQqyR4evfxKHr38SoQqyR4evfxKhCrJHh69/Epj0pSPZSDoSQXAOJDNCyCP1d2k2rzj4R/V3aTb1d2k2rzj4R/V3aTavOPhHPvsXEj77FxJBcA4kQXAOJIevfxJBcA4kQXAOJIevfxJBcA4kh69/EkFwDiQ++xcSqsQYEkFwDiT1d2k2rzj4R5XdxRKvOPhHrzj4R5XdxRKvOPhHld3FEj77FxIb5n4SQXAOJAOmrzZBcA4kA6avNgOmrzZBcA4kA6avNkFwDiQDpq82qsQYEj77FxJBcA4krzj4R5XdxRIzQsgjld3FEpXdxRIzQsgjld3FEjNCyCMb5n4SPvsXEkFwDiShCrJHA6avNqEKskehCrJHA6avNqEKskcDpq82oQqyR9lIOhKY9KUjQXAOJJXdxRIzQsgj9XdpNjNCyCMzQsgj9XdpNjNCyCP1d2k2PvsXEj77FxJBcA4kh69/EqEKskeHr38Sh69/EqEKskeHr38SoQqyR4evfxKY9KUj2Ug6EkFwDiQzQsgj9XdpNq84+Ef1d2k29XdpNq84+Ef1d2k2rzj4Rz77FxI++xcSQXAOJEFwDiSHr38SQXAOJEFwDiSHr38SQXAOJIevfxJBcA4kPvsXEqrEGBJBcA4k9XdpNq84+EeV3cUSrzj4R684+EeV3cUSrzj4R5XdxRI++xcSG+Z+EkFwDiQDpq82QXAOJAOmrzYDpq82QXAOJAOmrzZBcA4kA6avNqrEGBI++xcSQXAOJK84+EeV3cUSAAAAAJXdxRKV3cUSM0LII5XdxRI++xcSG+Z+Ej77FxJBcA4koQqyRwOmrzYAAAAAoQqyRwOmrzahCrJHA6avNqrEGBLZSDoSmPSlI0FwDiSV3cUSM0LIIwAAAAAzQsgjM0LII/V3aTYzQsgjG+Z+Ej77FxI++xcSQXAOJIevfxKhCrJHAAAAAIevfxKhCrJHh69/EqEKskc++xcSmPSlI9lIOhJBcA4kM0LII/V3aTYAAAAA9XdpNvV3aTavOPhH9XdpNj77FxI++xcSPvsXEg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1408
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 352,
+                            "row_pitch": 1408,
+                            "rows": 1,
+                            "image_pitch": 1408,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "SIMD-group bits of uint",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAAECZAb8Kj5fkAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 384
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 96,
+                            "row_pitch": 384,
+                            "rows": 1,
+                            "image_pitch": 384,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-group folds of uint",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "UHRjtIevfxI++xcS6r4ZSAAAAAAzQsgjPvsXEj77FxIzQsgjUHRjtIevfxI++xcS6r4ZSDNCyCPUTHprPvsXEqrEGBIzQsgjUHRjtIevfxI++xcS6r4ZSNRMemvJxOOhqsQYEoevfxIzQsgjUHRjtIevfxI++xcS6r4ZSMnE46FQdGO0h69/EoevfxIzQsgj"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 144
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 36,
+                            "row_pitch": 144,
+                            "rows": 1,
+                            "image_pitch": 144,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-group moves of uint",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "oQqyR6EKskcAAAAAoQqyR6EKskeHr38SoQqyRz77FxKhCrJHPvsXEqEKskehCrJH9XdpNjNCyCP1d2k2M0LIIzNCyCP1d2k2M0LII/V3aTYzQsgj9XdpNqEKskeHr38SoQqyR4evfxKHr38SoQqyR4evfxKhCrJHh69/EqEKskeHr38SoQqyRzNCyCP1d2k2AAAAAPV3aTb1d2k2M0LII/V3aTY++xcS9XdpNj77FxI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 176
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 44,
+                            "row_pitch": 176,
+                            "rows": 1,
+                            "image_pitch": 176,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-group bits of uint",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "LILMbwLiH/HckNNHLILMbwLiH/HckNNHLILMbwLiH/HckNNHLILMbwLiH/HckNNH"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "SIMD-group folds of half",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "YIN+p+CzfyE++xcS+OxfSAAAAAAzQsgjPvsXEj77FxIzQsgjYIN+p+CzfyE++xcS+OxfSDNCyCPUTHprPvsXEqrEGBIzQsgjYIN+p+CzfyE++xcS+OxfSNRMemvJxOOhqsQYEoevfxIzQsgjYIN+p+CzfyE++xcS+OxfSMnE46FQdGO0h69/EoevfxIzQsgjYIN+p+CzfyE++xcS+OxfSFB0Y7T/rFv8h69/EoevfxIzQsgjYIN+p+CzfyE++xcS+OxfSP+sW/xAHWogh69/EuGoDSQzQsgjYIN+p+CzfyE++xcS+OxfSEAdaiDV+i8z4agNJOGoDSQzQsgjYIN+p+CzfyE++xcS+OxfSNX6LzPYoN9p4agNJHz2LyQzQsgjYIN+p+CzfyE++xcS+OxfSNig32kL46eNfPYvJHz2LyQzQsgjYIN+p+CzfyE++xcS+OxfSAvjp42s7VnVfPYvJFSJMSQzQsgjYIN+p+CzfyE++xcS+OxfSKztWdWhZcMLVIkxJA5f/yQzQsgjYIN+p+CzfyE++xcS+OxfSKFlwwsoFUMeDl//JA5f/yQzQsgjYIN+p+CzfyE++xcS+OxfSCgVQx7XTTtmDl//JA5f/yQzQsgjYIN+p+CzfyE++xcS+OxfSNdNO2YYvkmKDl//JMJRG0gzQsgjYIN+p+CzfyE++xcS+OxfSBi+SYqtmw+dwlEbSMJRG0gzQsgjYIN+p+CzfyE++xcS+OxfSK2bD52wQb/TwlEbSPjsX0gzQsgjYIN+p+CzfyE++xcS+OxfSLBBv9Pjg4f3+OxfSPjsX0gzQsgjYIN+p+CzfyE++xcS+OxfSOODh/eEjjk/+OxfSKgSY0gzQsgjYIN+p+CzfyE++xcS+OxfSISOOT95BqN1qBJjSBy+/kkzQsgjYIN+p+CzfyE++xcS+OxfSHkGo3UAtiKIHL7+SRy+/kkzQsgjYIN+p+CzfyE++xcS+OxfSAC2Ioiv7hrQHL7+SRy+/kkzQsgjYIN+p+CzfyE++xcS+OxfSK/uGtDwXin0HL7+SYSjNpAzQsgjYIN+p+CzfyE++xcS+OxfSPBeKfSFPO8GhKM2kISjNpAzQsgjYIN+p+CzfyE++xcS+OxfSIU87waI4p49hKM2kPDZv5AzQsgjYIN+p+CzfyE++xcS+OxfSIjinj27JGdh8Nm/kPDZv5AzQsgjYIN+p+CzfyE++xcS+OxfSLskZ2FcLxmp8Nm/kFAlxpAzQsgjYIN+p+CzfyE++xcS+OxfSFwvGalRp4LfUCXGkDh8/ZMzQsgjYIN+p+CzfyE++xcS+OxfSFGngt/YVgLyOHz9kzh8/ZMzQsgjYIN+p+CzfyE++xcS+OxfSNhWAvKHj/o5OHz9kzh8/ZMzQsgjYIN+p+CzfyE++xcS+OxfSIeP+jnI/wheOHz9kwhHbSAzQsgjYIN+p+CzfyE++xcS+OxfSMj/CF5d3c5wCEdtIAhHbSAzQsgjYIN+p+CzfyE++xcS+OxfSF3dznBgg36nCEdtIOCzfyEzQsgj"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1152
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 288,
+                            "row_pitch": 1152,
+                            "rows": 1,
+                            "image_pitch": 1152,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "SIMD-group moves of half",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "QXAOJEFwDiQAAAAAQXAOJEFwDiSHr38SQXAOJD77FxJBcA4kPvsXEqrEGBJBcA4k9XdpNgAAAACV3cUSrzj4R684+EeV3cUSPvsXEpXdxRI++xcSG+Z+EkFwDiQDpq82AAAAAAOmrzYDpq82QXAOJAOmrzaY9KUjA6avNqrEGBI++xcSQXAOJK84+EcAAAAAM0LII5XdxRKV3cUSM0LIIz77FxIzQsgjG+Z+Ej77FxJBcA4koQqyRwAAAAChCrJHoQqyRwOmrzahCrJH2Ug6EqEKskfZSDoSmPSlI0FwDiSV3cUSM0LII/V3aTYzQsgjM0LII/V3aTYzQsgj9XdpNj77FxI++xcSQXAOJIevfxKhCrJHh69/EoevfxKhCrJHh69/EqEKskeHr38SmPSlI9lIOhJBcA4kM0LII/V3aTavOPhH9XdpNvV3aTavOPhH9XdpNq84+Ec++xcSPvsXEkFwDiRBcA4kh69/EkFwDiRBcA4kh69/EkFwDiSHr38SQXAOJD77FxKqxBgSQXAOJPV3aTavOPhHld3FEq84+EevOPhHld3FEq84+EeV3cUSPvsXEhvmfhJBcA4kA6avNkFwDiQDpq82A6avNkFwDiQDpq82QXAOJAOmrzaqxBgSPvsXEkFwDiSvOPhHld3FEjNCyCOV3cUSld3FEjNCyCOV3cUSM0LIIxvmfhI++xcSQXAOJKEKskcDpq82oQqyR6EKskcDpq82oQqyRwOmrzahCrJH2Ug6Epj0pSNBcA4kld3FEjNCyCP1d2k2M0LIIzNCyCP1d2k2M0LII/V3aTY++xcSPvsXEkFwDiSHr38SoQqyR4evfxKHr38SoQqyR4evfxKhCrJHh69/Epj0pSPZSDoSQXAOJDNCyCP1d2k2rzj4R/V3aTb1d2k2rzj4R/V3aTavOPhHPvsXEj77FxJBcA4kQXAOJIevfxJBcA4kQXAOJIevfxJBcA4kh69/EkFwDiQ++xcSqsQYEkFwDiT1d2k2rzj4R5XdxRKvOPhHrzj4R5XdxRKvOPhHld3FEj77FxIb5n4SQXAOJAOmrzZBcA4kA6avNgOmrzZBcA4kA6avNkFwDiQDpq82qsQYEj77FxJBcA4krzj4R5XdxRIzQsgjld3FEpXdxRIzQsgjld3FEjNCyCMb5n4SPvsXEkFwDiShCrJHA6avNqEKskehCrJHA6avNqEKskcDpq82oQqyR9lIOhKY9KUjQXAOJJXdxRIzQsgj9XdpNjNCyCMzQsgj9XdpNjNCyCP1d2k2PvsXEj77FxJBcA4kh69/EqEKskeHr38Sh69/EqEKskeHr38SoQqyR4evfxKY9KUj2Ug6EkFwDiQzQsgj9XdpNq84+Ef1d2k29XdpNq84+Ef1d2k2rzj4Rz77FxI++xcSQXAOJEFwDiSHr38SQXAOJEFwDiSHr38SQXAOJIevfxJBcA4kPvsXEqrEGBJBcA4k9XdpNq84+EeV3cUSrzj4R684+EeV3cUSrzj4R5XdxRI++xcSG+Z+EkFwDiQDpq82QXAOJAOmrzYDpq82QXAOJAOmrzZBcA4kA6avNqrEGBI++xcSQXAOJK84+EeV3cUSAAAAAJXdxRKV3cUSM0LII5XdxRI++xcSG+Z+Ej77FxJBcA4koQqyRwOmrzYAAAAAoQqyRwOmrzahCrJHA6avNqrEGBLZSDoSmPSlI0FwDiSV3cUSM0LIIwAAAAAzQsgjM0LII/V3aTYzQsgjG+Z+Ej77FxI++xcSQXAOJIevfxKhCrJHAAAAAIevfxKhCrJHh69/EqEKskc++xcSmPSlI9lIOhJBcA4kM0LII/V3aTYAAAAA9XdpNvV3aTavOPhH9XdpNj77FxI++xcSPvsXEg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1408
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 352,
+                            "row_pitch": 1408,
+                            "rows": 1,
+                            "image_pitch": 1408,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-group folds of half",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "UHRjtIevfxI++xcS6r4ZSAAAAAAzQsgjPvsXEj77FxIzQsgjUHRjtIevfxI++xcS6r4ZSDNCyCPUTHprPvsXEqrEGBIzQsgjUHRjtIevfxI++xcS6r4ZSNRMemvJxOOhqsQYEoevfxIzQsgjUHRjtIevfxI++xcS6r4ZSMnE46FQdGO0h69/EoevfxIzQsgj"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 144
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 36,
+                            "row_pitch": 144,
+                            "rows": 1,
+                            "image_pitch": 144,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-group moves of half",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "oQqyR6EKskcAAAAAoQqyR6EKskeHr38SoQqyRz77FxKhCrJHPvsXEqEKskehCrJH9XdpNjNCyCP1d2k2M0LIIzNCyCP1d2k2M0LII/V3aTYzQsgj9XdpNqEKskeHr38SoQqyR4evfxKHr38SoQqyR4evfxKhCrJHh69/EqEKskeHr38SoQqyRzNCyCP1d2k2AAAAAPV3aTb1d2k2M0LII/V3aTY++xcS9XdpNj77FxI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 176
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 44,
+                            "row_pitch": 176,
+                            "rows": 1,
+                            "image_pitch": 176,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "SIMD-group folds of float",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "YIN+p+CzfyE++xcS+OxfSAAAAAAzQsgjPvsXEj77FxIzQsgjYIN+p+CzfyE++xcS+OxfSDNCyCPUTHprPvsXEqrEGBIzQsgjYIN+p+CzfyE++xcS+OxfSNRMemvJxOOhqsQYEoevfxIzQsgjYIN+p+CzfyE++xcS+OxfSMnE46FQdGO0h69/EoevfxIzQsgjYIN+p+CzfyE++xcS+OxfSFB0Y7T/rFv8h69/EoevfxIzQsgjYIN+p+CzfyE++xcS+OxfSP+sW/xAHWogh69/EuGoDSQzQsgjYIN+p+CzfyE++xcS+OxfSEAdaiDV+i8z4agNJOGoDSQzQsgjYIN+p+CzfyE++xcS+OxfSNX6LzPYoN9p4agNJHz2LyQzQsgjYIN+p+CzfyE++xcS+OxfSNig32kL46eNfPYvJHz2LyQzQsgjYIN+p+CzfyE++xcS+OxfSAvjp42s7VnVfPYvJFSJMSQzQsgjYIN+p+CzfyE++xcS+OxfSKztWdWhZcMLVIkxJA5f/yQzQsgjYIN+p+CzfyE++xcS+OxfSKFlwwsoFUMeDl//JA5f/yQzQsgjYIN+p+CzfyE++xcS+OxfSCgVQx7XTTtmDl//JA5f/yQzQsgjYIN+p+CzfyE++xcS+OxfSNdNO2YYvkmKDl//JMJRG0gzQsgjYIN+p+CzfyE++xcS+OxfSBi+SYqtmw+dwlEbSMJRG0gzQsgjYIN+p+CzfyE++xcS+OxfSK2bD52wQb/TwlEbSPjsX0gzQsgjYIN+p+CzfyE++xcS+OxfSLBBv9Pjg4f3+OxfSPjsX0gzQsgjYIN+p+CzfyE++xcS+OxfSOODh/eEjjk/+OxfSKgSY0gzQsgjYIN+p+CzfyE++xcS+OxfSISOOT95BqN1qBJjSBy+/kkzQsgjYIN+p+CzfyE++xcS+OxfSHkGo3UAtiKIHL7+SRy+/kkzQsgjYIN+p+CzfyE++xcS+OxfSAC2Ioiv7hrQHL7+SRy+/kkzQsgjYIN+p+CzfyE++xcS+OxfSK/uGtDwXin0HL7+SYSjNpAzQsgjYIN+p+CzfyE++xcS+OxfSPBeKfSFPO8GhKM2kISjNpAzQsgjYIN+p+CzfyE++xcS+OxfSIU87waI4p49hKM2kPDZv5AzQsgjYIN+p+CzfyE++xcS+OxfSIjinj27JGdh8Nm/kPDZv5AzQsgjYIN+p+CzfyE++xcS+OxfSLskZ2FcLxmp8Nm/kFAlxpAzQsgjYIN+p+CzfyE++xcS+OxfSFwvGalRp4LfUCXGkDh8/ZMzQsgjYIN+p+CzfyE++xcS+OxfSFGngt/YVgLyOHz9kzh8/ZMzQsgjYIN+p+CzfyE++xcS+OxfSNhWAvKHj/o5OHz9kzh8/ZMzQsgjYIN+p+CzfyE++xcS+OxfSIeP+jnI/wheOHz9kwhHbSAzQsgjYIN+p+CzfyE++xcS+OxfSMj/CF5d3c5wCEdtIAhHbSAzQsgjYIN+p+CzfyE++xcS+OxfSF3dznBgg36nCEdtIOCzfyEzQsgj"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1152
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 288,
+                            "row_pitch": 1152,
+                            "rows": 1,
+                            "image_pitch": 1152,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "SIMD-group moves of float",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "QXAOJEFwDiQAAAAAQXAOJEFwDiSHr38SQXAOJD77FxJBcA4kPvsXEqrEGBJBcA4k9XdpNgAAAACV3cUSrzj4R684+EeV3cUSPvsXEpXdxRI++xcSG+Z+EkFwDiQDpq82AAAAAAOmrzYDpq82QXAOJAOmrzaY9KUjA6avNqrEGBI++xcSQXAOJK84+EcAAAAAM0LII5XdxRKV3cUSM0LIIz77FxIzQsgjG+Z+Ej77FxJBcA4koQqyRwAAAAChCrJHoQqyRwOmrzahCrJH2Ug6EqEKskfZSDoSmPSlI0FwDiSV3cUSM0LII/V3aTYzQsgjM0LII/V3aTYzQsgj9XdpNj77FxI++xcSQXAOJIevfxKhCrJHh69/EoevfxKhCrJHh69/EqEKskeHr38SmPSlI9lIOhJBcA4kM0LII/V3aTavOPhH9XdpNvV3aTavOPhH9XdpNq84+Ec++xcSPvsXEkFwDiRBcA4kh69/EkFwDiRBcA4kh69/EkFwDiSHr38SQXAOJD77FxKqxBgSQXAOJPV3aTavOPhHld3FEq84+EevOPhHld3FEq84+EeV3cUSPvsXEhvmfhJBcA4kA6avNkFwDiQDpq82A6avNkFwDiQDpq82QXAOJAOmrzaqxBgSPvsXEkFwDiSvOPhHld3FEjNCyCOV3cUSld3FEjNCyCOV3cUSM0LIIxvmfhI++xcSQXAOJKEKskcDpq82oQqyR6EKskcDpq82oQqyRwOmrzahCrJH2Ug6Epj0pSNBcA4kld3FEjNCyCP1d2k2M0LIIzNCyCP1d2k2M0LII/V3aTY++xcSPvsXEkFwDiSHr38SoQqyR4evfxKHr38SoQqyR4evfxKhCrJHh69/Epj0pSPZSDoSQXAOJDNCyCP1d2k2rzj4R/V3aTb1d2k2rzj4R/V3aTavOPhHPvsXEj77FxJBcA4kQXAOJIevfxJBcA4kQXAOJIevfxJBcA4kh69/EkFwDiQ++xcSqsQYEkFwDiT1d2k2rzj4R5XdxRKvOPhHrzj4R5XdxRKvOPhHld3FEj77FxIb5n4SQXAOJAOmrzZBcA4kA6avNgOmrzZBcA4kA6avNkFwDiQDpq82qsQYEj77FxJBcA4krzj4R5XdxRIzQsgjld3FEpXdxRIzQsgjld3FEjNCyCMb5n4SPvsXEkFwDiShCrJHA6avNqEKskehCrJHA6avNqEKskcDpq82oQqyR9lIOhKY9KUjQXAOJJXdxRIzQsgj9XdpNjNCyCMzQsgj9XdpNjNCyCP1d2k2PvsXEj77FxJBcA4kh69/EqEKskeHr38Sh69/EqEKskeHr38SoQqyR4evfxKY9KUj2Ug6EkFwDiQzQsgj9XdpNq84+Ef1d2k29XdpNq84+Ef1d2k2rzj4Rz77FxI++xcSQXAOJEFwDiSHr38SQXAOJEFwDiSHr38SQXAOJIevfxJBcA4kPvsXEqrEGBJBcA4k9XdpNq84+EeV3cUSrzj4R684+EeV3cUSrzj4R5XdxRI++xcSG+Z+EkFwDiQDpq82QXAOJAOmrzYDpq82QXAOJAOmrzZBcA4kA6avNqrEGBI++xcSQXAOJK84+EeV3cUSAAAAAJXdxRKV3cUSM0LII5XdxRI++xcSG+Z+Ej77FxJBcA4koQqyRwOmrzYAAAAAoQqyRwOmrzahCrJHA6avNqrEGBLZSDoSmPSlI0FwDiSV3cUSM0LIIwAAAAAzQsgjM0LII/V3aTYzQsgjG+Z+Ej77FxI++xcSQXAOJIevfxKhCrJHAAAAAIevfxKhCrJHh69/EqEKskc++xcSmPSlI9lIOhJBcA4kM0LII/V3aTYAAAAA9XdpNvV3aTavOPhH9XdpNj77FxI++xcSPvsXEg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1408
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 352,
+                            "row_pitch": 1408,
+                            "rows": 1,
+                            "image_pitch": 1408,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-group folds of float",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "UHRjtIevfxI++xcS6r4ZSAAAAAAzQsgjPvsXEj77FxIzQsgjUHRjtIevfxI++xcS6r4ZSDNCyCPUTHprPvsXEqrEGBIzQsgjUHRjtIevfxI++xcS6r4ZSNRMemvJxOOhqsQYEoevfxIzQsgjUHRjtIevfxI++xcS6r4ZSMnE46FQdGO0h69/EoevfxIzQsgj"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 144
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 36,
+                            "row_pitch": 144,
+                            "rows": 1,
+                            "image_pitch": 144,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-group moves of float",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "oQqyR6EKskcAAAAAoQqyR6EKskeHr38SoQqyRz77FxKhCrJHPvsXEqEKskehCrJH9XdpNjNCyCP1d2k2M0LIIzNCyCP1d2k2M0LII/V3aTYzQsgj9XdpNqEKskeHr38SoQqyR4evfxKHr38SoQqyR4evfxKhCrJHh69/EqEKskeHr38SoQqyRzNCyCP1d2k2AAAAAPV3aTb1d2k2M0LII/V3aTY++xcS9XdpNj77FxI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 176
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 44,
+                            "row_pitch": 176,
+                            "rows": 1,
+                            "image_pitch": 176,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

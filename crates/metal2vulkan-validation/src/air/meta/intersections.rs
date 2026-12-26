@@ -1,4 +1,4 @@
-//! Structural description of the stable `air.intersect.*` ABI family.
+//! Structural description of the stable `air.intersect` ABI family.
 //!
 //! AIR spells ray queries as a compositional callee suffix. Keeping that grammar here lets the
 //! translator and validation tooling agree on the exact family, result aggregate, and parameter
@@ -55,15 +55,19 @@ pub struct AirIntersectionFamily {
 
 impl AirIntersectionFamily {
     /// Parse a complete stable ABI symbol such as
-    /// `air.intersect.intersection_function_buffer.instancing.triangle_data.user_data`.
+    /// `air.intersect.intersection_function_buffer.instancing.triangle_data.user_data`, or
+    /// `air.intersect` alone, the query of no feature.
     ///
     /// `Ok(None)` means this is not an AIR intersection symbol. Unknown, duplicated, or
     /// structurally contradictory suffixes are errors rather than silently acquiring semantics.
     pub fn parse(callee: &str) -> Result<Option<Self>, String> {
-        let Some(suffix) = callee.strip_prefix("air.intersect.") else {
+        let Some(suffix) = callee.strip_prefix("air.intersect") else {
             return Ok(None);
         };
-        if suffix.is_empty() {
+        if !suffix.is_empty() && !suffix.starts_with('.') {
+            return Ok(None);
+        }
+        if suffix == "." {
             return Err("AIR intersection symbol has an empty family suffix".into());
         }
         let mut family = Self {
@@ -76,7 +80,7 @@ impl AirIntersectionFamily {
             instance_motion: false,
             extended_limits: false,
         };
-        for token in suffix.split('.') {
+        for token in suffix.split('.').skip(1) {
             match token {
                 "intersection_function_buffer" if !family.intersection_function_buffer => {
                     family.intersection_function_buffer = true;
@@ -219,6 +223,24 @@ mod tests {
         assert!(AirIntersectionFamily::parse("air.intersect.user_data").is_err());
         assert!(AirIntersectionFamily::parse("air.intersect.world_space_data").is_err());
         assert!(AirIntersectionFamily::parse("air.intersect.triangle_data.mystery").is_err());
+        assert!(AirIntersectionFamily::parse("air.intersect.").is_err());
         assert_eq!(AirIntersectionFamily::parse("air.foo").unwrap(), None);
+        assert_eq!(
+            AirIntersectionFamily::parse("air.intersection_function_table").unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn parses_the_query_of_no_feature() {
+        let plain = AirIntersectionFamily::parse("air.intersect")
+            .unwrap()
+            .unwrap();
+        assert_eq!(plain.instancing, AirIntersectionInstancing::None);
+        assert_eq!(plain.argument_count(), 18);
+        assert_eq!(
+            plain.llvm_result_type(),
+            "{ i32, float, i32, i32, ptr addrspace(1) }"
+        );
     }
 }

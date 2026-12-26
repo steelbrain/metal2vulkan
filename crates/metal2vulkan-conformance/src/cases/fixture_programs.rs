@@ -51,12 +51,17 @@ const NOTICES: &[(Degradation, &[&str])] = &[
         &["fixture-gsm2-cubic-samplers", "fixture-xr-bicubic"],
     ),
     (
+        Degradation::CubeGradientFootprint,
+        &["fixture-forms-texture-functions"],
+    ),
+    (
         Degradation::F16FmaDoubleRounding,
         &["fixture-forms-matrix-numbers", "fixture-simd-matrix"],
     ),
     (
         Degradation::PixelSamplerScaling,
         &[
+            "fixture-forms-texture-functions",
             "fixture-fpv-rgbx-textures",
             "fixture-function-constant-interface",
             "fixture-gsm2-cubic-samplers",
@@ -73,6 +78,7 @@ const NOTICES: &[(Degradation, &[&str])] = &[
     (
         Degradation::ReductionOrder,
         &[
+            "fixture-forms-group-functions",
             "fixture-forms-matrix-numbers",
             "fixture-rows-attend",
             "fixture-simd-matrix",
@@ -89,6 +95,8 @@ const NOTICES: &[(Degradation, &[&str])] = &[
         &[
             "fixture-forms-block-reads",
             "fixture-forms-level-queries",
+            "fixture-forms-null-textures",
+            "fixture-forms-texture-functions",
             "fixture-rows",
             "fixture-sampling",
         ],

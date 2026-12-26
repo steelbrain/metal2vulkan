@@ -1,0 +1,518 @@
+{
+  "format": 1,
+  "case": "fixture-forms-numbers-of-macos-27",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/numbers_of_macos_27.ll",
+      "entry": "split_fast",
+      "source_sha256": "82dd358d2e71793ee818f3caf3ffebbe6d22025546f0fd6d16a519566736e32e"
+    },
+    {
+      "fixture": "forms/numbers_of_macos_27.air.ll",
+      "entry": "split_fast",
+      "source_sha256": "934d9f866d8784e7d98754673d4ffd6a29fa16a543c1b90810761c7960481cfa"
+    },
+    {
+      "fixture": "forms/numbers_of_macos_27.ll",
+      "entry": "split_precise",
+      "source_sha256": "82dd358d2e71793ee818f3caf3ffebbe6d22025546f0fd6d16a519566736e32e"
+    },
+    {
+      "fixture": "forms/numbers_of_macos_27.air.ll",
+      "entry": "split_precise",
+      "source_sha256": "934d9f866d8784e7d98754673d4ffd6a29fa16a543c1b90810761c7960481cfa"
+    },
+    {
+      "fixture": "forms/numbers_of_macos_27.ll",
+      "entry": "split_half",
+      "source_sha256": "82dd358d2e71793ee818f3caf3ffebbe6d22025546f0fd6d16a519566736e32e"
+    },
+    {
+      "fixture": "forms/numbers_of_macos_27.air.ll",
+      "entry": "split_half",
+      "source_sha256": "934d9f866d8784e7d98754673d4ffd6a29fa16a543c1b90810761c7960481cfa"
+    },
+    {
+      "fixture": "forms/numbers_of_macos_27.ll",
+      "entry": "threadgroup_float",
+      "source_sha256": "82dd358d2e71793ee818f3caf3ffebbe6d22025546f0fd6d16a519566736e32e"
+    },
+    {
+      "fixture": "forms/numbers_of_macos_27.air.ll",
+      "entry": "threadgroup_float",
+      "source_sha256": "934d9f866d8784e7d98754673d4ffd6a29fa16a543c1b90810761c7960481cfa"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "82dd358d2e71793ee818f3caf3ffebbe6d22025546f0fd6d16a519566736e32e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "934d9f866d8784e7d98754673d4ffd6a29fa16a543c1b90810761c7960481cfa"
+                        }
+                      }
+                    },
+                    {
+                      "name": "fast functions of float that take a number apart",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3f3e7d978193100f5c0c5ed55ffb59b2d97fb2655f3ef3603d99156d41035a6e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "precise functions of float that take a number apart",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5e3e9cb4eb0a4394423d0e15b6d75451b0ceacb95dcb8da849460bf9ad75b304"
+                        }
+                      }
+                    },
+                    {
+                      "name": "functions of half that take a number apart",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "71a8dfcfceb34c6a1c187081e67dc870b476c1f0f1de4385bc9b4a8c512ba9ce"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of float in threadgroup memory, by one thread",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2bd7e27b48a4e49ed6902052977fe5aed484f433b08d3ee492ae87180ae1d679"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of float in threadgroup memory, by 64 threads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "183eb97d5f2759297dbd69f7273a22ade5ba6b378c44d6c54fe9bc5081cad594"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "fast functions of float that take a number apart",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAPwAAEL8AAEA/AABIPwAAQD8AABC/AABAPwAAQD8AAEA/AAAQvwAAAAAAAIA/"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AQAAAAIAAAD/////BwAAAAEAAAACAAAA/////wEAAAABAAAAAgAAAAAAAAABAAAAAAAAAAEAAAD+////BgAAAAAAAAABAAAA/v///wAAAAAAAAAAAQAAAAAAAAABAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 96
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 24,
+                            "row_pitch": 96,
+                            "rows": 1,
+                            "image_pitch": 96,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "precise functions of float that take a number apart",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAPwAAEL8AAEA/AABIPwAAQD8AABC/AABAPwAAQD8AAEA/AAAQvwAAAAAAAIA/"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AQAAAAIAAAD/////BwAAAAEAAAACAAAA/////wEAAAABAAAAAgAAAAAAAAABAAAAAAAAAAEAAAD+////BgAAAAAAAAABAAAA/v///wAAAAAAAAAAAQAAAAAAAAABAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 96
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 24,
+                            "row_pitch": 96,
+                            "rows": 1,
+                            "image_pitch": 96,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "functions of half that take a number apart",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADqAuAA6QDoAOoC4ADoAOgA6gLgAAAA8"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 24
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 6,
+                            "row_pitch": 24,
+                            "rows": 1,
+                            "image_pitch": 24,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AQAAAAIAAAD/////BwAAAAEAAAACAAAA/////wEAAAABAAAAAgAAAAAAAAABAAAAAAAAAAEAAAD+////BgAAAAAAAAABAAAA/v///wAAAAAAAAAAAQAAAAAAAAABAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 96
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 24,
+                            "row_pitch": 96,
+                            "rows": 1,
+                            "image_pitch": 96,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of float in threadgroup memory, by one thread",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADIQgAA4EAAAOBAAADgQACA/UMAQBRE"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 24
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 6,
+                            "row_pitch": 24,
+                            "rows": 1,
+                            "image_pitch": 24,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADIQgAAlkMAAPpDAAAWRA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of float in threadgroup memory, by 64 threads",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AEA5RQAA6cQ="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 16,
+                                "length": 8
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 2,
+                            "row_pitch": 8,
+                            "rows": 1,
+                            "image_pitch": 8,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

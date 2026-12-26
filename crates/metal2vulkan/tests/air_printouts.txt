@@ -501,6 +501,7 @@ px_samplers.ll 979207483623cfac
 quad_helpers.ll 8eab121de53f9942
 quad_shuffle.ll 3bfdfb99f07bfb19
 rate_map_integer.ll 042257f7641196b8
+ray_intersections.ll d5d50cee6975a5fa
 rch_guarded_effects.ll d5187303c09e3bce
 rch_helper_branch.ll adf825ea4cca0a5c
 rch_helper_select.ll ba6f217c8c2870fd

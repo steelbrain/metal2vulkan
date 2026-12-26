@@ -1,0 +1,1009 @@
+{
+  "format": 1,
+  "case": "fixture-forms-coherent-memory",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/coherent_memory.ll",
+      "entry": "of_char",
+      "source_sha256": "28485df526893e1547475518337dc8094bd1e94c9e8466a9c4a3434184095dcc"
+    },
+    {
+      "fixture": "forms/coherent_memory.air.ll",
+      "entry": "of_char",
+      "source_sha256": "63a6d5c4b5e6f4ab0ba4e699088cfad5d45ae8fae282ed95457d126cea81e903"
+    },
+    {
+      "fixture": "forms/coherent_memory.ll",
+      "entry": "of_short",
+      "source_sha256": "28485df526893e1547475518337dc8094bd1e94c9e8466a9c4a3434184095dcc"
+    },
+    {
+      "fixture": "forms/coherent_memory.air.ll",
+      "entry": "of_short",
+      "source_sha256": "63a6d5c4b5e6f4ab0ba4e699088cfad5d45ae8fae282ed95457d126cea81e903"
+    },
+    {
+      "fixture": "forms/coherent_memory.ll",
+      "entry": "of_int",
+      "source_sha256": "28485df526893e1547475518337dc8094bd1e94c9e8466a9c4a3434184095dcc"
+    },
+    {
+      "fixture": "forms/coherent_memory.air.ll",
+      "entry": "of_int",
+      "source_sha256": "63a6d5c4b5e6f4ab0ba4e699088cfad5d45ae8fae282ed95457d126cea81e903"
+    },
+    {
+      "fixture": "forms/coherent_memory.ll",
+      "entry": "of_long",
+      "source_sha256": "28485df526893e1547475518337dc8094bd1e94c9e8466a9c4a3434184095dcc"
+    },
+    {
+      "fixture": "forms/coherent_memory.air.ll",
+      "entry": "of_long",
+      "source_sha256": "63a6d5c4b5e6f4ab0ba4e699088cfad5d45ae8fae282ed95457d126cea81e903"
+    },
+    {
+      "fixture": "forms/coherent_memory.ll",
+      "entry": "of_half",
+      "source_sha256": "28485df526893e1547475518337dc8094bd1e94c9e8466a9c4a3434184095dcc"
+    },
+    {
+      "fixture": "forms/coherent_memory.air.ll",
+      "entry": "of_half",
+      "source_sha256": "63a6d5c4b5e6f4ab0ba4e699088cfad5d45ae8fae282ed95457d126cea81e903"
+    },
+    {
+      "fixture": "forms/coherent_memory.ll",
+      "entry": "of_float",
+      "source_sha256": "28485df526893e1547475518337dc8094bd1e94c9e8466a9c4a3434184095dcc"
+    },
+    {
+      "fixture": "forms/coherent_memory.air.ll",
+      "entry": "of_float",
+      "source_sha256": "63a6d5c4b5e6f4ab0ba4e699088cfad5d45ae8fae282ed95457d126cea81e903"
+    },
+    {
+      "fixture": "forms/coherent_memory.ll",
+      "entry": "of_uchar4",
+      "source_sha256": "28485df526893e1547475518337dc8094bd1e94c9e8466a9c4a3434184095dcc"
+    },
+    {
+      "fixture": "forms/coherent_memory.air.ll",
+      "entry": "of_uchar4",
+      "source_sha256": "63a6d5c4b5e6f4ab0ba4e699088cfad5d45ae8fae282ed95457d126cea81e903"
+    },
+    {
+      "fixture": "forms/coherent_memory.ll",
+      "entry": "of_half4",
+      "source_sha256": "28485df526893e1547475518337dc8094bd1e94c9e8466a9c4a3434184095dcc"
+    },
+    {
+      "fixture": "forms/coherent_memory.air.ll",
+      "entry": "of_half4",
+      "source_sha256": "63a6d5c4b5e6f4ab0ba4e699088cfad5d45ae8fae282ed95457d126cea81e903"
+    },
+    {
+      "fixture": "forms/coherent_memory.ll",
+      "entry": "of_float2",
+      "source_sha256": "28485df526893e1547475518337dc8094bd1e94c9e8466a9c4a3434184095dcc"
+    },
+    {
+      "fixture": "forms/coherent_memory.air.ll",
+      "entry": "of_float2",
+      "source_sha256": "63a6d5c4b5e6f4ab0ba4e699088cfad5d45ae8fae282ed95457d126cea81e903"
+    },
+    {
+      "fixture": "forms/coherent_memory.ll",
+      "entry": "of_int4",
+      "source_sha256": "28485df526893e1547475518337dc8094bd1e94c9e8466a9c4a3434184095dcc"
+    },
+    {
+      "fixture": "forms/coherent_memory.air.ll",
+      "entry": "of_int4",
+      "source_sha256": "63a6d5c4b5e6f4ab0ba4e699088cfad5d45ae8fae282ed95457d126cea81e903"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "28485df526893e1547475518337dc8094bd1e94c9e8466a9c4a3434184095dcc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "63a6d5c4b5e6f4ab0ba4e699088cfad5d45ae8fae282ed95457d126cea81e903"
+                        }
+                      }
+                    },
+                    {
+                      "name": "coherent loads and stores of char",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bd307ec1d531ea3ce0607b8f011dc79356d6135a32af2868d42081ba5e8aa911"
+                        }
+                      }
+                    },
+                    {
+                      "name": "coherent loads and stores of short",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b6c128943ed0dfffa935b7901b7f2fbdfe1b846788e2f644e73ca60ebb465799"
+                        }
+                      }
+                    },
+                    {
+                      "name": "coherent loads and stores of int",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "40df5113ce0ead5c3e3564055a939dc4379d298344eb17ea9e2798509352d2f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "coherent loads and stores of long",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "07a401c5d48411bf4c0fc6dc1b3a90ef5e0ebc64c9c1bccd38efde20881dd3fa"
+                        }
+                      }
+                    },
+                    {
+                      "name": "coherent loads and stores of half",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "569f2edc152ac9a99abce7f229e3a6e35a3b847ec1a600df6d1bbd8af1b43eaa"
+                        }
+                      }
+                    },
+                    {
+                      "name": "coherent loads and stores of float",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1b19512876cb56c54011ebd1f343bb784c47b182b3ba1ee6f59411fe68d4f9ca"
+                        }
+                      }
+                    },
+                    {
+                      "name": "coherent loads and stores of uchar4",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "517fc8c93f11cad51eca7ebb7a7a0ee7bcde2e9d247aaae60568e8307fdc2450"
+                        }
+                      }
+                    },
+                    {
+                      "name": "coherent loads and stores of half4",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a5e7ddf9732b746f7f2086cd376c9c42af3307f1d43fe13c1065e10bab0e739e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "coherent loads and stores of float2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eb12844354ae86787e1375aa8df877d23d212ea855f437b38c5997364040cd90"
+                        }
+                      }
+                    },
+                    {
+                      "name": "coherent loads and stores of int4",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cd44f4daeb81934aa0ab082fcf78662148e4cde39e1f1eda8bec75aa6600c094"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "coherent loads and stores of char",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "b3R5fgsQFRo="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 8
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 2,
+                            "row_pitch": 8,
+                            "rows": 1,
+                            "image_pitch": 8,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "9/wBBm90eX4="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 8
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 2,
+                            "row_pitch": 8,
+                            "rows": 1,
+                            "image_pitch": 8,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "coherent loads and stores of short",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "tASpBp4IkwpQBEUGOggvCg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "fPxx/mYAWwK0BKkGngiTCg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "coherent loads and stores of int",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "GK4BAGlxAgC6NAMAC/gDALStAQAFcQIAVjQDAKf3AwA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "cKD+/8Fj//8SJwAAY+oAABiuAQBpcQIAujQDAAv4AwA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "coherent loads and stores of long",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "aK6mjwIAAABpoKy5AwAAAGqSsuMEAAAAa4S4DQYAAAAErqaPAgAAAAWgrLkDAAAABpKy4wQAAAAHhLgNBgAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AOaO5/3///8B2JQR/////wLKmjsAAAAAA7ygZQEAAABorqaPAgAAAGmgrLkDAAAAapKy4wQAAABrhLgNBgAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "coherent loads and stores of half",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "UFZ4VqBWyFYAPABDAEZASA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "gMiAxgDEAL5QVnhWoFbIVg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "coherent loads and stores of float",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADCQgAAxUIAAMhCAADLQgAAQMAAAMC/AAAAAAAAwD8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAQwQAA8MAAAMDAAACQwAAAwkIAAMVCAADIQgAAy0I="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "coherent loads and stores of uchar4",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "197l7PP6AQgPFh0kKzI5QHN6gYiPlp2kq7K5wMfO1dw="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AwoRGB8mLTQ7QklQV15lbNfe5ezz+gEIDxYdJCsyOUA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "coherent loads and stores of half4",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "MFdIV2BXeFeQV6hXwFfYV/BXBFgQWBxYKFg0WEBYTFiASyBMgEzgTEBNoE0ATmBOwE4gT4BP4E8gUFBQgFCwUA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "gMiAxwDGgMQAwgC+AAAAPgBCgEQARoBHgEhASQBKwEowV0hXYFd4V5BXqFfAV9hX8FcEWBBYHFgoWDRYQFhMWA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "coherent loads and stores of float2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADeQgAA40IAAOhCAADtQgAA8kIAAPdCAAD8QgCAAEMAADBBAABYQQAAgEEAAJRBAACoQQAAvEEAANBBAADkQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAQwQAA0MAAAIDAAADAvwAAgD8AAGBAAADAQAAACEEAAN5CAADjQgAA6EIAAO1CAADyQgAA90IAAPxCAIAAQw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "coherent loads and stores of int4",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "5NUKADWZCwCGXAwA1x8NACjjDQB5pg4AymkPABstEABs8BAAvbMRAA53EgBfOhMAsP0TAAHBFABShBUAo0cWAIDVCgDRmAsAIlwMAHMfDQDE4g0AFaYOAGZpDwC3LBAACPAQAFmzEQCqdhIA+zkTAEz9EwCdwBQA7oMVAD9HFgA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "cKD+/8Fj//8SJwAAY+oAALStAQAFcQIAVjQDAKf3AwD4ugQASX4FAJpBBgDrBAcAPMgHAI2LCADeTgkALxIKAOTVCgA1mQsAhlwMANcfDQAo4w0AeaYOAMppDwAbLRAAbPAQAL2zEQAOdxIAXzoTALD9EwABwRQAUoQVAKNHFgA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

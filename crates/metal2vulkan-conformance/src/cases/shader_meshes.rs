@@ -8,6 +8,7 @@
 //! | [`GATED`] | a vertex member and a primitive member under a constant that holds and one that does not |
 //! | [`AMPLIFIED`] | `[[amplification_id]]` and `[[amplification_count]]` of a draw of one view, and whether Metal makes the state for two |
 //! | [`LAYERED`] | a primitive's `[[render_target_array_index]]` and `[[viewport_array_index]]` |
+//! | [`TYPED`] | vertex and primitive data of one to four lanes of numbers of 16 and of 32 bits, and a slice and a viewport named by `uchar`s |
 //! | [`SIMD`] | each thread's sum, prefix sum, ballot and shuffles over its simdgroup and its quads |
 //! | [`SIZES`] | the width an object function and the height and level count a mesh function ask of a texture, another's and the pass's own attachment |
 //! | [`PROVOKING`] | the flat inputs and the heaviest barycentric weight of a mesh's shuffled triangles and lines, by `setProvokingVertexMode:` |
@@ -36,6 +37,7 @@ use metal2vulkan::metal::PixelFormat;
 pub const GATED: &str = "shader-mesh-gated-members";
 pub const AMPLIFIED: &str = "shader-mesh-amplification-inputs";
 pub const LAYERED: &str = "shader-mesh-slices-and-viewports";
+pub const TYPED: &str = "shader-mesh-output-types";
 pub const SIMD: &str = "shader-mesh-simd-groups";
 pub const SIZES: &str = "shader-mesh-texture-sizes";
 pub const PROVOKING: &str = "shader-mesh-provoking-vertex";
@@ -49,6 +51,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         Box::new(Scene::new(GATED, gated).announcing(&INTERPOLATED)),
         Box::new(Scene::new(AMPLIFIED, amplified).announcing(&INTERPOLATED)),
         Box::new(Scene::new(LAYERED, layered).announcing(&INTERPOLATED)),
+        Box::new(Scene::new(TYPED, typed)),
         Box::new(Scene::new(SIMD, simd)),
         Box::new(Scene::new(SIZES, sizes)),
         Box::new(Scene::new(PROVOKING, provoking).announcing(&INTERPOLATED)),
@@ -174,6 +177,55 @@ fn layered(b: &mut Bench<'_>) {
                 texels,
                 Element::U32,
                 4 * SIDES[0],
+            );
+        }
+        Ok(())
+    });
+}
+
+fn typed(b: &mut Bench<'_>) {
+    const FIXTURE: &str = "forms/mesh_output_types";
+    const LAYERS: u32 = 3;
+    /// A block of the types' texels.
+    const BLOCK: [u32; 2] = [4, 4];
+    /// The first number of a draw's data, its slice and its viewport.
+    const DRAWS: [[u32; 3]; 2] = [[1, 2, 1], [101, 1, 0]];
+    b.row("draws", |b| {
+        let reads = StageFunction::named("mesh_output_types_fragment");
+        let entry = StageFunction::named("mesh_output_types");
+        let pipeline =
+            b.mesh_pipeline_of(FIXTURE, &MeshPipelineSpec::new(entry, reads, &[WORDS]))?;
+        let sides = [2 * BLOCK[0], BLOCK[1]];
+        let spec = TargetSpec::plain(PixelFormat::RGBA32Uint, sides);
+        let target = b.target(&spec.shaped(TargetShape::array(LAYERS)))?;
+        let [width, height] = BLOCK.map(f64::from);
+        let viewports = [0.0, width].map(|x| ViewportRect::new([x, 0.0], [width, height]));
+        let mut steps = vec![
+            RenderStep::Pipeline(pipeline),
+            RenderStep::Viewports(viewports.to_vec()),
+        ];
+        for draw in DRAWS {
+            steps.push(RenderStep::MeshBuffer {
+                buffer: b.words(&draw)?,
+                offset: 0,
+                index: 0,
+            });
+            steps.push(mesh(3));
+        }
+        let color = PassColor::cleared(target, [0.0; 4]);
+        b.render(&[RenderWork::Pass(
+            RenderPass::clearing(vec![color])
+                .layered(LAYERS)
+                .drawing(steps),
+        )])?;
+        for layer in 0..LAYERS {
+            let at = (ReadAt::new(0, layer), Plane::Whole);
+            let texels = b.texels_at(target, at, sides, Element::U32, 4)?;
+            b.shows(
+                &format!("slice-{layer}"),
+                texels,
+                Element::U32,
+                4 * sides[0],
             );
         }
         Ok(())

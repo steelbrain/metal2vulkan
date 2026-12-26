@@ -1,0 +1,3013 @@
+{
+  "format": 1,
+  "case": "fixture-forms-atomic-functions",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/atomic_functions.ll",
+      "entry": "device_int",
+      "source_sha256": "2de7774c41e750c430c7b3765510fe6a5eac01f4b76f76d11f9cc1af6d2cb015"
+    },
+    {
+      "fixture": "forms/atomic_functions.air.ll",
+      "entry": "device_int",
+      "source_sha256": "ca6288822fe74d6e2139ac2ed968b3658bd6bed17b3d0ddb36fa9e99c6c4884a"
+    },
+    {
+      "fixture": "forms/atomic_functions.ll",
+      "entry": "threadgroup_int",
+      "source_sha256": "2de7774c41e750c430c7b3765510fe6a5eac01f4b76f76d11f9cc1af6d2cb015"
+    },
+    {
+      "fixture": "forms/atomic_functions.air.ll",
+      "entry": "threadgroup_int",
+      "source_sha256": "ca6288822fe74d6e2139ac2ed968b3658bd6bed17b3d0ddb36fa9e99c6c4884a"
+    },
+    {
+      "fixture": "forms/atomic_functions.ll",
+      "entry": "device_uint",
+      "source_sha256": "2de7774c41e750c430c7b3765510fe6a5eac01f4b76f76d11f9cc1af6d2cb015"
+    },
+    {
+      "fixture": "forms/atomic_functions.air.ll",
+      "entry": "device_uint",
+      "source_sha256": "ca6288822fe74d6e2139ac2ed968b3658bd6bed17b3d0ddb36fa9e99c6c4884a"
+    },
+    {
+      "fixture": "forms/atomic_functions.ll",
+      "entry": "threadgroup_uint",
+      "source_sha256": "2de7774c41e750c430c7b3765510fe6a5eac01f4b76f76d11f9cc1af6d2cb015"
+    },
+    {
+      "fixture": "forms/atomic_functions.air.ll",
+      "entry": "threadgroup_uint",
+      "source_sha256": "ca6288822fe74d6e2139ac2ed968b3658bd6bed17b3d0ddb36fa9e99c6c4884a"
+    },
+    {
+      "fixture": "forms/atomic_functions.ll",
+      "entry": "device_float",
+      "source_sha256": "2de7774c41e750c430c7b3765510fe6a5eac01f4b76f76d11f9cc1af6d2cb015"
+    },
+    {
+      "fixture": "forms/atomic_functions.air.ll",
+      "entry": "device_float",
+      "source_sha256": "ca6288822fe74d6e2139ac2ed968b3658bd6bed17b3d0ddb36fa9e99c6c4884a"
+    },
+    {
+      "fixture": "forms/atomic_functions.ll",
+      "entry": "line_int_at_32_bits",
+      "source_sha256": "2de7774c41e750c430c7b3765510fe6a5eac01f4b76f76d11f9cc1af6d2cb015"
+    },
+    {
+      "fixture": "forms/atomic_functions.air.ll",
+      "entry": "line_int_at_32_bits",
+      "source_sha256": "ca6288822fe74d6e2139ac2ed968b3658bd6bed17b3d0ddb36fa9e99c6c4884a"
+    },
+    {
+      "fixture": "forms/atomic_functions.ll",
+      "entry": "line_int_at_16_bits",
+      "source_sha256": "2de7774c41e750c430c7b3765510fe6a5eac01f4b76f76d11f9cc1af6d2cb015"
+    },
+    {
+      "fixture": "forms/atomic_functions.air.ll",
+      "entry": "line_int_at_16_bits",
+      "source_sha256": "ca6288822fe74d6e2139ac2ed968b3658bd6bed17b3d0ddb36fa9e99c6c4884a"
+    },
+    {
+      "fixture": "forms/atomic_functions.ll",
+      "entry": "line_uint_at_32_bits",
+      "source_sha256": "2de7774c41e750c430c7b3765510fe6a5eac01f4b76f76d11f9cc1af6d2cb015"
+    },
+    {
+      "fixture": "forms/atomic_functions.air.ll",
+      "entry": "line_uint_at_32_bits",
+      "source_sha256": "ca6288822fe74d6e2139ac2ed968b3658bd6bed17b3d0ddb36fa9e99c6c4884a"
+    },
+    {
+      "fixture": "forms/atomic_functions.ll",
+      "entry": "line_uint_at_16_bits",
+      "source_sha256": "2de7774c41e750c430c7b3765510fe6a5eac01f4b76f76d11f9cc1af6d2cb015"
+    },
+    {
+      "fixture": "forms/atomic_functions.air.ll",
+      "entry": "line_uint_at_16_bits",
+      "source_sha256": "ca6288822fe74d6e2139ac2ed968b3658bd6bed17b3d0ddb36fa9e99c6c4884a"
+    },
+    {
+      "fixture": "forms/atomic_functions.ll",
+      "entry": "lines_int_at_32_bits",
+      "source_sha256": "2de7774c41e750c430c7b3765510fe6a5eac01f4b76f76d11f9cc1af6d2cb015"
+    },
+    {
+      "fixture": "forms/atomic_functions.air.ll",
+      "entry": "lines_int_at_32_bits",
+      "source_sha256": "ca6288822fe74d6e2139ac2ed968b3658bd6bed17b3d0ddb36fa9e99c6c4884a"
+    },
+    {
+      "fixture": "forms/atomic_functions.ll",
+      "entry": "lines_int_at_16_bits",
+      "source_sha256": "2de7774c41e750c430c7b3765510fe6a5eac01f4b76f76d11f9cc1af6d2cb015"
+    },
+    {
+      "fixture": "forms/atomic_functions.air.ll",
+      "entry": "lines_int_at_16_bits",
+      "source_sha256": "ca6288822fe74d6e2139ac2ed968b3658bd6bed17b3d0ddb36fa9e99c6c4884a"
+    },
+    {
+      "fixture": "forms/atomic_functions.ll",
+      "entry": "lines_uint_at_32_bits",
+      "source_sha256": "2de7774c41e750c430c7b3765510fe6a5eac01f4b76f76d11f9cc1af6d2cb015"
+    },
+    {
+      "fixture": "forms/atomic_functions.air.ll",
+      "entry": "lines_uint_at_32_bits",
+      "source_sha256": "ca6288822fe74d6e2139ac2ed968b3658bd6bed17b3d0ddb36fa9e99c6c4884a"
+    },
+    {
+      "fixture": "forms/atomic_functions.ll",
+      "entry": "lines_uint_at_16_bits",
+      "source_sha256": "2de7774c41e750c430c7b3765510fe6a5eac01f4b76f76d11f9cc1af6d2cb015"
+    },
+    {
+      "fixture": "forms/atomic_functions.air.ll",
+      "entry": "lines_uint_at_16_bits",
+      "source_sha256": "ca6288822fe74d6e2139ac2ed968b3658bd6bed17b3d0ddb36fa9e99c6c4884a"
+    },
+    {
+      "fixture": "forms/atomic_functions.ll",
+      "entry": "row_int_at_32_bits",
+      "source_sha256": "2de7774c41e750c430c7b3765510fe6a5eac01f4b76f76d11f9cc1af6d2cb015"
+    },
+    {
+      "fixture": "forms/atomic_functions.air.ll",
+      "entry": "row_int_at_32_bits",
+      "source_sha256": "ca6288822fe74d6e2139ac2ed968b3658bd6bed17b3d0ddb36fa9e99c6c4884a"
+    },
+    {
+      "fixture": "forms/atomic_functions.ll",
+      "entry": "row_int_at_16_bits",
+      "source_sha256": "2de7774c41e750c430c7b3765510fe6a5eac01f4b76f76d11f9cc1af6d2cb015"
+    },
+    {
+      "fixture": "forms/atomic_functions.air.ll",
+      "entry": "row_int_at_16_bits",
+      "source_sha256": "ca6288822fe74d6e2139ac2ed968b3658bd6bed17b3d0ddb36fa9e99c6c4884a"
+    },
+    {
+      "fixture": "forms/atomic_functions.ll",
+      "entry": "row_uint_at_32_bits",
+      "source_sha256": "2de7774c41e750c430c7b3765510fe6a5eac01f4b76f76d11f9cc1af6d2cb015"
+    },
+    {
+      "fixture": "forms/atomic_functions.air.ll",
+      "entry": "row_uint_at_32_bits",
+      "source_sha256": "ca6288822fe74d6e2139ac2ed968b3658bd6bed17b3d0ddb36fa9e99c6c4884a"
+    },
+    {
+      "fixture": "forms/atomic_functions.ll",
+      "entry": "row_uint_at_16_bits",
+      "source_sha256": "2de7774c41e750c430c7b3765510fe6a5eac01f4b76f76d11f9cc1af6d2cb015"
+    },
+    {
+      "fixture": "forms/atomic_functions.air.ll",
+      "entry": "row_uint_at_16_bits",
+      "source_sha256": "ca6288822fe74d6e2139ac2ed968b3658bd6bed17b3d0ddb36fa9e99c6c4884a"
+    },
+    {
+      "fixture": "forms/atomic_functions.ll",
+      "entry": "plane_int_at_32_bits",
+      "source_sha256": "2de7774c41e750c430c7b3765510fe6a5eac01f4b76f76d11f9cc1af6d2cb015"
+    },
+    {
+      "fixture": "forms/atomic_functions.air.ll",
+      "entry": "plane_int_at_32_bits",
+      "source_sha256": "ca6288822fe74d6e2139ac2ed968b3658bd6bed17b3d0ddb36fa9e99c6c4884a"
+    },
+    {
+      "fixture": "forms/atomic_functions.ll",
+      "entry": "plane_int_at_16_bits",
+      "source_sha256": "2de7774c41e750c430c7b3765510fe6a5eac01f4b76f76d11f9cc1af6d2cb015"
+    },
+    {
+      "fixture": "forms/atomic_functions.air.ll",
+      "entry": "plane_int_at_16_bits",
+      "source_sha256": "ca6288822fe74d6e2139ac2ed968b3658bd6bed17b3d0ddb36fa9e99c6c4884a"
+    },
+    {
+      "fixture": "forms/atomic_functions.ll",
+      "entry": "plane_uint_at_32_bits",
+      "source_sha256": "2de7774c41e750c430c7b3765510fe6a5eac01f4b76f76d11f9cc1af6d2cb015"
+    },
+    {
+      "fixture": "forms/atomic_functions.air.ll",
+      "entry": "plane_uint_at_32_bits",
+      "source_sha256": "ca6288822fe74d6e2139ac2ed968b3658bd6bed17b3d0ddb36fa9e99c6c4884a"
+    },
+    {
+      "fixture": "forms/atomic_functions.ll",
+      "entry": "plane_uint_at_16_bits",
+      "source_sha256": "2de7774c41e750c430c7b3765510fe6a5eac01f4b76f76d11f9cc1af6d2cb015"
+    },
+    {
+      "fixture": "forms/atomic_functions.air.ll",
+      "entry": "plane_uint_at_16_bits",
+      "source_sha256": "ca6288822fe74d6e2139ac2ed968b3658bd6bed17b3d0ddb36fa9e99c6c4884a"
+    },
+    {
+      "fixture": "forms/atomic_functions.ll",
+      "entry": "planes_int_at_32_bits",
+      "source_sha256": "2de7774c41e750c430c7b3765510fe6a5eac01f4b76f76d11f9cc1af6d2cb015"
+    },
+    {
+      "fixture": "forms/atomic_functions.air.ll",
+      "entry": "planes_int_at_32_bits",
+      "source_sha256": "ca6288822fe74d6e2139ac2ed968b3658bd6bed17b3d0ddb36fa9e99c6c4884a"
+    },
+    {
+      "fixture": "forms/atomic_functions.ll",
+      "entry": "planes_int_at_16_bits",
+      "source_sha256": "2de7774c41e750c430c7b3765510fe6a5eac01f4b76f76d11f9cc1af6d2cb015"
+    },
+    {
+      "fixture": "forms/atomic_functions.air.ll",
+      "entry": "planes_int_at_16_bits",
+      "source_sha256": "ca6288822fe74d6e2139ac2ed968b3658bd6bed17b3d0ddb36fa9e99c6c4884a"
+    },
+    {
+      "fixture": "forms/atomic_functions.ll",
+      "entry": "planes_uint_at_32_bits",
+      "source_sha256": "2de7774c41e750c430c7b3765510fe6a5eac01f4b76f76d11f9cc1af6d2cb015"
+    },
+    {
+      "fixture": "forms/atomic_functions.air.ll",
+      "entry": "planes_uint_at_32_bits",
+      "source_sha256": "ca6288822fe74d6e2139ac2ed968b3658bd6bed17b3d0ddb36fa9e99c6c4884a"
+    },
+    {
+      "fixture": "forms/atomic_functions.ll",
+      "entry": "planes_uint_at_16_bits",
+      "source_sha256": "2de7774c41e750c430c7b3765510fe6a5eac01f4b76f76d11f9cc1af6d2cb015"
+    },
+    {
+      "fixture": "forms/atomic_functions.air.ll",
+      "entry": "planes_uint_at_16_bits",
+      "source_sha256": "ca6288822fe74d6e2139ac2ed968b3658bd6bed17b3d0ddb36fa9e99c6c4884a"
+    },
+    {
+      "fixture": "forms/atomic_functions.ll",
+      "entry": "block_int_at_32_bits",
+      "source_sha256": "2de7774c41e750c430c7b3765510fe6a5eac01f4b76f76d11f9cc1af6d2cb015"
+    },
+    {
+      "fixture": "forms/atomic_functions.air.ll",
+      "entry": "block_int_at_32_bits",
+      "source_sha256": "ca6288822fe74d6e2139ac2ed968b3658bd6bed17b3d0ddb36fa9e99c6c4884a"
+    },
+    {
+      "fixture": "forms/atomic_functions.ll",
+      "entry": "block_int_at_16_bits",
+      "source_sha256": "2de7774c41e750c430c7b3765510fe6a5eac01f4b76f76d11f9cc1af6d2cb015"
+    },
+    {
+      "fixture": "forms/atomic_functions.air.ll",
+      "entry": "block_int_at_16_bits",
+      "source_sha256": "ca6288822fe74d6e2139ac2ed968b3658bd6bed17b3d0ddb36fa9e99c6c4884a"
+    },
+    {
+      "fixture": "forms/atomic_functions.ll",
+      "entry": "block_uint_at_32_bits",
+      "source_sha256": "2de7774c41e750c430c7b3765510fe6a5eac01f4b76f76d11f9cc1af6d2cb015"
+    },
+    {
+      "fixture": "forms/atomic_functions.air.ll",
+      "entry": "block_uint_at_32_bits",
+      "source_sha256": "ca6288822fe74d6e2139ac2ed968b3658bd6bed17b3d0ddb36fa9e99c6c4884a"
+    },
+    {
+      "fixture": "forms/atomic_functions.ll",
+      "entry": "block_uint_at_16_bits",
+      "source_sha256": "2de7774c41e750c430c7b3765510fe6a5eac01f4b76f76d11f9cc1af6d2cb015"
+    },
+    {
+      "fixture": "forms/atomic_functions.air.ll",
+      "entry": "block_uint_at_16_bits",
+      "source_sha256": "ca6288822fe74d6e2139ac2ed968b3658bd6bed17b3d0ddb36fa9e99c6c4884a"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2de7774c41e750c430c7b3765510fe6a5eac01f4b76f76d11f9cc1af6d2cb015"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ca6288822fe74d6e2139ac2ed968b3658bd6bed17b3d0ddb36fa9e99c6c4884a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of int in device memory, by one thread",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0121550b5d3dc18136a726c47301f06b51d8da7cf84b2185d3688ffb5607f671"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of int in device memory, by 64 threads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "daf02de069f9066351fa07530811f2895cb09b6c0d054ae097e7c287ebfa0759"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of int in threadgroup memory, by one thread",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8ed1173d691c1336e2c619b00e19a2d5f7cdfdcfb5f795704511e6cadf474a28"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of int in threadgroup memory, by 64 threads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "48a940ae54e882b68d11bca6441572a5dc6bb0a2ebf5f4e0dd4092420e41019f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of uint in device memory, by one thread",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e32c835334d9a08e142f8363d6bccac59ba24db69f6fe41342bcffd7f7e7a76"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of uint in device memory, by 64 threads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e5e43a969169a948890ba6709451fc8192e7b1e8e60c7441a377e5378be75107"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of uint in threadgroup memory, by one thread",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "af4713cf85509541848ab334dcda77854baf498254d569e781c2b16b98fe1367"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of uint in threadgroup memory, by 64 threads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "de14b7639339c6aac6042b48b84235f2b7c7cba4939856b3c29463e8bd51b7e4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of float in device memory, by one thread",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d92790eb51988b46bb1ff6d266184f5fb817220226f0fcb5601fc19e3e1a1068"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of float in device memory, by 64 threads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5cba6d884d518bb9455e0d3de0882983b8ecbb12e9ec26bbf5a65d002285d6c5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of int in a 1D texture, at 32-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0b4d10847bfae2924a56bb38cb7b9048bba9518b8a9ad0d2fa7117391641c200"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of int in a 1D texture, at 16-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ec73e0f9abc87d9f90df3f4929454293f043775bd74d5c190f7c8aa5e1d5e333"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of uint in a 1D texture, at 32-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cbdf5b12c8e5390cf0b955d7670c23f09d104d475c9227c38c3628c231c558d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of uint in a 1D texture, at 16-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7d9f76d48912ed4b80c5e95588fc18884bb4eceee289bb65b2b9e45f1d4889eb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of int in a 1D array, at 32-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "35fd4bcabf76689fba058f370274795f3d6a4825bc768abbb7149b5456377968"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of int in a 1D array, at 16-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "824eca62b0b9a646b3ef99f6e7459cfe94573acb2ad9a3057a153040df222114"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of uint in a 1D array, at 32-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cdfb2f115882f12e6f48cf9add445aa2077be9dab8dde91d7a95af628d52e994"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of uint in a 1D array, at 16-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8dfbb683aed49bd6159f646e020d96e8d118ec41711822b379091df46ee561ce"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of int in a texture buffer, at 32-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3b361fb1f74587cdbe1b1839f6faf824b970caef264d02b093ff812a26b652d7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of int in a texture buffer, at 16-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "57430e8036ca253bd6e99fdf82b7cb9e3ee9b2f8fc586fff7a4a4904fa105911"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of uint in a texture buffer, at 32-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c1af76692c74e9cb58f5ec71d01e4e9c067a70563087a22a52584c05f009feee"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of uint in a texture buffer, at 16-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "da678d0ea6d8dad8ecaf00eb9cc489b0022e2d4de0acb85731162b949001db5e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of int in a 2D texture, at 32-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "756785f42c80e0e2d566a5d2b0843d376ec81dc1356eb1532d5094a8c8da8e41"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of int in a 2D texture, at 16-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8edd9bd1cb5698ab1eb09a9521a4e1f43019e102a7351be07d9f171fe28239b8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of uint in a 2D texture, at 32-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "09e5afab9dc91d314df042b251ccc0d1be8fef06123c990800f79ed97ecbd9ca"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of uint in a 2D texture, at 16-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c458a69b7b67f5231c4a14f5bd3b7b2f920d9ea571234112f615cf7dc68c3cc6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of int in a 2D array, at 32-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "497584226cb3dd2dbf71a652be446fc5fb8ad400294d9832432eee358c90b52f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of int in a 2D array, at 16-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "77d7273bfa4df6fda9fb8decc580971a0d856315ef4ac3f5e2913accb902bd24"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of uint in a 2D array, at 32-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d45a94db7f474c22c9479d1f2e4f8011967fe331d531a03ae4d4a50ae3075b4b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of uint in a 2D array, at 16-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1b1e812707a6ca7e3e40ab0552c5828f2c4656b5e8500edadffe57d57d251022"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of int in a 3D texture, at 32-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dadd7173d0545139161af14dc75ffac67bb8b52b0d41d7dd1e27a4ec9daf7c14"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of int in a 3D texture, at 16-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9bdd32309075cb74c165fb4c245c948af97f00026bd9da4da6f0d3385763fc83"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of uint in a 3D texture, at 32-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b747825681e448be6afbe31702da15e9b895ec16d38b5f8c78acb1deaa4b238a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atomics of uint in a 3D texture, at 16-bit coordinates",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "54288dbda3d8ca9a0edbb4e64aeca9042c2e1a828ba494ae249437b7059f66b8"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "atomics of int in device memory, by one thread",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAcAAAAHAAAABwAAAPsBAABRAgAA3H8AACMAAACnAwAA8////9cHAAAbAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAACwBAAD0AQAAWAIAAP9/AAADAAAAhAMAAOgDAABMBAAAsAQAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 40
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 10,
+                            "row_pitch": 40,
+                            "rows": 1,
+                            "image_pitch": 40,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of int in device memory, by 64 threads",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "lAsAALj4//8AfgAA/wEAAMQCAADz////FggAABsAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 16,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of int in threadgroup memory, by one thread",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAcAAAAHAAAABwAAAPsBAABRAgAA3H8AACMAAACnAwAA8////9cHAAAbAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAACwBAAD0AQAAWAIAAP9/AAADAAAAhAMAAOgDAABMBAAAsAQAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 40
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 10,
+                            "row_pitch": 40,
+                            "rows": 1,
+                            "image_pitch": 40,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of int in threadgroup memory, by 64 threads",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "lAsAALj4//8AfgAA/wEAAMQCAADz////FggAABsAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 16,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of uint in device memory, by one thread",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAcAAAAHAAAABwAAAPsBAABRAgAA3H8AACMAAACnAwAA6AMAANcHAAAbAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAACwBAAD0AQAAWAIAAP9/AAADAAAAhAMAAOgDAABMBAAAsAQAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 40
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 10,
+                            "row_pitch": 40,
+                            "rows": 1,
+                            "image_pitch": 40,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of uint in device memory, by 64 threads",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "lAsAALj4//8AfgAA/wEAAMQCAAAAAAAAFggAABsAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 16,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of uint in threadgroup memory, by one thread",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAcAAAAHAAAABwAAAPsBAABRAgAA3H8AACMAAACnAwAA6AMAANcHAAAbAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAACwBAAD0AQAAWAIAAP9/AAADAAAAhAMAAOgDAABMBAAAsAQAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 40
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 10,
+                            "row_pitch": 40,
+                            "rows": 1,
+                            "image_pitch": 40,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of uint in threadgroup memory, by 64 threads",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "lAsAALj4//8AfgAA/wEAAMQCAAAAAAAAFggAABsAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 16,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of float in device memory, by one thread",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADIQgAA4EAAAOBAAADgQACA/UMAQBRE"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 24
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 6,
+                            "row_pitch": 24,
+                            "rows": 1,
+                            "image_pitch": 24,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADIQgAAlkMAAPpDAAAWRAAAmkIAAJpCAACaQgAAmkIAAJpCAACaQg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 40
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 10,
+                            "row_pitch": 40,
+                            "rows": 1,
+                            "image_pitch": 40,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of float in device memory, by 64 threads",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AEA5RQAA6cQ="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 16,
+                                "length": 8
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 2,
+                            "row_pitch": 8,
+                            "rows": 1,
+                            "image_pitch": 8,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of int in a 1D texture, at 32-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAACwBAAD0AQAAWAIAALwCAAAgAwAAhAMAAOgDAABMBAAAsAQAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 40
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 10,
+                            "row_pitch": 40,
+                            "rows": 1,
+                            "image_pitch": 40,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAcAAAAHAAAABwAAAPsBAABRAgAAIAAAACMDAACnAwAABwAAADQIAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of int in a 1D texture, at 16-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAACwBAAD0AQAAWAIAALwCAAAgAwAAhAMAAOgDAABMBAAAsAQAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 40
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 10,
+                            "row_pitch": 40,
+                            "rows": 1,
+                            "image_pitch": 40,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAcAAAAHAAAABwAAAPsBAABRAgAAIAAAACMDAACnAwAABwAAADQIAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of uint in a 1D texture, at 32-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAACwBAAD0AQAAWAIAALwCAAAgAwAAhAMAAOgDAABMBAAAsAQAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 40
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 10,
+                            "row_pitch": 40,
+                            "rows": 1,
+                            "image_pitch": 40,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAcAAAAHAAAABwAAAPsBAABRAgAAIAAAACMDAACnAwAABwAAADQIAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of uint in a 1D texture, at 16-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAACwBAAD0AQAAWAIAALwCAAAgAwAAhAMAAOgDAABMBAAAsAQAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 40
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 10,
+                            "row_pitch": 40,
+                            "rows": 1,
+                            "image_pitch": 40,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAcAAAAHAAAABwAAAPsBAABRAgAAIAAAACMDAACnAwAABwAAADQIAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of int in a 1D array, at 32-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAACwBAAD0AQAAWAIAALwCAAAgAwAAhAMAAOgDAABMBAAAsAQAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 40
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 10,
+                            "row_pitch": 40,
+                            "rows": 1,
+                            "image_pitch": 40,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAcAAAAHAAAABwAAAPsBAABRAgAAIAAAACMDAACnAwAABwAAADQIAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 6,
+                            "row_pitch": 24,
+                            "rows": 2,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of int in a 1D array, at 16-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAACwBAAD0AQAAWAIAALwCAAAgAwAAhAMAAOgDAABMBAAAsAQAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 40
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 10,
+                            "row_pitch": 40,
+                            "rows": 1,
+                            "image_pitch": 40,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAcAAAAHAAAABwAAAPsBAABRAgAAIAAAACMDAACnAwAABwAAADQIAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 6,
+                            "row_pitch": 24,
+                            "rows": 2,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of uint in a 1D array, at 32-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAACwBAAD0AQAAWAIAALwCAAAgAwAAhAMAAOgDAABMBAAAsAQAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 40
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 10,
+                            "row_pitch": 40,
+                            "rows": 1,
+                            "image_pitch": 40,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAcAAAAHAAAABwAAAPsBAABRAgAAIAAAACMDAACnAwAABwAAADQIAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 6,
+                            "row_pitch": 24,
+                            "rows": 2,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of uint in a 1D array, at 16-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAACwBAAD0AQAAWAIAALwCAAAgAwAAhAMAAOgDAABMBAAAsAQAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 40
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 10,
+                            "row_pitch": 40,
+                            "rows": 1,
+                            "image_pitch": 40,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAcAAAAHAAAABwAAAPsBAABRAgAAIAAAACMDAACnAwAABwAAADQIAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 6,
+                            "row_pitch": 24,
+                            "rows": 2,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of int in a texture buffer, at 32-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAACwBAAD0AQAAWAIAALwCAAAgAwAAhAMAAOgDAABMBAAAsAQAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 40
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 10,
+                            "row_pitch": 40,
+                            "rows": 1,
+                            "image_pitch": 40,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAcAAAAHAAAABwAAAPsBAABRAgAAIAAAACMDAACnAwAABwAAADQIAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of int in a texture buffer, at 16-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAACwBAAD0AQAAWAIAALwCAAAgAwAAhAMAAOgDAABMBAAAsAQAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 40
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 10,
+                            "row_pitch": 40,
+                            "rows": 1,
+                            "image_pitch": 40,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAcAAAAHAAAABwAAAPsBAABRAgAAIAAAACMDAACnAwAABwAAADQIAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of uint in a texture buffer, at 32-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAACwBAAD0AQAAWAIAALwCAAAgAwAAhAMAAOgDAABMBAAAsAQAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 40
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 10,
+                            "row_pitch": 40,
+                            "rows": 1,
+                            "image_pitch": 40,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAcAAAAHAAAABwAAAPsBAABRAgAAIAAAACMDAACnAwAABwAAADQIAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of uint in a texture buffer, at 16-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAACwBAAD0AQAAWAIAALwCAAAgAwAAhAMAAOgDAABMBAAAsAQAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 40
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 10,
+                            "row_pitch": 40,
+                            "rows": 1,
+                            "image_pitch": 40,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAcAAAAHAAAABwAAAPsBAABRAgAAIAAAACMDAACnAwAABwAAADQIAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of int in a 2D texture, at 32-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAACwBAAD0AQAAWAIAALwCAAAgAwAAhAMAAOgDAABMBAAAsAQAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 40
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 10,
+                            "row_pitch": 40,
+                            "rows": 1,
+                            "image_pitch": 40,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAcAAAAHAAAABwAAAPsBAABRAgAAIAAAACMDAACnAwAABwAAADQIAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 3,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of int in a 2D texture, at 16-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAACwBAAD0AQAAWAIAALwCAAAgAwAAhAMAAOgDAABMBAAAsAQAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 40
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 10,
+                            "row_pitch": 40,
+                            "rows": 1,
+                            "image_pitch": 40,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAcAAAAHAAAABwAAAPsBAABRAgAAIAAAACMDAACnAwAABwAAADQIAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 3,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of uint in a 2D texture, at 32-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAACwBAAD0AQAAWAIAALwCAAAgAwAAhAMAAOgDAABMBAAAsAQAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 40
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 10,
+                            "row_pitch": 40,
+                            "rows": 1,
+                            "image_pitch": 40,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAcAAAAHAAAABwAAAPsBAABRAgAAIAAAACMDAACnAwAABwAAADQIAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 3,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of uint in a 2D texture, at 16-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAACwBAAD0AQAAWAIAALwCAAAgAwAAhAMAAOgDAABMBAAAsAQAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 40
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 10,
+                            "row_pitch": 40,
+                            "rows": 1,
+                            "image_pitch": 40,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAcAAAAHAAAABwAAAPsBAABRAgAAIAAAACMDAACnAwAABwAAADQIAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 3,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of int in a 2D array, at 32-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAACwBAAD0AQAAWAIAALwCAAAgAwAAhAMAAOgDAABMBAAAsAQAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 40
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 10,
+                            "row_pitch": 40,
+                            "rows": 1,
+                            "image_pitch": 40,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAcAAAAHAAAABwAAAPsBAABRAgAAIAAAACMDAACnAwAABwAAADQIAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 3,
+                            "row_pitch": 12,
+                            "rows": 4,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of int in a 2D array, at 16-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAACwBAAD0AQAAWAIAALwCAAAgAwAAhAMAAOgDAABMBAAAsAQAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 40
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 10,
+                            "row_pitch": 40,
+                            "rows": 1,
+                            "image_pitch": 40,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAcAAAAHAAAABwAAAPsBAABRAgAAIAAAACMDAACnAwAABwAAADQIAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 3,
+                            "row_pitch": 12,
+                            "rows": 4,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of uint in a 2D array, at 32-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAACwBAAD0AQAAWAIAALwCAAAgAwAAhAMAAOgDAABMBAAAsAQAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 40
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 10,
+                            "row_pitch": 40,
+                            "rows": 1,
+                            "image_pitch": 40,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAcAAAAHAAAABwAAAPsBAABRAgAAIAAAACMDAACnAwAABwAAADQIAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 3,
+                            "row_pitch": 12,
+                            "rows": 4,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of uint in a 2D array, at 16-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAACwBAAD0AQAAWAIAALwCAAAgAwAAhAMAAOgDAABMBAAAsAQAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 40
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 10,
+                            "row_pitch": 40,
+                            "rows": 1,
+                            "image_pitch": 40,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAcAAAAHAAAABwAAAPsBAABRAgAAIAAAACMDAACnAwAABwAAADQIAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 3,
+                            "row_pitch": 12,
+                            "rows": 4,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of int in a 3D texture, at 32-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAACwBAAD0AQAAWAIAALwCAAAgAwAAhAMAAOgDAABMBAAAsAQAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 40
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 10,
+                            "row_pitch": 40,
+                            "rows": 1,
+                            "image_pitch": 40,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAcAAAAHAAAABwAAAPsBAABRAgAAIAAAACMDAACnAwAABwAAADQIAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 3,
+                            "row_pitch": 12,
+                            "rows": 4,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of int in a 3D texture, at 16-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAACwBAAD0AQAAWAIAALwCAAAgAwAAhAMAAOgDAABMBAAAsAQAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 40
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 10,
+                            "row_pitch": 40,
+                            "rows": 1,
+                            "image_pitch": 40,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAcAAAAHAAAABwAAAPsBAABRAgAAIAAAACMDAACnAwAABwAAADQIAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 3,
+                            "row_pitch": 12,
+                            "rows": 4,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of uint in a 3D texture, at 32-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAACwBAAD0AQAAWAIAALwCAAAgAwAAhAMAAOgDAABMBAAAsAQAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 40
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 10,
+                            "row_pitch": 40,
+                            "rows": 1,
+                            "image_pitch": 40,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAcAAAAHAAAABwAAAPsBAABRAgAAIAAAACMDAACnAwAABwAAADQIAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 3,
+                            "row_pitch": 12,
+                            "rows": 4,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "atomics of uint in a 3D texture, at 16-bit coordinates",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAACwBAAD0AQAAWAIAALwCAAAgAwAAhAMAAOgDAABMBAAAsAQAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 40
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 10,
+                            "row_pitch": 40,
+                            "rows": 1,
+                            "image_pitch": 40,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAcAAAAHAAAABwAAAPsBAABRAgAAIAAAACMDAACnAwAABwAAADQIAACwBAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 3,
+                            "row_pitch": 12,
+                            "rows": 4,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

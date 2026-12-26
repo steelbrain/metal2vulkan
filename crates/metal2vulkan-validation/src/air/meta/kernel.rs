@@ -405,7 +405,7 @@ fn parse_air_kernel_meta_with_nodes(
             }
             "primitive_acceleration_structure" => {
                 let binding = resource_location(node, idx);
-                if ll.contains("@air.intersect.") {
+                if ll.contains("@air.intersect.") || ll.contains("@air.intersect(") {
                     KernRole::PrimitiveAccelerationStructureShadow(binding)
                 } else {
                     KernRole::PrimitiveAccelerationStructure(binding)

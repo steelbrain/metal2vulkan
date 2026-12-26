@@ -4566,6 +4566,9 @@ named states the rule in full.
 
 **Textures**
 
+- **`get_num_mip_levels` of a 1D texture or a 1D texture array answers 0**, as the Metal Shading
+  Language specification states of both, which have no mipmaps. Measured, Metal on an Apple M3 Max
+  (macOS 27.0.1) answers 1 (the conformance case `fixture-forms-texture-functions`).
 - **A depth texture read through a colour texture slot reads (d, 0, 0, 1)**, where `d` is the
   depth: Vulkan's answer for a view of the depth aspect (its conversion to RGBA and component
   substitution). Metal states no channels for a depth texture bound to a `texture2d<float>`

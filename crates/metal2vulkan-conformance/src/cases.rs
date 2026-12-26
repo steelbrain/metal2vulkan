@@ -234,6 +234,7 @@ pub mod mesh_pipeline_reflection;
 pub mod mesh_point_sizes;
 pub mod mesh_resources;
 pub mod mesh_simd_groups;
+pub mod multisample_reads;
 pub mod nan_integer_conversions;
 pub mod nearest_positions;
 pub mod nil_layers;
@@ -818,6 +819,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         stencil_resolved_sample::all(),
         boxed([resolve_one_aspect::ResolveOneAspect]),
         boxed([late_aspect_stores::LateAspectStores]),
+        boxed(multisample_reads::all()),
         boxed(pull_model_reads::all()),
         boxed([whole_copy_pairs::WholeCopyPairs]),
         boxed([vertex_unread_attributes::VertexUnreadAttributes]),

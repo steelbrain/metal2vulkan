@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "fixture-forms-uniform-values",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/uniform_values.ll",
+      "entry": "alike",
+      "source_sha256": "51eaea3f2d2cfd952720864e8c9089593e2fc56419f4b2b2abfd58ae852abb43"
+    },
+    {
+      "fixture": "forms/uniform_values.air.ll",
+      "entry": "alike",
+      "source_sha256": "dc96040db3934ee6481013e7a8c9a8c9b78b8af53a9ed4c2798b2b611c03e547"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "51eaea3f2d2cfd952720864e8c9089593e2fc56419f4b2b2abfd58ae852abb43"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dc96040db3934ee6481013e7a8c9a8c9b78b8af53a9ed4c2798b2b611c03e547"
+                        }
+                      }
+                    },
+                    {
+                      "name": "values of every type stated alike in a SIMD-group",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f9458c80f550792f8b2092d99bbc646c406fbaf91d73633c13751cfbc9e81487"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "values of every type stated alike in a SIMD-group",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AQAAAAAAAAAlAAAAWgAAAAEAAAAAAAAAJQAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAlAAAAWgAAAAEAAAAAAAAAJQAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAlAAAAWgAAAAEAAAAAAAAAJQAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAlAAAAWgAAAAEAAAAAAAAAJQAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAlAAAAWgAAAAEAAAAAAAAAJQAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAlAAAAWgAAAAEAAAAAAAAAJQAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAlAAAAWgAAAAEAAAAAAAAAJQAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAlAAAAWgAAAAEAAAAAAAAAJQAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAlAAAAWgAAAAEAAAAAAAAAJQAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAlAAAAWgAAAAEAAAAAAAAAJQAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAlAAAAWgAAAAEAAAAAAAAAJQAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAABAAAAAQAAAAEAAAAAAAAAAQAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAlAAAAWgAAAAEAAAAAAAAAJQAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAlAAAAWgAAAAEAAAAAAAAAJQAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAlAAAAWgAAAAEAAAAAAAAAJQAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAlAAAAWgAAAAEAAAAAAAAAJQAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAlAAAAWgAAAAEAAAAAAAAAJQAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAlAAAAWgAAAAEAAAAAAAAAJQAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAlAAAAWgAAAAEAAAAAAAAAJQAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAlAAAAWgAAAAEAAAAAAAAAJQAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAlAAAAWgAAAAEAAAAAAAAAJQAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAlAAAAWgAAAAEAAAAAAAAAJQAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAlAAAAWgAAAAEAAAAAAAAAJQAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAABAAAAAQAAAAEAAAAAAAAAAQAAAAEAAAABAAAAAAAAAAAAAAABAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1152
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 288,
+                            "row_pitch": 1152,
+                            "rows": 1,
+                            "image_pitch": 1152,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}
