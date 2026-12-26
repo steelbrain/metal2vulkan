@@ -379,12 +379,13 @@ fn computed(body: impl FnOnce(&mut FunctionBuilder<'_>, [Value; 2], Value) -> Va
     specialize(module, &abi, &request(&[(0, int(5))]), &mut meter()).unwrap()
 }
 
-/// A copy of both fields through one `i64` keeps the bytes of the field with a value.
+/// A copy of one field and half the other through one `i48` keeps the bytes of the field with a value.
 #[test]
 fn a_wide_copy_over_an_undefined_field_keeps_the_other_field_s_bytes() {
     let e = computed(|f, _, s| {
-        let i64t = f.module().int(64);
-        load(f, i64t, s)
+        let (i48t, i64t) = (f.module().int(48), f.module().int(64));
+        let copied = load(f, i48t, s);
+        f.push(i64t, InstKind::cast(CastOp::ZExt, copied))
     });
     assert_eq!(stored_parts(&e), [[5]]);
     assert_eq!(e.undefined_reads, [1]);

@@ -41,8 +41,9 @@ mod private_reach;
 mod promoted_fields;
 mod sampler_tables;
 mod shared_calls;
-mod static_computed;
 mod static_divisions;
+mod static_memory;
+mod static_unknown;
 mod static_vectors;
 mod table_copies;
 mod texture_writes;
@@ -1880,8 +1881,9 @@ fn unlisted_static_initializers_whose_order_could_matter_refuse() {
 #[test]
 fn unlisted_static_initializers_refuse_what_they_cannot_follow() {
     // Commuting is judged per named module global, so an unlisted initializer that writes through
-    // a pointer naming no global, calls a function without a body, or touches memory other than a
-    // constant-space module global must refuse, beside one that commutes with it.
+    // a pointer naming no global, calls a function without a body, or touches a global of another
+    // space than the constant one must refuse, beside one that commutes with it. Memory of its own is
+    // no other initializer's.
     let with = |second: &dyn Fn(&mut ModuleBuilder, Value)| {
         stores_sum(|m, g, h| {
             let i32t = m.int(32);
@@ -1930,11 +1932,11 @@ fn unlisted_static_initializers_refuse_what_they_cannot_follow() {
     for (what, e) in [
         ("an address naming no global", unnamed),
         ("a call without a body", opaque),
-        ("a stack slot", private),
         ("a device global", device),
     ] {
         assert_eq!(refusal(e).feature, Feature::StaticInitializer, "{what}");
     }
+    private.expect("a variable of its own");
 }
 
 #[test]
@@ -2136,9 +2138,12 @@ fn static_initializer_float_arithmetic_folds_as_ieee_754_answers_it() {
         fold(Type::Float, BinOp::FMul, 0x7f00_0000, false, 4),
         "store float 0x7F800000, %a0, align 4"
     );
-    // `frem` has no evaluation here: the kernel computes it.
-    let computed = float_static_init(Type::Float, BinOp::FRem, minus_one, false, 4).unwrap();
-    assert!(computed.starts_with("store %"), "{computed}");
+    // `frem` has no evaluation here.
+    let err = float_static_init(Type::Float, BinOp::FRem, minus_one, false, 4).unwrap_err();
+    assert!(
+        matches!(&err, Error::Unsupported(u) if u.feature == Feature::StaticInitializer),
+        "{err:?}"
+    );
 }
 
 /// A zero operand beside a zero or a normal one has one IEEE 754 answer: the other operand, its
@@ -2511,16 +2516,22 @@ fn a_static_initializer_stores_bytes_over_leaves_of_other_types() {
     };
     let e = store_over(lanes, word, 2).unwrap();
     assert_eq!(stored_lanes(&e), [1, 0xbbbb, 0xaaaa, 4]);
-    // Over two `i32` fields of a struct, the second covered in part.
-    let pair = |m: &mut ModuleBuilder| {
-        let i32t = m.int(32);
-        let ty = m.struct_ty(&[i32t, i32t]);
-        let (a, b) = (
-            m.constant(i32t, Const::Int(0x1111_2222)),
-            m.constant(i32t, Const::Int(0x3333_4444)),
-        );
-        (ty, m.constant(ty, Const::Aggregate(Box::new([a, b]))))
+    // Over two `i32` lanes, the second covered in part.
+    let of_two = |fields: bool| {
+        move |m: &mut ModuleBuilder| {
+            let i32t = m.int(32);
+            let ty = match fields {
+                true => m.struct_ty(&[i32t, i32t]),
+                false => m.vector(i32t, 2),
+            };
+            let (a, b) = (
+                m.constant(i32t, Const::Int(0x1111_2222)),
+                m.constant(i32t, Const::Int(0x3333_4444)),
+            );
+            (ty, m.constant(ty, Const::Aggregate(Box::new([a, b]))))
+        }
     };
+    let pair = of_two(false);
     let e = store_over(pair, word, 2).unwrap();
     assert_eq!(stored_lanes(&e), [0x2222, 0xbbbb, 0xaaaa, 0x3333]);
     // A float stored over an integer leaf leaves its encoding.
@@ -2532,7 +2543,7 @@ fn a_static_initializer_stores_bytes_over_leaves_of_other_types() {
     assert_eq!(stored_lanes(&e), [0, 0x3f80, 0x4444, 0x3333]);
 
     // A stored byte no leaf holds (padding), a byte beside an `undef` leaf's, and a leaf of a
-    // pointer stay refused.
+    // pointer stay refused, and so does one value read of two fields, one of them written.
     let refused = |r: Result<Entry, Error>| {
         let err = r.unwrap_err();
         assert!(
@@ -2553,6 +2564,7 @@ fn a_static_initializer_stores_bytes_over_leaves_of_other_types() {
         (ty, m.constant(ty, Const::Aggregate(Box::new([a, b, c]))))
     };
     refused(store_over(padded, word, 0));
+    refused(store_over(of_two(true), word, 0));
     let undefined = |m: &mut ModuleBuilder| {
         let i16t = m.int(16);
         let v4 = m.vector(i16t, 4);

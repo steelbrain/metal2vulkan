@@ -1,6 +1,5 @@
 //! The static initializers' integer conversions: `air.convert` of an integer or `bool`, a scalar or
-//! each lane of a vector, to an integer; and of a scalar to a float. A vector converted to floats
-//! is the device's to compute, in the kernel that reads it.
+//! each lane of a vector, to an integer or to a float; and of a float to an integer that holds it.
 
 use super::*;
 
@@ -68,7 +67,7 @@ fn converted(name: &str, src: (u8, u32), dst: (u8, u32), data: DataType, bytes: 
 #[test]
 fn a_static_initializer_converts_integers_lane_by_lane() {
     let float = |x: f32| u64::from(x.to_bits());
-    let cases: [(&str, (u8, u32), (u8, u32), DataType, &[u8], Vec<u64>); 6] = [
+    let cases: [(&str, (u8, u32), (u8, u32), DataType, &[u8], Vec<u64>); 7] = [
         // Widening, by the source's signedness.
         (
             "air.convert.u.v4i32.u.v4i8",
@@ -113,7 +112,7 @@ fn a_static_initializer_converts_integers_lane_by_lane() {
             &[0xf0],
             vec![0xffff_fff0],
         ),
-        // A scalar to a float, rounded to nearest even.
+        // To a float, rounded to nearest even.
         (
             "air.convert.f.f32.s.i8",
             (8, 1),
@@ -122,6 +121,14 @@ fn a_static_initializer_converts_integers_lane_by_lane() {
             &[0xc8],
             vec![float(-56.0)],
         ),
+        (
+            "air.convert.f.v2f32.s.v2i8",
+            (8, 2),
+            (0, 2),
+            DataType::Char2,
+            &[0xc8, 3],
+            vec![float(-56.0), float(3.0)],
+        ),
     ];
     for (name, src, dst, data, bytes, want) in cases {
         assert_eq!(converted(name, src, dst, data, bytes), want, "{name}");
@@ -129,39 +136,18 @@ fn a_static_initializer_converts_integers_lane_by_lane() {
 }
 
 #[test]
-fn a_static_initializer_converts_floats_an_integer_type_holds() {
-    let int = |name, x: f32, bits| {
-        let e = specialized(name, (0, 1), (bits, 1), DataType::Float, &x.to_le_bytes());
-        let e = e.unwrap_or_else(|e| panic!("{name}: {e:?}"));
-        let text = body_text(&e);
-        (!text.contains("air.convert")).then(|| stored_lanes(&e))
-    };
+fn a_static_initializer_converts_floats_to_integers() {
+    let int = |name, x: f32| converted(name, (0, 1), (32, 1), DataType::Float, &x.to_le_bytes());
     let (signed, unsigned) = ("air.convert.s.i32.f.f32", "air.convert.u.i32.f.f32");
     // Toward zero.
-    assert_eq!(int(signed, 3.75, 32), Some(vec![3]));
-    assert_eq!(int(signed, -3.75, 32), Some(vec![0xffff_fffd]));
-    assert_eq!(int(unsigned, -0.75, 32), Some(vec![0]));
+    assert_eq!(int(signed, 3.75), vec![3]);
+    assert_eq!(int(signed, -3.75), vec![0xffff_fffd]);
+    assert_eq!(int(unsigned, -0.75), vec![0]);
     // The ends of the ranges.
-    assert_eq!(int(signed, -2_147_483_648.0, 32), Some(vec![0x8000_0000]));
-    assert_eq!(int(unsigned, 4_294_967_040.0, 32), Some(vec![0xffff_ff00]));
-    // A value the type does not hold is converted in the kernel.
-    assert_eq!(int(signed, 2_147_483_648.0, 32), None);
-    assert_eq!(int(unsigned, -1.0, 32), None);
-    assert_eq!(int(signed, f32::NAN, 32), None);
-}
-
-#[test]
-fn a_vector_converted_to_floats_is_converted_in_the_kernel() {
-    let e = specialized(
-        "air.convert.f.v2f32.s.v2i8",
-        (8, 2),
-        (0, 2),
-        DataType::Char2,
-        &[0xc8, 3],
-    );
-    let text = body_text(&e.unwrap());
-    assert!(
-        text.contains("Convert(Convert { dst: NumTy { elem: F32, lanes: 2 }"),
-        "{text}"
-    );
+    assert_eq!(int(signed, -2_147_483_648.0), vec![0x8000_0000]);
+    assert_eq!(int(unsigned, 4_294_967_040.0), vec![0xffff_ff00]);
+    // A NaN, and what the type does not hold.
+    assert_eq!(int(signed, 2_147_483_648.0), vec![0]);
+    assert_eq!(int(unsigned, -1.0), vec![0]);
+    assert_eq!(int(signed, f32::NAN), vec![0]);
 }

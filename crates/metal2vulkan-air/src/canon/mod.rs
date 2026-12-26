@@ -16,9 +16,9 @@
 //!    constants stay undefined.
 //! 4. **Static-initializer evaluation**: the `air.static_init` functions run over constants and
 //!    their stores become constant initializers; a global computed from an unsupplied constant is
-//!    as undefined as the constant. Each function that reads a global they compute by arithmetic
-//!    no constant is folded for (a maths function) computes it itself (`computed`); an entry left
-//!    reading one it cannot compute is `Unsupported{StaticInitializer}`, and no other is.
+//!    as undefined as the constant. An entry that reads a global they compute by arithmetic no
+//!    constant is folded for (a maths function) is `Unsupported{StaticInitializer}`, as Metal makes
+//!    no pipeline of it, and no other entry is.
 //! 5. **Pointer erasure**: casts between identical erased pointer types disappear, so typed- and
 //!    opaque-pointer bitcode of one program canonicalize identically. Each function the
 //!    entry reaches is erased in place before inlining, so the inlined body is built erased. Before
@@ -126,7 +126,6 @@ mod async_copy;
 mod block_read;
 mod byval;
 mod choices;
-mod computed;
 mod const_hoist;
 mod const_loads;
 mod const_tables;
@@ -179,6 +178,7 @@ mod speculate;
 #[cfg(test)]
 mod speculate_tests;
 mod static_init;
+mod stored;
 mod table_copy;
 #[cfg(test)]
 mod tests;

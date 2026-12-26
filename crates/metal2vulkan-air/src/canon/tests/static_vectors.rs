@@ -7,8 +7,8 @@ use crate::ir::ConstId;
 /// The shape a stitchable library's initializer has: from the `ushort` function constant 0 (`x`)
 /// it stores `lanes = <(x >> i & 1) ^ 1>` built lane by lane into `undef` (`<4 x i32>`), `bits =
 /// zext <x & (1 << i) != 0>` built from scalar compares into an `undef` `<4 x i1>` (`<4 x i8>`),
-/// `high = trunc(x) >> 4 & 1` (`i8`), and `vector = trunc(zext((splat(x) >> <0, 1, 2, 3> & 1) !=
-/// 0))` computed on vectors throughout (`<4 x i8>`). The kernel stores, to buffers 0 to 3, the
+/// `high = trunc(x) >> 4 & 1` (`i8`), and `vector = trunc((splat(x) >> <0, 1, 2, 3> & 1) !=
+/// 0 ? 1 : 0)` computed on vectors throughout (`<4 x i8>`). The kernel stores, to buffers 0 to 3, the
 /// lanes of each vector packed one per byte (lane `i` at bits `8 i`) and `high`. `complete`
 /// false leaves lane 3 of `lanes` `undef` and masks the vector with ones. The specialization for
 /// `x`.
@@ -68,7 +68,7 @@ fn initialized(x: u16, complete: bool) -> Result<Entry, Error> {
                 },
             );
         }
-        // An incomplete vector takes one integer step, which its `undef` lane stops.
+        // An incomplete vector takes one integer step.
         let acc = if complete {
             acc
         } else {
@@ -115,7 +115,7 @@ fn initialized(x: u16, complete: bool) -> Result<Entry, Error> {
             v4i1,
             InstKind::icmp(IntPredicate::Ne, b, Value::Const(zero4)),
         );
-        let wide = f.push(v4i32, InstKind::cast(CastOp::ZExt, c));
+        let wide = f.push(v4i32, InstKind::select(c, ones, Value::Const(zero4)));
         let narrow = f.push(v4i8, InstKind::cast(CastOp::Trunc, wide));
         store(f, narrow, vector_addr);
     });
@@ -194,9 +194,9 @@ fn a_static_initializer_evaluates_each_lane_of_its_integer_vectors() {
 }
 
 #[test]
-fn a_static_initializer_vector_with_an_undefined_lane_is_computed_in_the_kernel() {
-    // Lane 3 of `lanes` is never inserted: the vector holds an `undef` lane, which the evaluator
-    // does not carry through an integer step, so the kernel takes the step.
+fn a_static_initializer_reads_an_undefined_lane_as_zero() {
+    // Lane 3 of `lanes` is never inserted.
     let e = initialized(22, false).unwrap_or_else(|e| panic!("{e:?}"));
-    assert_eq!(stores(&e).len(), 4, "{}", body_text(&e));
+    // `lanes` <1, 0, 0, 0>.
+    assert_eq!(stores(&e)[0], "store i32 1, %a0, align 4");
 }

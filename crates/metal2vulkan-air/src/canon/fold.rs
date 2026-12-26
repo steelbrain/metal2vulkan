@@ -151,6 +151,16 @@ impl FloatFormat {
     fn nan(self) -> u64 {
         (mask(self.exponent() + 1)) << (self.mantissa - 1)
     }
+
+    /// The bits of the `half`, `float` or `double` nearest to `x`, ties to even.
+    fn nearest(self, x: f64) -> u64 {
+        match self.width {
+            _ if x.is_nan() => self.nan(),
+            64 => x.to_bits(),
+            32 => u64::from((x as f32).to_bits()),
+            _ => u64::from(round_to_half(x)),
+        }
+    }
 }
 
 /// The bits of the half nearest to `x`, no NaN (ties to even): a subnormal half, a zero or an
@@ -493,13 +503,24 @@ impl Folder<'_> {
             BinOp::FDiv => x / y,
             _ => return Ok(None),
         };
-        let bits = match format.width {
-            _ if r.is_nan() => format.nan(),
-            64 => r.to_bits(),
-            32 => u64::from((r as f32).to_bits()),
-            _ => u64::from(round_to_half(r)),
-        };
-        self.mk(ty, Const::Float(bits), m).map(Some)
+        self.mk(ty, Const::Float(format.nearest(r)), m).map(Some)
+    }
+
+    /// A static initializer's `fptrunc` or `fpext` of a scalar `half`, `float` or `double` constant
+    /// to another of them, rounded to nearest even; a NaN is the canonical one.
+    pub fn static_float_cast(
+        &mut self,
+        ty: TypeId,
+        a: ConstId,
+        m: &mut Meter,
+    ) -> Result<Option<ConstId>, Error> {
+        let from = self.ty(a).and_then(|t| self.evaluated(t));
+        match (self.evaluated(ty), from, self.float(a)) {
+            (Some(format), Some(_), Some(x)) => {
+                self.mk(ty, Const::Float(format.nearest(x)), m).map(Some)
+            }
+            _ => Ok(None),
+        }
     }
 
     /// A static initializer's `fneg` of a scalar `half`, `float`, or `double` constant: its sign
@@ -637,10 +658,27 @@ impl Folder<'_> {
         self.mk(ty, Const::Null, m)
     }
 
-    /// `fcmp pred a, b` over scalar floats: an exact IEEE comparison, typed `ty` (`i1`). A NaN
-    /// operand answers by the predicate's order. A subnormal operand is `None`: a device that
-    /// flushes subnormals compares it as a zero of its sign, so the answer is the device's.
+    /// `fcmp pred a, b` over scalar floats, as [`Folder::static_fcmp`] answers it. A subnormal
+    /// operand is `None`: a device that flushes subnormals compares it as a zero of its sign, so the
+    /// answer is the device's.
     pub fn fcmp(
+        &mut self,
+        pred: FloatPredicate,
+        ty: TypeId,
+        a: ConstId,
+        b: ConstId,
+        m: &mut Meter,
+    ) -> Result<Option<ConstId>, Error> {
+        let subnormal = |c| self.float(c).is_some_and(|x| self.subnormal(c, x));
+        if subnormal(a) || subnormal(b) {
+            return Ok(None);
+        }
+        self.static_fcmp(pred, ty, a, b, m)
+    }
+
+    /// `fcmp pred a, b` over scalar floats: an exact IEEE comparison, typed `ty` (`i1`). A NaN
+    /// operand answers by the predicate's order.
+    pub fn static_fcmp(
         &mut self,
         pred: FloatPredicate,
         ty: TypeId,
@@ -651,9 +689,6 @@ impl Folder<'_> {
         let (Some(x), Some(y)) = (self.float(a), self.float(b)) else {
             return Ok(None);
         };
-        if self.subnormal(a, x) || self.subnormal(b, y) {
-            return Ok(None);
-        }
         let uno = x.is_nan() || y.is_nan();
         use FloatPredicate as P;
         let r = match pred {
@@ -773,6 +808,30 @@ impl Folder<'_> {
             Some(_) if self.fully_defined(c, m)? => Ok(Some(c)),
             _ => Ok(None),
         }
+    }
+
+    /// `c`, or of a vector each `undef` or `poison` lane zero: one of the values it may have.
+    pub fn defined(&mut self, c: ConstId, m: &mut Meter) -> Result<Option<ConstId>, Error> {
+        let Some((ty, &Type::Vector { elem, .. })) =
+            (self.ty(c)).and_then(|t| Some((t, self.types.get(t)?)))
+        else {
+            return self.freeze(c, m);
+        };
+        if self.fully_defined(c, m)? {
+            return Ok(Some(c));
+        }
+        self.transient(m, |f, m| {
+            let Some(mut lanes) = f.members(c, m)? else {
+                return Ok(None);
+            };
+            for lane in &mut lanes {
+                if matches!(f.value(*lane), Some(Const::Undef | Const::Poison)) {
+                    *lane = f.mk(elem, Const::Null, m)?;
+                }
+            }
+            f.mk(ty, Const::Aggregate(lanes.into_boxed_slice()), m)
+                .map(Some)
+        })
     }
 
     /// Whether no part of `c` is `undef` or `poison`.
@@ -1012,8 +1071,8 @@ impl Folder<'_> {
         self.mk(to, Const::Float(bits), m).map(Some)
     }
 
-    /// Float `x` as an integer of type `to`, toward zero; `None` for a value the type does not
-    /// hold, a NaN, or a type of one bit.
+    /// Float `x` as an integer of type `to`, toward zero. A NaN is zero (MSL section 8.6), and so is a
+    /// value the type does not hold, whose answer MSL leaves open. `None` for a type of one bit.
     pub fn float_to_int(
         &mut self,
         x: ConstId,
@@ -1031,7 +1090,7 @@ impl Folder<'_> {
             false => (0.0, x as u64),
         };
         if !(low..end).contains(&x) {
-            return Ok(None);
+            return self.mk_int(to, 0, m);
         }
         self.mk_int(to, word, m)
     }
@@ -1039,7 +1098,7 @@ impl Folder<'_> {
     /// `air.convert` of the integer or `bool` constant `x` (a scalar, or a vector converted lane by
     /// lane) to type `to`: to `bool`, C++'s `x != 0`; to another integer, zero- or sign-extended by
     /// the source's signedness (`signed`; a `bool` is zero-extended) or truncated, as C++ converts
-    /// it; a scalar to a float, [`Folder::int_to_float`]. A vector to floats is `None`.
+    /// it; to a float, [`Folder::int_to_float`].
     pub fn convert_int(
         &mut self,
         x: ConstId,
@@ -1061,9 +1120,6 @@ impl Folder<'_> {
             return self.convert_scalar(x, signed, to, m);
         };
         let elem = *elem;
-        if self.types.get(elem).is_some_and(Type::is_float) {
-            return Ok(None);
-        }
         let Some(lanes) = self.members(x, m)? else {
             return Ok(None);
         };
@@ -1138,6 +1194,32 @@ impl Folder<'_> {
             }
             f.mk(ty, Const::Aggregate(out.into_boxed_slice()), m)
                 .map(Some)
+        })
+    }
+
+    /// `select c, t, f` of vectors of type `ty`, each lane by its own of `c` ([`Folder::defined`]).
+    pub fn select(
+        &mut self,
+        ty: TypeId,
+        (c, t, f): (ConstId, ConstId, ConstId),
+        m: &mut Meter,
+    ) -> Result<Option<ConstId>, Error> {
+        let Some(c) = self.defined(c, m)? else {
+            return Ok(None);
+        };
+        self.transient(m, |folder, m| {
+            let sides = (folder.members(t, m)?).zip(folder.members(f, m)?);
+            let (Some(cs), Some((ts, fs))) = (folder.members(c, m)?, sides) else {
+                return Ok(None);
+            };
+            let lanes = cs.iter().zip(ts.into_iter().zip(fs));
+            let lanes = lanes.map(|(&c, (t, f))| Some(if folder.int(c)? == 0 { f } else { t }));
+            match lanes.collect::<Option<Vec<_>>>() {
+                Some(lanes) => folder
+                    .mk(ty, Const::Aggregate(lanes.into_boxed_slice()), m)
+                    .map(Some),
+                None => Ok(None),
+            }
         })
     }
 
