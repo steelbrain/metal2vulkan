@@ -48,7 +48,7 @@ use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
 use crate::texture_query::{HeapTextureQuery as Q, Storage};
 use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Sites, Value};
-use metal2vulkan::metal::format::ycbcr_format;
+use metal2vulkan::metal::format::{ycbcr_format, YCbCrMatrix, YCbCrRange};
 use metal2vulkan::metal::{PixelFormat, TextureType};
 
 /// The case names, as the report and the recordings spell them.
@@ -353,6 +353,13 @@ impl Case for TexelReads {
         MetalSource::Run
     }
 
+    fn allowances(&self) -> Vec<Allowance> {
+        // The texture is held as its planes, whose note is of a linear sample: the reads are exact.
+        vec![crate::replay::notice_allowance(
+            crate::degradation::Degradation::PlaneSampleConversion.code(),
+        )]
+    }
+
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = Fixture {
             name: READ_FIXTURE,
@@ -406,7 +413,7 @@ impl Case for TexelReads {
                     size: [W as u32, H as u32],
                     plane: 0,
                     planes: [(0, ROW), (CHROMA_AT, ROW)],
-                    conversion: None,
+                    conversion: Some((YCbCrRange::Video, YCbCrMatrix::Bt601)),
                 },
             ),
         )?;

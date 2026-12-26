@@ -386,11 +386,11 @@ An implemented container no case's Metal leg touches. These are the families of 
 | cases whose Metal answer is `metal_run` | 3489 |
 | cases whose Metal answer is `carried` | 110 |
 | cases whose Metal answer is `never_returned` | 4 |
-| modules that loosen a measured value | 36 |
-| tolerances in all | 41 |
-| modules declaring a notice (loosening no value) | 97 |
-| loosenings used | `AnyOf`, `Unchecked`, `Absolute`, `Nonzero`, `Ulps`, `Between` |
-| justifications named | `AcceptedDifference`, `Degradation`, `WithoutCompression` |
+| modules that loosen a measured value | 38 |
+| tolerances in all | 43 |
+| modules declaring a notice (loosening no value) | 98 |
+| loosenings used | `AnyOf`, `Absolute`, `Unchecked`, `Nonzero`, `Ulps`, `Between` |
+| justifications named | `Degradation`, `AcceptedDifference`, `WithoutCompression` |
 | modules credited with no item, as no answer of theirs is a run of the suite's | `handler_waits`, `indirect_private_types`, `managed_naming`, `sample_fills`, `surface_fills`, `texture_buffer_fills`, `tiled_textures` |
 | modules forbidding a re-record | 10 |
 | `Side` methods (the suite's whole device vocabulary) | 189 |
@@ -853,8 +853,8 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `xr10_surface_planes` | 3 | 3 | 0 | every field | 69 |
 | `ycbcr_bytes` | 2 | 2 | 0 | every field | 58 |
 | `ycbcr_converted_targets` | 44 | 44 | 0 | 1 tolerance(s): `AcceptedDifference` | 218 |
-| `ycbcr_gathers` | 4 | 4 | 0 | every field | 63 |
-| `ycbcr_minify` | 2 | 2 | 0 | every field | 63 |
+| `ycbcr_gathers` | 4 | 4 | 0 | 1 tolerance(s): `Degradation` | 63 |
+| `ycbcr_minify` | 2 | 2 | 0 | 1 tolerance(s): `Degradation` | 63 |
 | `ycbcr_plane_samples` | 99 | 99 | 0 | 1 tolerance(s): `Degradation` | 67 |
 | `ycbcr_plane_targets` | 13 | 13 | 0 | every field | 214 |
 | `ycbcr_ten_bit_codes` | 2 | 2 | 0 | every field | 63 |

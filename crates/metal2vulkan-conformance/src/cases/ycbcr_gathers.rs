@@ -4,12 +4,11 @@
 //! A function that both samples and gathers a `YCBCR8_420_2P` or `YCBCR10_420_2P` texture through
 //! one runtime sampler is the shape of a probe that asks each lane for a sample or a gather: the
 //! fixture `ycg_sample_gather`, whose lane `i % 3` is a sample, a gather of red or a gather of
-//! blue at position `i / 3`. Where the device's memory is the host's, the runtime reads such a
-//! texture's planes in place (`metal2vulkan`'s `lower::sampler::in_place`), and that form gathers
-//! as well as samples, so the slot keeps it: a sample is Metal's filter of the texels Metal reads
-//! and a gather is those texels at the footprint's four taps. Elsewhere the slot binds the
-//! texture's image of converted texels, which a gather reads exactly and a filter filters as the
-//! device's sampler does.
+//! blue at position `i / 3`. The two lanes answer to two rules, so each surface and kernel has two
+//! sites. A gather is four of the texels Metal reads, at the footprint's four taps, and compares
+//! exactly (`gathers/*`). A linear sample is the device's own bilinear sample of each plane, which
+//! the texture's note states ([`Degradation::PlaneSampleConversion`]), so it compares within that
+//! note's bound (`samples/*`).
 //!
 //! Each case is one sampler state, linear (a gather follows no filter), addressed by one mode on
 //! both axes: clamp to the edge, clamp to zero, the opaque-white border, and repeat (which a 4:2:0
@@ -22,15 +21,19 @@
 //!
 //! Two 576-byte surfaces, one sampler and four dispatches of 3,024 threads each, with no loop.
 
+use crate::allowance::{Allowance, Justification, Loosening};
 use crate::case::{
     made, Abort, Bindings, Case, Failure, Input, MetalSource, PlaneTexture, SamplerSpec, Side,
 };
+use crate::degradation::Degradation;
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
 use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Sites, Value};
+use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
 use metal2vulkan::metal::{
     PixelFormat, SamplerAddressMode, SamplerBorderColor, SamplerMinMagFilter,
 };
+use std::ops::Range;
 
 /// The fixture whose kernels sample and gather, and their entries: `float4`s and `half4`s.
 const FIXTURE: &str = "ycg_sample_gather";
@@ -49,10 +52,12 @@ const CHROMA_AT: u64 = ROW * H;
 /// The surface buffer's length: the chroma plane's rows end it.
 const LENGTH: usize = (CHROMA_AT + ROW * H / 2) as usize;
 
-/// The surfaces: their OSType, their format, and the seed of their codes.
-const SURFACES: [([u8; 4], PixelFormat, u64); 2] = [
-    (*b"420v", PixelFormat::YCBCR84202P, 3),
-    (*b"x420", PixelFormat::YCBCR104202P, 4),
+/// The surfaces: their OSType, their format, the seed of their codes, and how far a linear sample of
+/// one may lie from Metal's: the bound `docs/API.md` states for the format, range and matrix, in its
+/// entry of the note `plane-sample-conversion`.
+const SURFACES: [([u8; 4], PixelFormat, u64, f64); 2] = [
+    (*b"420v", PixelFormat::YCBCR84202P, 3, 0.3185),
+    (*b"x420", PixelFormat::YCBCR104202P, 4, 0.3868),
 ];
 
 /// Positions a third of a texel apart on each axis, from a texel before the texture to a texel
@@ -63,6 +68,9 @@ const POSITIONS: u64 = COLUMNS * ROWS;
 
 /// The lanes of one position: a sample, a gather of red, a gather of blue.
 const LANES: u64 = 3;
+/// The lane that samples, and the two that gather.
+const SAMPLE: Range<usize> = 0..1;
+const GATHERS: Range<usize> = 1..3;
 
 /// The threads in a threadgroup of each dispatch.
 const GROUP: u32 = 64;
@@ -149,18 +157,27 @@ fn positions() -> Vec<u8> {
     bytes
 }
 
-/// The layout a kernel's results are read under: one row a position, its three lanes' four
+/// The layout `lanes` of a kernel's lanes are read under: one row a position, those lanes' four
 /// channels, so a diff names the position and the lane.
-fn layout(element: Element) -> ByteLayout {
-    let row_pitch = LANES as u32 * 4 * element.size();
+fn layout(element: Element, lanes: Range<usize>) -> ByteLayout {
+    let elements = lanes.len() as u32 * 4;
     // A position's lanes fill its row, so there is nothing between them.
     ByteLayout::rows(
         POSITIONS as u32,
         element,
-        LANES as u32 * 4,
-        row_pitch,
+        elements,
+        elements * element.size(),
         Gaps::Ignored,
     )
+}
+
+/// The bytes of `lanes` of every position, from a kernel's results of `element`s.
+fn of_lanes(results: &[u8], element: Element, lanes: Range<usize>) -> Vec<u8> {
+    let lane = 4 * element.size() as usize;
+    (results.chunks_exact(LANES as usize * lane))
+        .flat_map(|position| &position[lanes.start * lane..lanes.end * lane])
+        .copied()
+        .collect()
 }
 
 impl YCbCrGathers {
@@ -179,6 +196,20 @@ impl Case for YCbCrGathers {
 
     fn metal_source(&self) -> MetalSource {
         MetalSource::Run
+    }
+
+    fn allowances(&self) -> Vec<Allowance> {
+        // The kernels sample through a runtime sampler slot, whose note states nothing of a value.
+        let mut allowances = vec![crate::replay::pixel_sampler_scaling_notice()];
+        for (ostype, _, _, bound) in SURFACES {
+            let name = String::from_utf8_lossy(&ostype);
+            allowances.push(Allowance::new(
+                format!("case/samples/{name}/*"),
+                Loosening::Absolute(bound),
+                Justification::notice(Degradation::PlaneSampleConversion),
+            ));
+        }
+        allowances
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
@@ -214,7 +245,7 @@ impl Case for YCbCrGathers {
                 digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
             },
         ];
-        for (ostype, format, seed) in SURFACES {
+        for (ostype, format, seed, _) in SURFACES {
             let name = String::from_utf8_lossy(&ostype).into_owned();
             inputs.push(Input::bytes(
                 format!("format:{name}"),
@@ -245,7 +276,7 @@ impl Case for YCbCrGathers {
         }
         let sampler = made(sites, "sampler", side.sampler(&self.sampler_spec()))?;
         let positions = made(sites, "positions", side.buffer(&positions()))?;
-        for (ostype, format, seed) in SURFACES {
+        for (ostype, format, seed, _) in SURFACES {
             let name = String::from_utf8_lossy(&ostype).into_owned();
             let surface = made(
                 sites,
@@ -263,7 +294,7 @@ impl Case for YCbCrGathers {
                         size: [W as u32, H as u32],
                         plane: 0,
                         planes: [(0, ROW), (CHROMA_AT, ROW)],
-                        conversion: None,
+                        conversion: Some((YCbCrRange::Video, YCbCrMatrix::Bt601)),
                     },
                 ),
             )?;
@@ -301,11 +332,13 @@ impl Case for YCbCrGathers {
                     &format!("read-back/{at}"),
                     side.read_buffer(output, 0, length),
                 )?;
-                let digest = Digest::sha256(&bytes);
-                sites.push(Node::leaf(
-                    format!("samples/{at}"),
-                    Observed::bytes(bytes, layout(element)).digested(digest),
-                ));
+                for (what, lanes) in [("gathers", GATHERS), ("samples", SAMPLE)] {
+                    let held = of_lanes(&bytes, element, lanes.clone());
+                    sites.push(Node::leaf(
+                        format!("{what}/{at}"),
+                        Observed::bytes(held, layout(element, lanes)),
+                    ));
+                }
             }
         }
         Ok(())
@@ -335,7 +368,7 @@ mod tests {
                 case.name()
             );
         }
-        for (_, format, seed) in SURFACES {
+        for (_, format, seed, _) in SURFACES {
             let unit = if format == PixelFormat::YCBCR104202P {
                 2
             } else {
@@ -344,6 +377,30 @@ mod tests {
             assert!(W * unit <= ROW, "{format:?}: a row's codes");
             assert_eq!(surface_bytes(format, seed).len(), LENGTH);
         }
+    }
+
+    /// Every lane of a position is one of the two sites', and in its place there.
+    #[test]
+    fn the_two_sites_hold_every_lane() {
+        let results: Vec<u8> = (0..POSITIONS * LANES)
+            .flat_map(|lane| [lane as f32; 4])
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        let held = |lanes: Range<usize>| -> Vec<u64> {
+            (of_lanes(&results, Element::F32, lanes)
+                .as_chunks::<16>()
+                .0
+                .iter())
+            .map(|lane| f32::from_le_bytes(lane[..4].try_into().unwrap()) as u64)
+            .collect()
+        };
+        let (samples, gathers) = (held(SAMPLE), held(GATHERS));
+        assert!(samples.iter().all(|lane| lane % LANES == 0));
+        assert!(gathers.iter().all(|lane| lane % LANES != 0));
+        assert_eq!(samples.len() as u64, POSITIONS);
+        assert_eq!(gathers.len() as u64, 2 * POSITIONS);
+        let extent = layout(Element::F16, GATHERS).extent();
+        assert_eq!(extent as u64, POSITIONS * 2 * 8);
     }
 
     /// The positions start a texel before the texture and end a texel past it, and every third

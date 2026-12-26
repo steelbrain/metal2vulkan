@@ -3319,17 +3319,24 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   0.2260 on the AMD cards, 0.2273 on the NVIDIA cards and 0.2288 on lavapipe, over the gradient up
   to 0.0210 on the cards and KosmicKrisp and 0.0209 on lavapipe. Its nearest samples and reads are
   Metal's on each of them. `YCBCR10_420_2P`'s bound depends on the surface's range and matrix, which
-  decide the texels whose conversion clamps. Two are recorded, each over 12 x 6 texels of 10-bit
-  noise codes under edge, border and repeat addressing and over a smooth gradient (a few codes a
-  texel), where the device filters the half-size chroma plane on its own grid. Full range and BT.601
+  decide the texels whose conversion clamps. Three are recorded, the first two each over 12 x 6
+  texels of 10-bit noise codes under edge, border and repeat addressing and over a smooth gradient (a
+  few codes a texel), where the device filters the half-size chroma plane on its own grid. Full range
+  and BT.601
   (an `xf20` surface with no matrix attached, `ycbcr-plane-samples-xf20-*`): up to 0.2735 on the RX
   7900 XTX, RX 550 and 780M, the Iris Xe, the RTX 3090, 2080 and 5080 and KosmicKrisp on the M3, and
   0.2732 on lavapipe; over the gradient up to 0.0211 on each. Video range and BT.2020 (an `x420`
   surface whose `IOSurfaceYCbCrMatrix` is `ITU_R_2020`, `ycbcr-plane-samples-x420-*`): up to 0.3320
   on lavapipe, the RX 7900 XTX, RX 550 and 780M, the Iris Xe, the RTX 3090, 2080 and 5080 and
-  KosmicKrisp on the M3; over the gradient up to 0.0248 on each. No other range and matrix is
-  recorded (video range with BT.601 or BT.709, full range with BT.709 or BT.2020): the cause is the
-  same, and the size is not known. `RGB10_420_2P`'s bound over 12 x 6 texels of 10-bit noise codes
+  KosmicKrisp on the M3; over the gradient up to 0.0248 on each. Video range and BT.601 (an `x420`
+  surface with no matrix attached) is recorded over 12 x 6 texels of 10-bit noise codes (the
+  `ycbcr-gathers-*` cases) and over the 34,816 samples of each `ycbcr-minify-band-*` case: up to
+  0.3867 and 0.4053 on the RTX 2080 and 5080, 0.3858 and 0.4053 on the RX 7900 XTX, RX 550 and 780M
+  and the Iris Xe, and 0.3826 and 0.4053 on lavapipe. The `ycbcr-gathers-*` cases' texels of a
+  `420v` surface differ by up to 0.3131 on the RTX 2080 and 5080, 0.3145 on the AMD cards and the
+  Iris Xe and 0.3184 on lavapipe. No other range and matrix is recorded (video range with BT.709,
+  full range with BT.709 or BT.2020): the cause is the same, and the size is not known.
+  `RGB10_420_2P`'s bound over 12 x 6 texels of 10-bit noise codes
   under edge, border and mirror addressing (an `x420` surface, `ycbcr-plane-samples-x420-codes-*`)
   is up to 0.1424 on the RTX 2080 and 5080, 0.1418 on the RX 7900 XTX, RX 550 and 780M, the Iris
   Xe and KosmicKrisp on the M3, and 0.1408 on lavapipe; its nearest samples, gathers and reads are

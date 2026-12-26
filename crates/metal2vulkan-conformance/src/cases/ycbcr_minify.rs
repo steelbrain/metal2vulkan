@@ -5,8 +5,7 @@
 //! `YCBCR10_420_2P` surface minified into a 1440 x 1080 target wrote rare ±1s in its red, green and
 //! blue. It sweeps, along each axis, 2,048 places where a
 //! footprint's rounding decides which side of a `1 / 256` step a sample reads — 64 places times 32
-//! steps, 17 consecutive `f32` coordinates each — and compares the whole band's results with
-//! plain Metal's.
+//! steps, 17 consecutive `f32` coordinates each.
 //!
 //! # Recorded on the oracle, and what the Apple M4 said
 //!
@@ -31,15 +30,18 @@
 //! The cases check it: both bands hash to exactly the probe's numbers. A reader who changes the
 //! kernel's output shape breaks both digests at once, which is the right failure.
 //!
-//! # Why the band is a digest and a window, not 34,816 values
+//! # What of the band compares, and how
 //!
-//! A band's 34,816 `float4` results are 544 KiB of values, which is past the suite's 512 KiB
-//! ceiling on one recording — base64 would put each of the two files near 750 KiB. So the whole
-//! band's site holds the **digest alone**, which is what the probe kept and what the band's
-//! question needs, and a second site holds the first and last [`ENDS`] samples whole, with their
-//! layout, so a difference at either end of the sweep names the coordinate rather than the band.
-//! A difference in the middle still names the band; that is the cost of the ceiling, stated here
-//! rather than discovered.
+//! A band's 34,816 `float4` results are 544 KiB of values, past the suite's 512 KiB ceiling on one
+//! recording, so the whole band's site holds its **digest alone**. That digest is Metal's, and
+//! answers for Metal alone: a linear sample of a two-plane texture is the device's own bilinear
+//! sample of each plane, which the texture's note states ([`Degradation::PlaneSampleConversion`]),
+//! so no device but Apple's can answer it and the runtime's is not compared.
+//!
+//! What compares is values, each within the note's bound: the first and last [`ENDS`] samples of the
+//! band, consecutive ones, and the middle sample of each of its 2,048 groups, one of every step of
+//! every place. The runtime does not put the switches where Metal does, and the bound says how far
+//! a sample may lie from Metal's for it.
 //!
 //! # Why it cannot fault a GPU
 //!
@@ -47,12 +49,15 @@
 //! 23.7 MiB shared buffer, which is the largest input in the suite and well inside the project's
 //! 500 MiB ceiling.
 
+use crate::allowance::{Allowance, Justification, Loosening};
 use crate::case::{
     made, Abort, Bindings, Case, Failure, Input, MetalSource, PlaneTexture, SamplerSpec, Side,
 };
+use crate::degradation::Degradation;
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
-use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites};
+use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Sites};
+use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
 use metal2vulkan::metal::{PixelFormat, SamplerAddressMode, SamplerMinMagFilter};
 
 /// The surface's extent in texels: 4K, the size the consumer's pass sampled.
@@ -104,6 +109,13 @@ const RESULTS_SITE: &str = "samples";
 
 /// The site the window of whole samples sits at.
 const ENDS_SITE: &str = "samples/ends";
+
+/// The site the middle sample of each group sits at.
+const MIDDLES_SITE: &str = "samples/middles";
+
+/// How far a linear sample may lie from Metal's: the bound `docs/API.md` states for the format in
+/// video range by BT.601, in its entry of the note `plane-sample-conversion`.
+const BOUND: f64 = 0.4053;
 
 /// One case: a band along one axis, and the hash plain Metal answered for it.
 pub struct MinifyBand {
@@ -200,11 +212,11 @@ fn sampler_spec() -> SamplerSpec {
     SamplerSpec::filtered(SamplerMinMagFilter::Linear).addressed(SamplerAddressMode::ClampToEdge)
 }
 
-/// The layout a band's results are read under: one row a sample of four lanes, so the day the
-/// values can be recorded a diff names the coordinate rather than a byte offset.
-fn layout() -> ByteLayout {
+/// The layout `samples` whole samples are read under: one row a sample of four lanes, so a diff names
+/// the sample.
+fn layout(samples: usize) -> ByteLayout {
     // A sample's four lanes fill its row, so there is nothing between them.
-    ByteLayout::rows(SAMPLES as u32, Element::F32, 4, 16, Gaps::Ignored)
+    ByteLayout::rows(samples as u32, Element::F32, 4, 16, Gaps::Ignored)
 }
 
 /// The first and last [`ENDS`] samples of `bytes`, in that order: the window the recording holds
@@ -217,18 +229,12 @@ fn ends(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
-/// The layout the window is read under: one row a sample of four lanes, as [`layout`] reads the
-/// whole band, so a diff names the sample inside the window.
-fn ends_layout() -> ByteLayout {
-    let mut layout = layout();
-    let extent = (2 * ENDS * 16) as u64;
-    layout.region = Region::Buffer {
-        offset: 0,
-        length: extent,
-    };
-    layout.rows = (2 * ENDS) as u32;
-    layout.image_pitch = extent as u32;
-    layout
+/// The middle sample of each of the band's groups of [`GROUP`], in the band's order.
+fn middles(bytes: &[u8]) -> Vec<u8> {
+    (bytes.as_chunks::<{ GROUP * 16 }>().0.iter())
+        .flat_map(|group| &group[GROUP / 2 * 16..(GROUP / 2 + 1) * 16])
+        .copied()
+        .collect()
 }
 
 impl Case for MinifyBand {
@@ -238,6 +244,21 @@ impl Case for MinifyBand {
 
     fn metal_source(&self) -> MetalSource {
         MetalSource::Run
+    }
+
+    fn allowances(&self) -> Vec<Allowance> {
+        let own = |site: &str, loosening| {
+            let note = Justification::notice(Degradation::PlaneSampleConversion);
+            Allowance::new(format!("case/{site}"), loosening, note)
+        };
+        vec![
+            // The kernel samples through a runtime sampler slot, whose note states nothing of a
+            // value.
+            crate::replay::pixel_sampler_scaling_notice(),
+            own(RESULTS_SITE, Loosening::Unchecked),
+            own(ENDS_SITE, Loosening::Absolute(BOUND)),
+            own(MIDDLES_SITE, Loosening::Absolute(BOUND)),
+        ]
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
@@ -294,7 +315,7 @@ impl Case for MinifyBand {
                     size: [W as u32, H as u32],
                     plane: 0,
                     planes: [LUMA, CHROMA],
-                    conversion: None,
+                    conversion: Some((YCbCrRange::Video, YCbCrMatrix::Bt601)),
                 },
             ),
         )?;
@@ -337,17 +358,15 @@ impl Case for MinifyBand {
             });
         }
         // The whole band is 544 KiB of values, past the suite's 512 KiB ceiling on a recording,
-        // so the band's own site holds its digest and the window below holds whole samples.
+        // so the band's own site holds its digest and the two below hold whole samples.
         sites.push(Node::leaf(
             RESULTS_SITE,
             Observed::absent().digested(Digest::sha256(&bytes)),
         ));
-        let ends = ends(&bytes);
-        let digest = Digest::sha256(&ends);
-        sites.push(Node::leaf(
-            ENDS_SITE,
-            Observed::bytes(ends, ends_layout()).digested(digest),
-        ));
+        for (site, held) in [(ENDS_SITE, ends(&bytes)), (MIDDLES_SITE, middles(&bytes))] {
+            let layout = layout(held.len() / 16);
+            sites.push(Node::leaf(site, Observed::bytes(held, layout)));
+        }
         Ok(())
     }
 }
@@ -447,12 +466,18 @@ mod tests {
         assert_eq!(first(ENDS - 1), ENDS as u32 - 1);
         assert_eq!(first(ENDS), (SAMPLES - ENDS) as u32);
         assert_eq!(first(2 * ENDS - 1), SAMPLES as u32 - 1);
-        let layout = ends_layout();
+        let layout = layout(2 * ENDS);
         assert_eq!(layout.extent(), 2 * ENDS * 16);
         assert_eq!(
             layout.at(0, (2 * ENDS) as u32 - 1, 3),
             (2 * ENDS - 1) * 16 + 12
         );
+        let middles = middles(&bytes);
+        assert_eq!(middles.len(), SAMPLES / GROUP * 16);
+        for (group, middle) in middles.as_chunks::<16>().0.iter().enumerate() {
+            let sample = u32::from_le_bytes(middle[..4].try_into().unwrap());
+            assert_eq!(sample as usize, group * GROUP + 8);
+        }
     }
 
     /// The surface is the one the probe measured: its SHA-256 under CoreVideo's own layout is
@@ -500,7 +525,7 @@ mod tests {
     /// The layout covers every sample and names the sample as its row.
     #[test]
     fn the_layout_names_the_sample() {
-        let layout = layout();
+        let layout = layout(SAMPLES);
         assert_eq!(layout.extent(), SAMPLES * 16);
         assert_eq!(layout.at(0, SAMPLES as u32 - 1, 3), (SAMPLES - 1) * 16 + 12);
     }
