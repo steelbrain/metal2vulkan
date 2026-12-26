@@ -94,6 +94,10 @@ impl RtSide<'_> {
                 false => linked = linked.with_function(function),
             }
         }
+        for (name, of) in &run.groups {
+            let functions = of.iter().map(|at| held[*at].clone()).collect();
+            linked.groups.insert((*name).to_owned(), functions);
+        }
         let entry = (caller.function(run.entry)).map_err(|error| on.translation_failure(&error))?;
         let mut entry = rt::FunctionDescriptor::new(entry).with_linked(linked);
         match &run.made {

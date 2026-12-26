@@ -3461,6 +3461,21 @@ impl Side for MetalSide {
             if !binary.is_empty() {
                 linked.setBinaryFunctions(Some(&NSArray::from_retained_slice(&binary)));
             }
+            if !run.groups.is_empty() {
+                let names: Vec<_> = (run.groups.iter())
+                    .map(|(name, _)| NSString::from_str(name))
+                    .collect();
+                let names: Vec<&NSString> = names.iter().map(|name| &**name).collect();
+                let functions: Vec<_> = (run.groups.iter())
+                    .map(|(_, of)| {
+                        let of: Vec<_> = of.iter().map(|at| held[*at].clone()).collect();
+                        NSArray::from_retained_slice(&of)
+                    })
+                    .collect();
+                linked.setGroups(Some(&NSDictionary::from_retained_objects(
+                    &names, &functions,
+                )));
+            }
             descriptor.setLinkedFunctions(Some(&linked));
         }
         if let Some(recursion) = &run.recursion {

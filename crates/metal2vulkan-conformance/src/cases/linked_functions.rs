@@ -22,6 +22,7 @@
 //! | [`UNSET_CONSTANTS`] | a kernel made with constant values that hold none of its own: the constant is undefined, and the argument it gates is absent; and the same kernels with a value |
 //! | [`OVERLAPPING_SLOTS`] | a constant that puts two textures on one slot, which Metal refuses, and one that does not |
 //! | [`OVERLAPPING_ARGUMENTS`] | two arguments at overlapping indices, each there by a constant: buffers, an argument buffer or a function table beside a buffer, samplers, a texture in an array's range, threadgroup memory, two no code uses; refused where both are there, made with either alone or none; arguments of four tables at one index; and a buffer whose index a constant sets, or no value does |
+//! | [`BY_GROUP`] | calls through a table that name the groups of functions they may reach (MSL's `[[function_groups]]`): a statement of one group, one of two, a call of none; with the groups stated in `MTLLinkedFunctions` and without them |
 //! | [`UNREAD_ARGUMENTS`] | functions of a library whose metadata marks the arguments they do not read, as one built for macOS 12 does, each listed as a Core Image kernel too: an unread argument before, between and after the ones a function reads, a structure's address among them, and a function that reads none |
 //!
 //! No run makes a pipeline of a kernel that declares constants and was made by
@@ -59,7 +60,7 @@ pub const ENTRY_KEPT: &str = "function-table-entry-kept-in-memory";
 pub const UNSET_CONSTANTS: &str = "function-constants-left-unset";
 pub const OVERLAPPING_SLOTS: &str = "function-constants-overlapping-slots";
 pub const OVERLAPPING_ARGUMENTS: &str = "function-constants-overlapping-arguments";
-
+pub const BY_GROUP: &str = "linked-functions-by-group";
 pub const UNREAD_ARGUMENTS: &str = "linked-functions-with-unread-arguments";
 
 /// The threads of a dispatch, but for the kernels that write two words from one thread.
@@ -77,7 +78,7 @@ pub struct LinkedFunctions {
 }
 
 /// The family.
-pub fn all() -> [LinkedFunctions; 21] {
+pub fn all() -> [LinkedFunctions; 22] {
     [
         LinkedFunctions {
             name: BY_NAME,
@@ -225,6 +226,13 @@ pub fn all() -> [LinkedFunctions; 21] {
             functions: "linked/exported_unread_functions",
             another: None,
             runs: unread_arguments,
+        },
+        LinkedFunctions {
+            name: BY_GROUP,
+            caller: "shader_programs/called_by_group",
+            functions: "shader_programs/called_by_group",
+            another: None,
+            runs: by_group,
         },
     ]
 }
@@ -374,6 +382,25 @@ fn unread_arguments() -> Vec<(String, LinkedRun)> {
         ("exported_unread_all", "unread_all"),
     ]
     .map(run)
+    .to_vec()
+}
+
+/// The group `sums` holds the functions at entries 0 and 1 of the table, `products` the one at 2.
+fn by_group() -> Vec<(String, LinkedRun)> {
+    let linked = ["group_add", "group_less", "group_times"].map(Linked::named);
+    let run = |groups| LinkedRun {
+        linked: linked.to_vec(),
+        groups,
+        tables: vec![vec![Some(0), Some(1), Some(2)]],
+        second: Second::Table(0),
+        ..LinkedRun::new("called_by_group", THREADS)
+    };
+    let stated = vec![("sums", vec![0, 1]), ("products", vec![2])];
+    [
+        ("groups-stated", run(stated)),
+        ("no-groups", run(Vec::new())),
+    ]
+    .map(|(site, run)| (site.to_owned(), run))
     .to_vec()
 }
 

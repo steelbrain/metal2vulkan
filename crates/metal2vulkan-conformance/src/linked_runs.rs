@@ -135,6 +135,8 @@ pub struct LinkedRun {
     pub made: MadeBy,
     /// `MTLLinkedFunctions`' `functions` and `binaryFunctions`, each list in this order.
     pub linked: Vec<Linked>,
+    /// `groups`: each name and the functions of it, by their numbers in `linked`.
+    pub groups: Vec<(&'static str, Vec<usize>)>,
     /// The binary functions added to the made state
     /// (`newComputePipelineStateWithAdditionalBinaryFunctions:error:`), a call for each list, each
     /// of the state the last one made. A function that is not [`Linked::binary`] is one made by
@@ -175,6 +177,7 @@ impl LinkedRun {
             entry,
             made: MadeBy::Name,
             linked: Vec::new(),
+            groups: Vec::new(),
             added: Vec::new(),
             tables: Vec::new(),
             second: Second::Unbound,
@@ -205,6 +208,9 @@ impl LinkedRun {
         out.extend(format!("{:?}{:?}", self.tables, self.second).into_bytes());
         out.extend(self.threads.to_le_bytes());
         out.extend(self.words.to_le_bytes());
+        if !self.groups.is_empty() {
+            out.extend(format!("groups {:?}", self.groups).into_bytes());
+        }
         if let Some(recursion) = &self.recursion {
             out.extend(format!("{recursion:?}").into_bytes());
         }
