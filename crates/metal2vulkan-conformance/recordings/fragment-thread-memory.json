@@ -1,0 +1,453 @@
+{
+  "format": 1,
+  "case": "fragment-thread-memory",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "fragment_thread_memory.ll",
+      "entry": "ftm_vertex",
+      "source_sha256": "6aabcd3a39461f6e55cf054cfa6c251ec8973b65c1f31c6adf0b743054a304d0"
+    },
+    {
+      "fixture": "fragment_thread_memory.air.ll",
+      "entry": "ftm_vertex",
+      "source_sha256": "3468feab6eadca143df612a568ad49dd7c54ad3eeaf489a03a817e8c8a0638cc"
+    },
+    {
+      "fixture": "fragment_thread_memory.ll",
+      "entry": "ftm_objects",
+      "source_sha256": "6aabcd3a39461f6e55cf054cfa6c251ec8973b65c1f31c6adf0b743054a304d0"
+    },
+    {
+      "fixture": "fragment_thread_memory.air.ll",
+      "entry": "ftm_objects",
+      "source_sha256": "3468feab6eadca143df612a568ad49dd7c54ad3eeaf489a03a817e8c8a0638cc"
+    },
+    {
+      "fixture": "fragment_thread_memory.ll",
+      "entry": "ftm_choices",
+      "source_sha256": "6aabcd3a39461f6e55cf054cfa6c251ec8973b65c1f31c6adf0b743054a304d0"
+    },
+    {
+      "fixture": "fragment_thread_memory.air.ll",
+      "entry": "ftm_choices",
+      "source_sha256": "3468feab6eadca143df612a568ad49dd7c54ad3eeaf489a03a817e8c8a0638cc"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6aabcd3a39461f6e55cf054cfa6c251ec8973b65c1f31c6adf0b743054a304d0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3468feab6eadca143df612a568ad49dd7c54ad3eeaf489a03a817e8c8a0638cc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "daf5552195852e9a0e4bd71426dc5f189a438d34936eaaf0e762deffd2598152"
+                        }
+                      }
+                    },
+                    {
+                      "name": "clear",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e8613f5a5bc9f9feeda32a8e7c80b69dd4878e47b6a91723fb15eb84236b6a2b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertices",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b160788dd78723b7de7d2f010f7f625e65ec8b231f1b7478b848a21ad5b02712"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ftm_objects/pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a3fbe469457178e47d8dc94866c76a618e2f9408c1b760f2fd310901d4597c82"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ftm_objects/buffer:0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "79ff7fbc96a0a6111e3c2706d61deb84c7c8e5a137b776f34a7dc3775f3652de"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ftm_objects/draws",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01acecb507abfe1a354aa8064f4af5d3f1acd019e37db3c11c97523b71c76e9d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ftm_choices/pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cb92cd9c73503819a023759b632cbe500f1142713c42b56d5e48c98a76d48a12"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ftm_choices/buffer:0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4d92fefda7ff9c9911510e2c2a7fd92f99376c5427e446a95eed321ab9ba902d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ftm_choices/draws",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01acecb507abfe1a354aa8064f4af5d3f1acd019e37db3c11c97523b71c76e9d"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "target",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "vertices",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ftm_objects/pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ftm_objects/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ftm_objects/buffer/target",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ftm_objects/render",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ftm_objects/read-back/target",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ftm_objects",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "target",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  16,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 8,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ftm_choices/pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ftm_choices/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ftm_choices/buffer/target",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ftm_choices/render",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ftm_choices/read-back/target",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ftm_choices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "target",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  16,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 8,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

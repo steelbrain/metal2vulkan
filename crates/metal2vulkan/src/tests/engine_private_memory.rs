@@ -303,6 +303,27 @@ fn an_array_reached_only_at_constant_indices_counts_nothing() {
     assert_eq!(kept("nvidia-rtx5080-laptop", n), n * 4);
 }
 
+/// Twelve objects of one 32 KiB struct type, none indexed at run time, each of whose two fields in use
+/// several stores write (`engine/fragment_thread_memory`, compiled from MSL by the Metal compiler
+/// without optimization), are read as values: no object is left, typed or in the arena, and the
+/// function passes L3 on a RDNA 3 and an RTX 5080 profile. As objects, ten of them, 320 KiB, were
+/// refused as private memory.
+#[test]
+fn objects_whose_fields_are_values_take_no_memory() {
+    let bitcode = engine_fixture("fragment_thread_memory");
+    for entry in ["ftm_objects", "ftm_choices"] {
+        for stem in ["amd-780m-radv", "nvidia-rtx5080-laptop"] {
+            let what = format!("{entry} on {stem}");
+            let p = profile(stem).expect("profile");
+            let (a, plan, _) =
+                compile_kept(&bitcode, entry, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            assert_eq!(plan.families.access.local.typed.len(), 0, "{what}");
+            assert_eq!(a.interface.private_bytes, 0, "{what}");
+        }
+    }
+}
+
 /// The kernel `reached` keeps `float a[64][64][16]`, 256 KiB a thread, as a kernel written for its
 /// largest tile does: for `i` below 2 and `j` below 4 it writes `a[i][j][3] = gid + j`, then
 /// stores `a[read][3][3]` to its output word, `read` being the LLVM value `read` names (of `%gid`).

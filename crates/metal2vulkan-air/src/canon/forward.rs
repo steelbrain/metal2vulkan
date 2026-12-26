@@ -62,7 +62,8 @@ use crate::ir::{AddrSpace, Const, Type, TypeId, TypeLayouts, Value};
 use crate::ir::{BlockId, Body, Callee, CastOp, Idx, Inst, InstId, InstKind, Layout, ModuleParts};
 
 use super::pieces::{gep_offset, int};
-use super::rewrite::{apply, filled, invariant, scoped, BodyEdit};
+use super::promote;
+use super::rewrite::{apply, filled, invariant, push, scoped, BodyEdit};
 
 /// The most rounds: a round removes the objects whose stores held the next round's addresses.
 pub(super) const ROUNDS: usize = 4;
@@ -86,121 +87,185 @@ struct Place {
 
 /// One write of an object.
 #[derive(Clone, Copy, Debug)]
-struct Write {
-    at: u64,
-    len: u64,
+pub(super) struct Write {
+    pub at: u64,
+    pub len: u64,
     /// The store, with its value; `None` for a memory call.
-    store: Option<(InstId, Value)>,
+    pub store: Option<(InstId, Value)>,
 }
 
 /// One `alloca` and what reaches it.
 #[derive(Debug)]
-struct Object {
-    inst: InstId,
+pub(super) struct Object {
+    pub inst: InstId,
     /// Its bytes; `None` when it is no object (module docs).
-    bytes: Option<u64>,
+    pub bytes: Option<u64>,
     /// Its address escapes, or an access of it is at an offset only the run knows.
-    out: bool,
+    pub out: bool,
     /// A memory call reads it.
-    copied: bool,
-    writes: Vec<Write>,
+    pub copied: bool,
+    pub writes: Vec<Write>,
     /// Its loads: the load, its offset and its type.
-    loads: Vec<(InstId, u64, TypeId)>,
+    pub loads: Vec<(InstId, u64, TypeId)>,
     /// Its derived addresses, its stores and the memory calls that write it.
-    owned: Vec<InstId>,
+    pub owned: Vec<InstId>,
+}
+
+/// What [`forward`] did to a body.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Read {
+    /// It changed the body.
+    pub changed: bool,
+    /// Fields several stores write are read as values ([`promote`]).
+    pub values: bool,
 }
 
 /// `body` with every load of thread memory that one store wrote read as its value, and every
-/// object nothing reads removed (module docs); `func`'s parameters type its arguments. Says
-/// whether anything changed; returns `body` itself when nothing did.
+/// object nothing reads removed (module docs), and once no such load is left, the fields several
+/// stores write read as values ([`promote`]); `params` type its arguments. Says what
+/// changed; returns `body` itself when nothing did.
 pub(super) fn forward(
     body: Body,
-    parts: &ModuleParts,
+    parts: &mut ModuleParts,
     params: &[TypeId],
     m: &mut Meter,
-) -> Result<(Body, bool), Error> {
+) -> Result<(Body, Read), Error> {
     let mut body = body;
-    let mut changed = false;
+    let mut read = Read::default();
     for _ in 0..ROUNDS {
-        if !round(&mut body, parts, params, m)? {
-            break;
+        match round(&mut body, parts, params, m)? {
+            Round::Nothing => break,
+            Round::Forwarded => read.changed = true,
+            Round::Values(values) => {
+                body.release(m);
+                body = values;
+                read = Read {
+                    changed: true,
+                    values: true,
+                };
+                break;
+            }
         }
-        changed = true;
     }
-    Ok((body, changed))
+    Ok((body, read))
+}
+
+/// What a round did.
+enum Round {
+    Nothing,
+    /// It read loads as the values of one store, or removed objects.
+    Forwarded,
+    /// It changed nothing itself, and this is the body with its fields read as values.
+    Values(Body),
 }
 
 /// What a round reads: the body, the module's tables, the type layouts, and the entry's parameter
 /// types.
 #[derive(Clone, Copy)]
-struct Cx<'a> {
-    body: &'a Body,
-    parts: &'a ModuleParts,
-    layouts: &'a TypeLayouts,
-    params: &'a [TypeId],
+pub(super) struct Cx<'a> {
+    pub body: &'a Body,
+    pub parts: &'a ModuleParts,
+    pub layouts: &'a TypeLayouts,
+    pub params: &'a [TypeId],
 }
 
 impl Cx<'_> {
     /// The type of `v`.
-    fn ty_of(&self, v: Value) -> Option<TypeId> {
+    pub fn ty_of(&self, v: Value) -> Option<TypeId> {
         self.body.value_ty(&self.parts.consts, self.params, v)
     }
 }
 
-/// One round over `body`: whether it changed it.
+/// One round over `body`.
 fn round(
     body: &mut Body,
-    parts: &ModuleParts,
+    parts: &mut ModuleParts,
     params: &[TypeId],
     m: &mut Meter,
-) -> Result<bool, Error> {
+) -> Result<Round, Error> {
     if !body
         .insts
         .iter()
         .any(|(_, i)| matches!(i.kind, InstKind::Alloca { .. }))
     {
-        return Ok(false);
+        return Ok(Round::Nothing);
     }
     let layouts = TypeLayouts::new(&parts.data_layout, &parts.types, m)?;
-    let layout_bytes = parts.types.len() * std::mem::size_of::<Option<Layout>>();
     // The plan's tables and the layouts are back in the ledger before the body is rewritten.
     scoped(m, |m, edit_held| {
-        let cx = Cx {
-            body,
-            parts,
-            layouts: &layouts,
-            params,
-        };
-        let edit = scoped(m, |m, held| plan(cx, m, held, edit_held));
-        m.release(layout_bytes);
-        match edit? {
-            Some(edit) => apply(body, &edit, &|c| c, m).map(|()| true),
-            None => Ok(false),
+        let found = scoped(m, |m, held| {
+            let cx = Cx {
+                body,
+                parts,
+                layouts: &layouts,
+                params,
+            };
+            let objects = objects_of(cx, m, held)?;
+            Ok(match plan(cx, &objects, m, edit_held)? {
+                Some(edit) => Err(edit),
+                None => Ok(promote::read(
+                    body,
+                    parts,
+                    (&layouts, params),
+                    objects,
+                    m,
+                    held,
+                )?),
+            })
+        });
+        m.release(layout_bytes(parts));
+        match found? {
+            Err(edit) => apply(body, &edit, &|c| c, m).map(|()| Round::Forwarded),
+            Ok(Some(values)) => Ok(Round::Values(values)),
+            Ok(None) => Ok(Round::Nothing),
         }
     })
 }
 
-/// Push `x` onto `v`, its growth charged to `m` and counted in `held` (`Meter::grow`).
-fn push<T>(v: &mut Vec<T>, x: T, m: &mut Meter, held: &mut usize) -> Result<(), Error> {
-    let added = if v.len() < v.capacity() {
-        0
-    } else {
-        (v.len() + 1).max(v.capacity() * 2).max(4) - v.capacity()
-    };
-    m.grow(v, 1)?;
-    *held += added * std::mem::size_of::<T>();
-    v.push(x);
-    Ok(())
+/// What [`TypeLayouts::new`] charges for the types of `parts`.
+pub(super) fn layout_bytes(parts: &ModuleParts) -> usize {
+    parts.types.len() * std::mem::size_of::<Option<Layout>>()
 }
 
-/// Find the objects of `body`, read its loads and remove what nothing reads: the edit that does
-/// so, its tables charged to `edit_held`, or `None` when that changes nothing.
+/// Read the loads of `objects`, the body's, and remove what nothing reads: the edit that does so,
+/// its tables charged to `edit_held`, or `None` when that changes nothing.
 fn plan(
+    cx: Cx<'_>,
+    objects: &[Object],
+    m: &mut Meter,
+    edit_held: &mut usize,
+) -> Result<Option<BodyEdit>, Error> {
+    if objects.is_empty() {
+        return Ok(None);
+    }
+    // The loads read as their store's value, and the objects nothing reads.
+    let mut edit = BodyEdit::keep_all(cx.body, m, edit_held)?;
+    let mut dom: Option<DomTree<BlockId>> = None;
+    let mut changed = false;
+    let r = (|| -> Result<(), Error> {
+        for o in objects {
+            m.tick(1)?;
+            changed |= decide(cx, o, &mut dom, &mut edit, m)?;
+        }
+        Ok(())
+    })();
+    if let Some(d) = dom {
+        m.release(d.ledger_bytes());
+    }
+    r?;
+    if !changed {
+        return Ok(None);
+    }
+    round_trips(cx, &mut edit, m)?;
+    Ok(Some(edit))
+}
+
+/// Every `alloca` of the body with what reaches it (module docs), charged to `held`.
+pub(super) fn objects_of(
     cx: Cx<'_>,
     m: &mut Meter,
     held: &mut usize,
-    edit_held: &mut usize,
-) -> Result<Option<BodyEdit>, Error> {
+) -> Result<Vec<Object>, Error> {
     let Cx {
         body,
         parts,
@@ -241,7 +306,7 @@ fn plan(
         }
     }
     if objects.is_empty() {
-        return Ok(None);
+        return Ok(objects);
     }
     let mut chain: Vec<InstId> = Vec::new();
     for (i, _) in body.insts.iter() {
@@ -254,27 +319,7 @@ fn plan(
         m.tick(1)?;
         uses(cx, (i, inst), &places, &mut objects, m, held)?;
     }
-
-    // The loads read as their store's value, and the objects nothing reads.
-    let mut edit = BodyEdit::keep_all(body, m, edit_held)?;
-    let mut dom: Option<DomTree<BlockId>> = None;
-    let mut changed = false;
-    let r = (|| -> Result<(), Error> {
-        for o in &objects {
-            m.tick(1)?;
-            changed |= decide(cx, o, &mut dom, &mut edit, m)?;
-        }
-        Ok(())
-    })();
-    if let Some(d) = dom {
-        m.release(d.ledger_bytes());
-    }
-    r?;
-    if !changed {
-        return Ok(None);
-    }
-    round_trips(cx, &mut edit, m)?;
-    Ok(Some(edit))
+    Ok(objects)
 }
 
 /// Read each `inttoptr` of a load `edit` reads as a pointer's bits, at the pointer's width and to
@@ -623,6 +668,6 @@ fn place_of(
 }
 
 /// An object or byte index past its type: the internal invariant's refusal.
-fn past_index() -> Error {
+pub(super) fn past_index() -> Error {
     crate::error::invariant("thread-memory forwarding: an index past its type")
 }

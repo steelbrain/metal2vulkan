@@ -21,6 +21,7 @@ use crate::ir::{
 
 mod aggregates;
 mod command_buffers;
+mod constant_choices;
 mod constant_fields;
 mod constant_hoist;
 mod constant_sets;
@@ -37,6 +38,7 @@ mod live_blocks;
 mod opencl;
 mod private_memory;
 mod private_reach;
+mod promoted_fields;
 mod sampler_tables;
 mod shared_calls;
 mod static_computed;

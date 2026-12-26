@@ -223,18 +223,32 @@ fn a_load_of_an_aggregate_holding_a_pointer_or_of_a_thread_null_stays() {
     }
 }
 
-/// A load the rule does not cover stays a load of its allocation: a field two stores write, a
-/// store that runs on one path only, an address that escapes, a part of a wider store, a field a
-/// copy writes too, and a read before the store.
+/// A field two stores write is the value of the store the run passed last, a PHI where the ways
+/// with either meet, and what no store wrote is zero: no allocation or private access is left.
 #[test]
-fn a_load_one_dominating_store_does_not_decide_stays() {
+fn a_field_several_stores_write_reads_as_a_phi_of_their_values() {
+    for (shape, reads) in [
+        (Shape::TwoStores, "phi i32 [%a0, bb0], [%a1, bb1]"),
+        (Shape::ReadFirst, "store i32 zeroinitializer,"),
+    ] {
+        let text = body_text(&kernel_of(shape));
+        assert!(!text.contains("alloca"), "{shape:?}: {text}");
+        assert!(!text.contains("load"), "{shape:?}: {text}");
+        assert_eq!(text.matches("store ").count(), 1, "{shape:?}: {text}");
+        assert!(text.contains(reads), "{shape:?}: {text}");
+    }
+}
+
+/// A load neither rule covers stays a load of its allocation: one of an address that escapes, of a
+/// part of a wider store, of a field a copy writes too, and of a field whose PHI would be more
+/// moves than its one store and one load.
+#[test]
+fn a_load_of_bytes_not_read_as_a_value_stays() {
     for shape in [
-        Shape::TwoStores,
-        Shape::NotDominating,
         Shape::Escaped,
         Shape::Part,
         Shape::Copied,
-        Shape::ReadFirst,
+        Shape::NotDominating,
     ] {
         let text = body_text(&kernel_of(shape));
         assert!(text.contains("alloca"), "{shape:?}: {text}");

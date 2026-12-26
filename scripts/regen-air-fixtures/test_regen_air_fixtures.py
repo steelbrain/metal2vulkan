@@ -57,7 +57,7 @@ case "$(basename "$0")" in
         -o) out="$2"; shift ;;
         -S) typed=1 ;;
         -mmacosx-version-min=*) flags="$flags $1"; target="${1#*=}" ;;
-        -std=*|-fno-fast-math|-g|-fdebug-compilation-dir=*|-fdebug-prefix-map=*) flags="$flags $1" ;;
+        -std=*|-fno-fast-math|-O0|-Xclang|-disable-O0-optnone|-g|-fdebug-compilation-dir=*|-fdebug-prefix-map=*) flags="$flags $1" ;;
         -*) ;;
         *) input="$1" ;;
       esac
@@ -188,6 +188,7 @@ class RegenAirFixturesTests(unittest.TestCase):
             "// metal-std: macos-metal2.2\n// metal-fast-math: off\nkernel\n")
         (self.fixtures / "targeted.metal").write_text(
             "// metal-std: metal4.0\n// metal-macos-min: 26.2\nkernel\n")
+        (self.fixtures / "plain.metal").write_text("// metal-optimize: off\nkernel\n")
         (self.fixtures / "debug.metal").write_text("kernel\n// metal-debug-info: full\n")
         result = self.run_script([self.pinned])
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -199,6 +200,7 @@ class RegenAirFixturesTests(unittest.TestCase):
                             ("precise", " -fno-fast-math" + pinned),
                             ("both", " -std=macos-metal2.2 -fno-fast-math" + pinned),
                             ("targeted", " -std=metal4.0 -mmacosx-version-min=26.2"),
+                            ("plain", " -O0 -Xclang -disable-O0-optnone" + pinned),
                             ("debug", " -g -fdebug-compilation-dir=. -fdebug-prefix-map="
                              f"{self.metal_toolchain.resolve()}=/metal-toolchain "
                              "-fdebug-prefix-map=/fake/sdk=/macosx-sdk" + pinned)):
@@ -302,6 +304,15 @@ class RegenAirFixturesTests(unittest.TestCase):
                 result = self.run_script([self.pinned], *args)
                 self.assertEqual(result.returncode, 1)
                 self.assertIn("kernel.metal: metal-fast-math must be off, not on", result.stderr)
+                self.assertEqual(self.committed(), {})
+
+    def test_an_optimize_value_other_than_off_is_refused(self):
+        (self.fixtures / "kernel.metal").write_text("// metal-optimize: on\nkernel\n")
+        for args in ((), ("--check",)):
+            with self.subTest(args=args):
+                result = self.run_script([self.pinned], *args)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("kernel.metal: metal-optimize must be off, not on", result.stderr)
                 self.assertEqual(self.committed(), {})
 
     def test_a_debug_info_value_other_than_full_is_refused(self):

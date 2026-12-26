@@ -6,7 +6,8 @@
 //! them, and every PHI keeps exactly one entry per remaining predecessor edge. Block and
 //! instruction ids are dense in the old layout order again, ready for [`Module::new`] to verify.
 //! The body is changed where it lies; [`rebuilt`] leaves the one it reads and answers a new one. A
-//! pass that replaces an instruction by several builds its body with [`expand`].
+//! pass that replaces an instruction by several builds its body with [`expand`], and one that makes
+//! instructions of its own, PHIs among them, with [`grown`].
 //!
 //! [`Module::new`]: crate::ir::Module::new
 
@@ -17,7 +18,8 @@ use crate::budget::Meter;
 pub(super) use crate::error::invariant;
 use crate::error::Error;
 use crate::ir::{
-    Arena, Block, BlockId, Body, Call, Callee, ConstId, FuncId, Idx, Inst, InstId, InstKind,
+    Arena, Block, BlockId, Body, Call, Callee, ConstId, FastMath, FuncId, Idx, Inst, InstId,
+    InstKind,
 };
 use crate::ir::{ModuleParts, Param, Type, TypeId, Value};
 
@@ -157,6 +159,19 @@ pub(super) fn filled<T: Clone>(
     *held = held.saturating_add(n.saturating_mul(std::mem::size_of::<T>()));
     out.resize(n, v);
     Ok(out)
+}
+
+/// Push `x` onto `v`, its growth charged to `m` and counted in `held` (`Meter::grow`).
+pub(super) fn push<T>(v: &mut Vec<T>, x: T, m: &mut Meter, held: &mut usize) -> Result<(), Error> {
+    let added = if v.len() < v.capacity() {
+        0
+    } else {
+        (v.len() + 1).max(v.capacity() * 2).max(4) - v.capacity()
+    };
+    m.grow(v, 1)?;
+    *held += added * std::mem::size_of::<T>();
+    v.push(x);
+    Ok(())
 }
 
 /// Run `f` with a counter of temporary ledger bytes, and return them to the ledger afterwards,
@@ -589,6 +604,190 @@ pub(super) fn expand<C: ?Sized>(
             out.push_block(start, block.name, m)?;
         }
         renamed.fill(&mut out, |_| Ok(()), m)?;
+        Ok(out)
+    })
+}
+
+/// A change of a body that makes instructions beside replacing some ([`grown`]).
+///
+/// A new instruction is named as if it followed the body's own: the `n`-th made is instruction
+/// `body.insts.len() + n`. So an operand, a replacement and another new instruction name old and
+/// new ones alike.
+pub(super) struct Growth {
+    /// How many instructions the body has.
+    own: usize,
+    /// Per instruction, the body's own and then the new: `Some(v)` has its uses read `v`, which may
+    /// itself name a replaced one, and leaves it out.
+    replace: Vec<Option<Value>>,
+    /// Per instruction of the body: it goes, and nothing that stays uses it.
+    gone: Vec<bool>,
+    /// The new instructions, each with its block, where the PHIs come first, before the block's
+    /// own, and the others follow the block's PHIs, in the order they were made.
+    made: Vec<(BlockId, Inst)>,
+}
+
+impl Growth {
+    /// A change of `body` that keeps everything, with its tables charged to `held`.
+    pub fn of(body: &Body, m: &mut Meter, held: &mut usize) -> Result<Growth, Error> {
+        Ok(Growth {
+            own: body.insts.len(),
+            replace: filled(m, held, body.insts.len(), None)?,
+            gone: filled(m, held, body.insts.len(), false)?,
+            made: Vec::new(),
+        })
+    }
+
+    /// Make `inst` in block `b`.
+    pub fn make(
+        &mut self,
+        b: BlockId,
+        inst: Inst,
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<InstId, Error> {
+        let id = InstId::from_index(self.replace.len());
+        let id = id.ok_or_else(|| invariant("instruction ids"))?;
+        m.hold::<u8>(held, inst.kind.heap_bytes())?;
+        push(&mut self.replace, None, m, held)?;
+        push(&mut self.made, (b, inst), m, held)?;
+        Ok(id)
+    }
+
+    /// Take back the new instructions from number `from` on, which nothing names.
+    pub fn unmake(&mut self, from: usize) {
+        self.replace.truncate(from.max(self.own));
+        self.made.truncate(from.saturating_sub(self.own));
+    }
+
+    /// New instruction `i`.
+    pub fn made(&self, i: InstId) -> Option<&(BlockId, Inst)> {
+        self.made.get(i.index().checked_sub(self.own)?)
+    }
+
+    /// The type of new instruction `v`.
+    pub fn made_ty(&self, v: Value) -> Option<TypeId> {
+        match v {
+            Value::Inst(i) => self.made(i).map(|(_, inst)| inst.ty),
+            _ => None,
+        }
+    }
+
+    /// The new instructions made so far, the first of them first.
+    pub fn all_made(&self) -> std::ops::Range<usize> {
+        self.own..self.replace.len()
+    }
+
+    /// Give new PHI `i` its entries.
+    pub fn enter(
+        &mut self,
+        i: InstId,
+        entries: Vec<(Value, BlockId)>,
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<(), Error> {
+        let n = i.index().checked_sub(self.own);
+        let phi = n.and_then(|n| self.made.get_mut(n));
+        let Some((_, inst)) = phi else {
+            return Err(invariant("a new PHI that was not made"));
+        };
+        inst.kind = InstKind::Phi {
+            incoming: entries.into(),
+            fmf: FastMath::default(),
+        };
+        m.hold::<u8>(held, inst.kind.heap_bytes())
+    }
+
+    /// Read every use of `i` as `v`, and leave `i` out.
+    pub fn replace(&mut self, i: InstId, v: Value) {
+        if let Some(slot) = self.replace.get_mut(i.index()) {
+            *slot = Some(v);
+        }
+    }
+
+    /// Leave out `i`, an instruction of the body that nothing that stays uses.
+    pub fn delete(&mut self, i: InstId) {
+        if let Some(slot) = self.gone.get_mut(i.index()) {
+            *slot = true;
+        }
+    }
+
+    /// What a use of `v` reads.
+    pub fn follow(&self, v: Value, m: &mut Meter) -> Result<Value, Error> {
+        let mut v = v;
+        while let Value::Inst(i) = v {
+            m.tick(1)?;
+            match self.replace.get(i.index()).copied().flatten() {
+                Some(next) => v = next,
+                None => break,
+            }
+        }
+        Ok(v)
+    }
+
+    /// Whether `i` stays.
+    pub fn stays(&self, i: InstId) -> bool {
+        self.replace.get(i.index()).is_some_and(Option::is_none)
+            && !self.gone.get(i.index()).copied().unwrap_or(false)
+    }
+}
+
+/// The body `edit` makes of `body`: in each block its new PHIs, its own, its other new
+/// instructions, and the rest of its own.
+pub(super) fn grown(body: &Body, edit: &Growth, m: &mut Meter) -> Result<Body, Error> {
+    let phi = |i: &Inst| matches!(i.kind, InstKind::Phi { .. });
+    scoped(m, |m, held| {
+        // The new instructions that stay by block, the PHIs of each first.
+        let mut order: Vec<(BlockId, bool, InstId)> = Vec::new();
+        for (n, (b, inst)) in edit.all_made().zip(&edit.made) {
+            m.tick(1)?;
+            let i = InstId::from_index(n).ok_or_else(|| invariant("instruction ids"))?;
+            if edit.stays(i) {
+                push(&mut order, (*b, !phi(inst), i), m, held)?;
+            }
+        }
+        order.sort_unstable();
+        m.hold::<InstId>(held, body.insts.len().saturating_add(order.len()))?;
+        let mut all: Vec<InstId> = Vec::with_capacity(body.insts.len() + order.len());
+        let mut ends: Vec<usize> = filled(m, held, body.blocks.len(), 0)?;
+        let mut new = order.iter().peekable();
+        for ((b, block), end) in body.blocks.iter().zip(&mut ends) {
+            let own = |i: &InstId| body.insts.get(*i).is_some_and(phi);
+            while let Some((_, _, i)) = new.next_if(|&&(at, other, _)| at == b && !other) {
+                all.push(*i);
+            }
+            all.extend(block.inst_ids().filter(own).filter(|&i| edit.stays(i)));
+            while let Some((_, _, i)) = new.next_if(|&&(at, _, _)| at == b) {
+                all.push(*i);
+            }
+            let rest = block.inst_ids().filter(|i| !own(i));
+            all.extend(rest.filter(|&i| edit.stays(i)));
+            *end = all.len();
+        }
+        let mut names: Vec<Option<InstId>> = filled(m, held, edit.replace.len(), None)?;
+        for (n, i) in all.iter().enumerate() {
+            m.tick(1)?;
+            if let Some(slot) = names.get_mut(i.index()) {
+                *slot = InstId::from_index(n);
+            }
+        }
+        let mut out = Body::with_capacity(all.len(), body.blocks.len(), m)?;
+        let mut next = all.iter();
+        for ((_, block), &end) in body.blocks.iter().zip(&ends) {
+            let start = out.next_inst()?;
+            for &i in next.by_ref().take(end.saturating_sub(start.index())) {
+                m.tick(1)?;
+                let inst = (body.insts.get(i)).or_else(|| edit.made(i).map(|(_, inst)| inst));
+                let mut inst = inst.ok_or_else(|| invariant("instruction ids"))?.clone();
+                inst.kind.try_map_values(|v| match edit.follow(v, m)? {
+                    Value::Inst(i) => (names.get(i.index()).copied().flatten())
+                        .map(Value::Inst)
+                        .ok_or_else(|| invariant("a use of an instruction that goes")),
+                    v => Ok(v),
+                })?;
+                out.push_inst(inst, m)?;
+            }
+            out.push_block(start, block.name, m)?;
+        }
         Ok(out)
     })
 }

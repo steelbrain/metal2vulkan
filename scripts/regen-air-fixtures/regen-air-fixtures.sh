@@ -198,7 +198,7 @@ metal_toolchain() {
 # names, and `macos_min` to the deployment target it compiles for (`macos_min_from` saying what
 # selected it), or fails naming a bad directive.
 directive_flags() {
-  local source="$1" name std fast_math debug_info toolchain sdk from to rest arg
+  local source="$1" name std fast_math optimize debug_info toolchain sdk from to rest arg
   name="$(basename "$source" .metal)"
   flags=()
   renames=()
@@ -236,6 +236,16 @@ directive_flags() {
     "") ;;
     off) flags+=("-fno-fast-math") ;;
     *) echo "$name.metal: metal-fast-math must be off, not $fast_math" >&2; exit 1 ;;
+  esac
+  # An optional `// metal-optimize: off` line compiles without optimization (a fixture whose locals
+  # stay in thread memory, each read and written where the source does): `-O0`, whose functions the
+  # compiler otherwise marks `optnone`, which no compiler of the module that follows would optimize
+  # either. No other value is accepted.
+  optimize="$(sed -n 's|^// metal-optimize: *\([A-Za-z0-9.-]*\) *$|\1|p' "$source" | head -n 1)"
+  case "$optimize" in
+    "") ;;
+    off) flags+=("-O0" "-Xclang" "-disable-O0-optnone") ;;
+    *) echo "$name.metal: metal-optimize must be off, not $optimize" >&2; exit 1 ;;
   esac
   # An optional `// metal-debug-info: full` line compiles with full debug info (`-g`: a fixture of
   # the debug markers and metadata a module that describes its locals carries). Debug info records

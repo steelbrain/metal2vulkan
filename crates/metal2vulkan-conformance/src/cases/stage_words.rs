@@ -1,11 +1,12 @@
 //! What a render pipeline's functions leave in memory and in their target, for shapes the
 //! translator once refused or answered wrongly: the effects a fragment makes after its discard,
-//! and declarations a function constant takes away.
+//! declarations a function constant takes away, and thread objects several stores write.
 //!
 //! | case | fixture | what it asks |
 //! |---|---|---|
 //! | `fragment-effects-after-a-discard` | `fragment_discarded_effects` | which stores, atomics and texture writes of a fragment stand once it discarded, where a quad holds kept and discarded pixels side by side |
 //! | `render-pipelines-under-a-function-constant` | `specialized_stages` | a vertex attribute, a color input, a raster order group and `bool` varyings, with function constant 0 false and true: which pipelines Metal makes, and what they draw |
+//! | `fragment-thread-memory` | `fragment_thread_memory` | what is left in the thread objects of a function compiled without optimization: twelve of 32 KiB with their first and last word written on either side of a branch, and a struct chosen from a buffer member by member, with a loop over what was chosen |
 //!
 //! A row is one fragment function and what it is drawn with: one pass over a 16 by 8 `RGBA32Uint`
 //! target cleared to `CLEAR`, one draw of a fullscreen triangle or two, and then the target, each
@@ -262,6 +263,28 @@ fn constant_rows() -> Vec<Row> {
     ]
 }
 
+fn object_rows() -> Vec<Row> {
+    // `FtmItem` is `a`, `b`, `c` and, at offset 16, `d`, of 32 bytes.
+    let items = (0u32..5).flat_map(|k| {
+        let float = |v: u32| (v as f32).to_bits();
+        let d = [k + 1, 10 * k + 2, 20 * k + 3].map(float);
+        [
+            7 + 10 * k,
+            float(100 + k),
+            50 + k,
+            60 + 3 * k,
+            d[0],
+            d[1],
+            d[2],
+            0,
+        ]
+    });
+    vec![
+        Row::new("ftm_vertex", "ftm_objects", vec![read([1000])]),
+        Row::new("ftm_vertex", "ftm_choices", vec![read(items)]),
+    ]
+}
+
 /// The three vertices of a fullscreen triangle, each a position and a color. Every vertex holds
 /// the same color but for its last word, which a flat varying takes from the provoking vertex.
 fn vertices() -> Vec<u8> {
@@ -299,6 +322,11 @@ pub fn all() -> Vec<StageWords> {
             name: UNDER_A_CONSTANT,
             fixture: "specialized_stages",
             rows: constant_rows,
+        },
+        StageWords {
+            name: "fragment-thread-memory",
+            fixture: "fragment_thread_memory",
+            rows: object_rows,
         },
     ]
 }

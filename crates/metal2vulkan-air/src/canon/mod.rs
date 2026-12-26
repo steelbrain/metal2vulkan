@@ -46,7 +46,11 @@
 //!    it (a load of an aggregate that holds a pointer excepted), and removes an allocation no read
 //!    is left of, with its stores: a lambda's closure of captured addresses, and a struct passed
 //!    to a function by pointer, leave the captured objects' own addresses, and a pointer's bits
-//!    read back and turned back into its pointer are the pointer (`forward`). It runs over the
+//!    read back and turned back into its pointer are the pointer (`forward`). A scalar or vector
+//!    field several stores write is then read as the value of the store the run passed last, a PHI
+//!    where ways with different stores meet (`promote`), and where such PHIs choose among structs of one
+//!    constant buffer, one PHI chooses the struct's offset and its members are loaded once
+//!    (`choices`). A called function's own memory is read so before its calls copy it. All run over the
 //!    body SCCP specialized, and SCCP runs again where it changed one. **Constant tables**: then a
 //!    pointer loaded from a constant table at an index only the run knows is the `select` chain over
 //!    the table's elements, and SCCP runs again where one was (`const_tables`). **Generic
@@ -121,6 +125,7 @@ mod aggregates;
 mod async_copy;
 mod block_read;
 mod byval;
+mod choices;
 mod computed;
 mod const_hoist;
 mod const_loads;
@@ -156,6 +161,7 @@ mod opencl_1d;
 mod opencl_math;
 mod out;
 mod pieces;
+mod promote;
 mod prune;
 mod rate_map;
 pub mod rate_map_data;
@@ -192,7 +198,7 @@ use crate::graph::{Cfg, DomTree};
 use crate::intrinsics::{self, AirIntrinsic};
 use crate::ir::{AddrSpace, BlockId, Body, Callee, DataLayout, FuncId, GlobalId, Idx};
 use crate::ir::{Const, ConstTable, ModuleParts, Type, TypeId, TypeTable, Value};
-use crate::ir::{InstKind, Module};
+use crate::ir::{InstKind, Module, TypeLayouts};
 use crate::metal::DataType;
 
 pub use link::{imports_dynamically, DynamicLinks, DynamicModule};
@@ -575,7 +581,10 @@ pub fn specialize_dynamic(
             )?),
             None => None,
         };
-        erase_functions(&mut parts, reached.as_deref(), &emap, m)
+        erase_functions(&mut parts, reached.as_deref(), &emap, m)?;
+        // Each called function's own thread memory read as values, and its choices among constant
+        // loads as one load, before its calls copy it.
+        read_values(&mut parts, reached.as_deref(), func, m)
     })?;
     if let Some(calls) = calls {
         calls.release(m);
@@ -690,8 +699,14 @@ pub fn specialize_dynamic(
     // the whole function's; SCCP runs again over a body it changed, to fold what the values it
     // read decide.
     let params = entry_params(&parts, func)?.to_vec();
-    let (forwarded, changed) = forward::forward(body, &parts, &params, m)?;
-    let body = if changed {
+    // The fields several stores write are read as values too, with a PHI where different ones meet
+    // (`promote`), and the choices among constant loads that leaves, each as one load (`choices`).
+    let (forwarded, read) = forward::forward(body, &mut parts, &params, m)?;
+    let forwarded = match read.values {
+        true => one_load(forwarded, &mut parts, &params, m)?,
+        false => forwarded,
+    };
+    let body = if read.changed {
         solve(
             forwarded,
             &mut parts,
@@ -1061,6 +1076,67 @@ fn erase_functions(
         }
     }
     Ok(())
+}
+
+/// `body`, of a function of parameter types `params`, with each choice among constant loads read as
+/// one load ([`choices`]).
+fn one_load(
+    body: Body,
+    parts: &mut ModuleParts,
+    params: &[TypeId],
+    m: &mut Meter,
+) -> Result<Body, Error> {
+    Ok(match choices::merged(&body, parts, params, m)? {
+        Some(merged) => {
+            body.release(m);
+            merged
+        }
+        None => body,
+    })
+}
+
+/// The own thread memory of each function of `reached` (of every one, when `None`) but the entry
+/// `func` read as values ([`promote`]), and the choices among constant loads that leaves as one
+/// load each. The entry's is read once its calls are inlined.
+fn read_values(
+    parts: &mut ModuleParts,
+    reached: Option<&[bool]>,
+    func: FuncId,
+    m: &mut Meter,
+) -> Result<(), Error> {
+    scoped(m, |m, held| {
+        // The types every body names, laid out once: what a body read so far added, none names.
+        let mut layouts: Option<TypeLayouts> = None;
+        for index in 0..parts.funcs.len() {
+            let f = FuncId::from_index(index).ok_or_else(|| invariant("function id space"))?;
+            let taken = reached.is_none_or(|r| r.get(index).copied().unwrap_or(false));
+            let body = parts.funcs.get(f).filter(|_| taken && f != func);
+            let body = body.and_then(|f| f.body.clone());
+            let Some(body) = body.filter(|b| promote::has_memory(b)) else {
+                continue;
+            };
+            let layouts = match &mut layouts {
+                Some(layouts) => layouts,
+                none => {
+                    let all = TypeLayouts::new(&parts.data_layout, &parts.types, m)?;
+                    *held += forward::layout_bytes(parts);
+                    none.insert(all)
+                }
+            };
+            m.tick(1)?;
+            let params = parts.params(f).unwrap_or_default().to_vec();
+            let read = promote::promoted(&body, parts, (&*layouts, params.as_slice()), m)?;
+            drop(body);
+            let Some(read) = read else {
+                continue;
+            };
+            let read = one_load(read, parts, &params, m)?;
+            if let Some(function) = parts.funcs.get_mut(f) {
+                function.set_body(read, m);
+            }
+        }
+        Ok(())
+    })
 }
 
 /// Function `func`'s body `inlined` (its own body when `None`) with its no-op pointer casts
