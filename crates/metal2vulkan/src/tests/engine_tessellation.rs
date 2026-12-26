@@ -1053,9 +1053,7 @@ fn modes(words: &[u32]) -> Vec<Vec<u32>> {
 /// vertex and control stages, the evaluation stage, the fragment stage) into one `PATCH_LIST`
 /// pipeline of one control point per patch: the control stage owns its push range, declares the
 /// descriptor's modes, and every module passes L3 on every committed profile with
-/// `tessellationShader`. Without it the pipeline is refused (`Unsupported{Tessellation}`). A
-/// control-point index type beside the per-instance factor step and the factor scale of the
-/// triangle case is refused (`IndexedPatchFactors`, pinned in `pipeline::link::tessellation`).
+/// `tessellationShader`. Without it the pipeline is refused (`Unsupported{Tessellation}`).
 #[test]
 fn a_tessellation_pipeline_links_four_stages_on_every_profile_with_tessellation() {
     let bc = fixture();
@@ -1371,9 +1369,9 @@ fn the_tessellation_state_keys_no_vertex_function() {
 /// and every module passes L3, on each committed profile with `tessellationShader`,
 /// `bufferDeviceAddress` and `shaderInt64`. The stream's state (`fractionalOdd`, maximum 64, per
 /// patch, counter-clockwise), Metal's defaults and the stream's state under a `UInt16` or a
-/// `UInt32` control-point index type compile; a control-point index type beside a per-instance
-/// factor step or an enabled factor scale, whose fields the indices' address displaces, is
-/// `NotImplemented(Tessellation)` of cause `IndexedPatchFactors`.
+/// `UInt32` control-point index type compile. Beside a per-instance factor step or an enabled
+/// factor scale the index type's control stage pushes 28 bytes, behind the functions' own, whose
+/// windows are as they were.
 #[test]
 fn under_the_identity_domains_the_control_stage_reads_the_factors_by_address() {
     use crate::pipeline::interface::PushLoc;
@@ -1482,7 +1480,10 @@ fn under_the_identity_domains_the_control_stage_reads_the_factors_by_address() {
             factor_scale_enabled: true,
             ..wide
         };
-        for t in [stepped, scaled] {
+        for (t, field) in [
+            (stepped, PushField::TessellationFactorInstanceStride),
+            (scaled, PushField::TessellationFactorScale),
+        ] {
             let d = tessellation_pipeline(
                 &bc,
                 &fragments,
@@ -1490,17 +1491,23 @@ fn under_the_identity_domains_the_control_stage_reads_the_factors_by_address() {
                 Some("tess_fragment"),
                 Some(t),
             );
-            match dev.compile_render_pipeline(&d, &Budget::standard()) {
-                Err(Error::Unsupported(u)) => {
-                    assert_eq!(u.feature, Feature::Tessellation, "{stem} {t:?}");
-                    assert_eq!(u.needs, Needs::NotImplemented, "{stem} {t:?}");
-                    assert_eq!(
-                        u.cause,
-                        Some(Cause::Tessellation(TessellationCause::IndexedPatchFactors)),
-                        "{stem} {t:?}"
-                    );
-                }
-                other => panic!("{stem} {t:?}: {:?}", other.map(|_| ())),
+            let p = (dev.compile_render_pipeline(&d, &Budget::standard()))
+                .unwrap_or_else(|e| panic!("{stem} {t:?}: {e}"));
+            let ts = p.graphics.tessellation.expect("tessellation state");
+            let functions: Vec<_> = (p.interface.push.iter())
+                .filter(|pl| !pl.fields.iter().any(|f| f.field == field))
+                .filter_map(|pl| pl.push_range)
+                .collect();
+            let end = functions.iter().map(|(at, size)| at + size).max();
+            let end = end.expect("the vertex function pushes its buffers");
+            assert_eq!(ts.push_offset, end.next_multiple_of(8), "{stem} {t:?}");
+            let control = (p.interface.push.iter())
+                .find(|pl| pl.fields.iter().any(|f| f.field == field))
+                .unwrap_or_else(|| panic!("{stem} {t:?}: no {field:?}"));
+            assert_eq!(control.push_range, Some((ts.push_offset, 28)), "{stem}");
+            for m in &p.stages {
+                check_words_valid(&m.spirv, &p.requirements, dev.profile())
+                    .unwrap_or_else(|e| panic!("{stem} {:?}: L3: {e}", m.stage));
             }
         }
     }

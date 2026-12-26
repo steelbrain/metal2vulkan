@@ -8538,11 +8538,6 @@ cache is answered compile-required on both.
   fill). Of the replay streams' contents that translate, every one
   reads only its slots' addresses, resource IDs and constexpr sampler indices. The
   `completionHandler:` forms are not built.
-- A post-tessellation vertex function's state of a control-point index type with a per-instance
-  factor step function or an enabled factor scale is refused at creation on every device, an
-  `Error::Translation` naming `Tessellation` of `IndexedPatchFactors`: the control stage's 24 push
-  bytes hold the addresses of the factors, the patch indices and the control-point indices, and
-  leave no room for the instance stride or the scale. Metal draws both.
 - A state made for indirect command buffers whose post-tessellation vertex function states no count
   of control points (`[[patch(quad)]]`) is refused at creation on every device, an
   `Error::Translation` naming `Tessellation` of `UncountedPatch`: no command's record holds the

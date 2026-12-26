@@ -689,9 +689,8 @@ fn factors_at_an_even_byte_are_read_from_it() {
 /// The address form's push fields: the factors' address at the stage's offset, a `u64`; the
 /// stride and the scale where the stage reads them, or the control-point indices' address under
 /// a control-point index type; and the patch indices' address. Its push range is
-/// [`PUSH_BYTES`], and a control-point index type goes with neither a per-instance step nor the
-/// encoder's scale there. A command's scale lies at the encoder's place, or past the three
-/// addresses under an index type, up to [`COMMAND_PUSH_BYTES`].
+/// [`PUSH_BYTES`]. Under an index type the scale, a command's too, then the stride and the draw's
+/// count of control points lie past the three addresses, those the stage reads.
 #[test]
 fn the_address_form_pushes_the_addresses_and_what_it_reads() {
     use crate::pipeline::sym::PushField as F;
@@ -739,7 +738,6 @@ fn the_address_form_pushes_the_addresses_and_what_it_reads() {
         ),
     ] {
         let what = format!("{step:?} {scale} {index_type:?}");
-        assert!(address_fits(step, scale, index_type), "{what}");
         let c = of(step, scale, index_type, false);
         assert_eq!(c.fields(), fields, "{what}");
         assert_eq!(c.push_bytes(), (PUSH_BYTES, 8), "{what}");
@@ -773,6 +771,30 @@ fn the_address_form_pushes_the_addresses_and_what_it_reads() {
     let count = (F::PatchControlPoints, 24);
     assert_eq!(c.fields(), [factors, points, patches, count]);
     assert_eq!(c.push_bytes(), (COMMAND_PUSH_BYTES, 8));
+    // Beside the control points' indices the scale and the stride lie past the three addresses,
+    // and that count past them.
+    let stride = |at| (F::TessellationFactorInstanceStride, at);
+    for (step, scaled, rest) in [
+        (Step::PerInstance, false, vec![stride(24)]),
+        (Step::PerPatchAndPerInstance, false, vec![stride(24)]),
+        (Step::PerPatch, true, vec![scale(24)]),
+        (Step::PerInstance, true, vec![scale(24), stride(28)]),
+    ] {
+        let what = format!("{step:?} {scaled}");
+        let c = of(step, scaled, IndexType::UInt16, false);
+        let mut fields = vec![factors, points, patches];
+        fields.extend(rest);
+        assert_eq!(c.fields(), fields, "{what}");
+        let bytes = 8 * 3 + 4 * (fields.len() as u32 - 3);
+        assert_eq!(c.push_bytes(), (bytes, 8), "{what}");
+        fields.push((F::PatchControlPoints, bytes));
+        let drawn = Control {
+            control_points: 0,
+            ..c
+        };
+        assert_eq!(drawn.fields(), fields, "{what}, a count of the draw's");
+        assert_eq!(drawn.push_bytes(), (bytes + 4, 8), "{what}, the draw's");
+    }
     // Reading its command's record, the stage pushes where the records lie and the multi-draw's
     // first command in the addresses' place, whatever its index type.
     let records = [(F::IndirectRecords, 0), (F::IndirectLayout, 8)];
@@ -784,14 +806,6 @@ fn the_address_form_pushes_the_addresses_and_what_it_reads() {
         let fields = [records[0], records[1], (F::IndirectBase, 20)];
         assert_eq!(c.fields(), fields, "{index_type:?}");
         assert_eq!(c.push_bytes(), (PUSH_BYTES, 8), "{index_type:?}");
-    }
-    for (step, scale) in [
-        (Step::PerInstance, false),
-        (Step::PerPatchAndPerInstance, false),
-        (Step::PerPatch, true),
-    ] {
-        assert!(!address_fits(step, scale, IndexType::UInt16));
-        assert!(address_fits(step, scale, IndexType::None));
     }
 }
 
@@ -1160,10 +1174,6 @@ fn the_synthesized_stages_pass_l3() {
                     (32, IndexType::UInt32),
                 ] {
                     let scale_enabled = step == Step::PerInstance;
-                    // Where the fields fit in the push range (elsewhere not implemented).
-                    if !address_fits(step, scale_enabled, index_type) {
-                        continue;
-                    }
                     let c = Control {
                         domain,
                         partition,

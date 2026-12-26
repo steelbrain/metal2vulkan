@@ -10469,7 +10469,6 @@ variant	metal2vulkan::error::StageIoCause::RotatedFactorLane	RotatedFactorLane
 variant	metal2vulkan::error::TessellationCause::AttributeStep	AttributeStep
 variant	metal2vulkan::error::TessellationCause::Builtin	Builtin
 variant	metal2vulkan::error::TessellationCause::ControlPointInput	ControlPointInput
-variant	metal2vulkan::error::TessellationCause::IndexedPatchFactors	IndexedPatchFactors
 variant	metal2vulkan::error::TessellationCause::InstanceStepRate	InstanceStepRate
 variant	metal2vulkan::error::TessellationCause::PatchInterface	PatchInterface
 variant	metal2vulkan::error::TessellationCause::PatchStep	PatchStep

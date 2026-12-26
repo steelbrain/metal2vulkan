@@ -100,35 +100,48 @@ fn a_control_point_index_type_reaches_the_control_stage_and_its_state() {
     }
 }
 
-/// On each committed profile the control-point indices' address takes the control stage's push
-/// words that hold the factors' instance stride and scale:
-/// a control-point index type beside a per-instance factor step or a factor scale is refused by
-/// that structure (`IndexedPatchFactors`), and each of those without the index type is planned.
+/// On each committed profile a control-point index type is planned beside a per-instance factor
+/// step, a factor scale and both, whose words lie past the three addresses; link places the longer
+/// range at 0 beside functions that push nothing, and behind one that pushes from the window's
+/// start on.
 #[test]
-fn indexed_patches_with_instanced_or_scaled_factors_name_their_cause_on_the_address_form() {
-    use crate::error::TessellationCause;
+fn indexed_patches_take_instanced_and_scaled_factors() {
+    use crate::lower::push::TESSELLATION_BASE;
     use crate::metal::{TessellationControlPointIndexType, TessellationFactorStepFunction as Step};
     let mut tried = 0;
     for (stem, p) in crate::spirv::testing::committed_profiles().expect("committed profiles") {
         let p = &p;
-        for (step, scale) in [
-            (Step::PerInstance, false),
-            (Step::PerPatchAndPerInstance, false),
-            (Step::PerPatch, true),
+        for (step, scale, bytes) in [
+            (Step::PerPatch, false, 24),
+            (Step::PerInstance, false, 28),
+            (Step::PerPatchAndPerInstance, false, 28),
+            (Step::PerPatch, true, 28),
+            (Step::PerInstance, true, 32),
         ] {
-            let mut d = TessellationDescriptor {
+            let what = format!("{stem}: {step:?}, scale {scale}");
+            let d = TessellationDescriptor {
                 factor_step_function: step,
                 factor_scale_enabled: scale,
+                control_point_index_type: TessellationControlPointIndexType::UInt32,
                 ..TessellationDescriptor::default()
             };
-            control_plan(Some(&d), (stage(), false, false), 1, p)
-                .unwrap_or_else(|e| panic!("{stem}: {step:?}, scale {scale}: {e}"));
-            d.control_point_index_type = TessellationControlPointIndexType::UInt32;
-            assert_eq!(
-                control_plan(Some(&d), (stage(), false, false), 1, p).err(),
-                Some(Unsupported::tessellation(TessellationCause::IndexedPatchFactors).into()),
-                "{stem}: {step:?}, scale {scale}"
-            );
+            let c = control_plan(Some(&d), (stage(), false, false), 1, p)
+                .unwrap_or_else(|e| panic!("{what}: {e}"));
+            assert_eq!(c.push_bytes(), (bytes, 8), "{what}");
+            let at = |ranges: &[PushConstantRange]| {
+                push_offset(ranges, c.push_bytes(), Feature::Tessellation, p)
+            };
+            assert_eq!(at(&[]).ok(), Some(0), "{what}");
+            let function = PushConstantRange {
+                stages: vk::ShaderStageFlags::TESSELLATION_EVALUATION,
+                offset: TESSELLATION_BASE,
+                size: 20,
+            };
+            let behind = match bytes > TESSELLATION_BASE {
+                true => (TESSELLATION_BASE + 20).next_multiple_of(8),
+                false => 0,
+            };
+            assert_eq!(at(&[function]).ok(), Some(behind), "{what}");
         }
         tried += 1;
     }

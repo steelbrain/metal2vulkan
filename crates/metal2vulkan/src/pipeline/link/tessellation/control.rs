@@ -113,14 +113,14 @@
 //! (NaN, zero, negative) or upper end (`+∞`). The pushed scale is a positive `half` or 2^32, so
 //! the scaled product lies in `[2^-48, 2^48)`: every float the stage computes is finite.
 //!
-//! **Push fields** ([`address_fields`]): the factors' address, the patch indices' address and
-//! either the control-point indices' address (a control-point index type) or, where read, the
-//! instance stride and the scale, within [`PUSH_BYTES`]; a control-point index type with a
-//! per-instance step or a scale is not implemented ([`address_fits`], [`super::control_plan`]).
-//! A state made for indirect command buffers pushes its command's scale beside the control-point
-//! indices' address too, past the rest, within [`COMMAND_PUSH_BYTES`]. A function that states no
-//! count of control points has the draw's pushed at the same place, and no state of it is made for
-//! indirect command buffers (`lower::tessellation::plan_entry`).
+//! **Push fields** ([`address_fields`]): the factors' address, the patch indices' address and,
+//! where read, the instance stride and the scale, within [`PUSH_BYTES`]. A control-point index
+//! type's address takes the place of the last two, which then lie past the rest: a scale alone, or
+//! a stride alone, within [`COMMAND_PUSH_BYTES`]. A function that states no count of control
+//! points has the draw's pushed past all of them, and no state of it is made for indirect command
+//! buffers (`lower::tessellation::plan_entry`). A stage whose fields are too long for the bytes
+//! ahead of its functions' window (`lower::push::base`) has its range behind the functions'
+//! ([`super::push_offset`]).
 //! The pipeline's interface places them as its vertex stage's (`PipelineInterface::push`), and the
 //! stage binds nothing.
 //!
@@ -168,21 +168,20 @@ use crate::spirv::ir::{
 /// Bytes of the control stage's push range.
 pub const PUSH_BYTES: u32 = 24;
 
-/// The most bytes of the push range of a control stage whose state is made for indirect command
-/// buffers and which reads no record: its command's scale past the three addresses. The bytes of one
-/// whose function states no count of control points: the draw's count there.
+/// The bytes of the push range of a control stage with one word past the three addresses: the
+/// command's scale of a state made for indirect command buffers which reads no record, or the
+/// draw's count of a function that states no count of control points.
 pub const COMMAND_PUSH_BYTES: u32 = 28;
 
 /// The stage's push fields (the module docs), for step function `step`, a scale enabled
 /// or not and control-point index type `index_type`: each with its byte offset from the stage's
 /// push offset. The factors' address (`u64`) at 0; then, without an index type, where the stage
 /// reads them, the instance stride (`u32`, a per-instance step) at 8 and the scale (`float`) at
-/// 12, and with one the control-point indices' address (`u64`) at 8 and the scale, a command's,
-/// at 24; and the patch indices' address (`u64`) at 16. Of a stage that reads its command's record (`records`), the records'
+/// 12, and with one the control-point indices' address (`u64`) at 8 and, of the scale and the
+/// stride, those it reads from [`PUSH_BYTES`] on in that order; and the patch indices' address
+/// (`u64`) at 16. Of a stage that reads its command's record (`records`), the records'
 /// address (`u64`) at 0, their layout (`u32`) at 8, the stride at 12, the scale at 16 and the
-/// multi-draw's first command (`u32`) at 20. Within
-/// [`PUSH_BYTES`] wherever [`address_fits`], and within [`COMMAND_PUSH_BYTES`] with a command's
-/// scale.
+/// multi-draw's first command (`u32`) at 20.
 pub fn address_fields(
     step: Step,
     scale_enabled: bool,
@@ -203,29 +202,27 @@ pub fn address_fields(
         fields.push((PushField::IndirectBase, 20));
         return fields;
     }
+    let stride = per_instance(step).then_some(PushField::TessellationFactorInstanceStride);
+    let scale = scale_enabled.then_some(PushField::TessellationFactorScale);
     let mut fields = vec![(PushField::TessellationFactorAddress, 0)];
-    if index_type != IndexType::None {
-        fields.push((PushField::ControlPointIndexAddress, 8));
-    } else {
-        if per_instance(step) {
-            fields.push((PushField::TessellationFactorInstanceStride, 8));
-        }
-        if scale_enabled {
-            fields.push((PushField::TessellationFactorScale, 12));
-        }
+    if index_type == IndexType::None {
+        fields.extend(stride.map(|stride| (stride, 8)));
+        fields.extend(scale.map(|scale| (scale, 12)));
+        fields.push((PushField::PatchIndexAddress, 16));
+        return fields;
     }
+    fields.push((PushField::ControlPointIndexAddress, 8));
     fields.push((PushField::PatchIndexAddress, 16));
-    if scale_enabled && index_type != IndexType::None {
-        fields.push((PushField::TessellationFactorScale, 24));
-    }
+    fields.extend((scale.into_iter().chain(stride)).zip((PUSH_BYTES..).step_by(4)));
     fields
 }
 
-/// Whether the stage's fields fit their [`PUSH_BYTES`], `scale_enabled` the encoder's: the control-point indices'
-/// address takes the place of the instance stride and the scale, so a control-point index type
-/// goes with neither a per-instance step nor a scale there.
-pub fn address_fits(step: Step, scale_enabled: bool, index_type: IndexType) -> bool {
-    index_type == IndexType::None || !(per_instance(step) || scale_enabled)
+/// The byte `fields`, each with its byte offset, end at.
+fn end(fields: &[(PushField, u32)]) -> u32 {
+    (fields.iter())
+        .map(|&(field, at)| at + crate::lower::push::shape(field).size())
+        .max()
+        .unwrap_or(0)
 }
 
 /// Whether step function `step` addresses a patch's factors by its instance.
@@ -284,7 +281,7 @@ impl Control {
         let scale = self.scale_enabled || (self.commands && !self.records);
         let mut fields = address_fields(self.step, scale, self.index_type, self.records);
         if self.control_points == 0 {
-            fields.push((PushField::PatchControlPoints, PUSH_BYTES));
+            fields.push((PushField::PatchControlPoints, end(&fields)));
         }
         fields
     }
@@ -292,11 +289,7 @@ impl Control {
     /// Bytes and alignment of the stage's push range: its [`fields`](Self::fields), 8-aligned for
     /// the addresses.
     pub fn push_bytes(&self) -> (u32, u32) {
-        let end = (self.fields().iter())
-            .map(|&(field, at)| at + crate::lower::push::shape(field).size())
-            .max()
-            .unwrap_or(0);
-        (end, 8)
+        (end(&self.fields()), 8)
     }
 
     /// The stage's push fields as the pipeline interface's placement of a vertex-stage range (the

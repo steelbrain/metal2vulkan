@@ -50,6 +50,15 @@ const INTERPOLATED: [Degradation; 4] = [
     Degradation::DeviceInterpolation,
 ];
 
+/// The notices one that tessellates by stepped and scaled factors announces.
+const FACTORS: [Degradation; 5] = [
+    Degradation::TessellationWinding,
+    Degradation::TessellationFactorEdgeCases,
+    Degradation::TessellationTriangleOrder,
+    Degradation::TessellationFactorInstance,
+    Degradation::TessellationFactorScale,
+];
+
 /// Every case.
 pub fn all() -> Vec<Box<dyn Case>> {
     vec![
@@ -57,7 +66,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         Box::new(Scene::new(BASES, draw_bases).announcing(&TESSELLATED)),
         Box::new(Scene::new(LITERAL, sixteen_control_points).announcing(&TESSELLATED)),
         Box::new(Scene::new(INDEXED, indexed).announcing(&TESSELLATED)),
-        Box::new(Scene::new(FACTORED, factored).announcing(&TESSELLATED)),
+        Box::new(Scene::new(FACTORED, factored).announcing(&FACTORS)),
     ]
 }
 

@@ -25,19 +25,17 @@
 //!   partitions (`InvalidDescriptor(MaxTessellationFactor)` otherwise), and at most the device's
 //!   `maxTessellationGenerationLevel` (`Unsupported{Tessellation; Limit}`);
 //! - a pipeline of vertex amplification above 1 (multiview) with tessellation stages needs
-//!   `multiviewTessellationShader` (`Unsupported{VertexAmplification; Feature}` without it);
-//! - the control stage reads the factors and the indices through their addresses ([`control`]),
-//!   so a control-point index type with a per-instance factor step or an enabled factor scale is
-//!   not implemented (`Unsupported{Tessellation; NotImplemented}`): the indices' address takes the
-//!   place of the step's stride and the scale in the stage's push range
-//!   ([`control::address_fits`]).
+//!   `multiviewTessellationShader` (`Unsupported{VertexAmplification; Feature}` without it).
 //!
 //! The control stage binds no buffer. Link places its push range
 //! ([`control::Control::push_bytes`]), 8-aligned for the addresses, at the first offset no other
 //! stage's range covers ([`push_offset`]), within `maxPushConstantsSize`
 //! (`Unsupported{Tessellation; Limit}` otherwise): 0, as the post-tessellation vertex function's
 //! window starts past those bytes (`push::TESSELLATION_BASE`) and its fragment function's behind
-//! it, so the range fits beside theirs on every device the floor admits. A fragment function that
+//! it, so the range fits beside theirs on every device the floor admits. The range of a stage that
+//! reads a per-instance step's stride or a scale beside the control-point indices' address is
+//! longer than those bytes, and lies behind the functions' ranges where they push anything. A
+//! fragment function that
 //! reads `[[primitive_id]]` behind the evaluation stage reads the varying the evaluation stage
 //! writes, the patch's position (`lower::tessellation`): Vulkan's `PrimitiveId` there counts the
 //! draw's patches from 0 and restarts in each instance, where Metal's is the patch's position,
@@ -57,9 +55,7 @@ use std::collections::BTreeMap;
 use crate::budget::Meter;
 use crate::device::requirements::{Requirements, VkFeature, VkLimit};
 use crate::device::DeviceProfile;
-use crate::error::{
-    Capability, DescriptorError, Error, Feature, RuntimeInput, TessellationCause, Unsupported,
-};
+use crate::error::{Capability, DescriptorError, Error, Feature, RuntimeInput, Unsupported};
 use crate::lower::insert_sorted;
 use crate::lower::stage_io::fetch::{class_match, encoding};
 use crate::metal::TessellationPartitionMode as Partition;
@@ -131,14 +127,6 @@ pub fn control_plan(
     p: &DeviceProfile,
 ) -> Result<Control, Error> {
     let desc = checked(desc)?;
-    let fits = control::address_fits(
-        desc.factor_step_function,
-        desc.factor_scale_enabled,
-        desc.control_point_index_type,
-    );
-    if !fits {
-        return Err(Unsupported::tessellation(TessellationCause::IndexedPatchFactors).into());
-    }
     let max = desc.max_tessellation_factor;
     let f = p.fields();
     p.within(
