@@ -476,6 +476,15 @@ impl<'a> SelectCx<'a> {
             && self.profile.binds_kernel_buffers()
     }
 
+    /// Whether buffer slot `slot` is held to no more than its accesses need, a multiple of 4: the
+    /// dispatch or the draw binds it so (`LoweringInputs::word_bound_buffers`), or it is a kernel's
+    /// slot an indirect command may bind (`LoweringInputs::indirect_records`), at an address no
+    /// consumer checks against the kernel.
+    pub fn word_bound(&self, slot: &SlotRef) -> bool {
+        self.inputs.word_bound_buffers.contains(slot)
+            || self.inputs.indirect_records && slot.stage == Stage::Kernel
+    }
+
     /// The alignment proven for every byte offset at which pointer value `v` reaches its word
     /// memory ([`MemoryPlan::proven_align`]), a buffer's bind address held to what its accesses
     /// state where [`holds_stated`](Self::holds_stated).
@@ -1547,6 +1556,8 @@ fn finish(
 
     // An object function's partial threadgroups read its region; so do a kernel's under its input.
     mesh::plan_partial_groups(&mut cx)?;
+    // A kernel an indirect command dispatches reads its regions of its command's record.
+    stage_io::record::plan_kernel(&mut cx);
     let slots = access::finish_slots(&mut cx, m)?;
     if let Some(body) = (cx.entry.module.func(cx.entry.func)).and_then(|f| f.body.as_ref()) {
         cx.families.access.joined = access::joined::plan(&cx, &sel.strategy, body, m)?;

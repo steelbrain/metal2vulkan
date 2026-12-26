@@ -250,12 +250,10 @@ requirements! {
     /// rate map, and its render pass descriptor has no field for one, so no call of it makes one.
     RasterizationRateMap = "rasterization_rate_map", ENGINE, Runtime;
     /// An indirect command buffer of compute commands a case holds
-    /// (`executor_contract::case_requirements`). The runtime makes none:
-    /// `Device::new_indirect_command_buffer` makes render draws alone
-    /// (`metal2vulkan_runtime::Gap::IndirectCommandBuffers` of `IndirectCommandsKind::CommandTypes`
-    /// for a dispatch), a known gap its README states, which is its guard. A compute pipeline
-    /// state made for indirect command buffers is made, and dispatches.
-    IndirectComputeCommands = "indirect_compute_commands", ENGINE, Runtime;
+    /// (`executor_contract::case_requirements`), with their own pipeline state and buffers or the
+    /// encoder's, encoded by a function or by the host. The runtime makes it; the engine's
+    /// candidate maps no case's indirect command buffer ([`Limit::Candidate`]).
+    IndirectComputeCommands = "indirect_compute_commands", ENGINE, Candidate;
     /// An indirect command buffer of render commands whose descriptor allows mesh draws, of
     /// threadgroups or threads (`executor_contract::case_requirements`). The runtime makes none
     /// (`metal2vulkan_runtime::Gap::IndirectCommandBuffers` of

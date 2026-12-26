@@ -24,6 +24,7 @@ mod cache_thread;
 mod capture;
 mod coherence;
 mod command;
+mod command_dispatch;
 mod command_records;
 mod command_states;
 mod complete;
@@ -40,6 +41,7 @@ mod driver_bugs;
 mod dynamic;
 mod either;
 mod encoded;
+mod encoded_dispatch;
 mod encoder;
 mod error;
 mod event;
@@ -122,6 +124,7 @@ pub use d3d11::D3d11Plane;
 pub use depth_stencil::DepthStencilState;
 pub use device::{Device, DeviceOptions, RawDevice};
 pub use encoded::{CommandFactors, CommandPatches, IndirectRenderCommand};
+pub use encoded_dispatch::IndirectComputeCommand;
 pub use encoder::{ComputeCommandEncoder, Dispatch, DispatchType, Resource, ResourceUsage};
 pub use error::{
     AddedFunctionsCause, AttachmentReadCause, AttachmentUsageCause, BlockMoveRefused,

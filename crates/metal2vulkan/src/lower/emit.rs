@@ -527,6 +527,8 @@ impl<'a> EmitCx<'a> {
         }
         // A slot an indirect command binds itself is at its command's word.
         stage_io::record::slot_words(self, fb)?;
+        // A kernel's regions are its command's.
+        stage_io::record::regions(self, fb)?;
         // Each slot's direct base and Metal address, made here, before the hooks and the body:
         // every block recalls them, so every application of a function the body repeats reads
         // them from before it and the applications stay the same code, which `spirv::roll` writes

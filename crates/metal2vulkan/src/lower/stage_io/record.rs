@@ -27,14 +27,23 @@
 //!
 //! A direct draw is pushed a layout word of 0 and the address of a record of zeros: its slots and
 //! its builtins are its own.
+//!
+//! **A kernel** (`pipeline::IndirectDispatchLayout`) runs one command a dispatch, each pushed its
+//! own record's address at `PushField::IndirectRecords`. Its buffer slots are found as a draw's
+//! are, and the regions its builtins and its stage-in fetch read are the record's: the dispatch's
+//! words (`PushField::DispatchRegion`) and the address of the stage-in region's
+//! (`PushField::StageInRegionAddress`), which nothing pushes ([`regions`]).
 
 use crate::lower::emit::{CommandMemo, EmitCx};
 use crate::pipeline::sym::{PushField, SlotClass, Stage};
-use crate::pipeline::IndirectDrawLayout;
+use crate::pipeline::{IndirectDispatchLayout, IndirectDrawLayout};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{TypeId, Value as SValue};
 use crate::spirv::ir::{BinOp, ConvOp, IoDir, MemAccess, Type as SType};
+
+use crate::lower::access::region_value;
+use crate::lower::select::SelectCx;
 
 use super::fetch::load_raw_builtin;
 use super::{IoObject, Link, Place};
@@ -48,6 +57,9 @@ pub enum CommandIndex {
     Patch,
     /// A fragment function: the varying its vertex function stores, stage-IO object `object`.
     Varying { object: usize },
+    /// A kernel: none, as `PushField::IndirectRecords` is its own command's record. The regions it
+    /// reads there: its dispatch's, and its stage-in region.
+    Own { regions: [bool; 2] },
 }
 
 /// What a function compiled under `LoweringInputs::indirect_records` reads of its command (the
@@ -69,6 +81,26 @@ pub(super) const COMMAND_BUILTINS: [crate::spv::BuiltIn; 4] = [
     crate::spv::BuiltIn::BaseVertex,
     crate::spv::BuiltIn::BaseInstance,
 ];
+
+/// The regions a kernel reads of its record, in the order [`CommandIndex::Own`] says which.
+const REGIONS: [PushField; 2] = [PushField::DispatchRegion, PushField::StageInRegionAddress];
+
+/// Plan what a kernel compiled under `LoweringInputs::indirect_records` reads of its command's
+/// record: its place and layout, pushed, and there the regions it would be pushed. Called once
+/// every other field is planned, before the slots' forms are.
+pub(crate) fn plan_kernel(cx: &mut SelectCx<'_>) {
+    if !cx.inputs.indirect_records || cx.stage != Stage::Kernel {
+        return;
+    }
+    let regions = REGIONS.map(|region| cx.push.remove(&region));
+    cx.push.insert(PushField::IndirectRecords);
+    cx.push.insert(PushField::IndirectLayout);
+    cx.families.stage_io.record = Some(CommandRecord {
+        index: CommandIndex::Own { regions },
+        output: None,
+        base_instance: None,
+    });
+}
 
 /// The access of a record's words: every field is a multiple of 4.
 fn words() -> MemAccess {
@@ -109,6 +141,7 @@ pub(super) fn command(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BRes
                 let p = fb.module().global_value(g)?;
                 fb.load(p, MemAccess::default())
             }
+            CommandIndex::Own { .. } => Err(cx.fail("a kernel's command read by its index")),
         }
     })
 }
@@ -117,6 +150,10 @@ pub(super) fn command(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BRes
 fn address(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
     cx.command_value(fb, CommandMemo::Address, |cx, fb| {
         let records = cx.push_field(fb, PushField::IndirectRecords)?;
+        let record = cx.plan.families.stage_io.record;
+        if record.is_some_and(|record| matches!(record.index, CommandIndex::Own { .. })) {
+            return Ok(records);
+        }
         let layout = cx.push_field(fb, PushField::IndirectLayout)?;
         let command = command(cx, fb)?;
         record_address(fb, records, layout, command)
@@ -190,7 +227,7 @@ pub(crate) fn slot_words(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> B
             None => {
                 let zero = fb.u32_value(0)?;
                 let made = match slot.stage {
-                    Stage::Vertex => (field(fb, layout, bits, bits)?, zero),
+                    Stage::Vertex | Stage::Kernel => (field(fb, layout, bits, bits)?, zero),
                     _ => {
                         let count = field(fb, layout, 2 * bits, bits)?;
                         let all = field(fb, layout, 0, bits)?;
@@ -218,6 +255,56 @@ pub(crate) fn slot_words(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> B
         let pushed = cx.push_field(fb, field)?;
         let word = fb.select(own, held, pushed)?;
         cx.replace_push_field(fb, field, word);
+    }
+    Ok(())
+}
+
+/// Makes each region a kernel's builtins and its stage-in fetch read the one its command's record
+/// holds (the module docs), in the function's first block once the push fields are loaded there:
+/// the dispatch's by its words, the stage-in one by its address in the record.
+pub(crate) fn regions(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<()> {
+    let Some(CommandRecord {
+        index: CommandIndex::Own { regions },
+        ..
+    }) = cx.plan.families.stage_io.record
+    else {
+        return Ok(());
+    };
+    for (region, _) in REGIONS.into_iter().zip(regions).filter(|(_, read)| *read) {
+        let record = address(cx, fb)?;
+        let layout = cx.push_field(fb, PushField::IndirectLayout)?;
+        let past = match region {
+            PushField::StageInRegionAddress => fb.u64_value(u64::from(
+                IndirectDispatchLayout::STAGE_IN_REGION_PAST_SLOTS,
+            ))?,
+            _ => {
+                let tiles = field(fb, layout, IndirectDispatchLayout::TILES_BIT, 1)?;
+                let zero = fb.u32_value(0)?;
+                let tiles = fb.binary(BinOp::INotEqual, tiles, zero)?;
+                let of_tiles = IndirectDispatchLayout::TILE_REGION_PAST_SLOTS;
+                let of_tiles = fb.u64_value(u64::from(of_tiles))?;
+                let of_groups = IndirectDispatchLayout::REGION_PAST_SLOTS;
+                let of_groups = fb.u64_value(u64::from(of_groups))?;
+                fb.select(tiles, of_tiles, of_groups)?
+            }
+        };
+        let slots = slot_bytes(fb, layout)?;
+        let place = fb.binary(BinOp::IAdd, record, slots)?;
+        let place = fb.binary(BinOp::IAdd, place, past)?;
+        if region == PushField::StageInRegionAddress {
+            cx.replace_push_field(fb, region, place);
+            continue;
+        }
+        let u32_ = fb.uint_ty(32)?;
+        let uvec4 = fb.module().ty(SType::Vector { elem: u32_, len: 4 })?;
+        let first = fb.device_place_read_only(place, uvec4)?;
+        let first = fb.load(first, words())?;
+        let half = fb.u64_value(16)?;
+        let second = fb.binary(BinOp::IAdd, place, half)?;
+        let second = fb.device_place_read_only(second, uvec4)?;
+        let second = fb.load(second, words())?;
+        let value = region_value(fb, [first, second])?;
+        cx.replace_push_field(fb, region, value);
     }
     Ok(())
 }

@@ -438,6 +438,16 @@ the runtime's, the command line's, the compile worker's and every validation too
   range's last, into the parameter block `pipeline::ExecutionCounts` lays out, where each part's
   `sequenceCountAddress` reads it. Its interface is a compiled function's: the one push range,
   holding the block's device address at offset 0, and no descriptor.
+  A buffer of dispatches holds the records `pipeline::IndirectDispatchLayout` states, which a host
+  writes: a function's compute commands are not lowered (above). A caller runs a command as a
+  `vkCmdDispatchIndirect` of the counts its record holds, with a kernel compiled under
+  `LoweringInputs::indirect_records`: it finds the buffers its command binds, its
+  `PushField::DispatchRegion` and its `PushField::StageInRegionAddress` in the record at
+  `PushField::IndirectRecords`, as `PushField::IndirectLayout`
+  (`IndirectDispatchLayout::push_word`) says, a buffer the command does not bind being the pushed
+  one. Where the GPU writes the range, `pipeline::own_kernel(OwnKernel::RangeDispatches, profile)`,
+  one workgroup a command, writes each command's counts, or 0 for one outside the range, into the
+  parameter block `pipeline::RangeDispatches` lays out.
 - **A blit's copy between a buffer and a multisample texture's samples.** No Vulkan copy command
   takes a multisample image, so a runtime moves a colour's, a stencil's or a 16-bit depth's samples with
   modules built from no Metal function, in Metal's layout as measured (copy unit `i` of a row of
@@ -1922,7 +1932,8 @@ note's entry in the precision-note catalogue).
 
 An indirect command buffer's commands are records in ordinary buffer storage. A function writes
 the render commands section 1 names, into the records `pipeline::IndirectDrawLayout` states, and is
-refused any other encoder operation, `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`.
+refused any other encoder operation, `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`. A
+host writes a dispatch into the records `pipeline::IndirectDispatchLayout` states.
 
 ## 7. Caching
 

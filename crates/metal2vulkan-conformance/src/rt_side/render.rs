@@ -604,15 +604,6 @@ impl RtSide<'_> {
                     super::work::write_at(buffer, *offset, bytes)?;
                     (buffer.did_modify_range(*offset, bytes.len() as u64)).map_err(of_rt)
                 })(),
-                RenderWork::EncodeCommand {
-                    commands,
-                    index,
-                    steps,
-                } => (|| {
-                    let made = self.held_commands(*commands)?;
-                    let encoded = made.indirect_render_command(*index).map_err(of_rt)?;
-                    (steps.iter()).try_for_each(|step| self.encode_render_command(&encoded, step))
-                })(),
                 RenderWork::ReplaceRegion {
                     texture,
                     origin,
@@ -848,10 +839,64 @@ impl RtSide<'_> {
                     blit.end_encoding();
                     optimized.map_err(of_rt)
                 })(),
-                RenderWork::ComputeCommands { .. }
-                | RenderWork::InheritedComputeCommands { .. } => Err(Failure::unavailable(
-                    "newIndirectCommandBufferWithDescriptor:",
-                )),
+                RenderWork::ComputeCommands {
+                    commands,
+                    first,
+                    count,
+                    used,
+                } => (|| {
+                    let commands = self.held_commands(*commands)?;
+                    let range = super::states::command_range(*first, *count);
+                    self.of_compute_commands(command_buffer, used, |encoder| {
+                        encoder.execute_commands_in_buffer(commands, range)
+                    })
+                })(),
+                RenderWork::ComputeCommandsOfRange {
+                    commands,
+                    range,
+                    offset,
+                    used,
+                } => (|| {
+                    let commands = self.held_commands(*commands)?;
+                    let range = self.held(*range)?;
+                    self.of_compute_commands(command_buffer, used, |encoder| {
+                        encoder.execute_commands_in_buffer_with_range(commands, range, *offset)
+                    })
+                })(),
+                RenderWork::EncodeCommand {
+                    commands,
+                    at,
+                    command,
+                } => (|| {
+                    let commands = self.held_commands(*commands)?;
+                    let at = super::states::command_range(*at, 0).start;
+                    let refused = self.encode_command(commands, at, command)?;
+                    refused.into_iter().flatten().next().map_or(Ok(()), Err)
+                })(),
+                RenderWork::InheritedComputeCommands {
+                    pipeline,
+                    buffers,
+                    commands,
+                    first,
+                    count,
+                } => (|| {
+                    let state = self.held_pipeline(*pipeline)?;
+                    let commands = self.held_commands(*commands)?;
+                    let range = super::states::command_range(*first, *count);
+                    let mut encoder = (command_buffer
+                        .compute_command_encoder(rt::DispatchType::Serial))
+                    .map_err(of_rt)?;
+                    let encoded = (|| {
+                        encoder.set_compute_pipeline_state(state).map_err(of_rt)?;
+                        for (index, (held, offset)) in buffers.iter().enumerate() {
+                            (encoder.set_buffer(Some(self.held(*held)?), *offset, index as u32))
+                                .map_err(of_rt)?;
+                        }
+                        (encoder.execute_commands_in_buffer(commands, range)).map_err(of_rt)
+                    })();
+                    encoder.end_encoding();
+                    encoded
+                })(),
             };
             if answered.is_ok() {
                 match piece {
@@ -911,6 +956,31 @@ impl RtSide<'_> {
             refused.push(answered.err());
         }
         refused
+    }
+
+    /// One compute encoder of `command_buffer` that makes the buffers `used` resident, each with
+    /// whether the commands write it, and calls `execute`.
+    fn of_compute_commands(
+        &self,
+        command_buffer: &rt::CommandBuffer,
+        used: &[(Handle, bool)],
+        execute: impl FnOnce(&mut rt::ComputeCommandEncoder) -> Result<(), rt::Error>,
+    ) -> Answer<()> {
+        let mut encoder =
+            (command_buffer.compute_command_encoder(rt::DispatchType::Serial)).map_err(of_rt)?;
+        let encoded = (|| {
+            for (held, written) in used {
+                let usage = match written {
+                    true => rt::ResourceUsage::READ | rt::ResourceUsage::WRITE,
+                    false => rt::ResourceUsage::READ,
+                };
+                let used = rt::Resource::Buffer(self.held(*held)?);
+                encoder.use_resource(used, usage).map_err(of_rt)?;
+            }
+            execute(&mut encoder).map_err(of_rt)
+        })();
+        encoder.end_encoding();
+        encoded
     }
 
     /// One render pass of `pass` encoded into `command_buffer`: its encoder ended with the steps

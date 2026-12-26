@@ -204,6 +204,11 @@ pub(crate) struct PipelineInner {
     /// [`MEMO_ENTRIES`] taken, so a dispatch takes one again with no lookup of the device's map,
     /// and the state holds up to that many contents beside its own while it lives.
     taken: Mutex<LastUsed<MadeFor, Arc<Compiled>>>,
+    /// The state's content for commands of an indirect command buffer
+    /// ([`PipelineInner::commands_content`]), where it was made with
+    /// `supportIndirectCommandBuffers`: held as long as the state. `None` for a kernel the consumer
+    /// compiled.
+    commands: Made<Option<Arc<Compiled>>>,
     /// The state's content with the map of extended-range textures (`Kinds::maps`), where its
     /// own has none: made once, by the first dispatch that needs it or an earlier
     /// [`ComputePipelineState::finish_pipeline`], and held as long as the state. `None` for a
@@ -312,7 +317,10 @@ fn covers(whole: &Interface, later: &Interface) -> bool {
     debug_assert!(
         writes_no_more(
             (whole.writes_unbound, whole.buffers.iter().copied()),
-            (later.writes_unbound, later.buffers.iter().copied()),
+            (
+                later.writes_unbound && !later.writes_records,
+                later.buffers.iter().copied()
+            ),
         ),
         "a variant writes more than its state answers"
     );
@@ -1001,6 +1009,9 @@ pub(crate) struct Interface {
     pub(crate) planes: bool,
     /// Whether the kernel writes through an address that is not one of its bound slots.
     pub(crate) writes_unbound: bool,
+    /// Whether it writes so through the slots' addresses in a command's record alone
+    /// (`LoweringInputs::indirect_records`), which its state's own module writes as slots.
+    pub(crate) writes_records: bool,
     /// Whether the kernel may reach a texture through its storage image through an address that
     /// is not one of its bound slots (`PipelineInterface::unbound_storage_textures`): an
     /// argument buffer's `access::write` or `access::read_write` texture, a resource ID.
@@ -1355,7 +1366,8 @@ pub(crate) enum FieldValue {
     /// (`PushField::IndirectBase`), 0 for a direct draw; an execution pushes each part's own.
     IndirectBase,
     /// A `u64`: the address of command 0's record of the buffer an execution runs as multi-draws
-    /// (`PushField::IndirectRecords`, `crate::indirect::RecordDraws`); a direct draw's is a record
+    /// (`PushField::IndirectRecords`, `crate::indirect::RecordDraws`), or of the command a dispatch
+    /// runs (`crate::command_dispatch`); a direct draw's is a record
     /// of zeros past the ring's range of every command, or of patches, one of its own.
     IndirectRecords,
     /// A `u32`: how those records lie, and which of their fields a draw takes
@@ -1478,8 +1490,9 @@ fn state_of(
     descriptor: &ComputePipelineDescriptor,
     sampler_ids: impl FnOnce(&[NumberedSampler]) -> Result<Vec<u32>, Error>,
 ) -> Result<ComputePipelineState, Error> {
-    // The kernel is the same with and without `supportIndirectCommandBuffers`, so both are one
-    // content: the state alone keeps the flag.
+    // The encoder's dispatches run the same kernel with and without
+    // `supportIndirectCommandBuffers`, so both are one content: the state alone keeps the flag, and
+    // the content its commands run beside it ([`PipelineInner::commands_content`]).
     let for_commands = descriptor.support_indirect_command_buffers;
     let mut plain = None;
     let descriptor = match for_commands {
@@ -1501,7 +1514,7 @@ fn state_of(
     let numbered = number(core, &compiled.whole.interface, sampler_ids)?;
     let source =
         matches!(descriptor.kernel, StageSource::Function(_)).then(|| (descriptor.clone(), key));
-    Ok(ComputePipelineState {
+    let state = ComputePipelineState {
         inner: Arc::new(PipelineInner {
             compiled,
             tag: AtomicU64::new(0),
@@ -1509,10 +1522,17 @@ fn state_of(
             for_commands,
             source,
             taken: Mutex::new(LastUsed::new(MEMO_ENTRIES)),
+            commands: Made::default(),
             extended: Made::default(),
             kept_addresses: OnceLock::new(),
         }),
-    })
+    };
+    if for_commands {
+        // Made ahead of its first execution, which makes it again, and answers why, where it fails
+        // here.
+        let _ = state.inner.commands_content(false);
+    }
+    Ok(state)
 }
 
 impl Compiled {
@@ -1520,8 +1540,10 @@ impl Compiled {
     /// ([`Later`] holds the others for their first need) and the `VkPipeline`s whose key the
     /// descriptor holds; a function kernel's under what `made_for` holds of its bindings
     /// ([`under_bindings`]), its constant-space slots of the high half of `words` through storage
-    /// buffers (`LoweringInputs::storage_constant_buffers`), and where `rows`, its slots that may
-    /// take the rows of the texture bound there as those rows (`LoweringInputs::texture_rows`).
+    /// buffers (`LoweringInputs::storage_constant_buffers`), where `rows`, its slots that may
+    /// take the rows of the texture bound there as those rows (`LoweringInputs::texture_rows`), and
+    /// where `records`, its buffers and its regions from a command's record
+    /// (`LoweringInputs::indirect_records`).
     fn of(
         core: &Arc<Core>,
         descriptor: &ComputePipelineDescriptor,
@@ -1541,7 +1563,8 @@ impl Compiled {
                 // which this state can lower again as storage buffers for a dispatch that needs
                 // it (`LoweringInputs::uniform_constant_buffers`); the slots no uniform range
                 // holds, in the high half (`LoweringInputs::storage_constant_buffers`).
-                inputs.uniform_constant_buffers = core.constant_views;
+                inputs.uniform_constant_buffers = core.constant_views && !made_for.records;
+                inputs.indirect_records = made_for.records;
                 // Each buffer held to what its accesses state, which this state can lower again for
                 // a dispatch that binds one at a multiple of 4 below it
                 // (`LoweringInputs::stated_alignments`).
@@ -2276,6 +2299,8 @@ pub(crate) fn interface(
                 (PushField::DispatchRegion, _) => FieldValue::DispatchRegion,
                 (PushField::StageInRegionAddress, _) => FieldValue::StageInRegion,
                 (PushField::StageInStride(index), _) => FieldValue::StageInStride(index),
+                (PushField::IndirectRecords, _) => FieldValue::IndirectRecords,
+                (PushField::IndirectLayout, _) => FieldValue::IndirectLayout,
                 // A storage view of set 0's (`crate::bound`); a uniform view starts at the slot's
                 // address and takes none.
                 (
@@ -2308,6 +2333,10 @@ pub(crate) fn interface(
             fields.push(Field { place, value });
         }
     }
+    // A command's kernel reaches its buffers at the addresses its record holds.
+    let records = (fields.iter()).any(|field| matches!(field.value, FieldValue::IndirectRecords));
+    let reaches = |by: fn(Access) -> bool| records && buffers.iter().any(|&(_, of)| by(of));
+    let (reads_records, writes_records) = (reaches(Access::reads), reaches(Access::writes));
     // The block, where there is one, is in one ring chunk, and its address in the window.
     let block_address = match (block_len, block_address) {
         (0, None) => 0,
@@ -2408,12 +2437,13 @@ pub(crate) fn interface(
         storage,
         numbered,
         constexprs,
-        reads_unbound: translated.reads_unbound_resources,
+        reads_unbound: translated.reads_unbound_resources || reads_records,
         copies_commands,
         handle_float_images: translated.handle_float_images,
         handle_float_writes: translated.handle_float_writes,
         planes: reads_second_planes(&pipeline.layout.sets),
-        writes_unbound: translated.writes_unbound_resources,
+        writes_unbound: translated.writes_unbound_resources || writes_records,
+        writes_records: writes_records && !translated.writes_unbound_resources,
         unbound_storage: translated.unbound_storage_textures,
         reaches_unbound: translated.reaches_unbound_handles,
         has_effects: translated.writes_memory,
@@ -2933,8 +2963,8 @@ impl ComputePipelineState {
     }
 
     /// `supportIndirectCommandBuffers`: what its descriptor said. Such a state dispatches as any
-    /// other; an indirect command buffer of dispatches is refused at its own making
-    /// (`IndirectCommandsKind::CommandTypes`).
+    /// other, and runs the commands of an indirect command buffer
+    /// ([`ComputeCommandEncoder::execute_commands_in_buffer`](crate::ComputeCommandEncoder::execute_commands_in_buffer)).
     pub fn support_indirect_command_buffers(&self) -> bool {
         self.inner.for_commands
     }
@@ -3108,6 +3138,7 @@ impl ComputePipelineState {
                 tag: AtomicU64::new(0),
                 numbered: Numbered::default(),
                 for_commands: false,
+                commands: Made::default(),
                 source: None,
                 taken: Mutex::new(LastUsed::new(MEMO_ENTRIES)),
                 extended: Made::default(),
@@ -3156,6 +3187,13 @@ impl PipelineInner {
         if *made_for == MadeFor::of(Chroma::EXTENDED) {
             return self.extended_content(true).transpose();
         }
+        let own = MadeFor {
+            records: true,
+            ..MadeFor::of(Chroma::own(self.extended()))
+        };
+        if *made_for == own {
+            return self.commands_content(true).transpose();
+        }
         let found = lock(&self.taken).find(|taken| taken == made_for);
         if let Some(compiled) = found {
             return Some(Ok(compiled));
@@ -3165,6 +3203,20 @@ impl PipelineInner {
             let (compiled, _gone) = lock(&self.taken).keep(made_for.clone(), compiled);
             compiled
         }))
+    }
+
+    /// The state's content for commands of an indirect command buffer: its kernel, reading what a
+    /// command states in its record. Made with the state, and here where that failed, counted as a
+    /// dispatch's where `encode`. `None` for a kernel the consumer compiled.
+    ///
+    /// Err: as [`variant`](Self::variant); the next caller then makes it again.
+    pub(crate) fn commands_content(&self, encode: bool) -> Result<Option<Arc<Compiled>>, Error> {
+        let made_for = MadeFor {
+            records: true,
+            ..MadeFor::of(Chroma::own(self.extended()))
+        };
+        let make = || self.content(&made_for, encode);
+        self.commands.ensure(make).cloned()
     }
 
     /// Whether the state's own content maps an extended-range texture's codes (`Kinds::maps`): it

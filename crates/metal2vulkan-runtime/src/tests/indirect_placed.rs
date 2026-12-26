@@ -510,16 +510,16 @@ fn refusals(
         ),
         "{name}: a block given back"
     );
-    let mut dispatches = *d;
-    dispatches.command_types = IndirectCommandType::CONCURRENT_DISPATCH;
-    let made = device.new_indirect_command_buffer_in(&dispatches, N, block, 0);
-    let sized = device.indirect_command_buffer_size_and_align(&dispatches, N);
+    let mut meshes = *d;
+    meshes.command_types = IndirectCommandType::DRAW_MESH_THREADS;
+    let made = device.new_indirect_command_buffer_in(&meshes, N, block, 0);
+    let sized = device.indirect_command_buffer_size_and_align(&meshes, N);
     match (made.err(), sized.err()) {
         (
             Some(Error::Unsupported(Gap::IndirectCommandBuffers { kind: made })),
             Some(Error::Unsupported(Gap::IndirectCommandBuffers { kind: sized })),
         ) if made == sized => {}
-        other => panic!("{name}: commands of dispatches: {other:?}"),
+        other => panic!("{name}: commands of mesh draws: {other:?}"),
     }
 }
 

@@ -8,11 +8,13 @@
 //! [`OwnKernel::YCbCrStore`], which reads it and writes set 1's storage-image array.
 
 mod converted;
+mod dispatches;
 mod levels;
 mod samples;
 mod visibility;
 
 pub use converted::{ConvertedLayout, ConvertedPlanes, YCbCrStoreBlock};
+pub use dispatches::RangeDispatches;
 pub use levels::{own_level_draw, LevelBlock, LevelSource};
 pub use samples::{
     own_draw, own_ycbcr_draw, OwnDrawModules, SampleAspect, SampleBytes, SampleWrite, TexelBytes,
@@ -43,6 +45,15 @@ pub enum OwnKernel {
     /// vertex function's range test skips. The range is clamped to the run's end. Its
     /// parameter block is [`ExecutionCounts`]'s, and it is dispatched with a workgroup a part.
     ExecutionCounts,
+    /// The workgroup counts of an execution of an indirect command buffer's dispatches over the
+    /// range a buffer holds (Metal's
+    /// `-[MTLComputeCommandEncoder executeCommandsInBuffer:indirectBuffer:indirectBufferOffset:]`),
+    /// for neighbouring commands: workgroup `p` writes command `p`'s `VkDispatchIndirectCommand`,
+    /// the one its record holds where the command lies in the range and one of no workgroups where
+    /// it does not. It writes no record, so an execution of the same commands over another range
+    /// finds them whole. Its parameter block is [`RangeDispatches`]'s, and it is dispatched with a
+    /// workgroup a command.
+    RangeDispatches,
     /// The units of each sample of a region of a multisample texture's depth, stencil or colour,
     /// read through the texture's element of set 1's sampled-image array (binding 0) and stored
     /// into memory at a device address: of a stencil or a 16-bit depth, Metal's copy of such a
@@ -101,6 +112,7 @@ impl ExecutionCounts {
 pub fn own_kernel(kernel: OwnKernel, profile: &DeviceProfile) -> Result<Vec<u32>, Error> {
     let module = match kernel {
         OwnKernel::ExecutionCounts => execution_counts()?,
+        OwnKernel::RangeDispatches => dispatches::range_dispatches()?,
         OwnKernel::SamplesToBytes { aspect, arrayed } => {
             samples::samples_to_bytes(aspect, arrayed)?
         }

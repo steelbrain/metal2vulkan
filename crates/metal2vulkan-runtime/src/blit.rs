@@ -1540,7 +1540,7 @@ impl BlitCommandEncoder {
         Ok(())
     }
 
-    /// `resetCommandsInBuffer:withRange:`: commands `range` of `buffer` reset, each drawing nothing
+    /// `resetCommandsInBuffer:withRange:`: commands `range` of `buffer` reset, each running nothing
     /// with every slot bound to nothing, by copies from the device's template of reset commands of
     /// the buffer's layout (`crate::indirect`): one `vkCmdCopyBuffer`, a region for each run of
     /// as many commands as the template holds, between a fill's two barriers. An empty range
@@ -1616,9 +1616,10 @@ impl BlitCommandEncoder {
     /// records until it retires.
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's buffer; [`Refusal::CommandRange`] for a
-    /// range past either buffer's commands; [`Refusal::CommandSlots`] for two buffers whose
-    /// commands hold different numbers of buffer slots; [`Refusal::CommandStates`] for a buffer
-    /// whose commands inherit the encoder's pipeline state and one whose commands set their own;
+    /// range past either buffer's commands; [`Refusal::CommandKind`] for a buffer of draws and one
+    /// of dispatches; [`Refusal::CommandSlots`] for two buffers whose commands hold different
+    /// numbers of buffer slots; [`Refusal::CommandStates`] for a buffer whose commands inherit the
+    /// encoder's pipeline state and one whose commands set their own;
     /// [`Gap::IndirectCommandBuffers`] of
     /// [`IndirectCommandsKind::StateAfterExecution`](crate::IndirectCommandsKind::StateAfterExecution)
     /// for a copy of another pipeline state, primitive type or stride over a command that another
@@ -1666,7 +1667,8 @@ impl BlitCommandEncoder {
     /// range records nothing.
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's object; [`Refusal::CommandRange`] for a
-    /// range past the buffer's commands; [`Refusal::BufferCopyRange`] for records past the end of
+    /// range past the buffer's commands; [`Refusal::CommandKind`] for a buffer of dispatches;
+    /// [`Refusal::BufferCopyRange`] for records past the end of
     /// `destination`; [`Error::Vulkan`] where the command buffer cannot record.
     pub fn copy_indirect_commands_to_buffer(
         &mut self,
@@ -1680,7 +1682,8 @@ impl BlitCommandEncoder {
             return Err(Error::Refused(Refusal::OtherDevice));
         }
         commands.check_range(core, &range)?;
-        let layout = commands.layout();
+        commands.check_draws()?;
+        let layout = commands.commands().layout;
         let (records, base) = commands.records();
         let from = Span {
             buffer: records,

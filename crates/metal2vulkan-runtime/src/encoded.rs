@@ -1,5 +1,6 @@
 //! Commands of an indirect command buffer the CPU encodes
-//! (`-[MTLIndirectCommandBuffer indirectRenderCommandAtIndex:]`, `resetWithRange:`).
+//! (`-[MTLIndirectCommandBuffer indirectRenderCommandAtIndex:]`, `resetWithRange:`; the dispatches
+//! are `crate::encoded_dispatch`'s).
 //!
 //! The commands' records lie in a Private block (`crate::indirect`), which only the GPU writes. A
 //! call here writes the fields it sets into bytes the device holds for the buffer, and the next
@@ -97,7 +98,12 @@ pub(crate) fn at(hook: &Mutex<Option<Hook>>) {
 impl Encoded {
     /// Writes `fields`, each its offset in a command and its bytes (whole words), into commands
     /// `range` of `buffer`.
-    fn write(&self, buffer: &IndirectCommandBuffer, range: Range<u32>, fields: &[(u32, &[u8])]) {
+    pub(crate) fn write(
+        &self,
+        buffer: &IndirectCommandBuffer,
+        range: Range<u32>,
+        fields: &[(u32, &[u8])],
+    ) {
         let layout = buffer.layout();
         let mut buffers = lock(&self.buffers);
         let pending = (buffers.pending)
@@ -250,8 +256,10 @@ impl Pending {
 impl IndirectCommandBuffer {
     /// `indirectRenderCommandAtIndex:`: command `index`, which the CPU encodes.
     ///
-    /// Err: [`Refusal::CommandRange`] for an index past the buffer's commands.
+    /// Err: [`Refusal::CommandKind`] for a buffer of dispatches; [`Refusal::CommandRange`] for an
+    /// index past the buffer's commands.
     pub fn indirect_render_command(&self, index: u32) -> Result<IndirectRenderCommand, Error> {
+        self.check_draws()?;
         if index >= self.size() {
             return Err(Error::Refused(Refusal::CommandRange));
         }
@@ -261,7 +269,7 @@ impl IndirectCommandBuffer {
         })
     }
 
-    /// `resetWithRange:`: commands `range` reset, each drawing nothing with every slot bound to
+    /// `resetWithRange:`: commands `range` reset, each running nothing with every slot bound to
     /// nothing, for every command buffer committed after the call.
     ///
     /// Err: [`Refusal::CommandRange`] for a range past the buffer's commands.
@@ -269,11 +277,22 @@ impl IndirectCommandBuffer {
         if range.start > range.end || range.end > self.size() {
             return Err(Error::Refused(Refusal::CommandRange));
         }
-        let nil = self.nil();
-        let command = self.layout().reset_command(address_word(nil), nil);
+        let command = self.layout().reset_command(self.nil());
         self.states().reset(range.clone());
         self.encoded().write(self, range, &[(0, &command)]);
         Ok(())
+    }
+}
+
+impl IndirectCommandBuffer {
+    /// The device address `offset` bytes into `buffer`, which one of its commands names.
+    ///
+    /// Err: [`Refusal::OtherDevice`].
+    pub(crate) fn address_in(&self, buffer: &Buffer, offset: u64) -> Result<u64, Error> {
+        if !buffer.is_of(self.core()) {
+            return Err(Error::Refused(Refusal::OtherDevice));
+        }
+        Ok(BufferObject::gpu_address(buffer).wrapping_add(offset))
     }
 }
 
@@ -331,14 +350,16 @@ impl IndirectRenderCommand {
         encoded.write(&self.buffer, self.index..self.index + 1, fields);
     }
 
+    /// Its record's layout.
+    fn layout(&self) -> IndirectDrawLayout {
+        self.buffer.commands().layout
+    }
+
     /// The device address `offset` bytes into `buffer`.
     ///
     /// Err: [`Refusal::OtherDevice`].
     fn address(&self, buffer: &Buffer, offset: u64) -> Result<u64, Error> {
-        if !buffer.is_of(self.buffer.core()) {
-            return Err(Error::Refused(Refusal::OtherDevice));
-        }
-        Ok(BufferObject::gpu_address(buffer).wrapping_add(offset))
+        self.buffer.address_in(buffer, offset)
     }
 
     /// The address of indices of `size` bytes each, `offset` bytes into `buffer`, `count` of them
@@ -376,7 +397,7 @@ impl IndirectRenderCommand {
             None => self.buffer.nil(),
         };
         let word = address_word(address).to_le_bytes();
-        self.write(&[(at(self.buffer.layout(), index), &word)]);
+        self.write(&[(at(self.layout(), index), &word)]);
         Ok(())
     }
 
@@ -463,7 +484,7 @@ impl IndirectRenderCommand {
         stride: u32,
         index: u32,
     ) -> Result<(), Error> {
-        let slots = self.buffer.layout().vertex_slots();
+        let slots = self.layout().vertex_slots();
         // The stride last: a call refused for its buffer or its slot changes neither.
         if index < slots {
             if let Some(buffer) = buffer {
@@ -498,7 +519,7 @@ impl IndirectRenderCommand {
         offset: u64,
         index: u32,
     ) -> Result<(), Error> {
-        let count = self.buffer.layout().fragment_slots();
+        let count = self.layout().fragment_slots();
         self.set_buffer(
             buffer,
             offset,
@@ -556,7 +577,7 @@ impl IndirectRenderCommand {
         base_instance: u32,
     ) -> Result<(), Error> {
         self.set_primitives(Primitives::new(primitive_type))?;
-        let layout = self.buffer.layout();
+        let layout = self.layout();
         let index = index_token(self.buffer.nil(), 0, IndirectDrawLayout::INDEX_UINT32);
         let draw = words([vertex_count, instance_count, vertex_start, base_instance]);
         self.write(&[
@@ -609,7 +630,7 @@ impl IndirectRenderCommand {
             (primitives.indices, first) = (Some(bound), at);
         }
         self.set_primitives(primitives)?;
-        let layout = self.buffer.layout();
+        let layout = self.layout();
         let index = index_token(address, index_count.wrapping_mul(size as u32), ty);
         let draw = words([
             index_count,
@@ -690,7 +711,7 @@ impl IndirectRenderCommand {
             Some((buffer, offset)) => Some(self.address(buffer, offset)?.to_le_bytes()),
             None => None,
         };
-        let layout = self.buffer.layout();
+        let layout = self.layout();
         let factors_at = factors_at.to_le_bytes();
         let patch_indices = patch_indices.to_le_bytes();
         // Metal's call states no factor scale.
@@ -719,14 +740,13 @@ impl IndirectRenderCommand {
     /// barrier and no pipeline state of its own.
     pub fn reset(&self) {
         (self.buffer.states()).reset(self.index..self.index + 1);
-        let nil = self.buffer.nil();
-        let command = self.buffer.layout().reset_command(address_word(nil), nil);
+        let command = self.buffer.layout().reset_command(self.buffer.nil());
         self.write(&[(0, &command)]);
     }
 }
 
 /// `words`, as a record holds them.
-fn words<const N: usize>(words: [u32; N]) -> Vec<u8> {
+pub(crate) fn words<const N: usize>(words: [u32; N]) -> Vec<u8> {
     words.into_iter().flat_map(u32::to_le_bytes).collect()
 }
 

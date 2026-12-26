@@ -454,8 +454,8 @@ fn set_again(b: &mut Bench<'_>) {
                         executed(commands, 1),
                         RenderWork::EncodeCommand {
                             commands,
-                            index: 0,
-                            steps: steps(second, places[1], primitive, count),
+                            at: 0,
+                            command: render(steps(second, places[1], primitive, count)),
                         },
                     ]
                 }

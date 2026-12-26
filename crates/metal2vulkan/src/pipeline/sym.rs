@@ -446,10 +446,13 @@ pub enum PushField {
     /// over the records, each draw a command, the first [`PushField::IndirectBase`]. For a direct
     /// draw, the address of 64 bytes of zeros (`IndirectDrawLayout::new(0, 0)`'s record), or for a
     /// direct draw of patches such a record that holds its factors' and indices' addresses. A
-    /// multiple of 8. Placed beside the addresses, so the vertex window always holds it.
+    /// multiple of 8. Placed beside the addresses, so the vertex window always holds it. For a
+    /// kernel, whose every dispatch of an execution is one command, the address of that command's
+    /// own record (`IndirectDispatchLayout`).
     IndirectRecords,
     /// How the records at [`PushField::IndirectRecords`] lie and which of their fields the draw
-    /// takes (`u32`, `IndirectDrawLayout::push_word`), 0 for a direct draw. Placed beside them.
+    /// takes (`u32`, `IndirectDrawLayout::push_word`, a kernel's
+    /// `IndirectDispatchLayout::push_word`), 0 for a direct draw. Placed beside them.
     IndirectLayout,
     /// Region base and grid of a multi-region dispatch (`lower::dispatch`'s module docs). Under
     /// the identity domains every dispatch the host knows is a region: its first threadgroup in

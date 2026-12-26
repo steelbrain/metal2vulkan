@@ -740,11 +740,11 @@ cargo run -p metal2vulkan-validation --release --bin corpus-vulkan -- \
   `kernel_acceleration_structure`, and a rasterization-rate map, a render pass's
   or one whose data a buffer holds, `rasterization_rate_map`: each the runtime's limit, run on
   Metal alone. The runtime makes
-  no indirect command buffer of compute commands (`indirect_compute_commands`) or of mesh draws
-  (`indirect_mesh_draws`), and gives a pipeline state no `gpuResourceID` for an argument buffer to
+  no indirect command buffer of mesh draws (`indirect_mesh_draws`), and gives a pipeline state no `gpuResourceID` for an argument buffer to
   hold (`argument_buffer_pipeline_state`): each the runtime's limit, run on Metal alone. It makes
-  one of any other render commands, which this executor does not map
-  (`indirect_render_commands`): the candidate's own limit, run on Metal alone too. A pixel format the runtime makes no image of on the device, and a sample count it makes no
+  one of compute commands and of any other render commands, which this executor does not map
+  (`indirect_compute_commands`, `indirect_render_commands`): the candidate's own limit, run on Metal
+  alone too. A pixel format the runtime makes no image of on the device, and a sample count it makes no
   texture of (`Limit::TextureSamples`), records `not_enabled`. A vertex or fragment case of any
   sample count draws through the runtime the same way (`engine::runs_render_through_runtime`): its own
   stage's buffers, bound textures and samplers, argument buffers of buffers, textures and samplers

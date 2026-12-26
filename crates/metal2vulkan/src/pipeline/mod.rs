@@ -77,6 +77,7 @@ pub(crate) mod descriptor;
 pub(crate) mod extended_blend;
 pub(crate) mod facts;
 pub(crate) mod graphics;
+mod indirect_dispatches;
 mod indirect_draws;
 pub(crate) mod interface;
 pub(crate) mod layout;
@@ -109,6 +110,7 @@ pub use descriptor::{
     VertexAttributeDescriptor, VertexBufferLayoutDescriptor, VertexDescriptor,
 };
 pub use graphics::{BlendState, ColorAttachmentState, GraphicsState, TessellationState};
+pub use indirect_dispatches::IndirectDispatchLayout;
 pub use indirect_draws::IndirectDrawLayout;
 pub use interface::{
     AccessSet, AttributeFetch, BufferForm, BufferKind, BufferSlot, NumberedSampler, PatchDomain,
@@ -129,8 +131,9 @@ pub use lower_inputs::{
 };
 pub use own::{
     own_draw, own_kernel, own_level_draw, own_ycbcr_draw, ConvertedLayout, ConvertedPlanes,
-    ExecutionCounts, LevelBlock, LevelSource, OwnDrawModules, OwnKernel, SampleAspect, SampleBytes,
-    SampleWrite, TexelBytes, VisibilityResults, YCbCrDraw, YCbCrStoreBlock,
+    ExecutionCounts, LevelBlock, LevelSource, OwnDrawModules, OwnKernel, RangeDispatches,
+    SampleAspect, SampleBytes, SampleWrite, TexelBytes, VisibilityResults, YCbCrDraw,
+    YCbCrStoreBlock,
 };
 pub use table::FunctionHandle;
 // The vocabulary the pipeline surface reaches: render-pipeline keys, runtime facts, and

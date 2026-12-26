@@ -316,6 +316,7 @@ surface! {
         const COMPILED_STAGE_WEIGHT;
         fn own_kernel;
         struct ExecutionCounts E;
+        struct RangeDispatches E;
         enum OwnKernel N;
         fn own_draw;
         fn own_ycbcr_draw;
@@ -413,6 +414,7 @@ surface! {
         struct XrSrgbState N;
         struct FunctionHandle O;
         struct IndirectDrawLayout O;
+        struct IndirectDispatchLayout O;
         struct RenderPipelineKeys N;
         struct RenderStageInputs N;
         enum RuntimeFact N;

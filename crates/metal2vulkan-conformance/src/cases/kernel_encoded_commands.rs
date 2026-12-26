@@ -17,6 +17,7 @@
 //! | [`PATCH_SCALE`] | patch draws, each at a tessellation factor scale of its own |
 //! | [`TYPED`] | draws whose primitive type the kernel reads from memory |
 //! | [`ROUTED`] | commands of a buffer beside the pipeline state they set, both of one argument buffer |
+//! | [`HOSTS`] | commands beside what only the host sets: copies of commands that each have a pipeline state, and draws into a buffer that holds a strip |
 //! | [`TEXTURED`] | draws a vertex function encodes, each with an argument buffer of its own |
 //! | [`DISPATCHES`] | dispatches that inherit the encoder's kernel and buffers, and the host's of a kernel that reports its region |
 //!
@@ -42,8 +43,8 @@ use crate::texture::{TextureRequest, Upload};
 use crate::transcript::Element;
 use metal2vulkan::metal::state::DepthStencilDescriptor;
 use metal2vulkan::metal::{
-    BlendFactor, CompareFunction, IndexType, IndirectCommandType, PixelFormat, PrimitiveType,
-    RenderStages, ResourceUsage, TessellationControlPointIndexType, VertexFormat,
+    BlendFactor, ColorWriteMask, CompareFunction, IndexType, IndirectCommandType, PixelFormat,
+    PrimitiveType, RenderStages, ResourceUsage, TessellationControlPointIndexType, VertexFormat,
     VertexStepFunction,
 };
 
@@ -58,6 +59,7 @@ pub const ATTRIBUTES: &str = "kernel-commands-vertex-attributes";
 pub const PATCH_SCALE: &str = "kernel-commands-patch-factor-scales";
 pub const TYPED: &str = "kernel-commands-of-read-types";
 pub const ROUTED: &str = "kernel-commands-beside-their-states";
+pub const HOSTS: &str = "kernel-commands-beside-the-hosts";
 pub const TEXTURED: &str = "vertex-commands-textured";
 pub const DISPATCHES: &str = "kernel-commands-dispatches";
 
@@ -79,6 +81,8 @@ pub fn all() -> Vec<Box<dyn Case>> {
         Box::new(Scene::new(PATCH_SCALE, patch_scales).announcing(&TESSELLATED)),
         Box::new(Scene::new(TYPED, typed)),
         Box::new(Scene::new(ROUTED, routed)),
+        // Its draws' vertex function writes `[[point_size]]`.
+        Box::new(Scene::new(HOSTS, hosts).announcing(&[Degradation::DevicePointSize])),
         Box::new(Scene::new(TEXTURED, textured)),
         Box::new(Scene::new(DISPATCHES, dispatches)),
         Box::new(ShaderPrograms {
@@ -1213,6 +1217,115 @@ fn routed(b: &mut Bench<'_>) {
         let held = b.read(out, 32)?;
         b.shows("words", held, Element::U32, 8);
         Ok(())
+    });
+}
+
+// ---- Commands beside the host's ------------------------------------------------------------------
+
+fn hosts(b: &mut Bench<'_>) {
+    const FIXTURE: &str = "icb_merged_draws";
+    let draw = |primitive, first| RenderCommandStep::Draw {
+        primitive,
+        first,
+        count: 4,
+        instances: 1,
+        base_instance: 0,
+    };
+    // Each command's own mark, the frame and the corners of its cell, as the kernels bind them.
+    let bound = |marks, frame, corners, i: u32| {
+        [(marks, u64::from(4 * i)), (frame, 0), (corners, 0)]
+            .into_iter()
+            .zip(0..)
+            .map(
+                |((buffer, offset), index)| RenderCommandStep::VertexBuffer {
+                    buffer,
+                    offset,
+                    index,
+                },
+            )
+            .collect::<Vec<_>>()
+    };
+    // The four corners of each cell, as a strip takes them.
+    let quads: Vec<f32> = (0..N)
+        .flat_map(|i| {
+            let x = (4 * i) as f32;
+            [
+                x + 0.25,
+                0.25,
+                x + 3.25,
+                0.25,
+                x + 0.25,
+                3.25,
+                x + 3.25,
+                3.25,
+            ]
+        })
+        .collect();
+    b.row("copies-of-commands-with-pipelines", |b| {
+        let copy = b.kernel("icb_command_copies", "icb_copies_render")?;
+        let mut pipelines = Vec::new();
+        for mask in [ColorWriteMask::ALL, ColorWriteMask::RED] {
+            let colors = [Some(ColorState::new(PixelFormat::RGBA32Uint).masked(mask))];
+            let spec = RenderPipelineSpec::new("icb_merged_vertex", "icb_merged_fragment", &colors);
+            pipelines.push(b.pipeline(FIXTURE, &spec.for_indirect_commands())?);
+        }
+        let marks = b.words(&[11, 12, 13, 14])?;
+        let frame = b.floats(&FRAME)?;
+        let corners = b.floats(&quads)?;
+        let descriptor = IcbDescriptor {
+            inherit_pipeline_state: false,
+            ..own_buffers(IndirectCommandType::DRAW, 3, 0)
+        };
+        let encoded: Vec<EncodedCommand> = (0..N)
+            .map(|i| {
+                let state = pipelines[(i % 2) as usize];
+                let mut steps = vec![RenderCommandStep::Pipeline(state)];
+                steps.extend(bound(marks, frame, corners, i));
+                steps.push(draw(PrimitiveType::Triangle, 4 * i));
+                EncodedCommand::Render(steps)
+            })
+            .collect();
+        let from = b.commands(&descriptor, &encoded)?;
+        let into = b.commands(&descriptor, &blank(N))?;
+        let table = b.arguments(&[ArgumentSlot::Commands(into), ArgumentSlot::Commands(from)])?;
+        // Each command to another place, of the other pipeline.
+        let copies = b.words(&[0, 3, 1, 2, 2, 1, 3, 0])?;
+        let (target, pass) = words_target(b)?;
+        let mut steps = using(&[marks, frame, corners]);
+        steps.push(executing(into, 0, N));
+        b.render(&[
+            encoding(copy, vec![(table, 0), (copies, 0)], N),
+            RenderWork::Pass(pass.drawing(steps)),
+        ])?;
+        b.shows_texels("texels", target, SIZE, Element::U32, 4)
+    });
+    b.row("draws-beside-a-strip", |b| {
+        let encode = b.kernel(FIXTURE, "icb_merged_triangles")?;
+        let colors = [Some(ColorState::new(PixelFormat::RGBA32Uint))];
+        let spec = RenderPipelineSpec::new("icb_merged_vertex", "icb_merged_fragment", &colors);
+        let pipeline = b.pipeline(FIXTURE, &spec.for_indirect_commands())?;
+        let marks = b.words(&[21, 22, 23, 24])?;
+        let frame = b.floats(&FRAME)?;
+        let corners = b.floats(&quads)?;
+        // The host encodes the last command, a strip; the kernel the others.
+        let mut encoded = blank(N);
+        let mut steps = bound(marks, frame, corners, N - 1);
+        steps.push(draw(PrimitiveType::TriangleStrip, 4 * (N - 1)));
+        encoded[N as usize - 1] = EncodedCommand::Render(steps);
+        let commands = b.commands(&own_buffers(IndirectCommandType::DRAW, 3, 0), &encoded)?;
+        let table = b.arguments(&[ArgumentSlot::Commands(commands)])?;
+        let draws: Vec<u32> = (0..N).flat_map(|i| [4 * i, 3, 1, i]).collect();
+        let draws = b.words(&draws)?;
+        let (target, pass) = words_target(b)?;
+        let mut steps = vec![RenderStep::Pipeline(pipeline)];
+        steps.extend(using(&[marks, frame, corners]));
+        steps.push(executing(commands, 0, N));
+        let bound = vec![(table, 0), (draws, 0), (marks, 0), (frame, 0), (corners, 0)];
+        b.render(&[
+            encoding(encode, bound, N - 1),
+            RenderWork::Pass(pass.drawing(steps)),
+        ])?;
+        b.shows_texels("texels", target, SIZE, Element::U32, 4)
     });
 }
 

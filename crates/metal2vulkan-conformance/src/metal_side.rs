@@ -5579,24 +5579,7 @@ impl Side for MetalSide {
         })?;
         let mut refused = Vec::with_capacity(commands.len());
         for (at, command) in commands.iter().enumerate() {
-            match command {
-                EncodedCommand::Compute(steps) => {
-                    // SAFETY: `at` is below the buffer's command count, just set to `count`.
-                    let encoded: Retained<ProtocolObject<dyn MTLIndirectComputeCommand>> =
-                        unsafe { made.indirectComputeCommandAtIndex(at) };
-                    for step in steps {
-                        self.encode_compute_command(&encoded, step)?;
-                    }
-                }
-                EncodedCommand::Render(steps) => {
-                    // SAFETY: as the compute command's.
-                    let encoded: Retained<ProtocolObject<dyn MTLIndirectRenderCommand>> =
-                        unsafe { made.indirectRenderCommandAtIndex(at) };
-                    for step in steps {
-                        self.encode_render_command(&encoded, step)?;
-                    }
-                }
-            }
+            self.encode_command(&made, at, command)?;
             // Metal's setters answer nothing, so no step of this side can refuse.
             refused.push(vec![None; command.steps()]);
         }
@@ -10750,20 +10733,6 @@ impl MetalSide {
                         buffer.didModifyRange(range);
                     }
                 }
-                RenderWork::EncodeCommand {
-                    commands,
-                    index,
-                    steps,
-                } => {
-                    let icb = self.held_commands(*commands)?;
-                    let range = commands_range(&icb, u64::from(*index), 1, "the buffer")?;
-                    // SAFETY: the command lies inside the buffer, checked just above, and no command
-                    // buffer that reads it is committed.
-                    let encoded = unsafe { icb.indirectRenderCommandAtIndex(range.location) };
-                    for step in steps {
-                        self.encode_render_command(&encoded, step)?;
-                    }
-                }
                 RenderWork::ReplaceRegion {
                     texture,
                     origin,
@@ -10819,6 +10788,38 @@ impl MetalSide {
                     used,
                 } => {
                     self.encode_compute_commands(command_buffer, *commands, *first, *count, used)?;
+                }
+                RenderWork::ComputeCommandsOfRange {
+                    commands,
+                    range,
+                    offset,
+                    used,
+                } => {
+                    let icb = self.held_commands(*commands)?;
+                    let range: Retained<ProtocolObject<dyn MTLBuffer>> =
+                        Retained::from(self.held(*range)?);
+                    range_inside(&range, *offset, 8)?;
+                    let encoder = compute_encoder(command_buffer)?;
+                    self.use_for_commands(&encoder, used)?;
+                    // SAFETY: the buffer holds the range's two 32-bit words at that offset, checked
+                    // just above, which name commands of the buffer, and every buffer the commands'
+                    // kernels reach was just made resident.
+                    unsafe {
+                        encoder.executeCommandsInBuffer_indirectBuffer_indirectBufferOffset(
+                            &icb,
+                            &range,
+                            *offset as usize,
+                        );
+                    }
+                    encoder.endEncoding();
+                }
+                RenderWork::EncodeCommand {
+                    commands,
+                    at,
+                    command,
+                } => {
+                    let icb = self.held_commands(*commands)?;
+                    self.encode_command(&icb, *at as usize, command)?;
                 }
                 RenderWork::InheritedComputeCommands {
                     pipeline,
@@ -13056,6 +13057,30 @@ impl MetalSide {
             })
     }
 
+    /// Encode `command` as command `at` of `icb`.
+    fn encode_command(
+        &self,
+        icb: &ProtocolObject<dyn MTLIndirectCommandBuffer>,
+        at: usize,
+        command: &EncodedCommand,
+    ) -> Answer<()> {
+        commands_range(icb, at as u64, 1, "the buffer")?;
+        match command {
+            EncodedCommand::Compute(steps) => {
+                // SAFETY: `at` is one of the buffer's commands, checked just above.
+                let encoded: Retained<ProtocolObject<dyn MTLIndirectComputeCommand>> =
+                    unsafe { icb.indirectComputeCommandAtIndex(at) };
+                (steps.iter()).try_for_each(|step| self.encode_compute_command(&encoded, step))
+            }
+            EncodedCommand::Render(steps) => {
+                // SAFETY: as the compute command's.
+                let encoded: Retained<ProtocolObject<dyn MTLIndirectRenderCommand>> =
+                    unsafe { icb.indirectRenderCommandAtIndex(at) };
+                (steps.iter()).try_for_each(|step| self.encode_render_command(&encoded, step))
+            }
+        }
+    }
+
     /// Encode one step onto an indirect compute command.
     fn encode_compute_command(
         &self,
@@ -13909,6 +13934,21 @@ impl MetalSide {
         Ok(())
     }
 
+    /// Makes the buffers `used` resident for the commands `encoder` executes, each with whether
+    /// they write it.
+    fn use_for_commands(
+        &self,
+        encoder: &ProtocolObject<dyn MTLComputeCommandEncoder>,
+        used: &[(Handle, bool)],
+    ) -> Answer<()> {
+        for (buffer, write) in used {
+            let held = self.held(*buffer)?;
+            let resource: &ProtocolObject<dyn MTLResource> = ProtocolObject::from_ref(held);
+            encoder.useResource_usage(resource, commands_usage(*write));
+        }
+        Ok(())
+    }
+
     /// Encode one compute encoder that makes `used` resident and runs a range of an indirect
     /// command buffer's commands into `command_buffer`.
     fn encode_compute_commands(
@@ -13921,11 +13961,7 @@ impl MetalSide {
     ) -> Answer<()> {
         let icb = self.held_commands(commands)?;
         let encoder = compute_encoder(command_buffer)?;
-        for (buffer, write) in used {
-            let held = self.held(*buffer)?;
-            let resource: &ProtocolObject<dyn MTLResource> = ProtocolObject::from_ref(held);
-            encoder.useResource_usage(resource, commands_usage(*write));
-        }
+        self.use_for_commands(&encoder, used)?;
         let range = NSRange::new(first as usize, count as usize);
         // SAFETY: the range is inside the buffer's own command count, which the case states and
         // reads back beside it, and every buffer the commands' kernels reach was just made

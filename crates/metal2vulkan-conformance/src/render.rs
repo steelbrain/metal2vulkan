@@ -60,7 +60,6 @@
 use crate::case::{Answer, Failure, Handle};
 use crate::compute_pass::{ComputeStep, Dispatching};
 use crate::function_facts::ConstantValue;
-use crate::indirect_commands::RenderCommandStep;
 use crate::steps::{calls, steps};
 use crate::values::{
     LoadAction, MultisampleDepthResolveFilter, MultisampleStencilResolveFilter, SamplePosition,
@@ -3305,6 +3304,24 @@ pub enum RenderWork {
         first: u64,
         count: u64,
     } => "executeCommandsInBufferInheriting",
+    /// [`RenderWork::ComputeCommands`] of the commands an `MTLIndirectCommandBufferExecutionRange`
+    /// at `offset` of `range` names as the command buffer runs
+    /// (`executeCommandsInBuffer:indirectBuffer:indirectBufferOffset:`).
+    ComputeCommandsOfRange {
+        commands: Handle,
+        range: Handle,
+        offset: u64,
+        /// As [`RenderWork::ComputeCommands`]'s.
+        used: Vec<(Handle, bool)>,
+    } => "executeCommandsInBufferIndirectBuffer",
+    /// The host's calls on command `at` of an indirect command buffer
+    /// (`indirectComputeCommandAtIndex:` or `indirectRenderCommandAtIndex:`), made at this place of
+    /// the list: after the pieces before it are encoded and before the command buffer is committed.
+    EncodeCommand {
+        commands: Handle,
+        at: u64,
+        command: crate::indirect_commands::EncodedCommand,
+    } => "indirectCommandAtIndex",
     /// One blit encoder holding `resetCommandsInBuffer:withRange:` over `count` of an indirect
     /// command buffer's commands from `first`, which puts them back as a fresh buffer's **as the
     /// command buffer runs**.
@@ -3343,14 +3360,6 @@ pub enum RenderWork {
         first: u64,
         count: u64,
     } => "optimizeIndirectCommandBuffer",
-    /// `indirectRenderCommandAtIndex:` of command `index`, and `steps` made on it by the host at
-    /// this place of the list: after the pieces before it are encoded and before the command buffer
-    /// is committed.
-    EncodeCommand {
-        commands: Handle,
-        index: u32,
-        steps: Vec<RenderCommandStep>,
-    } => "indirectRenderCommandAtIndex",
 }
 }
 

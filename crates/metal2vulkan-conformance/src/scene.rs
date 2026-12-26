@@ -1187,14 +1187,6 @@ fn piece_words(piece: &RenderWork, words: &mut Vec<u8>) {
             }
             words.extend(bytes);
         }
-        RenderWork::EncodeCommand {
-            commands: _,
-            index,
-            steps,
-        } => {
-            words.extend(index.to_le_bytes());
-            words.extend(EncodedCommand::Render(steps.clone()).words());
-        }
         RenderWork::ReplaceRegion {
             texture: _,
             origin,
@@ -1239,6 +1231,15 @@ fn piece_words(piece: &RenderWork, words: &mut Vec<u8>) {
             for number in [first, count] {
                 words.extend(number.to_le_bytes());
             }
+        }
+        RenderWork::ComputeCommandsOfRange { offset, .. } => words.extend(offset.to_le_bytes()),
+        RenderWork::EncodeCommand {
+            commands: _,
+            at,
+            command,
+        } => {
+            words.extend(at.to_le_bytes());
+            words.extend(command.words());
         }
         RenderWork::InheritedComputeCommands {
             pipeline: _,

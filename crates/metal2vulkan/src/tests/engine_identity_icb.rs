@@ -24,6 +24,11 @@
 //!   command buffer (one the runtime refused to make), reads and writes nothing: run on the CPU
 //!   interpreter, `icb_extras_reset` over a word of 0 reads no byte at address 0 and leaves the
 //!   records as they were, and over the records' address resets the command.
+//! - A kernel a command of a buffer of dispatches runs (`LoweringInputs::indirect_records`,
+//!   `IndirectDispatchLayout`) is pushed its record's address and layout and no region: run on the
+//!   CPU interpreter, it writes through the buffer its record binds, in the threadgroups its
+//!   record's region states, what the same kernel writes with its buffer and its region pushed;
+//!   of a buffer that inherits the encoder's buffers, through the pushed one.
 
 use crate::budget::Budget;
 use crate::cache::VariantKey;
@@ -43,12 +48,17 @@ use crate::pipeline::descriptor::{
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, description, engine_fixture, link_and_validate, profile, typed_module,
+    compile, description, engine_fixture, link_and_validate, llvm_assemble_text, profile,
+    typed_module, typed_module_with,
 };
-use crate::pipeline::IndirectDrawLayout as Records;
+use crate::pipeline::{
+    nonuniform_region_bytes, threadgroup_constants, IndirectDispatchLayout,
+    IndirectDrawLayout as Records, LoweringInputs, SpecKey,
+};
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::testing::check_words_valid;
 
+use super::engine_partial_threadgroups::neighbour;
 use super::engine_word_phases::{bounds_word, slot_word};
 
 /// Profiles with `bufferDeviceAddress` and `shaderInt64`.
@@ -784,6 +794,102 @@ fn a_command_buffers_size_is_the_commands_it_holds() {
             let want: Vec<u8> = want.iter().flat_map(|w| w.to_le_bytes()).collect();
             assert_eq!(out.buffers[1], want, "{stem}: {into:#x} and {from:#x}");
             assert_eq!(out.buffers[2], records, "{stem}: a read of a size wrote");
+        }
+    }
+}
+
+/// What the partial-threadgroups variant of `neighbour` writes over a grid of 6 threads in
+/// threadgroups of 4, whose last is partial, on profile `stem`: with its buffer and its region
+/// pushed, or as a command's kernel, whose record binds its buffer (`own`) or leaves it the pushed
+/// one. The buffer the other of the two names, and the region of the tiles, which the pushed layout
+/// does not pick, are ones the kernel must not read.
+fn neighbour_words(stem: &str, record: Option<bool>) -> Vec<u8> {
+    let bc = llvm_assemble_text(&neighbour(false));
+    let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
+    let mut inputs = LoweringInputs::new();
+    inputs.partial_threadgroups = true;
+    inputs.indirect_records = record.is_some();
+    let (plan, m) = typed_module_with(&bc, "neighbour", &p, &inputs)
+        .unwrap_or_else(|e| panic!("{stem}: {record:?}: {e:?}"));
+    let region = nonuniform_region_bytes([0; 3], [6, 1, 1], [4, 1, 1]).expect("a region");
+    let layout = IndirectDispatchLayout::new(2).expect("a layout");
+    let other = slot_word(0x5_0000_0000);
+    let mut bytes = layout.reset_command(other);
+    if record == Some(true) {
+        let slot = layout.slot(0) as usize;
+        bytes[slot..slot + 8].copy_from_slice(&slot_word(guest(0)).to_le_bytes());
+    }
+    bytes[layout.region(true) as usize..][..32].fill(0xff);
+    bytes[layout.region(false) as usize..][..32].copy_from_slice(&region);
+    let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
+    for f in &plan.push.fields {
+        let PushLoc::Push { offset } = f.loc else {
+            panic!("{:?} spilled to the ArgumentTable", f.field);
+        };
+        let value = match f.field {
+            PushField::SlotBindOffset(_) | PushField::TailWord => vec![0; f.size as usize],
+            PushField::DispatchRegion if record.is_none() => region.to_vec(),
+            PushField::SlotGuestBase(_) => match record {
+                Some(true) => other.to_le_bytes().to_vec(),
+                _ => slot_word(guest(0)).to_le_bytes().to_vec(),
+            },
+            PushField::SlotBounds(_) => bounds_word(24, 0).to_vec(),
+            PushField::ZeroAddress => ZERO.to_le_bytes().to_vec(),
+            PushField::IndirectRecords if record.is_some() => RECORDS.to_le_bytes().to_vec(),
+            PushField::IndirectLayout if record.is_some() => layout
+                .push_word(record == Some(false), false)
+                .to_le_bytes()
+                .to_vec(),
+            other => panic!("{stem}: {record:?}: unexpected push field {other:?}"),
+        };
+        push[offset as usize..][..value.len()].copy_from_slice(&value);
+    }
+    let resources = Resources {
+        buffers: vec![
+            Buffer {
+                slot: Some(ResourceSlot {
+                    stage: Stage::Kernel,
+                    kind: ResourceKind::Buffer,
+                    index: 0,
+                }),
+                address: Some(guest(0)),
+                bytes: vec![0xEE; 24],
+            },
+            Buffer {
+                slot: None,
+                address: Some(RECORDS),
+                bytes,
+            },
+            Buffer {
+                slot: None,
+                address: Some(ZERO),
+                bytes: vec![0; 16],
+            },
+        ],
+        push,
+        spec: (threadgroup_constants([4, 1, 1]).into_iter())
+            .chain([(SpecKey::MultiRegion, 1)])
+            .collect(),
+    };
+    let config = Config {
+        workgroups: [2, 1, 1],
+        ..Config::default()
+    };
+    let out = run(&m, &config, resources).unwrap_or_else(|e| panic!("{stem}: {record:?}: {e}"));
+    out.buffers[0].clone()
+}
+
+/// A kernel compiled under `LoweringInputs::indirect_records` finds its buffer and its region in
+/// its command's record, and writes what it writes with both pushed; a buffer the command does not
+/// bind itself is the pushed one.
+#[test]
+fn a_commands_kernel_reads_its_buffers_and_its_region_from_its_record() {
+    for stem in ["lavapipe", "moltenvk-m3", "amd-780m-hawkpoint-radv"] {
+        let want = neighbour_words(stem, None);
+        // Thread 4, the first of a threadgroup of two, reads its neighbour's word.
+        assert_eq!(want[16..20], (2u32 << 24 | 4 << 12).to_le_bytes(), "{stem}");
+        for own in [true, false] {
+            assert_eq!(neighbour_words(stem, Some(own)), want, "{stem}: own {own}");
         }
     }
 }

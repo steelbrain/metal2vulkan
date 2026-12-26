@@ -389,7 +389,7 @@ pub(crate) mod on_device {
     use crate::command_states::Primitives;
     use crate::device::lock;
     use crate::indirect::{
-        CommandDraw, Commands, Tokens, IDLE_BYTES, LAYOUTS, PART_BYTES, SHAPES, TEMPLATES,
+        CommandDraw, Commands, Records, Tokens, IDLE_BYTES, LAYOUTS, PART_BYTES, SHAPES, TEMPLATES,
     };
     use crate::memory::{IDLE_AGE_NANOS, IDLE_EVENTS};
     use crate::render::{DepthClip, Raster};
@@ -495,8 +495,8 @@ pub(crate) mod on_device {
     }
 
     /// A buffer of command types the runtime does not build is refused naming the descriptor's
-    /// types, so that a log line of the refusal says which: dispatches, and a mesh draw beside a
-    /// plain draw.
+    /// types, so that a log line of the refusal says which: dispatches beside a draw, and a mesh
+    /// draw beside a plain draw.
     #[test]
     fn every_device_names_the_command_types_it_refuses() {
         each_form(|name, _, device| {
@@ -505,7 +505,7 @@ pub(crate) mod on_device {
                 return;
             }
             for types in [
-                IndirectCommandType::CONCURRENT_DISPATCH,
+                IndirectCommandType::DRAW | IndirectCommandType::CONCURRENT_DISPATCH,
                 IndirectCommandType::DRAW | IndirectCommandType::DRAW_MESH_THREADS,
             ] {
                 let mut d = descriptor(1, 0);
@@ -4465,7 +4465,8 @@ pub(crate) mod on_device {
                 "{name}: a shape for each pipeline, one for each raster state here"
             );
             for vertex in 0..=TEMPLATES as u32 {
-                ok(name, indirect.template(core, layout(vertex, 0)));
+                let layout = Records::Draws(layout(vertex, 0));
+                ok(name, indirect.template(core, layout));
             }
             for capacity in 1..=SHAPES as u32 + 1 {
                 ok(

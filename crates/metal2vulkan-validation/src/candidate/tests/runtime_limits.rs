@@ -27,7 +27,6 @@ fn held(requirement: ToolingRequirement) -> Option<Held> {
         | R::KernelImageblock
         | R::FragmentImageblock
         | R::KernelAccelerationStructure
-        | R::IndirectComputeCommands
         | R::IndirectMeshDraws => Held::Asked,
         R::SparseTexture => Held::Unpublished("sparse"),
         R::RasterizationRateMap => Held::Unpublished("ratemap"),
@@ -188,10 +187,6 @@ mod asked {
                 (render(device, Some(fragment), false), "Imageblocks")
             }
             R::SeparateDepthStencil => (render(device, None, true), "DepthStencilFormats"),
-            R::IndirectComputeCommands => (
-                commands(device, IndirectCommandType::CONCURRENT_DISPATCH),
-                "CommandTypes",
-            ),
             R::IndirectMeshDraws => (
                 commands(device, IndirectCommandType::DRAW_MESH_THREADS),
                 "CommandTypes",

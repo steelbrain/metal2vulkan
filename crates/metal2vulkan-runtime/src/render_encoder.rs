@@ -7379,13 +7379,15 @@ impl RenderCommandEncoder {
     /// own, after the barrier or the copy a direct draw of the state records (the README's known
     /// gaps). An empty range records nothing. Each
     /// call that answers `Ok`, an empty range's included, is an execution in
-    /// [`Metrics::indirect_executions`](crate::Metrics::indirect_executions), and the range's length
-    /// is added to [`Metrics::indirect_execution_commands`](crate::Metrics::indirect_execution_commands);
-    /// Metal counts neither.
+    /// [`Metrics::indirect_executions`](crate::Metrics::indirect_executions), and the range's
+    /// length is added to
+    /// [`Metrics::indirect_execution_commands`](crate::Metrics::indirect_execution_commands); Metal
+    /// counts neither.
     ///
     /// Err: [`Refusal::NoPipeline`] for commands that inherit the encoder's state, where it has
     /// none; [`Refusal::OtherDevice`]; [`Refusal::CommandRange`] for a
-    /// range past the buffer's commands; [`Refusal::MeshDraw`] for a mesh render pipeline state;
+    /// range past the buffer's commands; [`Refusal::CommandKind`] for a buffer of dispatches;
+    /// [`Refusal::MeshDraw`] for a mesh render pipeline state;
     /// [`Refusal::PatchDraw`] for a state whose vertex function
     /// is post-tessellation with a buffer of no patch draws, or is not with a buffer of no plain or
     /// indexed draws; [`Refusal::PatchDrawWithIndexType`] for a state of a control-point index type
@@ -7405,6 +7407,7 @@ impl RenderCommandEncoder {
         range: std::ops::Range<u32>,
     ) -> Result<(), Error> {
         buffer.check_range(self.building().device.core(), &range)?;
+        buffer.check_draws()?;
         let sequences = range.end - range.start;
         let runs = (buffer.states()).runs(self.building().uncommitted(), range);
         self.keep_indices(&runs);
@@ -7525,6 +7528,7 @@ impl RenderCommandEncoder {
         if !buffer.is_of(device) || !range_buffer.is_of(device) {
             return Err(Error::Refused(Refusal::OtherDevice));
         }
+        buffer.check_draws()?;
         if offset % 4 != 0
             || offset
                 .checked_add(8)
@@ -10339,7 +10343,7 @@ fn commands_push(
     range: u64,
 ) {
     let commands = buffer.commands();
-    let layout = buffer.layout();
+    let layout = commands.layout;
     for &(place, table, value) in &draws.fields {
         let (bytes, at) = match place {
             DrawPlace::Push(offset) => (&mut *push, offset as usize),

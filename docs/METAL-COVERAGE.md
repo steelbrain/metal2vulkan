@@ -10,12 +10,12 @@ Every public item of the macOS 27.3 SDK (Xcode 27.3, 27C47)'s Metal headers, by 
 
 | Status | Items | Of which deprecated |
 |---|---|---|
-| implemented | 742 | 30 |
-| missing | 963 | 33 |
+| implemented | 758 | 30 |
+| missing | 947 | 33 |
 | out of scope | 430 | 5 |
 | all | 2135 | 68 |
 
-Implemented by the runtime: 375; by the translator's values: 367. Missing by size: S 176, M 182, L 229, XL 376.
+Implemented by the runtime: 391; by the translator's values: 367. Missing by size: S 176, M 182, L 213, XL 376.
 
 ## Missing, in build order
 
@@ -52,7 +52,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | a function's options (`MTLFunctionOptions`) | S | 2 | `MTLFunctionDescriptor.options`, `MTLFunction.options` |
 | argument encoders | M | 24 | `MTLArgumentEncoder`, `MTLArgumentEncoder.device`, `MTLArgumentEncoder.encodedLength`, ... |
 | the resource state encoder | M | 8 | `MTLCommandBuffer.resourceStateCommandEncoder`, `MTLResourceStateCommandEncoder`, `MTLResourceStateCommandEncoder.updateTextureMappings:mode:regions:mipLevels:slices:numRegions:`, ... |
-| indirect command buffers | L | 40 | `MTLArgumentEncoder.setIndirectCommandBuffer:atIndex:`, `MTLArgumentEncoder.setIndirectCommandBuffers:withRange:`, `MTLComputeCommandEncoder.executeCommandsInBuffer:withRange:`, ... |
+| indirect command buffers | L | 24 | `MTLArgumentEncoder.setIndirectCommandBuffer:atIndex:`, `MTLArgumentEncoder.setIndirectCommandBuffers:withRange:`, `MTLIndirectCommandBufferDescriptor.inheritDepthStencilState`, ... |
 | tile functions' function tables, binary functions and dynamic libraries | L | 6 | `MTLComputePipelineState.functionHandleWithBinaryFunction:`, `MTLComputePipelineState.newComputePipelineStateWithBinaryFunctions:error:`, `MTLRenderCommandEncoder.setTileVisibleFunctionTable:atBufferIndex:`, ... |
 | render passes through a rasterization rate map | L | 1 | `MTLDevice.supportsRasterizationRateMapWithLayerCount:` |
 | tile render pipelines and their encoder calls | L | 20 | `MTLDevice.newRenderPipelineStateWithTileDescriptor:options:reflection:error:`, `MTLDevice.newRenderPipelineStateWithTileDescriptor:options:completionHandler:`, `MTLRenderCommandEncoder.tileWidth`, ... |
@@ -1253,8 +1253,8 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLComputeCommandEncoder.useResources:count:usage:` | method | implemented | `ComputeCommandEncoder::use_resource` (runtime): a loop of it |
 | `MTLComputeCommandEncoder.useHeap:` | method | implemented | `ComputeCommandEncoder::use_heap` (runtime) |
 | `MTLComputeCommandEncoder.useHeaps:count:` | method | implemented | `ComputeCommandEncoder::use_heap` (runtime): a loop of it |
-| `MTLComputeCommandEncoder.executeCommandsInBuffer:withRange:` | method | missing | L: indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) |
-| `MTLComputeCommandEncoder.executeCommandsInBuffer:indirectBuffer:indirectBufferOffset:` | method | missing | L: indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) |
+| `MTLComputeCommandEncoder.executeCommandsInBuffer:withRange:` | method | implemented | `ComputeCommandEncoder::execute_commands_in_buffer` (runtime) |
+| `MTLComputeCommandEncoder.executeCommandsInBuffer:indirectBuffer:indirectBufferOffset:` | method | implemented | `ComputeCommandEncoder::execute_commands_in_buffer_with_range` (runtime) |
 | `MTLComputeCommandEncoder.memoryBarrierWithScope:` | method | implemented | `ComputeCommandEncoder::memory_barrier` (runtime): one global memory barrier |
 | `MTLComputeCommandEncoder.memoryBarrierWithResources:count:` | method | implemented | `ComputeCommandEncoder::memory_barrier` (runtime): one global memory barrier |
 | `MTLComputeCommandEncoder.sampleCountersInBuffer:atSampleIndex:withBarrier:` | method | missing | M: counter sample buffers |
@@ -1765,7 +1765,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLIndirectCommandBufferDescriptor.maxVertexBufferBindCount` | property | implemented | `IndirectCommandBufferDescriptor.max_vertex_buffer_bind_count` (runtime) |
 | `MTLIndirectCommandBufferDescriptor.maxFragmentBufferBindCount` | property | implemented | `IndirectCommandBufferDescriptor.max_fragment_buffer_bind_count` (runtime) |
 | `MTLIndirectCommandBufferDescriptor.maxKernelBufferBindCount` | property | implemented | `IndirectCommandBufferDescriptor.max_kernel_buffer_bind_count` (runtime): read by no render command |
-| `MTLIndirectCommandBufferDescriptor.maxKernelThreadgroupMemoryBindCount` | property | missing | L: indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectCommandBufferDescriptor.maxKernelThreadgroupMemoryBindCount` | property | implemented | `IndirectCommandBufferDescriptor.max_kernel_threadgroup_memory_bind_count` (runtime) |
 | `MTLIndirectCommandBufferDescriptor.maxObjectBufferBindCount` | property | missing | L: indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) |
 | `MTLIndirectCommandBufferDescriptor.maxMeshBufferBindCount` | property | missing | L: indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) |
 | `MTLIndirectCommandBufferDescriptor.maxObjectThreadgroupMemoryBindCount` | property | missing | L: indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) |
@@ -1777,7 +1777,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLIndirectCommandBuffer.gpuResourceID` | property | implemented | `IndirectCommandBuffer::gpu_resource_id` (runtime): the records' device address |
 | `MTLIndirectCommandBuffer.resetWithRange:` | method | implemented | `IndirectCommandBuffer::reset` (runtime) |
 | `MTLIndirectCommandBuffer.indirectRenderCommandAtIndex:` | method | implemented | `IndirectCommandBuffer::indirect_render_command` (runtime) |
-| `MTLIndirectCommandBuffer.indirectComputeCommandAtIndex:` | method | missing | L: indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectCommandBuffer.indirectComputeCommandAtIndex:` | method | implemented | `IndirectCommandBuffer::indirect_compute_command` (runtime) |
 | `MTLIndirectCommandBufferExecutionRangeMake` | function | missing | L: indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) |
 
 ### MTLIndirectCommandEncoder.h
@@ -1807,18 +1807,18 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLIndirectRenderCommand.setFrontFacingWinding:` | method | missing | L: indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) |
 | `MTLIndirectRenderCommand.setTriangleFillMode:` | method | missing | L: indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) |
 | `MTLIndirectRenderCommand.reset` | method | implemented | `IndirectRenderCommand::reset` (runtime) |
-| `MTLIndirectComputeCommand` | protocol | missing | L: indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectComputeCommand.setComputePipelineState:` | method | missing | L: indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectComputeCommand.setKernelBuffer:offset:atIndex:` | method | missing | L: indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectComputeCommand.setKernelBuffer:offset:attributeStride:atIndex:` | method | missing | L: indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectComputeCommand.concurrentDispatchThreadgroups:threadsPerThreadgroup:` | method | missing | L: indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectComputeCommand.concurrentDispatchThreads:threadsPerThreadgroup:` | method | missing | L: indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectComputeCommand.setBarrier` | method | missing | L: indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectComputeCommand.clearBarrier` | method | missing | L: indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectComputeCommand.setImageblockWidth:height:` | method | missing | L: indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectComputeCommand.reset` | method | missing | L: indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectComputeCommand.setThreadgroupMemoryLength:atIndex:` | method | missing | L: indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectComputeCommand.setStageInRegion:` | method | missing | L: indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectComputeCommand` | protocol | implemented | `IndirectComputeCommand` (runtime) |
+| `MTLIndirectComputeCommand.setComputePipelineState:` | method | implemented | `IndirectComputeCommand::set_compute_pipeline_state` (runtime) |
+| `MTLIndirectComputeCommand.setKernelBuffer:offset:atIndex:` | method | implemented | `IndirectComputeCommand::set_kernel_buffer` (runtime) |
+| `MTLIndirectComputeCommand.setKernelBuffer:offset:attributeStride:atIndex:` | method | implemented | `IndirectComputeCommand::set_kernel_buffer_with_attribute_stride` (runtime) |
+| `MTLIndirectComputeCommand.concurrentDispatchThreadgroups:threadsPerThreadgroup:` | method | implemented | `IndirectComputeCommand::concurrent_dispatch_threadgroups` (runtime) |
+| `MTLIndirectComputeCommand.concurrentDispatchThreads:threadsPerThreadgroup:` | method | implemented | `IndirectComputeCommand::concurrent_dispatch_threads` (runtime) |
+| `MTLIndirectComputeCommand.setBarrier` | method | implemented | `IndirectComputeCommand::set_barrier` (runtime) |
+| `MTLIndirectComputeCommand.clearBarrier` | method | implemented | `IndirectComputeCommand::clear_barrier` (runtime) |
+| `MTLIndirectComputeCommand.setImageblockWidth:height:` | method | implemented | `IndirectComputeCommand::set_imageblock_size` (runtime) |
+| `MTLIndirectComputeCommand.reset` | method | implemented | `IndirectComputeCommand::reset` (runtime) |
+| `MTLIndirectComputeCommand.setThreadgroupMemoryLength:atIndex:` | method | implemented | `IndirectComputeCommand::set_threadgroup_memory_length` (runtime) |
+| `MTLIndirectComputeCommand.setStageInRegion:` | method | implemented | `IndirectComputeCommand::set_stage_in_region` (runtime) |
 
 ### MTLIntersectionFunctionTable.h
 

@@ -944,8 +944,8 @@ MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	useResource:usage:		I
 MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	useResources:count:usage:		I	runtime	ComputeCommandEncoder::use_resource	a loop of it		
 MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	useHeap:		I	runtime	ComputeCommandEncoder::use_heap			
 MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	useHeaps:count:		I	runtime	ComputeCommandEncoder::use_heap	a loop of it		
-MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	executeCommandsInBuffer:withRange:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	executeCommandsInBuffer:indirectBuffer:indirectBufferOffset:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	executeCommandsInBuffer:withRange:		I	runtime	ComputeCommandEncoder::execute_commands_in_buffer			
+MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	executeCommandsInBuffer:indirectBuffer:indirectBufferOffset:		I	runtime	ComputeCommandEncoder::execute_commands_in_buffer_with_range			
 MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	memoryBarrierWithScope:		I	runtime	ComputeCommandEncoder::memory_barrier	one global memory barrier		
 MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	memoryBarrierWithResources:count:		I	runtime	ComputeCommandEncoder::memory_barrier	one global memory barrier		
 MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	sampleCountersInBuffer:atSampleIndex:withBarrier:		M			counter sample buffers	M	counters
@@ -1356,7 +1356,7 @@ MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	inheritTr
 MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	maxVertexBufferBindCount		I	runtime	IndirectCommandBufferDescriptor.max_vertex_buffer_bind_count			
 MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	maxFragmentBufferBindCount		I	runtime	IndirectCommandBufferDescriptor.max_fragment_buffer_bind_count			
 MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	maxKernelBufferBindCount		I	runtime	IndirectCommandBufferDescriptor.max_kernel_buffer_bind_count	read by no render command		
-MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	maxKernelThreadgroupMemoryBindCount		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	maxKernelThreadgroupMemoryBindCount		I	runtime	IndirectCommandBufferDescriptor.max_kernel_threadgroup_memory_bind_count			
 MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	maxObjectBufferBindCount		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
 MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	maxMeshBufferBindCount		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
 MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	maxObjectThreadgroupMemoryBindCount		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
@@ -1368,7 +1368,7 @@ MTLIndirectCommandBuffer.h	MTLIndirectCommandBuffer	property	size		I	runtime	Ind
 MTLIndirectCommandBuffer.h	MTLIndirectCommandBuffer	property	gpuResourceID		I	runtime	IndirectCommandBuffer::gpu_resource_id	the records' device address		
 MTLIndirectCommandBuffer.h	MTLIndirectCommandBuffer	method	resetWithRange:		I	runtime	IndirectCommandBuffer::reset			
 MTLIndirectCommandBuffer.h	MTLIndirectCommandBuffer	method	indirectRenderCommandAtIndex:		I	runtime	IndirectCommandBuffer::indirect_render_command			
-MTLIndirectCommandBuffer.h	MTLIndirectCommandBuffer	method	indirectComputeCommandAtIndex:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandBuffer.h	MTLIndirectCommandBuffer	method	indirectComputeCommandAtIndex:		I	runtime	IndirectCommandBuffer::indirect_compute_command			
 MTLIndirectCommandBuffer.h		function	MTLIndirectCommandBufferExecutionRangeMake		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
 MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	protocol	MTLIndirectRenderCommand		I	runtime	IndirectRenderCommand			
 MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	setRenderPipelineState:		I	runtime	IndirectRenderCommand::set_render_pipeline_state			
@@ -1393,18 +1393,18 @@ MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	setCullMode:		M			in
 MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	setFrontFacingWinding:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
 MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	setTriangleFillMode:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
 MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	reset		I	runtime	IndirectRenderCommand::reset			
-MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	protocol	MTLIndirectComputeCommand		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	setComputePipelineState:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	setKernelBuffer:offset:atIndex:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	setKernelBuffer:offset:attributeStride:atIndex:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	concurrentDispatchThreadgroups:threadsPerThreadgroup:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	concurrentDispatchThreads:threadsPerThreadgroup:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	setBarrier		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	clearBarrier		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	setImageblockWidth:height:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	reset		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	setThreadgroupMemoryLength:atIndex:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	setStageInRegion:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	protocol	MTLIndirectComputeCommand		I	runtime	IndirectComputeCommand			
+MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	setComputePipelineState:		I	runtime	IndirectComputeCommand::set_compute_pipeline_state			
+MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	setKernelBuffer:offset:atIndex:		I	runtime	IndirectComputeCommand::set_kernel_buffer			
+MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	setKernelBuffer:offset:attributeStride:atIndex:		I	runtime	IndirectComputeCommand::set_kernel_buffer_with_attribute_stride			
+MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	concurrentDispatchThreadgroups:threadsPerThreadgroup:		I	runtime	IndirectComputeCommand::concurrent_dispatch_threadgroups			
+MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	concurrentDispatchThreads:threadsPerThreadgroup:		I	runtime	IndirectComputeCommand::concurrent_dispatch_threads			
+MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	setBarrier		I	runtime	IndirectComputeCommand::set_barrier			
+MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	clearBarrier		I	runtime	IndirectComputeCommand::clear_barrier			
+MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	setImageblockWidth:height:		I	runtime	IndirectComputeCommand::set_imageblock_size			
+MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	reset		I	runtime	IndirectComputeCommand::reset			
+MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	setThreadgroupMemoryLength:atIndex:		I	runtime	IndirectComputeCommand::set_threadgroup_memory_length			
+MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	setStageInRegion:		I	runtime	IndirectComputeCommand::set_stage_in_region			
 MTLIntersectionFunctionTable.h	MTLIntersectionFunctionTableDescriptor	class	MTLIntersectionFunctionTableDescriptor		O			ray tracing		
 MTLIntersectionFunctionTable.h	MTLIntersectionFunctionTableDescriptor	class method	intersectionFunctionTableDescriptor		O			ray tracing		
 MTLIntersectionFunctionTable.h	MTLIntersectionFunctionTableDescriptor	property	functionCount		O			ray tracing		

@@ -6,12 +6,13 @@
 //! one of more than Metal's 1024 threads is refused by the translator's name, however many. A
 //! render state of `R8Unorm` and `R32Float` colors answers Metal's measured sample of 8 bytes (the
 //! float at its alignment), and 8 by 8 pixels of one sample 512 bytes. A state answers its
-//! descriptor's `supportIndirectCommandBuffers`; a compute state that sets it is the content of one
-//! that does not, and dispatches as it does. A render state answers its pipeline's content digest, the
-//! translator's of the state's descriptor: one for two states of one content, another for a state
-//! of another fragment function. A state answers `allocatedSize` as the bytes of its translated
-//! SPIR-V: a compute state its kernel's module, a render state its stages' modules summed, the
-//! translator's of its descriptor; never zero, and one size for two states of one content.
+//! descriptor's `supportIndirectCommandBuffers`; a compute state that sets it dispatches the
+//! content of one that does not, and translates its commands' content beside it. A render state
+//! answers its pipeline's content digest, the translator's of the state's descriptor: one for two
+//! states of one content, another for a state of another fragment function. A state answers
+//! `allocatedSize` as the bytes of its translated SPIR-V: a compute state its kernel's module, a
+//! render state its stages' modules summed, the translator's of its descriptor; never zero, and one
+//! size for two states of one content.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -137,7 +138,8 @@ mod on_device {
             let translations = || device.counters().metrics().translations;
             let plain = translations();
             let state = made(true);
-            assert_eq!(translations(), plain, "{name}: one content");
+            let commands = translations() - plain;
+            assert_eq!(commands, 1, "{name}: its commands' content alone");
             let mut arena = Arena::new(&device);
             let (zeros, out) = (arena.buffer(), arena.buffer());
             dispatched(name, &device, &state, |e| {

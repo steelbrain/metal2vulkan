@@ -78,6 +78,9 @@ pub(crate) struct MadeFor {
     /// A kernel's slots that may take the rows of the texture bound there, one held as rows of its
     /// buffer, take them (`LoweringInputs::texture_rows`).
     pub(crate) rows: bool,
+    /// The kernel runs commands of an indirect command buffer, whose records it reads
+    /// (`LoweringInputs::indirect_records`).
+    pub(crate) records: bool,
 }
 
 impl MadeFor {

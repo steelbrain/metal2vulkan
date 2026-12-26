@@ -185,6 +185,7 @@ pub mod host_writes;
 pub mod imageblock_cells;
 pub mod imageblock_sizes;
 pub mod imageblock_slice_past_grid;
+pub mod indirect_command_changes;
 pub mod indirect_command_depth;
 pub mod indirect_command_states;
 pub mod indirect_commands;
@@ -743,6 +744,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(frame_queues::all()),
         boxed(frame_rounds::all()),
         boxed(indirect_command_states::all()),
+        boxed(indirect_command_changes::all()),
         boxed(color_attachment_maps::all()),
         boxed(cube_reads::all()),
         boxed(long_threadgroups::all()),

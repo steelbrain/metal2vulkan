@@ -5908,8 +5908,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   own index however many there are: 1,027 indices in all (`Refusal::BufferIndex` past them). A
   binding past index 30 is kept in a list beside the table and dropped with it; the next dispatch
   finds its hazards, its keeping and its parameters again, as after any change of the table. Such a
-  slot is reached at its address, on a device that binds kernel buffers too. An indirect command
-  buffer of dispatches is refused at its making, so none holds such a slot. Test:
+  slot is reached at its address, on a device that binds kernel buffers too. A command of an
+  indirect command buffer holds 31 buffers at most, so none binds such a slot. Test:
   `tests::opencl_arguments`.
 - `set_stage_in_region` (`setStageInRegion:`) sets the region a kernel's `[[grid_origin]]` and
   `[[grid_size]]` read at each later dispatch, and `set_stage_in_region_with_indirect_buffer`
@@ -6917,8 +6917,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   the descriptor's size, `[0, 0, 0]` where it set none, as the M3 recordings
   `pipeline-facts-compute-plain` and `pipeline-facts-compute-described` answer, and
   `supportIndirectCommandBuffers` (`support_indirect_command_buffers`) is the descriptor's: such a
-  state is the same content as one without it and dispatches as any other. A buffer of compute
-  commands is refused at its own making (Known gaps of indirect command buffers).
+  state is the same content as one without it and dispatches as any other, and it holds one content
+  more, which its commands run (Indirect command buffers).
 
 ### The cache directory
 
@@ -10248,7 +10248,8 @@ patch draws (`MTLIndirectCommandTypeDrawPatches`) and indexed patch draws
 (`MTLIndirectCommandTypeDrawIndexedPatches`), one type or several in a buffer, that either
 draw with the executing encoder's pipeline state (`inheritPipelineState`) or each with its own, and
 either bind their own vertex and fragment buffers, at most 31 of each stage, or draw with the
-encoder's (`inheritBuffers`). What a draw writes into the commands, an execution in a later encoder
+encoder's (`inheritBuffers`). It builds the dispatches the CPU encodes in a buffer of dispatches
+alone, too, in one form on every device (Dispatches, below). What a draw writes into the commands, an execution in a later encoder
 of its command buffer reads: a render pass's end orders its writes before every later command.
 
 - The floor enables the two extensions where the device reports both features, the Vulkan index
@@ -10496,6 +10497,43 @@ and the count kernel are the same in both forms.
   nor `maxIndirectSequenceCount` for a buffer's commands (`Capacity`). Every
   other refusal below is both forms'.
 
+### Dispatches
+
+A buffer whose `commandTypes` are `MTLIndirectCommandTypeConcurrentDispatch`,
+`MTLIndirectCommandTypeConcurrentDispatchThreads` or both holds dispatches, which the CPU encodes
+through `IndirectCommandBuffer::indirect_compute_command` (`indirectComputeCommandAtIndex:`) and a
+compute encoder executes. Each command is one `vkCmdDispatchIndirect` over its record, after a push
+of the record's address, on every device: no extension, and no kernel beside the program's.
+
+- A command's record is `metal2vulkan::pipeline::IndirectDispatchLayout`: behind the header a
+  buffer of draws has, a word a kernel buffer slot, then the dispatch's workgroup counts and its
+  region, both in the tiles a kernel runs in that does not observe its threadgroups and in
+  threadgroups of the command's own size, and its stage-in region (368 bytes at most). The kernel of
+  a state made with `supportIndirectCommandBuffers` is lowered a second time, at the state's making,
+  to read its buffers' addresses and its regions there (the translator's
+  `LoweringInputs::indirect_records`); an encoder's own dispatches of the state run the first.
+- What the kernel's `VkPipeline` is made for lies beside the records, on the CPU, by command, as a
+  draw's pipeline state does: the state, the threads per threadgroup, whether the grid ends in a
+  partial threadgroup, the threadgroup memory lengths, the imageblock's size, the strides and the
+  barrier. An execution binds a pipeline once for each run of neighbours alike in these
+  (`indirect_state_runs`). A blit's reset and copy carry them in the command buffer's order, so an
+  execution behind either runs what the command then is.
+- The commands of an execution may run at once, as Metal's may. A command with a barrier
+  (`IndirectComputeCommand::set_barrier`) runs after the encoder's `memory_barrier`, and nothing else
+  puts a barrier between two commands. The execution as a whole waits in a serial encoder as one
+  dispatch does that reaches memory through addresses, and its records' reads as arguments wait for
+  whatever wrote them, a blit's reset or copy in an earlier encoder too.
+- A command never encoded, reset, or of a count of 0 along an axis runs nothing.
+- Over a range a buffer holds (`execute_commands_in_buffer_with_range`), the device's range kernel
+  (`OwnKernel::RangeDispatches`), one workgroup a command of the buffer, reads the range and each
+  command's counts, and writes them, or none for a command outside it, into blocks of the command
+  buffer's ring, which the dispatches read in the records' stead. The records keep theirs, so
+  another execution of the buffer, over another range or in flight, runs its own commands. A block
+  holds at most 5,459 commands (64 KiB), and a buffer of more takes several.
+- 1,000 commands of one kernel of 64 threads take 107 us of GPU time on an RX 7900 XTX, 79 us on an
+  RTX 5080 Laptop and 552 us on an Iris Xe, where 1,000 direct dispatches of it take 32, 59 and 413 us
+  (medians of 41, a standalone program of the two forms' Vulkan calls).
+
 ### Known gaps of indirect command buffers
 
 - A device that lists `VK_EXT_device_generated_commands` and `VK_KHR_maintenance5` and falls short of
@@ -10630,10 +10668,14 @@ and the count kernel are the same in both forms.
   indirect execution set of graphics pipelines, which of the drivers here NVIDIA's alone offers
   (`supportedIndirectCommandsShaderStagesPipelineBinding`), so the runtime has this one form.
 - The states, primitive types, index types and index blocks of strips, strides and barriers an
-  execution draws with are the ones its commands have as it is encoded, where Metal draws with the ones they have as the
-  GPU reaches them. So a command that a command buffer not yet committed executes, copies or copies
-  over takes no other until that command buffer is committed or dropped
-  (`IndirectCommandsKind::StateAfterExecution`): the state it has, set again, is taken. Two command
+  execution draws with are the ones its commands have as it is encoded. Metal's rule is another: a
+  command changed after the call that executes it, and before the commit, runs as it is when the GPU
+  reaches it (the conformance cases `indirect-commands-changed-before-the-commit` and
+  `indirect-dispatches-changed-before-the-commit`). The runtime does not build that. It refuses the
+  change instead, so that no command runs as it was: a command that a command buffer not yet
+  committed executes, copies or copies over takes no other of these until that command buffer is
+  committed or dropped (`IndirectCommandsKind::StateAfterExecution`). The state it has, set again, is
+  taken. A changed count, buffer or offset, and a reset, are read as the GPU reaches them. Two command
   buffers of which one copies commands and the other executes the copies are taken to run in the
   order they were encoded in.
 - A function that copies render commands (`render_command::copy_command`) is refused at its dispatch
@@ -10712,7 +10754,8 @@ and the count kernel are the same in both forms.
   refuses an indirect command buffer (`Gap::IndirectCommandBuffers`,
   `IndirectCommandsKind::Extension`).
 - Refused by `Gap::IndirectCommandBuffers`, naming its `IndirectCommandsKind`: command types other
-  than the four draws, or none (`CommandTypes`, which names the descriptor's types), patch draws of
+  than the four draws or the two dispatches, a draw beside a dispatch, or none (`CommandTypes`,
+  which names the descriptor's types), patch draws of
   either kind on a device
   whose `supportedIndirectCommandsShaderStages` lacks the tessellation control or evaluation stage,
   or, as draws over the records, on KosmicKrisp, by the driver-bug row
@@ -10729,11 +10772,24 @@ and the count kernel are the same in both forms.
   vertex slots once the vertex function spills, 8 in a window of 128 bytes, above), a fixed-function vertex binding, or a
   vertex layout that must draw from base instance 0 (`DrawInput`).
 - Commands draw with the executing encoder's render states, their pipeline state apart, whatever the
-  descriptor's other `inherit*` properties say. Not built: compute commands and a function's copies of
-  them, and a function's encoding of points, lines and strips, plain or indexed, since an execution
+  descriptor's other `inherit*` properties say. Not built: a function's encoding, resets and copies of
+  compute commands, and a function's encoding of points, lines and strips, plain or indexed, since an execution
   draws one topology, which its caller names before the function runs: that is the translator's
   refusal (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`), as every other operation of a
   command is.
+- A command of a dispatch carries no texture and no sampler, so an execution of commands that bind
+  their own buffers refuses a state whose kernel has such an argument (`DispatchInput`); commands that
+  inherit the encoder's buffers read its textures and samplers too.
+- A command of more workgroups along an axis than `maxComputeWorkGroupCount` is refused at its
+  execution (`DispatchCounts`), where the encoder's own dispatch of the grid is cut into several.
+- A command given another pipeline state, threadgroup size, threadgroup memory length or imageblock
+  size, or its first dispatch, between the call that executes it and that command buffer's commit is
+  refused (`StateAfterExecution`), as a draw's state or type is, where Metal runs the command as it is
+  when the GPU reaches it: the execution was recorded with the pipeline the command had. Its counts,
+  where the grid then ends in a partial threadgroup or in none as it did, its buffers and a reset are
+  read as the GPU reaches it.
+- `BlitCommandEncoder::copy_indirect_commands_to_buffer` reads the records of draws alone, and
+  refuses a buffer of dispatches (`Refusal::CommandKind`).
 - With `supportIndirectCommandBuffers` Metal answers nil for a render, mesh or compute pipeline state
   whose linked functions read a direct texture or sampler argument, which no command can carry; the
   runtime makes the state (`command-pipelines-direct-arguments` and

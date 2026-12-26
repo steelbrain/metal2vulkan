@@ -252,6 +252,15 @@ pub struct LoweringInputs {
     /// a record of zeros, and reads its own slots and builtins.
     /// `Device::compile_render_variant` sets it for the vertex function, and for a fragment
     /// function with buffer arguments behind one compiled under it. Needs `shaderDrawParameters`.
+    ///
+    /// A kernel compiled under it is one that a command of an indirect command buffer dispatches
+    /// (`IndirectDispatchLayout`), pushed its own command's record at `PushField::IndirectRecords`
+    /// with `PushField::IndirectLayout`: a buffer slot the command binds itself is at the record's
+    /// word, any other at its pushed one, each reached by its address and held to a multiple of 4;
+    /// and its dispatch's region and its stage-in region are the record's, with no
+    /// `PushField::DispatchRegion` and no `PushField::StageInRegionAddress`. `metal2vulkan-runtime` sets
+    /// it for the kernel of a compute pipeline state an execution runs, and never for a direct
+    /// dispatch's.
     #[cfg_attr(feature = "serde", serde(default))]
     pub indirect_records: bool,
     /// How each color attachment of the fragment function's render pipeline holds what the function

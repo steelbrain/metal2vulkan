@@ -288,6 +288,12 @@ impl Hazards {
             || older.iter().any(|&id| written(&self.marks, id))
     }
 
+    /// Whether memory no resource names, which only addresses reach, may hold a write that no
+    /// barrier since has ordered before indirect argument reads.
+    pub(crate) fn unnamed_arguments_unordered(&self) -> bool {
+        self.arguments_wild || self.arguments_behind || self.wrote
+    }
+
     /// Whether anything was written since the last barrier.
     pub(crate) fn wrote(&self) -> bool {
         self.wrote

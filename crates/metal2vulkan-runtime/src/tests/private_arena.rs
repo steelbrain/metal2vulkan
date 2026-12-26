@@ -18,6 +18,9 @@
 //!
 //! Another runs its threadgroups counted in a buffer, which its workgroups share out in rounds.
 //!
+//! Another runs it as commands of an indirect command buffer, which share their threadgroups out so
+//! too, one command after another on the same slots.
+//!
 //! Another takes a new arena block while the consumer's map hook (`BlockMappings::map`)
 //! holds the dispatching thread, and checks that a dispatch on another thread goes on.
 //!
@@ -98,7 +101,8 @@ pub(crate) mod on_device {
     use crate::{
         AllocationId, AllocationInfo, BlockMappings, Buffer, CommandBuffer, CommandQueue,
         ComputePipelineDescriptor, ComputePipelineState, Device, DeviceOptions, DispatchType,
-        FunctionDescriptor, Library, MemoryClass, StageSource,
+        FunctionDescriptor, IndirectCommandBufferDescriptor, IndirectCommandType, Library,
+        MemoryClass, Resource, ResourceUsage, StageSource,
     };
     use metal2vulkan_devtools::llvm_assemble_text;
     use std::sync::atomic::AtomicBool;
@@ -448,6 +452,115 @@ entry:
                 }
                 device.core().stands.arena_budget.store(0, Relaxed);
                 drop((arena, plain, outs, host, none, gpu));
+                (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            });
+        }
+    }
+
+    /// Commands of an indirect command buffer run `arena`, and the kernel made of it that reads its
+    /// thread's position in the grid alone, which may run in tiles of its grid: 8 threadgroups, 100
+    /// threads, whose second threadgroup is partial, a command never encoded, and 1 threadgroup.
+    /// Each encoded one is a piece of the arena, of as many workgroups as 256 MiB hold and, under a
+    /// budget of one threadgroup's slots, of one or a few, and an execution of a range a buffer
+    /// holds runs them alike.
+    #[test]
+    fn every_device_runs_commands_of_an_arena_kernel() {
+        const N: u32 = 7176;
+        const COUNTS: [u32; 4] = [GROUPS * THREADS, 100, 0, THREADS];
+        let sized = module(N);
+        let mut tiled = sized.clone();
+        for (from, to) in [
+            (
+                "ptr addrspace(1) %out, i32 %tg, i32 %tid",
+                "ptr addrspace(1) %out, i32 %gid",
+            ),
+            (
+                "  %first = mul i32 %tg, 64\n  %gid = add i32 %first, %tid\n",
+                "",
+            ),
+            ("!4 = !{!10, !13, !14}", "!4 = !{!10, !12}"),
+        ] {
+            assert_eq!(tiled.matches(from).count(), 1, "{from}");
+            tiled = tiled.replace(from, to);
+        }
+        for (kind, text) in [("its threadgroups", sized), ("its grid", tiled)] {
+            let library = Library::from_air(&llvm_assemble_text(&text)).expect("the library");
+            let group = u64::from(THREADS) * u64::from(4 * N);
+            each_device(|name, _, device| {
+                let function = library.function("arena").expect("the kernel");
+                let mut d = ComputePipelineDescriptor::new(StageSource::Function(
+                    FunctionDescriptor::new(function),
+                ));
+                d.support_indirect_command_buffers = true;
+                let arena = device
+                    .new_compute_pipeline_state(&d, crate::tests::no_constexpr_samplers)
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let block = (device.take_block(MemoryClass::Shared, 1 << 20)).expect("a block");
+                let buffer = |at: u64| {
+                    (device.new_buffer(block.id, 4096 * at, 4096, Some(0))).expect("a buffer")
+                };
+                let outs: Vec<Buffer> = (0..4).map(buffer).collect();
+                let range = buffer(4);
+                write(&range, &[0u32, 4].map(u32::to_le_bytes).concat());
+                let mut d = IndirectCommandBufferDescriptor::new();
+                d.command_types = IndirectCommandType::CONCURRENT_DISPATCH
+                    | IndirectCommandType::CONCURRENT_DISPATCH_THREADS;
+                d.max_kernel_buffer_bind_count = 1;
+                let commands = (device.new_indirect_command_buffer(&d, 4))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                for (at, &threads) in (0..).zip(&COUNTS).filter(|(_, &threads)| threads != 0) {
+                    let command = commands.indirect_compute_command(at).expect("a command");
+                    (command.set_compute_pipeline_state(&arena)).expect("a state");
+                    (command.set_kernel_buffer(Some(&outs[at as usize]), 0, 0)).expect("out");
+                    let size = [THREADS, 1, 1];
+                    match threads % THREADS {
+                        0 => command
+                            .concurrent_dispatch_threadgroups([threads / THREADS, 1, 1], size),
+                        _ => command.concurrent_dispatch_threads([threads, 1, 1], size),
+                    }
+                    .unwrap_or_else(|error| panic!("{name}: command {at}: {error}"));
+                }
+                for (budget, held) in [(0, false), (group, false), (group, true)] {
+                    for out in &outs {
+                        write(out, &[0xee; 4096]);
+                    }
+                    device.core().stands.arena_budget.store(budget, Relaxed);
+                    let what = format!(
+                        "{name}: {kind}, budget {}, a range a buffer holds {held}",
+                        device.core().arena_budget()
+                    );
+                    let before = device.counters().metrics().private_arena_pieces;
+                    let queue = device.new_command_queue(1).expect("a queue");
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut encoder = (command_buffer
+                        .compute_command_encoder(DispatchType::Serial))
+                    .expect("an encoder");
+                    for out in &outs {
+                        (encoder.use_resource(Resource::Buffer(out), ResourceUsage::WRITE))
+                            .expect("a declaration");
+                    }
+                    match held {
+                        true => encoder.execute_commands_in_buffer_with_range(&commands, &range, 0),
+                        false => encoder.execute_commands_in_buffer(&commands, 0..4),
+                    }
+                    .unwrap_or_else(|error| panic!("{what}: {error}"));
+                    encoder.end_encoding();
+                    ran(&what, &command_buffer);
+                    let pieces = device.counters().metrics().private_arena_pieces - before;
+                    assert_eq!(pieces, 3, "{what}: a piece a command encoded");
+                    for (out, threads) in outs.iter().zip(COUNTS) {
+                        let want: Vec<u32> = (0..1024)
+                            .map(|gid| match gid < threads {
+                                true => reference(N, gid),
+                                false => 0xeeee_eeee,
+                            })
+                            .collect();
+                        assert_eq!(first_words(out, 1024), want, "{what}: {threads} threads");
+                    }
+                    println!("{what}: the commands ran, a piece each");
+                }
+                device.core().stands.arena_budget.store(0, Relaxed);
+                drop((arena, commands, outs, range));
                 (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
             });
         }

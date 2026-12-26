@@ -465,40 +465,54 @@ pub enum Refusal {
     /// draw a render pipeline state).
     NoPipeline,
     /// A range of an indirect command buffer's commands past them, in an execution
-    /// ([`RenderCommandEncoder::execute_commands_in_buffer`](crate::RenderCommandEncoder::execute_commands_in_buffer)),
+    /// ([`RenderCommandEncoder::execute_commands_in_buffer`](crate::RenderCommandEncoder::execute_commands_in_buffer),
+    /// [`ComputeCommandEncoder::execute_commands_in_buffer`](crate::ComputeCommandEncoder::execute_commands_in_buffer)),
     /// a copy's source or destination, a reset or an optimization
     /// ([`BlitCommandEncoder::copy_indirect_command_buffer`](crate::BlitCommandEncoder::copy_indirect_command_buffer),
     /// [`BlitCommandEncoder::reset_commands_in_buffer`](crate::BlitCommandEncoder::reset_commands_in_buffer),
     /// [`BlitCommandEncoder::optimize_indirect_command_buffer`](crate::BlitCommandEncoder::optimize_indirect_command_buffer)),
     /// or an execution range a buffer holds at an offset that is not a multiple of 4 or whose 8
     /// bytes leave the buffer
-    /// ([`RenderCommandEncoder::execute_commands_in_buffer_with_range`](crate::RenderCommandEncoder::execute_commands_in_buffer_with_range)).
+    /// ([`RenderCommandEncoder::execute_commands_in_buffer_with_range`](crate::RenderCommandEncoder::execute_commands_in_buffer_with_range),
+    /// [`ComputeCommandEncoder::execute_commands_in_buffer_with_range`](crate::ComputeCommandEncoder::execute_commands_in_buffer_with_range)).
     ///
     /// Basis: metal-documented (each call names commands of the buffer, and the offset of a range
     /// a buffer holds must be a multiple of 4 bytes).
     CommandRange,
+    /// A render command, or a render encoder's execution, of an indirect command buffer of
+    /// dispatches; a compute command, or a compute encoder's execution, of one of draws; a copy
+    /// between one of each; or the records of dispatches copied out
+    /// ([`BlitCommandEncoder::copy_indirect_commands_to_buffer`](crate::BlitCommandEncoder::copy_indirect_commands_to_buffer)),
+    /// which [`CommandRecords`](crate::CommandRecords) does not read.
+    ///
+    /// Basis: metal-documented (a buffer holds the command types its descriptor names, and each
+    /// kind has the encoder that executes it).
+    CommandKind,
     /// A copy between two indirect command buffers
     /// ([`BlitCommandEncoder::copy_indirect_command_buffer`](crate::BlitCommandEncoder::copy_indirect_command_buffer))
-    /// whose commands hold different numbers of buffer slots (`maxVertexBufferBindCount` or
-    /// `maxFragmentBufferBindCount`).
+    /// whose commands hold different numbers of buffer slots (`maxVertexBufferBindCount`,
+    /// `maxFragmentBufferBindCount` or `maxKernelBufferBindCount`).
     ///
     /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1: a copy between buffers of different
     /// descriptors writes garbled commands, and Metal's validation does not stop it).
     CommandSlots {
-        /// The source's vertex and fragment buffer slots a command.
+        /// The source's vertex and fragment buffer slots a command, or its kernel buffer slots and
+        /// 0.
         source: [u32; 2],
         /// The destination's.
         destination: [u32; 2],
     },
     /// A pipeline state set
-    /// ([`IndirectRenderCommand::set_render_pipeline_state`](crate::IndirectRenderCommand::set_render_pipeline_state))
+    /// ([`IndirectRenderCommand::set_render_pipeline_state`](crate::IndirectRenderCommand::set_render_pipeline_state),
+    /// [`IndirectComputeCommand::set_compute_pipeline_state`](crate::IndirectComputeCommand::set_compute_pipeline_state))
     /// on a command of an indirect command buffer made with `inheritPipelineState`.
     ///
-    /// Basis: metal-documented (the property says whether the commands' render pipeline state is
+    /// Basis: metal-documented (the property says whether the commands' pipeline state is
     /// inherited from the encoder, so such a command has none of its own).
     InheritedPipelineState,
-    /// A vertex buffer bound with a stride
-    /// ([`IndirectRenderCommand::set_vertex_buffer_with_attribute_stride`](crate::IndirectRenderCommand::set_vertex_buffer_with_attribute_stride))
+    /// A buffer bound with a stride
+    /// ([`IndirectRenderCommand::set_vertex_buffer_with_attribute_stride`](crate::IndirectRenderCommand::set_vertex_buffer_with_attribute_stride),
+    /// [`IndirectComputeCommand::set_kernel_buffer_with_attribute_stride`](crate::IndirectComputeCommand::set_kernel_buffer_with_attribute_stride))
     /// on a command of an indirect command buffer made without `supportDynamicAttributeStride`.
     ///
     /// Basis: metal-documented (the property says whether commands may set the stride).
@@ -2271,10 +2285,12 @@ pub enum IndirectCommandsKind {
     Extension,
     /// Command types other than draws (`MTLIndirectCommandTypeDraw`,
     /// `MTLIndirectCommandTypeDrawIndexed`, `MTLIndirectCommandTypeDrawPatches` and
-    /// `MTLIndirectCommandTypeDrawIndexedPatches`, one or several), or none: mesh draws
+    /// `MTLIndirectCommandTypeDrawIndexedPatches`, one or several) or dispatches
+    /// (`MTLIndirectCommandTypeConcurrentDispatch`,
+    /// `MTLIndirectCommandTypeConcurrentDispatchThreads` or both), or none: mesh draws
     /// (`MTLIndirectCommandTypeDrawMeshThreadgroups`, `MTLIndirectCommandTypeDrawMeshThreads`),
-    /// which take a command layout of their own; and dispatches, which take another command
-    /// layout.
+    /// which take a command layout of their own; and draws beside dispatches, which no encoder
+    /// executes together.
     CommandTypes {
         /// The descriptor's `commandTypes`, Metal's bits.
         types: IndirectCommandType,
@@ -2292,10 +2308,12 @@ pub enum IndirectCommandsKind {
     /// (`drawPrimitives:...`, `drawIndexedPrimitives:...`), another index type of a strip's draw or
     /// its indices in another block, or another stride of a vertex buffer
     /// (`setVertexBuffer:offset:attributeStride:atIndex:`), a barrier or none again (`setBarrier`,
-    /// `clearBarrier`), or any of them by a blit's copy over it, while a command buffer not yet
-    /// committed executes or copies it: the execution was recorded with what the command had when
-    /// it was encoded, where Metal draws with what it has when the GPU reaches it. The same set
-    /// again is no change, and once every such command buffer is committed the command takes any.
+    /// `clearBarrier`), a dispatch's kernel state, threadgroup size, threadgroup memory length or
+    /// imageblock size (`MTLIndirectComputeCommand`), or any of them by a blit's copy over it,
+    /// while a command buffer not yet committed executes or copies it: the execution was recorded
+    /// with what the command had when it was encoded, where Metal draws with what it has when the
+    /// GPU reaches it. The same set again is no change, and once every such command buffer is
+    /// committed the command takes any.
     StateAfterExecution,
     /// A dispatch or a draw of a function that copies render commands
     /// (`render_command::copy_command`) while an indirect command buffer lives on the device whose
@@ -2310,15 +2328,18 @@ pub enum IndirectCommandsKind {
     /// where the runtime keeps the type and the strides on the CPU. The CPU's reset of the command
     /// takes both away.
     WrittenByFunction,
-    /// More than 31 vertex or fragment buffers a command binds (`maxVertexBufferBindCount` or
-    /// `maxFragmentBufferBindCount`).
+    /// More than 31 vertex, fragment or kernel buffers a command binds (`maxVertexBufferBindCount`,
+    /// `maxFragmentBufferBindCount` or `maxKernelBufferBindCount`).
     BindCount,
     /// On a device that runs generated commands, a command count past its most commands of one
     /// execution (`maxIndirectSequenceCount`).
     Capacity,
     /// An execution with a pipeline state made without `supportIndirectCommandBuffers`, whose
     /// vertex function does not skip the commands outside the range, or a command given such a
-    /// state (`-[MTLIndirectRenderCommand setRenderPipelineState:]`).
+    /// state (`-[MTLIndirectRenderCommand setRenderPipelineState:]`,
+    /// `-[MTLIndirectComputeCommand setComputePipelineState:]`); and an execution of dispatches
+    /// with the state of a kernel the consumer compiled, which has no content that reads a
+    /// command's record.
     UnflaggedState,
     /// An execution whose pipeline state's buffer slots need more tokens than the device takes in
     /// one command (`maxIndirectCommandsTokenCount`): one per buffer slot of the command its
@@ -2330,6 +2351,13 @@ pub enum IndirectCommandsKind {
     /// parameter block); on any, a fixed-function vertex binding, or a draw that must be at base
     /// instance 0.
     DrawInput,
+    /// An execution of dispatches that bind their own buffers with the state of a kernel that has a
+    /// texture or a sampler argument, which no command carries.
+    DispatchInput,
+    /// A command that dispatches more workgroups along an axis than the device's
+    /// `maxComputeWorkGroupCount`: its counts lie in its record, which one `vkCmdDispatchIndirect`
+    /// reads, where a direct dispatch past the limit is cut into several.
+    DispatchCounts,
 }
 
 /// What a render pipeline state asks that the runtime does not build ([`Gap::RenderPipeline`]).
@@ -3998,6 +4026,10 @@ impl fmt::Display for Refusal {
                 "the range lies past the indirect command buffer's commands, or the range \
                  buffer's offset is not a multiple of 4 or leaves the buffer",
             ),
+            Refusal::CommandKind => f.write_str(
+                "a render command or encoder is given an indirect command buffer of dispatches, a \
+                 compute one a buffer of draws, or a copy one of each",
+            ),
             Refusal::CommandSlots {
                 source: [vertex, fragment],
                 destination: [into_vertex, into_fragment],
@@ -4011,7 +4043,7 @@ impl fmt::Display for Refusal {
                  commands inherit the encoder's",
             ),
             Refusal::CommandAttributeStride => f.write_str(
-                "a vertex buffer is bound with a stride on a command of an indirect command \
+                "a buffer is bound with a stride on a command of an indirect command \
                  buffer made without support for one",
             ),
             Refusal::CommandStates => f.write_str(

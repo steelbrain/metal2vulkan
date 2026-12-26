@@ -3779,11 +3779,12 @@ counted! {
     /// device's task limits: one `vkCmdDrawMeshTasksIndirectEXT` of its pieces' records. No Metal
     /// counterpart.
     mesh_object_grids_in_pieces: u64 = MeshObjectGridsInPieces,
-    /// Executions of an indirect command buffer's commands that a render encoder recorded:
-    /// [`RenderCommandEncoder::execute_commands_in_buffer`](crate::RenderCommandEncoder::execute_commands_in_buffer)
-    /// and
+    /// Executions of an indirect command buffer's commands that a render or a compute encoder
+    /// recorded:
+    /// [`RenderCommandEncoder::execute_commands_in_buffer`](crate::RenderCommandEncoder::execute_commands_in_buffer),
     /// [`execute_commands_in_buffer_with_range`](crate::RenderCommandEncoder::execute_commands_in_buffer_with_range)
-    /// calls that answered `Ok`, `executeCommandsInBuffer:withRange:` and
+    /// and [`ComputeCommandEncoder`](crate::ComputeCommandEncoder)'s calls of both names that
+    /// answered `Ok`, `executeCommandsInBuffer:withRange:` and
     /// `executeCommandsInBuffer:indirectBuffer:indirectBufferOffset:` (an empty range's included),
     /// each one execution. Metal counts none.
     indirect_executions: u64 = IndirectExecutions,
@@ -3796,8 +3797,8 @@ counted! {
     /// buffer strides, each barrier of a command beginning one, that those executions drew, each an
     /// execution of its own on the device: of commands that set their own state
     /// ([`IndirectRenderCommand::set_render_pipeline_state`](crate::IndirectRenderCommand::set_render_pipeline_state)),
-    /// every one, and of commands that inherit the encoder's, those of an execution of more than
-    /// one. Metal counts none.
+    /// every one, of dispatches, every one, each of commands of one pipeline, and of commands that
+    /// inherit the encoder's, those of an execution of more than one. Metal counts none.
     indirect_state_runs: u64 = IndirectStateRuns,
     /// The multi-draws over commands' records (`vkCmdDrawIndirect`, `vkCmdDrawIndirectCount`) those
     /// executions were recorded as, on a device without `VK_EXT_device_generated_commands`: one an

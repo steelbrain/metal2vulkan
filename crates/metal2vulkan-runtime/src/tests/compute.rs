@@ -78,6 +78,7 @@ pub(crate) mod on_device {
             handle_float_writes: false,
             planes: false,
             writes_unbound: false,
+            writes_records: false,
             unbound_storage: false,
             reaches_unbound: false,
             reaches_textures: false,

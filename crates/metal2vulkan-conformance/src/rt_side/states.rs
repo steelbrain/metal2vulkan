@@ -9,7 +9,9 @@ use crate::case::{
     Answer, CommandCopier, CommandCopies, CopyState, EncodedRange, FragmentFill, FragmentFilled,
     Handle, HostCall, RangeWrite, Side, StageInput,
 };
-use crate::indirect_commands::{CommandsMade, EncodedCommand, IcbDescriptor, RenderCommandStep};
+use crate::indirect_commands::{
+    CommandsMade, ComputeCommandStep, EncodedCommand, IcbDescriptor, RenderCommandStep,
+};
 use crate::pipeline_facts::ComputeStateSpec;
 use crate::pipeline_limits::{floored, ComputeLimitsSpec, ComputeStateLimits, Creation};
 use crate::transcript::{Negative, Value};
@@ -491,10 +493,9 @@ impl RtSide<'_> {
         spec: &IcbDescriptor,
         commands: &[EncodedCommand],
     ) -> Answer<CommandsMade> {
-        // The runtime's descriptor has no field for the last ten, nor for
-        // the colour mapping it refuses. The counts are of the commands
-        // it refuses by their types (mesh draws and dispatches), and a command it makes draws with
-        // the executing encoder's states, whatever `inherit*` says.
+        // The runtime's descriptor has no field for the last nine, nor for the colour mapping it
+        // refuses. The counts are of the mesh draws it refuses by their types, and a command it
+        // makes draws with the executing encoder's states, whatever `inherit*` says.
         let IcbDescriptor {
             command_types,
             inherit_pipeline_state,
@@ -504,7 +505,7 @@ impl RtSide<'_> {
             max_kernel_buffer_bind_count,
             support_dynamic_attribute_stride,
             support_color_attachment_mapping,
-            max_kernel_threadgroup_memory_bind_count: _,
+            max_kernel_threadgroup_memory_bind_count,
             max_object_buffer_bind_count: _,
             max_mesh_buffer_bind_count: _,
             max_object_threadgroup_memory_bind_count: _,
@@ -528,23 +529,15 @@ impl RtSide<'_> {
         descriptor.max_vertex_buffer_bind_count = max_vertex_buffer_bind_count;
         descriptor.max_fragment_buffer_bind_count = max_fragment_buffer_bind_count;
         descriptor.max_kernel_buffer_bind_count = max_kernel_buffer_bind_count;
+        descriptor.max_kernel_threadgroup_memory_bind_count =
+            max_kernel_threadgroup_memory_bind_count;
         descriptor.support_dynamic_attribute_stride = support_dynamic_attribute_stride;
         let made = (self.on.device)
             .new_indirect_command_buffer(&descriptor, commands.len() as u32)
             .map_err(of_rt)?;
         let mut refused = Vec::with_capacity(commands.len());
         for (at, command) in (0..).zip(commands) {
-            refused.push(match command {
-                EncodedCommand::Render(steps) => {
-                    let encoded = made.indirect_render_command(at).map_err(of_rt)?;
-                    (steps.iter())
-                        .map(|step| self.encode_render_command(&encoded, step).err())
-                        .collect()
-                }
-                EncodedCommand::Compute(steps) => (steps.iter())
-                    .map(|step| Some(crate::case::Failure::unavailable(step.call())))
-                    .collect(),
-            });
+            refused.push(self.encode_command(&made, at, command)?);
         }
         Ok(CommandsMade {
             commands: keep(&mut self.indirect_commands, made),
@@ -557,6 +550,29 @@ impl RtSide<'_> {
         (self.indirect_commands.get(handle.0 as usize)).ok_or_else(|| {
             let what = format!("indirect command buffer {}", handle.0);
             crate::case::Failure::named("NoSuchHandle", what)
+        })
+    }
+
+    /// `command` encoded as command `at` of `commands`, and what each of its steps refused.
+    pub(super) fn encode_command(
+        &self,
+        commands: &rt::IndirectCommandBuffer,
+        at: u32,
+        command: &EncodedCommand,
+    ) -> Answer<Vec<Option<crate::case::Failure>>> {
+        Ok(match command {
+            EncodedCommand::Render(steps) => {
+                let encoded = commands.indirect_render_command(at).map_err(of_rt)?;
+                (steps.iter())
+                    .map(|step| self.encode_render_command(&encoded, step).err())
+                    .collect()
+            }
+            EncodedCommand::Compute(steps) => {
+                let encoded = commands.indirect_compute_command(at).map_err(of_rt)?;
+                (steps.iter())
+                    .map(|step| self.encode_compute_command(&encoded, step).err())
+                    .collect()
+            }
         })
     }
 
@@ -704,6 +720,61 @@ impl RtSide<'_> {
             step => return Err(crate::case::Failure::unavailable(step.call())),
         };
         encoded.map_err(of_rt)
+    }
+
+    /// One call on `encoder`, a compute command the CPU encodes.
+    fn encode_compute_command(
+        &self,
+        encoder: &rt::IndirectComputeCommand,
+        step: &ComputeCommandStep,
+    ) -> Answer<()> {
+        match step {
+            ComputeCommandStep::Pipeline(state) => {
+                encoder.set_compute_pipeline_state(self.held_pipeline(*state)?)
+            }
+            ComputeCommandStep::KernelBuffer {
+                buffer,
+                offset,
+                index,
+            } => encoder.set_kernel_buffer(Some(self.held(*buffer)?), *offset, *index),
+            ComputeCommandStep::KernelBufferWithStride {
+                buffer,
+                offset,
+                stride,
+                index,
+            } => encoder.set_kernel_buffer_with_attribute_stride(
+                Some(self.held(*buffer)?),
+                *offset,
+                *stride,
+                *index,
+            ),
+            ComputeCommandStep::ThreadgroupMemoryLength { length, index } => {
+                encoder.set_threadgroup_memory_length(*length, *index)
+            }
+            ComputeCommandStep::StageInRegion { origin, size } => {
+                encoder.set_stage_in_region(rt::Region {
+                    origin: *origin,
+                    size: *size,
+                });
+                Ok(())
+            }
+            ComputeCommandStep::ImageblockSize { width, height } => {
+                encoder.set_imageblock_size(*width, *height)
+            }
+            ComputeCommandStep::DispatchThreadgroups { groups, threads } => {
+                encoder.concurrent_dispatch_threadgroups(*groups, *threads)
+            }
+            ComputeCommandStep::DispatchThreads { threads, per_group } => {
+                encoder.concurrent_dispatch_threads(*threads, *per_group)
+            }
+            ComputeCommandStep::Barrier => encoder.set_barrier(),
+            ComputeCommandStep::ClearBarrier => encoder.clear_barrier(),
+            ComputeCommandStep::Reset => {
+                encoder.reset();
+                Ok(())
+            }
+        }
+        .map_err(of_rt)
     }
 
     /// Level 0 of `texture`, `size` texels, blitted into a Shared buffer at `row_pitch` bytes a
