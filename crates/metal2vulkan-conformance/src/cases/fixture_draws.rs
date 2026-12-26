@@ -138,9 +138,11 @@ const NOTICES: &[(Degradation, &[&str])] = &[
             "drawn-hnq-half-layer-composite",
             "drawn-hpr-reads",
             "drawn-icb-linked-arguments",
+            "drawn-interpolants-chosen-a-pixel",
             "drawn-lost-writes",
             "drawn-multisample",
             "drawn-pull-model-interpolants",
+            "drawn-pull-model-selected",
             "drawn-rch-vertex-math",
             "drawn-render",
             "drawn-rt6-private-types",
@@ -155,7 +157,10 @@ const NOTICES: &[(Degradation, &[&str])] = &[
     ),
     (
         Degradation::DeviceInterpolationOffset,
-        &["drawn-pull-model-interpolants"],
+        &[
+            "drawn-interpolants-chosen-a-pixel",
+            "drawn-pull-model-interpolants",
+        ],
     ),
     (
         Degradation::DevicePointSize,
@@ -169,7 +174,11 @@ const NOTICES: &[(Degradation, &[&str])] = &[
     ),
     (
         Degradation::ExtrapolatedInterpolation,
-        &["drawn-coverage-loop", "drawn-pull-model-interpolants"],
+        &[
+            "drawn-coverage-loop",
+            "drawn-interpolants-chosen-a-pixel",
+            "drawn-pull-model-interpolants",
+        ],
     ),
     (
         Degradation::FragmentSimdgroupGrouping,

@@ -103,7 +103,11 @@
 //!    from a `constant T&` parameter's object, at an offset fixed at translation time, is made in
 //!    the entry block where nothing on any path before it may write device memory and no other
 //!    root shares the parameter's pointer, marked speculative, as a speculated arm's load is
-//!    (`const_hoist`). **Program-scope bindings**: each load of the pointer or handle the
+//!    (`const_hoist`). **Interpolants chosen at run time**: in a fragment function, an
+//!    interpolation function whose interpolant is a `select` or a PHI of the entry's, or loaded from
+//!    thread memory that holds them, reads each it may be, and a `select` over which it is takes the
+//!    answer (`interpolant_choice`).
+//!    **Program-scope bindings**: each load of the pointer or handle the
 //!    global of a bound buffer, texture, sampler or threadgroup memory holds becomes a read of the
 //!    entry's parameter of that argument, its own or one appended (`global_binding`). **Global built-in
 //!    variables**: each `air.get_*` read of a program-scope built-in becomes a read of a built-in
@@ -149,6 +153,7 @@ mod global_builtin;
 mod group_copy;
 mod inline;
 mod interface;
+mod interpolant_choice;
 mod legacy_matrix;
 mod link;
 #[cfg(test)]
@@ -190,7 +195,7 @@ mod wide_switch;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use crate::abi::{AbiInt, Access, AirAbi, BufferArg, CompileOptions, EntryPoint};
+use crate::abi::{AbiHandle, AbiInt, Access, AirAbi, BufferArg, CompileOptions, EntryPoint};
 use crate::abi::{LanguageVersion, ParamBinding, ParamRole, PatchInput, SamplerState, Stage};
 use crate::abi::{StaticSampler, StructInfo};
 use crate::budget::Meter;
@@ -825,6 +830,17 @@ pub fn specialize_dynamic(
     // before them may write device memory.
     let body = if matches!(ep.stage, Stage::Kernel { .. }) {
         const_hoist::expand(body, &parts, func, &ep.params, m)?
+    } else {
+        body
+    };
+    // An interpolant chosen at run time: each interpolation function of it reads every one it may
+    // be, and the choice picks among their answers.
+    let body = if matches!(ep.stage, Stage::Fragment { .. }) {
+        let interpolants: Vec<u32> = (ep.params.iter())
+            .filter(|p| p.role.handle() == Some(AbiHandle::Interpolant))
+            .map(|p| p.param)
+            .collect();
+        interpolant_choice::expand(body, &mut parts, (&params, &interpolants), m)?
     } else {
         body
     };

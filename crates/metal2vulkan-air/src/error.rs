@@ -834,8 +834,8 @@ pub enum Feature {
     SampleRateShading,
     /// Metal's pull-model interpolation (`interpolant` fragment inputs and their
     /// `interpolate_at_center`, `_centroid`, `_sample` and `_offset` functions) in a form not
-    /// lowered: an interpolant read other than as the interpolant of one of its functions (chosen
-    /// at run time, stored or passed on), or one a mesh function writes per primitive. On a device
+    /// lowered: an interpolant read other than as the interpolant of one of its functions (stored or
+    /// passed on), or one a mesh function writes per primitive. On a device
     /// without `sampleRateShading` (which the `InterpolationFunction` capability needs), refused as
     /// needing it.
     PullModelInterpolation,

@@ -16,6 +16,7 @@
 //!   `PrecisionNote::DeviceInterpolationOffset`.
 //! - A function that reads a perspective interpolant at a sample or an offset records
 //!   `PrecisionNote::ExtrapolatedInterpolation` on every profile, and no other does.
+//! - An interpolant chosen at run time is a read of each it may be.
 //! - A centroid read of a multisampled pixel compiles on every profile whose reads it needs.
 //!
 //! Every pipeline that compiles passes L3 (`spirv-val` and requirements within the profile) for
@@ -24,13 +25,15 @@
 use super::engine_multisample::{library, stems};
 use crate::budget::Budget;
 use crate::device::Device;
-use crate::error::{Error, Feature, Needs};
+use crate::error::{Error, Feature};
 use crate::metal::PixelFormat;
 use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, FunctionDescriptor, RenderPipelineDescriptor, StageSource,
 };
 use crate::pipeline::testing::description;
 use crate::spirv::testing::check_words_valid;
+use crate::spv::{Decoration, Op, StorageClass};
+use crate::vk::ShaderStage;
 
 const VERTEX: &str = "pm_place";
 
@@ -55,35 +58,55 @@ fn render(
     d
 }
 
+/// The inputs of module `words` that have a location.
+fn located_inputs(words: &[u32]) -> usize {
+    let (mut located, mut inputs) = (Vec::new(), Vec::new());
+    let mut at = 5;
+    while let Some(&word) = words.get(at) {
+        let (count, op) = ((word >> 16) as usize, word & 0xffff);
+        let operand = |n: usize| words.get(at + n).copied();
+        if op == Op::Decorate as u32 && operand(2) == Some(Decoration::Location as u32) {
+            located.extend(operand(1));
+        } else if op == Op::Variable as u32 && operand(3) == Some(StorageClass::Input as u32) {
+            inputs.extend(operand(2));
+        }
+        at += count.max(1);
+    }
+    inputs.iter().filter(|i| located.contains(i)).count()
+}
+
 /// An interpolant chosen at run time, a `select` of two interpolant handles (`pm_selected`), is
-/// not lowered on any profile: `NotImplemented(PullModelInterpolation)`.
+/// lowered on every profile that rasterizes the sample count, as a read of each: the fragment
+/// module has both as inputs, and passes L3.
 #[test]
-fn an_interpolant_chosen_at_run_time_is_not_lowered() {
+fn an_interpolant_chosen_at_run_time_reads_each_it_may_be() {
     let lib = library("pull_model_interpolants");
-    let mut checked = 0;
+    let mut made = 0;
     for stem in stems() {
         let dev = Device::from_queries(description(&stem).expect("description")).expect("device");
         for samples in [1, 4] {
             let what = format!("{stem} pm_selected at {samples}");
             let d = render(&lib, "pm_selected", (PixelFormat::RGBA32Float, 1), samples);
-            match dev.compile_render_pipeline(&d, &Budget::standard()) {
+            let pipeline = match dev.compile_render_pipeline(&d, &Budget::standard()) {
                 Err(Error::Unsupported(u)) if u.feature == Feature::RasterSampleCount => {
                     assert!(samples > 1, "{what}: {u:?}");
+                    continue;
                 }
-                result => {
-                    let e = result.expect_err(&what);
-                    assert!(
-                        matches!(&e, Error::Unsupported(u)
-                            if u.feature == Feature::PullModelInterpolation
-                                && u.needs == Needs::NotImplemented),
-                        "{what}: {e:?}"
-                    );
-                    checked += 1;
+                result => result.unwrap_or_else(|e| panic!("{what}: {e:?}")),
+            };
+            let mut inputs = 0;
+            for m in &pipeline.stages {
+                check_words_valid(&m.spirv, &pipeline.requirements, dev.profile())
+                    .unwrap_or_else(|e| panic!("{what} {:?}: L3: {e}", m.stage));
+                if m.stage == ShaderStage::FRAGMENT {
+                    inputs = located_inputs(&m.spirv);
                 }
             }
+            assert_eq!(inputs, 2, "{what}");
+            made += 1;
         }
     }
-    assert!(checked > 20, "{checked}");
+    assert!(made > 20, "{made}");
 }
 
 /// An offset read past the function's first block (`pm_offset_after_discard`, whose reads follow a

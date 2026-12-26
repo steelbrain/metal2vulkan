@@ -529,9 +529,9 @@ fn interpolant(cx: &mut SelectCx<'_>, b: &ParamBinding, v: &Varying) -> Result<(
 
 /// Where the interpolation functions read interpolant parameter `param`, and the type they
 /// return, the interpolant's: every use of the parameter must be the interpolant operand of an
-/// `air.interpolate_*` call, all of one result type. Any other use (a `select` or `phi` choosing
-/// the interpolant at run time, a store, a call, another operand) is not lowered
-/// (`Feature::PullModelInterpolation`). Where a read at a sample or an offset lies, and so whether
+/// `air.interpolate_*` call, all of one result type: canonicalization made a call of an interpolant
+/// chosen at run time one of each it may be. Any other use (a store, a call, another operand) is not
+/// lowered (`Feature::PullModelInterpolation`). Where a read at a sample or an offset lies, and so whether
 /// it is made at the entry, is the fragment family's (`lower::fragment`'s `interpolate`).
 pub(super) fn interpolant_reads(
     cx: &SelectCx<'_>,

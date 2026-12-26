@@ -49,6 +49,9 @@
 //!   `interpolate_at_sample(0)` at one sample equals it bit for bit, while
 //!   `interpolate_at_offset(0.5, 0.5)` differs from it in the last bits: the center read is the
 //!   center varying's, never an offset.
+//!
+//! An interpolant chosen at run time is a read of each it may be (`canon`'s `interpolant_choice` in
+//! the AIR front end), so the calls here name one parameter each.
 
 use crate::air::intrinsics::{AirIntrinsic, Fragment as AirFragment, Interpolate, InterpolateAt};
 use crate::air::ir::{Callee, InstId, InstKind, Value};

@@ -35,6 +35,7 @@ mod gated_calls;
 mod generic_pointers;
 mod global_bindings;
 mod global_builtins;
+mod interpolant_choice;
 mod live_blocks;
 mod merged_calls;
 mod opencl;

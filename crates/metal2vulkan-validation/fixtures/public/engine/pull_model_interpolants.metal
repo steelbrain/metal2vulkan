@@ -7,7 +7,7 @@
 // offset; `pm_narrow` and `pm_half` read every form of `float2`, `float`, `half` and `half4`
 // inputs. `pm_offset_after_discard` reads at an offset after a discard, where
 // some invocations of the pixel's quad may have left. `pm_selected` reads an interpolant chosen at
-// run time, a form the translator refuses. `pm_read_samples` reads a multisampled attachment back,
+// run time. `pm_read_samples` reads a multisampled attachment back,
 // sample by sample.
 // The conformance probe `pull_model_interpolation.m` measured Metal's answers for these
 // functions.
