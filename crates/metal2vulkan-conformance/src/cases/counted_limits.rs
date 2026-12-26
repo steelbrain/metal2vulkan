@@ -10,6 +10,8 @@
 //! - `samplers-bound-with-as-many-clamps`: a sampler bound with 4,096 pairs of clamps in one pass.
 //! - `textures-written-at-a-computed-level`: 4,100 textures of two levels, each written at the
 //!   level its kernel computes, in one command buffer.
+//! - `loops-left-by-as-many-ways`: a kernel that leaves 24 nested loops from the innermost to one of
+//!   200 ends, or runs them out.
 //! - `matrices-multiplied-by-an-object-function`: two 8 by 8 matrices of one SIMD group, outside a
 //!   kernel.
 //!
@@ -38,6 +40,7 @@ pub fn all() -> Vec<Scene> {
         Scene::new("samplers-bound-with-as-many-clamps", clamps)
             .announcing(&[Degradation::PixelSamplerScaling]),
         Scene::new("textures-written-at-a-computed-level", levels),
+        Scene::new("loops-left-by-as-many-ways", left),
         Scene::new("matrices-multiplied-by-an-object-function", matrices),
     ]
 }
@@ -136,6 +139,22 @@ fn short_groups(b: &mut Bench<'_>) {
             Ok(())
         });
     }
+}
+
+fn left(b: &mut Bench<'_>) {
+    b.row("a-kernel", |b| {
+        let pipeline = b.kernel("shader_programs/loop_ladders", "ll_left")?;
+        // Two hundred ends, and the rest run the loops out.
+        let ends = [0, 1, 2, 3, 57, 102, 156, 199, 200, 4_000_000_000];
+        let count = ends.len() as u32;
+        let out = b.zeroed(4 * ends.len())?;
+        let ends = b.words(&ends)?;
+        let rounds = b.words(&[1; 24])?;
+        b.render(&[dispatched(pipeline, vec![out, ends, rounds], count, count)])?;
+        let words = b.read(out, 4 * count as usize)?;
+        b.shows("words", words, Element::U32, count);
+        Ok(())
+    });
 }
 
 fn clamps(b: &mut Bench<'_>) {

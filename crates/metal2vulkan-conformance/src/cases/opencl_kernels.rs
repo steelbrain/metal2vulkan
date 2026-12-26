@@ -15,7 +15,9 @@
 //!   that holds another and a union; and a structure behind a `__constant` pointer.
 //! - `opencl-groups`: a kernel's required work-group size, which is the pipeline's most threads a
 //!   threadgroup; `__local` memory under a barrier and an atomic; and every work-item function of a
-//!   range at an offset.
+//!   range at an offset, of dimensions the kernel states and of ones a buffer names.
+//! - `opencl-conversions`: conversions that state their rounding or a saturation, of integers to
+//!   `float`, floats to integers and integers to narrower ones.
 //!
 //! # Why this family is safe
 //!
@@ -37,6 +39,7 @@ pub fn all() -> Vec<Scene> {
         Scene::new("opencl-images", images).announcing(&[Degradation::PixelSamplerScaling]),
         Scene::new("opencl-values", values),
         Scene::new("opencl-groups", groups),
+        Scene::new("opencl-conversions", conversions),
     ]
 }
 
@@ -250,12 +253,52 @@ fn values(b: &mut Bench<'_>) {
     });
 }
 
+// ---- Conversions ---------------------------------------------------------------------------------
+
+fn conversions(b: &mut Bench<'_>) {
+    const CONVERSIONS: &str = "opencl/ocl_conversions";
+    /// Integers a `float` holds, that lie halfway between two and past halfway, of either sign and
+    /// at the ends.
+    const WORDS: [i32; 12] = [
+        0,
+        -1,
+        0x0100_0001,
+        -0x0100_0001,
+        0x0100_0003,
+        0x0200_0005,
+        i32::MAX,
+        i32::MIN + 1,
+        300,
+        -300,
+        70_000,
+        -70_000,
+    ];
+    const FLOATS: [f32; 12] = [
+        0.5, 1.5, 2.5, -0.5, -1.5, -2.5, 0.25, -0.75, 255.5, 256.0, 1.0e6, -7.25,
+    ];
+    const WORDS_EACH: usize = 24;
+    stated(b, "conversions", CONVERSIONS);
+    b.row("conversions", |b| {
+        let arguments = [
+            blank(WORDS_EACH * WORDS.len()),
+            OpenClArgument::Pointer(bytes(WORDS.map(|word| word as u32))),
+            OpenClArgument::Pointer(bytes(FLOATS.map(f32::to_bits))),
+        ];
+        let range = OpenClRange::line(WORDS.len() as u32);
+        let held = b.open_cl_run(CONVERSIONS, &arguments, range, &[])?;
+        let out = held.into_iter().next().unwrap_or_default();
+        b.shows("out", out, Element::U32, WORDS_EACH as u32);
+        Ok(())
+    });
+}
+
 // ---- Work-groups ---------------------------------------------------------------------------------
 
 fn groups(b: &mut Bench<'_>) {
     const GROUP: &str = "opencl/ocl_group";
     const LOCAL: &str = "opencl/ocl_local";
     const ITEMS: &str = "opencl/ocl_items";
+    const DIMENSIONS: &str = "opencl/ocl_dimensions";
     stated(b, "required-size", GROUP);
     b.row("required-size", |b| {
         b.shows_open_cl_max_threads("most-threads", GROUP)?;
@@ -306,4 +349,17 @@ fn groups(b: &mut Bench<'_>) {
             Ok(())
         });
     }
+    stated(b, "dimensions-a-buffer-names", DIMENSIONS);
+    b.row("dimensions-a-buffer-names", |b| {
+        // Not dimension 3, for which OpenCL C has the offset 0 and Metal answers the range's count
+        // of dimensions, the word behind the offsets.
+        let arguments = [
+            OpenClArgument::Pointer(bytes((0..32).map(|at| [0, 1, 2, 4][at % 4]))),
+            blank(7 * 32),
+        ];
+        let range = OpenClRange::new([8, 4, 1], [4, 2, 1], 2).at([3, 5, 0]);
+        let held = b.open_cl_run(DIMENSIONS, &arguments, range, &[])?;
+        b.shows("answers", held[1].clone(), Element::U32, 7);
+        Ok(())
+    });
 }

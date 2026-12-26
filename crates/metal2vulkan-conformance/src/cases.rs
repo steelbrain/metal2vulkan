@@ -99,7 +99,7 @@ pub mod compute_threadgroups;
 pub mod consumers_calls;
 pub mod copy_offsets;
 pub mod copy_out_strides;
-        boxed(counted_limits::all()),
+pub mod counted_limits;
 pub mod cube_reads;
 pub mod debug_info_library;
 pub mod decoder_outputs;
@@ -250,7 +250,7 @@ pub mod one_pass_limits;
 pub mod open_gl_passes;
 pub mod opencl_arguments;
 pub mod opencl_functions;
-        boxed(opencl_kernels::all()),
+pub mod opencl_kernels;
 pub mod opencl_types;
 pub mod order_probes;
 pub mod own_color_types;
@@ -309,6 +309,7 @@ pub mod render_residency;
 pub mod render_state;
 pub mod renderer_frames;
 pub mod renderer_passes;
+pub mod repeated_work;
 pub mod resolve_one_aspect;
 pub mod resolve_read_only;
 pub mod resolve_then_load;
@@ -882,6 +883,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(asked_more::all()),
         boxed(one_pass_limits::all()),
         boxed(attribute_choices::all()),
+        boxed(repeated_work::all()),
         boxed(heap_pointers::all()),
         boxed(sampler_turns::all()),
         boxed(seldom_words::all()),
