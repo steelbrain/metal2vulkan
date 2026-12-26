@@ -13,21 +13,28 @@
 //! by fetches, and so asks no sampler and no linear filtering of the format. A level of a 3D texture
 //! is drawn a depth plane at a time, the depth an axis like the others: between two planes of the
 //! level above.
+//!
+//! `BGR10_XR_sRGB` and `BGRA10_XR_sRGB`, which the image holds as the codes of their bits
+//! ([`LevelTexels`]), are decoded a texel at a time, weighed as linear values and encoded.
+//!
+//! A multisample texture's samples ([`LevelSource::Samples`]) are averaged the same way: the
+//! resolve of a format whose samples the device would average as they are encoded.
 
-use super::samples::{block_address, f32_value, triangle, types, verified, OwnDrawModules};
+use super::samples::{block_address, f32_value, triangle, types, verified, OwnDrawModules, Types};
 use super::word as block_word;
 use crate::device::DeviceProfile;
 use crate::error::Error;
 use crate::lower::arith::{FloatFmt, Form, Held};
-use crate::lower::stage_io::word_color;
-use crate::metal::format::WordAttachment;
+use crate::lower::stage_io::{extended_unorm_color, word_color};
+use crate::lower::texture::extended_unorm::{self, Fields};
+use crate::metal::format::{ExtendedRange, WordAttachment};
 use crate::pipeline::sym::{
     HandleClass, ImageAccess, ImageDim, ImageHandleClass, PushField, ResourceKind, ResourceSlot,
     SampledType, Stage, StorageFormatClass,
 };
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
-use crate::spirv::ids::Value;
+use crate::spirv::ids::{TypeId, Value};
 use crate::spirv::ir::{
     BinOp, ConvOp, Dim, ExecModel, GlslOp, ImageOperands, ImageType, ImageUsage, IoDir, MemAccess,
     StorageClass, Type, TypedModule,
@@ -44,6 +51,7 @@ impl LevelBlock {
     /// The level read, in the element's view.
     pub const LEVEL_AT: u32 = 4;
     /// The slice read of an arrayed element, in its view, or the depth plane drawn of a 3D one.
+    /// It is the last word a [`LevelSource::Samples`] draw reads, which reads no level.
     pub const LAYER_AT: u32 = 8;
     /// The width of the level read, then its height.
     pub const FROM_AT: u32 = 12;
@@ -64,24 +72,60 @@ pub enum LevelSource {
     Array,
     /// A 3D texture's.
     Volume,
+    /// A multisample texture's, or an array's of them (`arrayed`): each pixel is the mean of its
+    /// own `count` samples, in the place of a level's filter.
+    Samples {
+        /// The texture's samples.
+        count: u32,
+        /// Whether the element's view is an array.
+        arrayed: bool,
+    },
+}
+
+/// The texels [`own_level_draw`]'s draw reads and writes. Exhaustive: a runtime makes each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum LevelTexels {
+    /// Of a format the element and the attachment convert.
+    Format,
+    /// Read through the element's format, written as its words.
+    Word(WordAttachment),
+    /// `BGR10_XR_sRGB`'s codes, read and written as the fields of an image of
+    /// `A2B10G10R10_UNORM_PACK32`, the element's view the format's own components.
+    Bgr10Srgb,
+    /// `BGRA10_XR_sRGB`'s, of an image of `R16G16B16A16_UNORM`.
+    Bgra10Srgb,
+}
+
+impl LevelTexels {
+    /// The form of the codes it holds, and its fields; `None` for texels that are no codes.
+    fn codes(self) -> Option<(ExtendedRange, Fields)> {
+        match self {
+            LevelTexels::Format | LevelTexels::Word(_) => None,
+            LevelTexels::Bgr10Srgb => Some((ExtendedRange::Bgr10 { srgb: true }, Fields::TenSrgb)),
+            LevelTexels::Bgra10Srgb => {
+                Some((ExtendedRange::Bgra10 { srgb: true }, Fields::SixteenSrgb))
+            }
+        }
+    }
 }
 
 /// The modules of the draw that makes one slice, or one depth plane, of a level from the level
 /// above it, read through a `source` element, for a device of `profile`: one triangle over the
 /// level, into one colour attachment, its parameter block a [`LevelBlock`]. Into an attachment of
-/// `word`, each fragment stores the word a `float` output of its value stores, an `RGB9E5Float`'s
+/// words, each fragment stores the word a `float` output of its value stores, an `RGB9E5Float`'s
 /// mantissas truncated, as an Apple M3 Max's levels are (the conformance recording
-/// `mipmaps-of-drawn-words`).
+/// `mipmaps-of-drawn-words`). Of an extended-range format's codes, a level's texels are decoded as
+/// a sampler reads them and a pass's samples as Metal's tile holds them.
 ///
 /// Err: what the verifier finds the profile lacks.
 pub fn own_level_draw(
     source: LevelSource,
-    word: Option<WordAttachment>,
+    texels: LevelTexels,
     profile: &DeviceProfile,
 ) -> Result<OwnDrawModules, Error> {
     Ok(OwnDrawModules {
         vertex: verified(triangle()?, profile)?,
-        fragment: verified(fragment(source, word)?, profile)?,
+        fragment: verified(fragment(source, texels)?, profile)?,
     })
 }
 
@@ -89,12 +133,21 @@ pub fn own_level_draw(
 /// second's weight, a lane for each channel.
 type Axis = ([Value; 2], Value);
 
-fn fragment(source: LevelSource, word: Option<WordAttachment>) -> BResult<TypedModule> {
-    let arrayed = source == LevelSource::Array;
+fn fragment(source: LevelSource, texels: LevelTexels) -> BResult<TypedModule> {
+    let (arrayed, samples) = match source {
+        LevelSource::Samples { count, arrayed } => (arrayed, Some(count)),
+        _ => (source == LevelSource::Array, None),
+    };
+    let word = match texels {
+        LevelTexels::Word(word) => Some(word),
+        _ => None,
+    };
+    let codes = texels.codes();
     let (dim, handle, lanes) = match source {
         LevelSource::Plane => (Dim::D2, ImageDim::D2, 2),
         LevelSource::Array => (Dim::D2, ImageDim::D2, 3),
         LevelSource::Volume => (Dim::D3, ImageDim::D3, 3),
+        LevelSource::Samples { arrayed, .. } => (Dim::D2, ImageDim::D2, 2 + u8::from(arrayed)),
     };
     let mut mb = ModuleBuilder::new();
     let t = types(&mut mb)?;
@@ -112,7 +165,7 @@ fn fragment(source: LevelSource, word: Option<WordAttachment>) -> BResult<TypedM
         dim,
         depth: false,
         arrayed,
-        multisampled: false,
+        multisampled: samples.is_some(),
         usage: ImageUsage::Sampled,
         format: crate::spv::ImageFormat::Unknown,
     }))?;
@@ -123,7 +176,7 @@ fn fragment(source: LevelSource, word: Option<WordAttachment>) -> BResult<TypedM
     let class = ImageHandleClass {
         dim: handle,
         arrayed,
-        multisampled: false,
+        multisampled: samples.is_some(),
         sampled_type: SampledType::Float,
         depth_compare: false,
         access: ImageAccess::Sampled,
@@ -148,10 +201,127 @@ fn fragment(source: LevelSource, word: Option<WordAttachment>) -> BResult<TypedM
     let block = block_address(&mut fb, push, field.index)?;
     let at = fb.module().global_value(frag_coord)?;
     let at = fb.load(at, MemAccess::default())?;
+    let element = block_word(&mut fb, block, LevelBlock::TEXTURE_AT)?;
+    let heap = fb.module().global_value(heap)?;
+    let element = fb.access_chain(heap, &[element])?;
+    let image = fb.load(element, MemAccess::default())?;
+    let read = Read {
+        image,
+        place,
+        block,
+        at,
+        codes: codes.map(|(_, fields)| fields),
+    };
+    let mean = match samples {
+        Some(count) => sample_mean(&mut fb, &t, &read, (count, arrayed))?,
+        None => filtered(&mut fb, &t, &read, source)?,
+    };
+    let mean = match (word, codes) {
+        (Some(word), _) => {
+            let held = Held::Float(FloatFmt::F32);
+            word_color::encode(&mut fb, word, (Form { held, lanes: 4 }, mean))?
+        }
+        (None, Some((form, _))) => extended_unorm_color::stored(&mut fb, form, mean)?,
+        (None, None) => mean,
+    };
+    let out = fb.module().global_value(out)?;
+    fb.store(out, mean, MemAccess::default())?;
+    fb.ret(None)?;
+    let f = fb.finish()?;
+    mb.entry(ExecModel::Fragment, f, Vec::new())?;
+    mb.finalize()
+}
+
+/// What a fragment reads its texels through.
+struct Read {
+    image: Value,
+    /// The type of a texel's place.
+    place: TypeId,
+    /// The parameter block's address.
+    block: Value,
+    /// The fragment's place, `FragCoord`.
+    at: Value,
+    /// The fields of texels that are an extended-range format's codes.
+    codes: Option<Fields>,
+}
+
+impl Read {
+    /// The value of the texel at `at`, as `ops` name it: of a level's codes as a sampler decodes
+    /// them, of a sample's as Metal's tile holds them.
+    fn texel(
+        &self,
+        fb: &mut FunctionBuilder<'_>,
+        at: Value,
+        ops: &ImageOperands,
+    ) -> BResult<Value> {
+        let texel = fb.fetch(self.image, at, ops)?;
+        match self.codes {
+            Some(fields) if ops.sample.is_some() => extended_unorm::fetched(fb, fields, texel),
+            Some(fields) => extended_unorm::srgb_value(fb, fields, texel),
+            None => Ok(texel),
+        }
+    }
+}
+
+/// The mean of the `count` samples of the fragment's own pixel, of the block's slice where the
+/// element is `arrayed`.
+fn sample_mean(
+    fb: &mut FunctionBuilder<'_>,
+    t: &Types,
+    read: &Read,
+    (count, arrayed): (u32, bool),
+) -> BResult<Value> {
+    let mut lanes = Vec::with_capacity(3);
+    for lane in 0..2 {
+        let pixel = fb.composite_extract(read.at, &[lane])?;
+        lanes.push(fb.convert(ConvOp::ConvertFToS, pixel, t.i32_)?);
+    }
+    if arrayed {
+        let layer = block_word(fb, read.block, LevelBlock::LAYER_AT)?;
+        lanes.push(fb.convert(ConvOp::Bitcast, layer, t.i32_)?);
+    }
+    let at = fb.composite_construct(read.place, &lanes)?;
+    let mut sum = None;
+    for sample in 0..count {
+        let ops = ImageOperands {
+            sample: Some(fb.scalar_value(t.i32_, u64::from(sample))?),
+            ..ImageOperands::default()
+        };
+        let texel = read.texel(fb, at, &ops)?;
+        sum = Some(match sum {
+            None => texel,
+            Some(sum) => fb.binary(BinOp::FAdd, sum, texel)?,
+        });
+    }
+    let vec4 = fb.module().ty(Type::Vector {
+        elem: t.f32_,
+        len: 4,
+    })?;
+    let share = f32_value(fb, t.f32_, 1.0 / count.max(1) as f32)?;
+    let share = fb.composite_construct(vec4, &[share; 4])?;
+    match sum {
+        Some(sum) => fb.binary(BinOp::FMul, sum, share),
+        None => Ok(share),
+    }
+}
+
+/// The linear filter of the level above at the fragment (the module docs), of a `source` that is
+/// no multisample texture's.
+fn filtered(
+    fb: &mut FunctionBuilder<'_>,
+    t: &Types,
+    read: &Read,
+    source: LevelSource,
+) -> BResult<Value> {
+    let (block, at, place) = (read.block, read.at, read.place);
+    let vec4 = fb.module().ty(Type::Vector {
+        elem: t.f32_,
+        len: 4,
+    })?;
     let [zero, half, one] = [
-        f32_value(&mut fb, t.f32_, 0.0)?,
-        f32_value(&mut fb, t.f32_, 0.5)?,
-        f32_value(&mut fb, t.f32_, 1.0)?,
+        f32_value(fb, t.f32_, 0.0)?,
+        f32_value(fb, t.f32_, 0.5)?,
+        f32_value(fb, t.f32_, 1.0)?,
     ];
     // The axis whose level read is as long as the word at `from`, and the drawn as the one at
     // `into`, at the pixel centre `pixel`.
@@ -177,29 +347,25 @@ fn fragment(source: LevelSource, word: Option<WordAttachment>) -> BResult<TypedM
     };
     let [from, into] = [LevelBlock::FROM_AT, LevelBlock::INTO_AT];
     let pixel = fb.composite_extract(at, &[0])?;
-    let (columns, across) = axis(&mut fb, pixel, [from, into])?;
+    let (columns, across) = axis(fb, pixel, [from, into])?;
     let pixel = fb.composite_extract(at, &[1])?;
-    let (rows, down) = axis(&mut fb, pixel, [from + 4, into + 4])?;
-    let element = block_word(&mut fb, block, LevelBlock::TEXTURE_AT)?;
-    let heap = fb.module().global_value(heap)?;
-    let element = fb.access_chain(heap, &[element])?;
-    let image = fb.load(element, MemAccess::default())?;
-    let level = block_word(&mut fb, block, LevelBlock::LEVEL_AT)?;
+    let (rows, down) = axis(fb, pixel, [from + 4, into + 4])?;
+    let level = block_word(fb, block, LevelBlock::LEVEL_AT)?;
     let level = fb.convert(ConvOp::Bitcast, level, t.i32_)?;
     // The third coordinate of each picture the draw weighs, and the second picture's weight.
     let (pictures, behind) = match source {
-        LevelSource::Plane => (vec![None], None),
+        LevelSource::Plane | LevelSource::Samples { .. } => (vec![None], None),
         LevelSource::Array => {
-            let layer = block_word(&mut fb, block, LevelBlock::LAYER_AT)?;
+            let layer = block_word(fb, block, LevelBlock::LAYER_AT)?;
             let layer = fb.convert(ConvOp::Bitcast, layer, t.i32_)?;
             (vec![Some(layer)], None)
         }
         LevelSource::Volume => {
-            let plane = block_word(&mut fb, block, LevelBlock::LAYER_AT)?;
+            let plane = block_word(fb, block, LevelBlock::LAYER_AT)?;
             let plane = fb.convert(ConvOp::ConvertUToF, plane, t.f32_)?;
             let plane = fb.binary(BinOp::FAdd, plane, half)?;
             let depths = LevelBlock::DEPTHS_AT;
-            let (planes, behind) = axis(&mut fb, plane, [depths, depths + 4])?;
+            let (planes, behind) = axis(fb, plane, [depths, depths + 4])?;
             (planes.map(Some).to_vec(), Some(behind))
         }
     };
@@ -215,29 +381,16 @@ fn fragment(source: LevelSource, word: Option<WordAttachment>) -> BResult<TypedM
             for x in columns {
                 let lanes: Vec<Value> = [x, y].into_iter().chain(picture).collect();
                 let at = fb.composite_construct(place, &lanes)?;
-                row.push(fb.fetch(image, at, &ops)?);
+                row.push(read.texel(fb, at, &ops)?);
             }
             means.push(fb.glsl(GlslOp::FMix, &[row[0], row[1], across])?);
         }
         drawn.push(fb.glsl(GlslOp::FMix, &[means[0], means[1], down])?);
     }
-    let mean = match behind {
-        Some(behind) => fb.glsl(GlslOp::FMix, &[drawn[0], drawn[1], behind])?,
-        None => drawn[0],
-    };
-    let mean = match word {
-        Some(word) => {
-            let held = Held::Float(FloatFmt::F32);
-            word_color::encode(&mut fb, word, (Form { held, lanes: 4 }, mean))?
-        }
-        None => mean,
-    };
-    let out = fb.module().global_value(out)?;
-    fb.store(out, mean, MemAccess::default())?;
-    fb.ret(None)?;
-    let f = fb.finish()?;
-    mb.entry(ExecModel::Fragment, f, Vec::new())?;
-    mb.finalize()
+    match behind {
+        Some(behind) => fb.glsl(GlslOp::FMix, &[drawn[0], drawn[1], behind]),
+        None => Ok(drawn[0]),
+    }
 }
 
 #[cfg(test)]
@@ -253,12 +406,19 @@ mod tests {
         for (stem, profile) in &profiles {
             let mut words: Vec<_> = (crate::metal::PixelFormat::ALL.iter())
                 .filter_map(|&pf| WordAttachment::of(pf, profile))
-                .map(Some)
+                .map(LevelTexels::Word)
                 .collect();
             drawn += words.len();
-            words.push(None);
+            words.extend([
+                LevelTexels::Format,
+                LevelTexels::Bgr10Srgb,
+                LevelTexels::Bgra10Srgb,
+            ]);
             for word in words {
-                for source in [LevelSource::Plane, LevelSource::Array, LevelSource::Volume] {
+                let sampled = [(2, false), (4, false), (4, true), (8, false)]
+                    .map(|(count, arrayed)| LevelSource::Samples { count, arrayed });
+                let levels = [LevelSource::Plane, LevelSource::Array, LevelSource::Volume];
+                for source in levels.into_iter().chain(sampled) {
                     if let Err(e) = own_level_draw(source, word, profile) {
                         panic!("{stem}, {source:?}, {word:?}: {e}");
                     }

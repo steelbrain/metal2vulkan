@@ -80,7 +80,7 @@ use metal2vulkan::metal::{
     PixelFormat, TextureSwizzle, TextureSwizzleChannels, TextureType, TextureUsage,
 };
 use metal2vulkan::pipeline::{
-    ConvertedLayout, ConvertedPlanes, PrecisionNote, SampleAspect, StorageImageChoice,
+    ConvertedLayout, ConvertedPlanes, LevelTexels, PrecisionNote, SampleAspect, StorageImageChoice,
 };
 use metal2vulkan::vk::ComponentMapping;
 use std::ops::Range;
@@ -339,6 +339,11 @@ pub(crate) struct TextureInner {
     /// fetch tail's element that names it: made at the first copy that reads its samples through
     /// it ([`TextureObject::units_element`]), and freed with the texture.
     units: PlacedView,
+    /// Its view through which the runtime's own draw reads the samples a pass resolves, of a
+    /// format whose codes no device averages ([`drawn_resolve`]), and the fetch tail's element that
+    /// names it: made at the first such pass ([`TextureObject::resolved_element`]), and freed with
+    /// the texture.
+    resolved: PlacedView,
     /// Its views of the levels and slices a pass renders past its first, through which draws read
     /// them as attachments ([`PartFetches`]).
     parts: PartFetches,
@@ -453,6 +458,36 @@ unsafe fn ensure_placed(
         Ok(&(element, _)) => Ok(Some(element)),
         Err(None) => Ok(None),
         Err(Some(error)) => Err(error),
+    }
+}
+
+/// How a view of the runtime's own in the fetch tail reads its image.
+#[derive(Clone, Copy)]
+pub(crate) struct ViewedAs {
+    components: vk::ComponentMapping,
+    /// The layout work reads the image in; `None` for its home.
+    layout: Option<vk::ImageLayout>,
+}
+
+impl ViewedAs {
+    /// The channels as the format has them, the image at home.
+    const HOME: ViewedAs = ViewedAs {
+        components: vk::ComponentMapping {
+            r: vk::ComponentSwizzle::IDENTITY,
+            g: vk::ComponentSwizzle::IDENTITY,
+            b: vk::ComponentSwizzle::IDENTITY,
+            a: vk::ComponentSwizzle::IDENTITY,
+        },
+        layout: None,
+    };
+}
+
+/// The layout the runtime's own draws read an image of home `home` in
+/// ([`TextureObject::resolved_element`], [`TextureObject::levels_element`]): the general one stays.
+pub(crate) fn resolved_in(home: vk::ImageLayout) -> vk::ImageLayout {
+    match home {
+        vk::ImageLayout::GENERAL => vk::ImageLayout::GENERAL,
+        _ => vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
     }
 }
 
@@ -2481,7 +2516,10 @@ impl Drop for TextureInner {
         let fetched = (self.shadow.as_mut())
             .and_then(|s| s.fetch.as_mut())
             .and_then(|f| f.placed.take());
-        let placed = fetched.into_iter().chain(self.units.take());
+        let placed = fetched
+            .into_iter()
+            .chain(self.units.take())
+            .chain(self.resolved.take());
         for (element, view) in placed.chain(self.parts.take()) {
             core.pool.release(core, Free::Fetched(element, view));
         }
@@ -3326,6 +3364,7 @@ impl Device {
             transient_fetch: None,
             stencil: Made::default(),
             units: PlacedView::default(),
+            resolved: PlacedView::default(),
             parts: PartFetches::new(plan.natural.into()),
         };
         inner.note_extended();
@@ -3913,6 +3952,7 @@ impl Device {
             rows,
             stencil: Made::default(),
             units: PlacedView::default(),
+            resolved: PlacedView::default(),
             parts: PartFetches::new(plan.natural.into()),
             transient_fetch: match borrowed_index {
                 Some(at) => Some(TransientFetch::Fallback(at)),
@@ -6177,6 +6217,10 @@ fn form(
             false => vk::ImageUsageFlags::COLOR_ATTACHMENT,
         };
     }
+    // A resolve of its samples by the runtime's own draw reads them ([`drawn_resolve`]).
+    if render && drawn_resolve(d) {
+        image_usage |= vk::ImageUsageFlags::SAMPLED;
+    }
     // A multisample image of depth and stencil both is renderable whatever the texture's usage, for
     // its zeroing ([`Zero::of`]).
     let both = vk::ImageAspectFlags::DEPTH | vk::ImageAspectFlags::STENCIL;
@@ -6481,6 +6525,23 @@ pub(crate) fn srgb_codes(pf: PixelFormat) -> bool {
     ExtendedRange::of_codes(pf).is_some_and(ExtendedRange::srgb)
 }
 
+/// What the runtime's own draw reads and writes the texels of `pf` as
+/// (`metal2vulkan::pipeline::own_level_draw`), where a device's average of them would be one of
+/// sRGB codes ([`srgb_codes`]); `None` for any other format.
+pub(crate) fn srgb_texels(pf: PixelFormat) -> Option<LevelTexels> {
+    match pf {
+        PixelFormat::BGR10XRSRGB => Some(LevelTexels::Bgr10Srgb),
+        PixelFormat::BGRA10XRSRGB => Some(LevelTexels::Bgra10Srgb),
+        _ => None,
+    }
+}
+
+/// Whether a pass resolves a colour attachment of `d` by a draw of the runtime's own that reads its
+/// samples (`crate::pass::Behind::Drawn`), which its image is made for.
+fn drawn_resolve(d: &TextureDescriptor) -> bool {
+    d.sample_count > 1 && srgb_texels(d.pixel_format).is_some()
+}
+
 /// Candidate `(usage, home)` pairs for backing a standalone `Memoryless` render-target texture as
 /// a transient attachment in lazily allocated memory, in preference order.
 pub(crate) fn transient_usage_candidates(
@@ -6498,7 +6559,8 @@ pub(crate) fn transient_usage_candidates(
         && !plan.extended
         && plan.alias.is_none()
         && plan.attachment_word.is_none()
-        && plan.second_of(d).is_none();
+        && plan.second_of(d).is_none()
+        && !drawn_resolve(d);
     if !(plain_memless && render_only && direct_views) {
         return [None, None];
     }
@@ -9629,6 +9691,7 @@ impl Texture {
                 transient_fetch: None,
                 stencil: Made::default(),
                 units: PlacedView::default(),
+                resolved: PlacedView::default(),
                 parts: PartFetches::new(plan.natural.into()),
             };
             view.plain = view.reads_plain();
@@ -9747,6 +9810,7 @@ impl Texture {
             transient_fetch: None,
             stencil: Made::default(),
             units: PlacedView::default(),
+            resolved: PlacedView::default(),
             parts: PartFetches::new(vk::ComponentMapping::default()),
             core,
         };
@@ -10586,7 +10650,8 @@ pub(crate) trait TextureObject {
         if object.format == units && !self.swizzled() && self.has_sampled_element() {
             return Ok(object.index.map(|(index, _)| index));
         }
-        self.tail_element(units, vk::ImageAspectFlags::COLOR)
+        let aspect = vk::ImageAspectFlags::COLOR;
+        self.tail_element(&self.object().units, (units, aspect), ViewedAs::HOME)
     }
 
     /// The element of the fetch tail of set 1's sampled-image array through which the runtime's own
@@ -10597,30 +10662,72 @@ pub(crate) trait TextureObject {
     ///
     /// Err: [`Error::Vulkan`] where the view cannot be made.
     fn samples_element(&self, aspect: vk::ImageAspectFlags) -> Result<Option<u32>, Error> {
-        self.tail_element(self.object().format, aspect)
+        let object = self.object();
+        self.tail_element(&object.units, (object.format, aspect), ViewedAs::HOME)
     }
 
-    /// The element of set 1's sampled-image array that reads a cube's faces as a 2D array's slices,
-    /// for the runtime's own draws of its levels (`crate::blit`'s levels), its image at home. `None`
-    /// where shaders do not read the texture, and as [`tail_element`](Self::tail_element) says.
+    /// The element of set 1's sampled-image array through which the runtime's own draws read this
+    /// texture's levels (`crate::blit`'s levels), the image in [`resolved_in`] of its home then:
+    /// its own, where the image is at home in that layout and the texture's view is unswizzled and
+    /// no cube's, else one of the fetch tail, in the format's natural components, a cube's faces a
+    /// 2D array's slices. `None` where the image has no sampled usage, and as
+    /// [`tail_element`](Self::tail_element) says.
     ///
     /// Err: [`Error::Vulkan`] where the view cannot be made.
-    fn faces_element(&self) -> Result<Option<u32>, Error> {
-        if !self.has_sampled_element() {
+    fn levels_element(&self) -> Result<Option<u32>, Error> {
+        let object = self.object();
+        let image = object.imaged();
+        if !image.usage.contains(vk::ImageUsageFlags::SAMPLED) {
             return Ok(None);
         }
-        self.tail_element(self.object().format, vk::ImageAspectFlags::COLOR)
+        let layout = resolved_in(image.home);
+        let cube = matches!(
+            object.descriptor.texture_type,
+            TextureType::Cube | TextureType::CubeArray
+        );
+        if layout == image.home && !cube && !self.swizzled() && self.has_sampled_element() {
+            return self.sampled_element();
+        }
+        let held = (object.format, vk::ImageAspectFlags::COLOR);
+        let read = ViewedAs {
+            components: object.parts.natural,
+            layout: Some(layout),
+        };
+        self.tail_element(&object.units, held, read)
     }
 
-    /// The texture's one element of the fetch tail, of a view of `aspect` of its image as `format`,
-    /// a cube's as a 2D array of its faces, as Vulkan fetches no texel of a cube, made at the first
-    /// ask. `None` where the device has no fetch tail or it is full.
+    /// The element of set 1's sampled-image array through which the runtime's own draw reads the
+    /// samples a pass leaves in `attachment`, one of this texture ([`drawn_resolve`]), in the
+    /// format's natural components, and the slice there; the image is in [`resolved_in`] of its
+    /// home then. `None` where the device has no fetch tail or it is full.
+    ///
+    /// Err: [`Error::Vulkan`] where the view cannot be made.
+    fn resolved_element(&self, attachment: &Attachment) -> Result<Option<(u32, u32)>, Error> {
+        let object = self.object();
+        let image = object.imaged();
+        if !image.usage.contains(vk::ImageUsageFlags::SAMPLED) {
+            return Ok(None);
+        }
+        let held = (object.format, vk::ImageAspectFlags::COLOR);
+        let read = ViewedAs {
+            components: object.parts.natural,
+            layout: Some(resolved_in(image.home)),
+        };
+        let element = self.tail_element(&object.resolved, held, read)?;
+        let [_, first] = object.base();
+        Ok(element.map(|element| (element, attachment.layer - first)))
+    }
+
+    /// The texture's element `held` of the fetch tail, of a view of an aspect of its image as a
+    /// format, a cube's as a 2D array of its faces, as Vulkan fetches no texel of a cube, made at
+    /// the first ask. `None` where the device has no fetch tail or it is full.
     ///
     /// Err: [`Error::Vulkan`] where the view cannot be made.
     fn tail_element(
         &self,
-        format: vk::Format,
-        aspect: vk::ImageAspectFlags,
+        held: &PlacedView,
+        (format, aspect): (vk::Format, vk::ImageAspectFlags),
+        viewed: ViewedAs,
     ) -> Result<Option<u32>, Error> {
         let (object, sampled) = (self.object(), vk::ImageUsageFlags::SAMPLED);
         let (core, image) = (&object.core, object.imaged());
@@ -10637,7 +10744,6 @@ pub(crate) trait TextureObject {
                 base_array_layer,
                 layer_count: shape.layers,
             };
-            let whole = vk::ComponentMapping::default();
             let of = match shape.view_type {
                 vk::ImageViewType::CUBE | vk::ImageViewType::CUBE_ARRAY => {
                     vk::ImageViewType::TYPE_2D_ARRAY
@@ -10647,14 +10753,24 @@ pub(crate) trait TextureObject {
             let usage = Some(sampled);
             // SAFETY: the image is bound, of the view's format or listing it, with the sampled
             // usage, and holds the texture's levels and layers.
-            unsafe { image_view(core, image.image, of, format, whole, range, usage) }
+            unsafe {
+                image_view(
+                    core,
+                    image.image,
+                    of,
+                    format,
+                    viewed.components,
+                    range,
+                    usage,
+                )
+            }
         };
-        // SAFETY: `make`'s view is live and of `core.device`, and the image is at home whenever
-        // work reads the element.
-        let place =
-            |view| Ok(unsafe { core.arrays.place_fetched(&core.device, (view, image.home)) });
+        let layout = viewed.layout.unwrap_or(image.home);
+        // SAFETY: `make`'s view is live and of `core.device`, and the image is in the layout
+        // whenever work reads the element.
+        let place = |view| Ok(unsafe { core.arrays.place_fetched(&core.device, (view, layout)) });
         // SAFETY: the view is made for the element alone, so no work reads it before it is placed.
-        unsafe { ensure_placed(&object.units, core, make, place) }
+        unsafe { ensure_placed(held, core, make, place) }
     }
 
     /// Slice `slice` of this multisample colour texture as an attachment of `units`, the unsigned
@@ -13562,6 +13678,7 @@ impl Device {
             transient_fetch: None,
             stencil: Made::default(),
             units: PlacedView::default(),
+            resolved: PlacedView::default(),
             parts: PartFetches::new(vk::ComponentMapping::default()),
         };
         if form.words.is_some() {
@@ -13858,6 +13975,7 @@ impl Device {
             transient_fetch: None,
             stencil: Made::default(),
             units: PlacedView::default(),
+            resolved: PlacedView::default(),
             parts: PartFetches::new(plan.natural.into()),
         };
         inner.plain = inner.reads_plain();

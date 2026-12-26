@@ -793,6 +793,7 @@ enum	metal2vulkan::pipeline::ImageAccess	#[cfg_attr(feature = "serde", derive(se
 enum	metal2vulkan::pipeline::ImageDim	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum ImageDim
 enum	metal2vulkan::pipeline::KernelVariant	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum KernelVariant
 enum	metal2vulkan::pipeline::LevelSource	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum LevelSource
+enum	metal2vulkan::pipeline::LevelTexels	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum LevelTexels
 enum	metal2vulkan::pipeline::LinkedList	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum LinkedList<'a>
 enum	metal2vulkan::pipeline::NumberedSampler	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum NumberedSampler
 enum	metal2vulkan::pipeline::OwnKernel	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum OwnKernel
@@ -2727,7 +2728,7 @@ fn	metal2vulkan::pipeline::in_place_word	pub const fn in_place_word(index: u32, 
 fn	metal2vulkan::pipeline::nonuniform_region_bytes	pub fn nonuniform_region_bytes(base: [u32; 3], threads: [u32; 3], l: [u32; 3]) -> Option<[u8; 32]>
 fn	metal2vulkan::pipeline::own_draw	pub fn own_draw(write: SampleWrite, profile: &DeviceProfile) -> Result<OwnDrawModules, Error>
 fn	metal2vulkan::pipeline::own_kernel	pub fn own_kernel(kernel: OwnKernel, profile: &DeviceProfile) -> Result<Vec<u32>, Error>
-fn	metal2vulkan::pipeline::own_level_draw	pub fn own_level_draw(source: LevelSource, word: Option<WordAttachment>, profile: &DeviceProfile) -> Result<OwnDrawModules, Error>
+fn	metal2vulkan::pipeline::own_level_draw	pub fn own_level_draw(source: LevelSource, texels: LevelTexels, profile: &DeviceProfile) -> Result<OwnDrawModules, Error>
 fn	metal2vulkan::pipeline::own_ycbcr_draw	pub fn own_ycbcr_draw(draw: YCbCrDraw, profile: &DeviceProfile) -> Result<OwnDrawModules, Error>
 fn	metal2vulkan::pipeline::pack_nominal	pub fn pack_nominal(l: [u32; 3]) -> Option<u32>
 fn	metal2vulkan::pipeline::region_bytes	pub fn region_bytes(base: [u32; 3], threads: [u32; 3], l: [u32; 3]) -> Option<[u8; 32]>
@@ -10616,7 +10617,12 @@ variant	metal2vulkan::pipeline::KernelVariant::PartialThreadgroups	PartialThread
 variant	metal2vulkan::pipeline::KernelVariant::Plain	Plain
 variant	metal2vulkan::pipeline::LevelSource::Array	Array
 variant	metal2vulkan::pipeline::LevelSource::Plane	Plane
+variant	metal2vulkan::pipeline::LevelSource::Samples	Samples { count: u32, arrayed: bool }
 variant	metal2vulkan::pipeline::LevelSource::Volume	Volume
+variant	metal2vulkan::pipeline::LevelTexels::Bgr10Srgb	Bgr10Srgb
+variant	metal2vulkan::pipeline::LevelTexels::Bgra10Srgb	Bgra10Srgb
+variant	metal2vulkan::pipeline::LevelTexels::Format	Format
+variant	metal2vulkan::pipeline::LevelTexels::Word	Word(WordAttachment)
 variant	metal2vulkan::pipeline::LinkedList::BinaryFunctions	BinaryFunctions
 variant	metal2vulkan::pipeline::LinkedList::Functions	Functions
 variant	metal2vulkan::pipeline::LinkedList::Group	Group(&'a str)

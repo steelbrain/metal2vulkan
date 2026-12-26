@@ -133,7 +133,7 @@
 
 pub(crate) mod color_write;
 pub(crate) mod extended_color;
-mod extended_unorm_color;
+pub(crate) mod extended_unorm_color;
 pub mod fetch;
 mod plan;
 pub mod record;

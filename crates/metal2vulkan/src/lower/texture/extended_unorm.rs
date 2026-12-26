@@ -751,6 +751,29 @@ fn srgb_steps(
     }
 }
 
+/// The linear values of a texel `x` of an sRGB format's `fields` (a `vec4` of the device's
+/// normalized fields, in Metal's channel order after the view's components), as Metal's sampler
+/// reads it ([`srgb_steps`]), alpha in `[0, 1]`.
+pub(crate) fn srgb_value(
+    fb: &mut FunctionBuilder<'_>,
+    fields: Fields,
+    x: SValue,
+) -> BResult<SValue> {
+    let scale = match fields.ten() {
+        true => 1023.0f32,
+        false => 65535.0 / 64.0,
+    };
+    let scale = splat_f32(fb, 4, scale)?;
+    let nudge = splat_f32(fb, 4, texel_nudge(fields.ten()) - 384.0)?;
+    let codes = centred(fb, x, (scale, nudge))?;
+    let rgb = srgb_steps(fb, codes, false)?;
+    let zero = splat_f32(fb, 4, 0.0)?;
+    let most = splat_f32(fb, 4, 510.0)?;
+    let a = fb.glsl(GlslOp::FClamp, &[codes.0, zero, most])?;
+    let a = quotient(fb, a)?;
+    fb.vector_shuffle(rgb, a, &[0, 1, 2, 7])
+}
+
 /// `x` (a `bool`) as `n` lanes.
 pub(crate) fn spread_bool(fb: &mut FunctionBuilder<'_>, x: SValue, n: u8) -> BResult<SValue> {
     if n == 1 {

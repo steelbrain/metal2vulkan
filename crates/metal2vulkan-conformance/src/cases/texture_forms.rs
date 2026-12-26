@@ -6,6 +6,8 @@
 //! | [`READ`] | a kernel's `read()` of every texel of a 4:2:2 texture swizzled and of each usage beside a read, of a two-plane `RGB10A8_2P_XR10` texture through a swizzled view and through an sRGB one and of one over a buffer, and of a `420f` surface's texture swizzled and through a view; and what `getBytes:` gives of the surface's |
 //! | [`WRITTEN`] | a kernel's `write()` through a texture of an argument buffer, declared to the encoder, of each format a device may write only through another format's view |
 //! | [`COPIED`] | blits: between a 1D and a 2D texture, of a compressed block a small level ends inside, the mip levels of a view in another format and of the extended-range formats, the samples of a multisample texture as bytes, and 1D and multisample textures viewed as arrays |
+//! | [`LEVELS`] | the mip levels of a `BGRA10_XR_sRGB` texture; of a `BGR10_XR_sRGB` one of render-target usage alone and through a swizzled view; and of an `RGBA8Unorm` one through a swizzled `RGBA8Unorm_sRGB` view, which a blit of the image would average as codes |
+//! | [`PLANE_LEVELS`] | the call for the mip levels of an `RGB10A8_2P_XR10` texture, which holds nothing: how the command buffer ends |
 //!
 //! Each row makes what it needs itself, and a call that does not answer is recorded at its row,
 //! with the rest of the case after it: a form the runtime refuses is one row's difference.
@@ -34,6 +36,8 @@ use metal2vulkan::metal::{PixelFormat, TextureSwizzle, TextureSwizzleChannels, T
 pub const READ: &str = "texture-forms-read";
 pub const WRITTEN: &str = "texture-forms-written-by-handle";
 pub const COPIED: &str = "texture-forms-copied";
+pub const LEVELS: &str = "texture-levels-of-encoded-values";
+pub const PLANE_LEVELS: &str = "texture-levels-of-two-planes";
 
 /// The kernel that reads a texel a thread, at positions a buffer gives.
 const READER: Fixture = Fixture {
@@ -568,7 +572,7 @@ const WHOLE_MEANS: [[[u8; 4]; 4]; 6] = [
 /// a side, generated through a view of it as `RGBA8Unorm_sRGB`. Each block of texels under one of
 /// level 1 is of one color of [`WHOLE_MEANS`]; a 3D texture's farther half has the nearer's colors
 /// in another order.
-fn srgb_levels(spec: TextureSpec) -> Work {
+fn srgb_levels(spec: TextureSpec, viewed: Viewed) -> Work {
     let mut bytes = Vec::new();
     for face in &WHOLE_MEANS[..spec.faces() as usize] {
         for z in 0..spec.depth as usize {
@@ -578,14 +582,14 @@ fn srgb_levels(spec: TextureSpec) -> Work {
             }
         }
     }
-    levels_from(spec, Some(PixelFormat::RGBA8UnormSRGB), 4, bytes)
+    levels_from(spec, viewed, 4, bytes)
 }
 
 /// The levels past the first of a texture of an extended-range format, 4 by 4: each channel's codes such that the four texels
 /// under every texel of both levels have a whole mean, so no answer rests on how a device rounds.
-fn extended_levels(format: PixelFormat) -> Work {
+fn extended_levels(format: PixelFormat, usage: TextureUsage, viewed: Viewed) -> Work {
     let spec = TextureSpec::texture_2d(format.as_raw(), 4, 4).levels(3);
-    let spec = spec.used(TARGET.as_raw());
+    let spec = spec.used(usage.as_raw());
     let codes = (0..4).flat_map(|y: usize| (0..4).map(move |x: usize| (x, y)));
     let codes = codes.map(|(x, y)| {
         let far = [-24, 24, 8, -8][x / 2 + y / 2 * 2] + [-40, 40, 13, -13][x % 2 + y % 2 * 2];
@@ -595,12 +599,12 @@ fn extended_levels(format: PixelFormat) -> Work {
         PixelFormat::BGR10XR | PixelFormat::BGR10XRSRGB => {
             let word = |[b, g, r, _]: [u64; 4]| (b | g << 10 | r << 20) as u32;
             let bytes = codes.flat_map(|codes| word(codes).to_le_bytes()).collect();
-            levels_from(spec, None, 4, bytes)
+            levels_from(spec, viewed, 4, bytes)
         }
         _ => {
             let lane = |code: u64| ((code << 6) as u16).to_le_bytes();
             let bytes = codes.flatten().flat_map(lane).collect();
-            levels_from(spec, None, 8, bytes)
+            levels_from(spec, viewed, 8, bytes)
         }
     }
 }
@@ -609,10 +613,13 @@ fn extended_levels(format: PixelFormat) -> Work {
 /// nothing a program may rely on.
 fn channel_bits(at: &str, mut bytes: Vec<u8>) -> Vec<u8> {
     match at {
-        "levels-of-bgr10-xr" | "levels-of-bgr10-xr-srgb" => {
+        "levels-of-bgr10-xr"
+        | "levels-of-bgr10-xr-srgb"
+        | "bgr10-xr-srgb-rendered-alone"
+        | "bgr10-xr-srgb-swizzled" => {
             (bytes.as_chunks_mut::<4>().0.iter_mut()).for_each(|word| word[3] &= 0x3f)
         }
-        "levels-of-bgra10-xr" => {
+        "levels-of-bgra10-xr" | "bgra10-xr-srgb" | "bgra10-xr-srgb-swizzled" => {
             (bytes.as_chunks_mut::<2>().0.iter_mut()).for_each(|lane| lane[0] &= 0xc0)
         }
         _ => {}
@@ -620,9 +627,13 @@ fn channel_bits(at: &str, mut bytes: Vec<u8>) -> Vec<u8> {
     bytes
 }
 
+/// The view a texture's levels are generated through: none, of a format, or of one through a
+/// swizzle.
+type Viewed = Option<(PixelFormat, Option<TextureSwizzleChannels>)>;
+
 /// The levels past the first of a texture of `spec`, `texel` bytes a texel, generated through a view
 /// of it in `viewed`, or in itself, level 0's slices the ones of `bytes`.
-fn levels_from(spec: TextureSpec, viewed: Option<PixelFormat>, texel: u64, bytes: Vec<u8>) -> Work {
+fn levels_from(spec: TextureSpec, viewed: Viewed, texel: u64, bytes: Vec<u8>) -> Work {
     let mut blits = Blits::new();
     let texture = blits.texture(spec);
     let size =
@@ -635,7 +646,12 @@ fn levels_from(spec: TextureSpec, viewed: Option<PixelFormat>, texel: u64, bytes
     }
     let made = match viewed {
         None => texture,
-        Some(format) => blits.work.add(Resource::View {
+        Some((format, Some(swizzle))) => blits.work.add(Resource::Swizzled {
+            texture,
+            format: format.as_raw(),
+            swizzle,
+        }),
+        Some((format, None)) => blits.work.add(Resource::View {
             texture,
             format: format.as_raw(),
             level: 0,
@@ -756,16 +772,25 @@ fn copies() -> Vec<(&'static str, Work)> {
         ("line-into-a-plane", line_to_plane()),
         ("plane-into-a-line", plane_to_line()),
         ("block-past-the-edge", block_past_the_edge()),
-        ("levels-of-a-cube-as-srgb", srgb_levels(square.cube(4))),
-        ("levels-of-a-volume-as-srgb", srgb_levels(square.volume(4))),
-        ("levels-of-bgr10-xr", extended_levels(PixelFormat::BGR10XR)),
+        (
+            "levels-of-a-cube-as-srgb",
+            srgb_levels(square.cube(4), AS_SRGB),
+        ),
+        (
+            "levels-of-a-volume-as-srgb",
+            srgb_levels(square.volume(4), AS_SRGB),
+        ),
+        (
+            "levels-of-bgr10-xr",
+            extended_levels(PixelFormat::BGR10XR, TARGET, None),
+        ),
         (
             "levels-of-bgra10-xr",
-            extended_levels(PixelFormat::BGRA10XR),
+            extended_levels(PixelFormat::BGRA10XR, TARGET, None),
         ),
         (
             "levels-of-bgr10-xr-srgb",
-            extended_levels(PixelFormat::BGR10XRSRGB),
+            extended_levels(PixelFormat::BGR10XRSRGB, TARGET, None),
         ),
         (
             "samples-by-the-host",
@@ -785,21 +810,83 @@ fn copies() -> Vec<(&'static str, Work)> {
     ]
 }
 
-/// One of the three cases.
+/// The view of [`srgb_levels`]' textures.
+const AS_SRGB: Viewed = Some((PixelFormat::RGBA8UnormSRGB, None));
+
+/// The rows of [`LEVELS`].
+fn encoded_levels() -> Vec<(&'static str, Work)> {
+    let turned = Some(TextureSwizzleChannels {
+        red: TextureSwizzle::Green,
+        green: TextureSwizzle::One,
+        blue: TextureSwizzle::Red,
+        alpha: TextureSwizzle::Blue,
+    });
+    let (ten, sixteen) = (PixelFormat::BGR10XRSRGB, PixelFormat::BGRA10XRSRGB);
+    let rendered = TextureUsage::RENDER_TARGET;
+    let square = TextureSpec::texture_2d(RGBA8, 4, 4).levels(3).used(VIEWED);
+    vec![
+        ("bgra10-xr-srgb", extended_levels(sixteen, TARGET, None)),
+        (
+            "bgr10-xr-srgb-rendered-alone",
+            extended_levels(ten, rendered, None),
+        ),
+        (
+            "bgr10-xr-srgb-swizzled",
+            extended_levels(ten, TARGET, Some((ten, turned))),
+        ),
+        (
+            "bgra10-xr-srgb-swizzled",
+            extended_levels(sixteen, TARGET, Some((sixteen, turned))),
+        ),
+        (
+            "rgba8-as-srgb-swizzled",
+            srgb_levels(square, Some((PixelFormat::RGBA8UnormSRGB, turned))),
+        ),
+    ]
+}
+
+/// The row of [`PLANE_LEVELS`].
+fn plane_levels() -> Vec<(&'static str, Work)> {
+    let spec = TextureSpec::texture_2d(TWO_PLANES.as_raw(), 4, 4)
+        .levels(3)
+        .used(TARGET.as_raw());
+    let mut blits = Blits::new();
+    let texture = blits.texture(spec);
+    blits.work.step(Step::GenerateMipmaps { texture });
+    vec![("rgb10a8-2p-xr10", blits.done())]
+}
+
+/// One of the five cases.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum TextureForms {
     Read,
     Written,
     Copied,
+    Levels,
+    PlaneLevels,
 }
 
 /// Every case of the family.
-pub fn all() -> [TextureForms; 3] {
+pub fn all() -> [TextureForms; 5] {
     [
         TextureForms::Read,
         TextureForms::Written,
         TextureForms::Copied,
+        TextureForms::Levels,
+        TextureForms::PlaneLevels,
     ]
+}
+
+impl TextureForms {
+    /// Its rows of blits, by name.
+    fn works(&self) -> Vec<(&'static str, Work)> {
+        match self {
+            TextureForms::Copied => copies(),
+            TextureForms::Levels => encoded_levels(),
+            TextureForms::PlaneLevels => plane_levels(),
+            TextureForms::Read | TextureForms::Written => Vec::new(),
+        }
+    }
 }
 
 impl Case for TextureForms {
@@ -808,6 +895,8 @@ impl Case for TextureForms {
             TextureForms::Read => READ,
             TextureForms::Written => WRITTEN,
             TextureForms::Copied => COPIED,
+            TextureForms::Levels => LEVELS,
+            TextureForms::PlaneLevels => PLANE_LEVELS,
         }
     }
 
@@ -823,7 +912,7 @@ impl Case for TextureForms {
                 Degradation::BicubicFilterArithmetic,
                 Degradation::PlaneSampleConversion,
             ],
-            TextureForms::Written => &[],
+            TextureForms::Written | TextureForms::Levels | TextureForms::PlaneLevels => &[],
             TextureForms::Copied => &[
                 Degradation::CompressedTexelDecode,
                 Degradation::RestrictedDepthUpload,
@@ -838,7 +927,9 @@ impl Case for TextureForms {
         match self {
             TextureForms::Read => READER.shaders(&[READER.entry]),
             TextureForms::Written => WRITER.shaders(&[WRITER.entry]),
-            TextureForms::Copied => Ok(Vec::new()),
+            TextureForms::Copied | TextureForms::Levels | TextureForms::PlaneLevels => {
+                Ok(Vec::new())
+            }
         }
     }
 
@@ -846,7 +937,7 @@ impl Case for TextureForms {
         let mut inputs = match self {
             TextureForms::Read => READER.inputs()?,
             TextureForms::Written => WRITER.inputs()?,
-            TextureForms::Copied => Vec::new(),
+            TextureForms::Copied | TextureForms::Levels | TextureForms::PlaneLevels => Vec::new(),
         };
         match self {
             TextureForms::Read => {
@@ -870,8 +961,8 @@ impl Case for TextureForms {
                 }
                 inputs.push(Input::bytes("values", &values()));
             }
-            TextureForms::Copied => {
-                for (at, work) in copies() {
+            TextureForms::Copied | TextureForms::Levels | TextureForms::PlaneLevels => {
+                for (at, work) in self.works() {
                     inputs.push(Input::bytes(at, &fingerprint(&work)));
                 }
             }
@@ -901,8 +992,8 @@ impl Case for TextureForms {
                     let _ = write_row(side, sites, row, (pipeline, values, width));
                 }
             }
-            TextureForms::Copied => {
-                for (at, work) in copies() {
+            TextureForms::Copied | TextureForms::Levels | TextureForms::PlaneLevels => {
+                for (at, work) in self.works() {
                     let done = probe(sites, &format!("{at}/work"), side.work(&work), |_| {
                         Value::Absent
                     });
@@ -933,7 +1024,7 @@ mod tests {
     fn every_row_has_a_name_of_its_own() {
         let mut names: Vec<_> = ROWS.iter().map(|row| row.at).collect();
         names.extend(HANDLED.iter().map(|(at, ..)| *at));
-        names.extend(copies().iter().map(|(at, _)| *at));
+        names.extend(all().iter().flat_map(TextureForms::works).map(|(at, _)| at));
         let distinct: BTreeSet<_> = names.iter().collect();
         assert_eq!(distinct.len(), names.len());
     }

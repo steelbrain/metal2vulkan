@@ -97,8 +97,8 @@ use crate::memory::BlockId;
 use crate::mesh_draw::{self, Launch, MeshCall, MeshGrid};
 use crate::over::{self, Outside, Reached, Through};
 use crate::pass::{
-    layout_barrier, ops, resolving, LoadAction, Pass, RenderPassDescriptor, Resolve, StandIn,
-    StoreAction, Target, VisibilityResultType, YCbCrTarget,
+    layout_barrier, ops, resolving, Behind, LoadAction, Pass, RenderPassDescriptor, Resolve,
+    StandIn, StoreAction, Target, VisibilityResultType, YCbCrTarget,
 };
 use crate::pipeline::{address_word, FieldValue, WordsRun, PUSH_STAGES};
 use crate::record::{memory_barrier, Reach};
@@ -1945,6 +1945,16 @@ fn begin(
                 }
             }
             wider_clear |= t.load == vk::AttachmentLoadOp::CLEAR && y.reach != pass.reach;
+        }
+    }
+    // The blocks of the draws that resolve behind the rendering (`crate::pass::Behind::Drawn`).
+    if pass.resolving {
+        for drawn in pass.resolves_mut().filter_map(|r| r.drawn_mut()) {
+            let (element, slice) = drawn.element;
+            for ((_, block), at) in drawn.layers.iter_mut().zip(slice..) {
+                let words = crate::blit::levels::block(element, [0, at], [0; 3], [0; 3]);
+                *block = building.write_ring(&words)?;
+            }
         }
     }
     // Without the loop, the pass renders through render pass objects (`crate::render_pass`).
@@ -9353,9 +9363,9 @@ impl RenderCommandEncoder {
                 return false;
             }
             let Some(r) = &t.resolve else { continue };
-            // A resolve into a 3D texture's planes names them by offset
-            // (`resolve_planes`).
-            if r.attachment.volume {
+            // A resolve into a 3D texture's planes names them by offset, and one a draw makes is
+            // no transfer (`resolve_behind`).
+            if r.attachment.volume || r.behind.is_some() {
                 return false;
             }
             // A move already recorded for a rendering must stay paired with
@@ -9432,10 +9442,12 @@ impl RenderCommandEncoder {
         true
     }
 
-    /// Resolves each colour the pass resolves into planes of a 3D texture behind its rendering
-    /// ([`Resolve::behind`]), by the resolve command: both images move from home to the transfer
-    /// layouts and back around it. The barrier that orders it before later commands is owed.
-    fn resolve_planes(&self, building: &mut Building) {
+    /// Makes each resolve the pass makes behind its rendering ([`Resolve::behind`]): into planes of
+    /// a 3D texture by the resolve command, both images moved from home to the transfer layouts and
+    /// back around it; and of samples no device averages by the runtime's own draws, the samples
+    /// moved to the layout those read, the resolve texture to the attachment layout. The barrier
+    /// that orders them before later commands is owed.
+    fn resolve_behind(&self, building: &mut Building) {
         let (mut out, mut back) = (InlineBarriers::new(), InlineBarriers::new());
         let away = |home, transfer| match home {
             vk::ImageLayout::GENERAL => vk::ImageLayout::GENERAL,
@@ -9445,10 +9457,18 @@ impl RenderCommandEncoder {
             let colors = self.pass.colors.iter().flatten();
             colors.filter_map(|t| {
                 let r = t.resolve.as_deref()?;
-                let plane = r.behind?;
-                let from = away(t.attachment.home, vk::ImageLayout::TRANSFER_SRC_OPTIMAL);
-                let into = away(r.attachment.home, vk::ImageLayout::TRANSFER_DST_OPTIMAL);
-                Some((t, from, r, into, plane))
+                let behind = r.behind.as_ref()?;
+                let (from, into) = match behind {
+                    Behind::Planes(_) => (
+                        away(t.attachment.home, vk::ImageLayout::TRANSFER_SRC_OPTIMAL),
+                        away(r.attachment.home, vk::ImageLayout::TRANSFER_DST_OPTIMAL),
+                    ),
+                    Behind::Drawn(_) => (
+                        crate::texture::resolved_in(t.attachment.home),
+                        away(r.attachment.home, vk::ImageLayout::ATTACHMENT_OPTIMAL),
+                    ),
+                };
+                Some((t, from, r, into, behind))
             })
         };
         for (t, from, r, into, _) in pairs() {
@@ -9472,7 +9492,35 @@ impl RenderCommandEncoder {
         };
         barrier(&out);
         let [width, height] = self.pass.reach;
-        for (t, from, r, into, plane) in pairs() {
+        for (t, from, r, into, behind) in pairs() {
+            let plane = match behind {
+                Behind::Planes(plane) => *plane,
+                Behind::Drawn(drawn) => {
+                    for (layer, block) in &drawn.layers {
+                        building.hold_attachment_view(layer);
+                        let attachments = [vk::RenderingAttachmentInfo::default()
+                            .image_view(layer.view)
+                            .image_layout(into)
+                            .load_op(vk::AttachmentLoadOp::DONT_CARE)
+                            .store_op(vk::AttachmentStoreOp::STORE)];
+                        // SAFETY: the command buffer records outside any rendering and keeps both
+                        // textures until it retires; the barrier above moved the resolve texture
+                        // to the attachment layout and the samples to the one their element
+                        // names; the pass's reach fits both; the pipeline reads no set 2.
+                        unsafe {
+                            record_ycbcr_rendering(
+                                &self.core,
+                                building,
+                                self.command,
+                                Some((drawn.pipeline, *block)),
+                                &attachments,
+                                [width, height],
+                            );
+                        }
+                    }
+                    continue;
+                }
+            };
             let (samples, planes) = (&t.attachment, &r.attachment);
             for at in 0..planes.layers {
                 let layers = |a: &crate::texture::Attachment, layer| vk::ImageSubresourceLayers {
@@ -9617,7 +9665,7 @@ impl RenderCommandEncoder {
         }
         ended(&mut building, self.command, &back);
         if self.pass.resolving {
-            self.resolve_planes(&mut building);
+            self.resolve_behind(&mut building);
         }
         // A resolve into a resolve image copies its render area into the texture's own depth image,
         // or into the buffer's bytes at the texture's pitch, after the barrier that moved the image

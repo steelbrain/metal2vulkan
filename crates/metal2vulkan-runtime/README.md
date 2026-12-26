@@ -2945,8 +2945,12 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   device, at the first draw that needs it; and a constexpr sampler's filter is picked when the
   content is made, from the function. The state's own content, which every other
   draw and dispatch runs, holds no transfer. Clears, stores and blends of its attachments encode by
-  the same transfer (docs/API.md), and a pass that resolves one is refused
-  (`RenderPassKind::Resolve`), as averaging the codes would mix nonlinear values.
+  the same transfer (docs/API.md). A pass that resolves one averages linear values: the resolve is a
+  draw of the runtime's own behind the pass's rendering, one for each layer, with two barriers
+  (`Metrics::other_barriers`), which reads the samples through an element of set 1's fetch tail; on
+  a device without that tail, or with a full one, it is refused (`RenderPassKind::Resolve`). Such
+  samples take the sampled usage, and so no transient memory where the texture is `Memoryless`.
+  Its levels are drawn from the level above in the same way (Known gaps of textures).
   `RGB10A8_2P_XR10` uses `A2R10G10B10_UNORM_PACK32` with the two top bits zero, beside an
   `R8_UNORM` alpha plane of its own, made for a 2D texture that shaders read or a pass renders, in
   memory of the runtime's own (over a surface's two planes, a texture of its own, below) or, in a
@@ -2992,7 +2996,7 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   stencil format of a 1D, 1D array or 3D type). A standalone texture of `Memoryless` storage
   (`Device::new_texture`, `Device::new_texture_for_views`) whose usage is `RenderTarget` alone,
   with the default swizzle and a single-plane format held without views of another format or a
-  storage alias, is backed as a transient attachment (`VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT`)
+  storage alias, but for multisample `BGR10_XR_sRGB` and `BGRA10_XR_sRGB` ones, whose resolve reads them, is backed as a transient attachment (`VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT`)
   in dedicated lazily allocated memory (`VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT`, without
   `HOST_VISIBLE` or `PROTECTED`) where the device offers such a memory type and its image format
   query takes the usage: depth and stencil targets on every such device, and colour targets whose
@@ -3730,7 +3734,7 @@ same colour with the larger mantissas.
     buffer that is no surface, in which Metal lays both planes (`Gap::TextureOverBuffer`);
   - a blit between two two-plane YCbCr textures of a region that covers a part of a chroma pair's
     texels (`Gap::TextureBytes`);
-  - the levels of a `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` texture (`Gap::MipmapFilter`).
+  - the levels of an `RGB10A8_2P_XR10` texture (`Gap::MipmapFilter`; `texture-levels-of-two-planes`).
 - Intel's driver for Windows copies part of a multisample stencil between two images
   (`vkCmdCopyImage`, on a UHD Graphics 630 at 101.2140: half its texels at 2 samples, a sixteenth at
   16), which a save and a restore of such a texture's contents pass through. So there
@@ -6443,8 +6447,7 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   of one level records nothing. Refused (`Refusal::MipmapFormat`), as Apple defines mipmaps of
   colour-renderable, filterable formats alone: a depth or stencil, compressed, YCbCr or integer
   format. Not built (`Gap::MipmapFilter`): an image the device's blits do not filter linearly (its
-  format query), one that holds its pixel format through a conversion that is not linear (`BGR10_XR_sRGB`,
-  `BGRA10_XR_sRGB`, the
+  format query), one that holds its pixel format through a conversion that is not linear (the
   extended-range formats held raw, YCbCr) or beside a second plane (`RGB10A8_2P_XR10`). A `BGR10_XR` or `BGRA10_XR` texture's levels are the device's filter of
   its codes, which are linear in its values; Metal's differ (Known gaps of blit encoders). A view in
   another format than its image's (an sRGB view of a `RGBA8Unorm` texture), whose values a blit of
@@ -6454,7 +6457,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   has a texture whose format the device renders but does not filter in a blit (Known gaps of blit
   encoders names the rest), and one that renders through its word (`WordAttachment::of`), read as its
   own format, the word of each mean stored, an `RGB9E5Float`'s mantissas truncated, as an M3 Max's
-  are (the conformance recording `mipmaps-of-drawn-words`). A cube's faces are read as a 2D array's
+  are (the conformance recording `mipmaps-of-drawn-words`). So have a `BGR10_XR_sRGB` and a
+  `BGRA10_XR_sRGB` texture, whose codes the draw decodes and encodes itself. A cube's faces are read as a 2D array's
   slices, and a 3D texture's level is drawn a depth plane at a time, each between two planes of the
   level above. An Apple M3 Max averages the values of such an sRGB view
   too (the conformance recording `blit-generated-mipmaps-srgb-view`).
@@ -6490,10 +6494,11 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   Metal copies the bytes: such a copy takes one for each shift's length of its range, so 64 KiB
   moved by one byte go and one byte more does not. Trigger: a guest's copy the limit counts.
 - `generate_mipmaps` draws a level (above) of a texture that shaders read (`ShaderRead`, or a render
-  target, which this runtime samples), through no swizzle, and whose image is a colour attachment: a
-  render target's, or one of a format the device renders, a 3D texture's of more than one level
-  where it was made with `PixelFormatView` usage. Any other, and a cube on a device whose set 1 has
-  no fetch tail, or a full one, is `Gap::MipmapFilter`, where Metal makes the levels.
+  target, which this runtime samples) and whose image is a colour attachment: a render target's, or
+  one of a format the device renders, a 3D texture's of more than one level where it was made with
+  `PixelFormatView` usage. Any other is `Gap::MipmapFilter`, where Metal makes the levels; and so, on
+  a device whose set 1 has no fetch tail, or a full one, is one its own view does not read so: a
+  cube, a swizzled texture, and a target made without `ShaderRead`.
 - `generate_mipmaps` of a `BGRA10_XR` texture averages the codes of alpha, where Metal clamps each
   alpha to 0 and 1 first (an M3 Max, the conformance recording `blit-generated-mipmaps-bgra10xr`).
   A texel of a level differs where some of the four alphas above it lie beyond 0 or 1. Only bytes a
@@ -10079,8 +10084,8 @@ cache is answered compile-required on both.
   `VUID-VkRenderingInfo-multisampledRenderToSingleSampled-06857`), a resolve the runtime does not
   build (`Resolve`: into a resolve texture of another pixel format, of more than one sample, or
   whose level is not the attachment level's size; out of an attachment of one sample; of an
-  extended-range format but `BGR10_XR` and `BGRA10_XR`, or of a bfloat or YCbCr format, whose
-  image Vulkan's average would read in its own encoding; or of a depth and a stencil attachment into two views), a resolve into a texture made
+  bfloat or YCbCr format, whose image Vulkan's average would read in its own encoding; of a
+  `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` one where set 1 has no free element of its fetch tail; or of a depth and a stencil attachment into two views), a resolve into a texture made
   without `RenderTarget` usage whose image has no attachment usage (`ResolveUsage`: Metal
   resolves into a texture of any usage; Vulkan only into a view with the attachment usage,
   `VUID-VkRenderingInfo-colorAttachmentCount-09476`, which a one-sample colour texture of an

@@ -24,6 +24,8 @@
 //! make comes back as the runtime's typed refusal, and the suite reads the venue's honest gap out
 //! of that refusal rather than out of a device name.
 
+use metal2vulkan::metal::TextureSwizzleChannels;
+
 /// A rectangle of a texture: an origin and a size, in texels, with depth so a case can state a
 /// region of no images.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -380,6 +382,14 @@ pub enum Resource {
         slice: u64,
         slice_count: u64,
         kind: Option<TextureKind>,
+    },
+    /// A view of every level and slice of `texture`, of its own type and `format`, each channel
+    /// read from the one `swizzle` names (`newTextureViewWithPixelFormat:` `textureType:` `levels:`
+    /// `slices:` `swizzle:`).
+    Swizzled {
+        texture: usize,
+        format: u32,
+        swizzle: TextureSwizzleChannels,
     },
 }
 

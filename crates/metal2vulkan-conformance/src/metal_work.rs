@@ -494,6 +494,35 @@ fn make(
             })?;
             Ok(Made::Texture(view))
         }
+        Resource::Swizzled {
+            texture,
+            format,
+            swizzle,
+        } => {
+            let held = texture_at(*texture)?;
+            let faces = match held.textureType() {
+                MTLTextureType::TypeCube | MTLTextureType::TypeCubeArray => 6,
+                _ => 1,
+            };
+            let levels = objc2_foundation::NSRange::new(0, held.mipmapLevelCount());
+            let slices = objc2_foundation::NSRange::new(0, held.arrayLength() * faces);
+            // SAFETY: the view's format is of the texture's own size class, which the case states,
+            // and the ranges are the texture's whole levels and slices.
+            let view = unsafe {
+                held.newTextureViewWithPixelFormat_textureType_levels_slices_swizzle(
+                    MTLPixelFormat(*format as usize),
+                    held.textureType(),
+                    levels,
+                    slices,
+                    crate::metal_side::swizzle_channels(*swizzle),
+                )
+            }
+            .ok_or_else(|| {
+                let problem = format!("format {format} through a swizzle returned nil");
+                Failure::named("NewTextureView", problem)
+            })?;
+            Ok(Made::Texture(view))
+        }
     }
 }
 

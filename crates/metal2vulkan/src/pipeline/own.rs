@@ -15,7 +15,7 @@ mod visibility;
 
 pub use converted::{ConvertedLayout, ConvertedPlanes, YCbCrStoreBlock};
 pub use dispatches::RangeDispatches;
-pub use levels::{own_level_draw, LevelBlock, LevelSource};
+pub use levels::{own_level_draw, LevelBlock, LevelSource, LevelTexels};
 pub use samples::{
     own_draw, own_ycbcr_draw, OwnDrawModules, SampleAspect, SampleBytes, SampleWrite, TexelBytes,
     YCbCrDraw,

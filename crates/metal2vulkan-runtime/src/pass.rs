@@ -55,8 +55,8 @@ use crate::texture::{
 };
 use ash::vk;
 use metal2vulkan::metal::format::{self as formats, FormatEmulation, WordAttachment};
-use metal2vulkan::metal::PixelFormat;
-use metal2vulkan::pipeline::{ConvertedPlanes, PrecisionNote, SampledType};
+use metal2vulkan::metal::{PixelFormat, TextureType};
+use metal2vulkan::pipeline::{ConvertedPlanes, LevelSource, PrecisionNote, SampledType};
 use std::sync::Arc;
 
 /// The color attachments a pass has (`MTLRenderPassDescriptor.colorAttachments`).
@@ -202,9 +202,9 @@ impl ClearColor {
 ///
 /// A store action that resolves resolves into `resolve_texture` by the device's average (the
 /// module's documentation). Refused, as [`Gap::RenderPass`] of [`RenderPassKind::Resolve`]: a
-/// resolve of an extended-range format but `BGR10_XR` and `BGRA10_XR` (whose codes average as their
-/// values do), or of a bfloat or YCbCr format, which Vulkan's average would take in the image's
-/// own encoding. An integer format has no resolve, [`Refusal::ResolveFormat`].
+/// resolve of a bfloat or YCbCr format, which Vulkan's average would take in the image's own
+/// encoding. `BGR10_XR_sRGB` and `BGRA10_XR_sRGB` samples resolve by the runtime's own draw, which
+/// averages linear values. An integer format has no resolve, [`Refusal::ResolveFormat`].
 ///
 /// Not built: `storeActionOptions`, whose one option needs more than one sample.
 ///
@@ -646,10 +646,43 @@ pub(crate) struct Resolve {
     pub(crate) follows: bool,
     /// Into planes of a 3D texture, of samples and a texture that both take the transfer usages:
     /// the resolve command makes it behind the pass's rendering, which resolves nothing there
-    /// (`RenderCommandEncoder::resolve_planes`), as a driver's rendering can leave such a plane as
-    /// it was. Its image stays at home until then. The first of those planes, which the
-    /// attachment's layer does not name (a 3D level has one).
-    pub(crate) behind: Option<u32>,
+    /// (`RenderCommandEncoder::resolve_behind`), as a driver's rendering can leave such a plane as
+    /// it was; or a draw of the runtime's own, of a format whose codes no device averages. Its image
+    /// stays at home until then.
+    pub(crate) behind: Option<Behind>,
+}
+
+/// What makes a resolve behind the pass's rendering ([`Resolve::behind`]).
+#[derive(Clone)]
+pub(crate) enum Behind {
+    /// The resolve command, into planes of a 3D texture: the first of them, which the attachment's
+    /// layer does not name (a 3D level has one).
+    Planes(u32),
+    /// A draw for each layer, which averages the samples' values
+    /// (`metal2vulkan::pipeline::own_level_draw`): the samples hold sRGB codes in an image of
+    /// UNORM ones (`crate::texture::srgb_texels`).
+    Drawn(Arc<Drawn>),
+}
+
+/// The draws of [`Behind::Drawn`].
+#[derive(Clone)]
+pub(crate) struct Drawn {
+    pub(crate) pipeline: vk::Pipeline,
+    /// The samples' element of set 1's sampled-image array, and the pass's first slice there.
+    pub(crate) element: (u32, u32),
+    /// The resolve texture's view of each layer, and its draw's parameter block, which each
+    /// command buffer writes as the pass begins in it.
+    pub(crate) layers: Vec<(Attachment, u64)>,
+}
+
+impl Resolve {
+    /// The draws that make it, where draws do.
+    pub(crate) fn drawn_mut(&mut self) -> Option<&mut Drawn> {
+        match &mut self.behind {
+            Some(Behind::Drawn(drawn)) => Some(Arc::make_mut(drawn)),
+            _ => None,
+        }
+    }
 }
 
 impl Resolve {
@@ -662,6 +695,7 @@ impl Resolve {
             copy: self.copy.clone(),
             stand_in: None,
             at_home: false,
+            behind: self.behind.clone(),
             ..*self
         }
     }
@@ -1811,8 +1845,11 @@ impl Pass {
                     if !matches!(formats::sampled_type(pf), Some(SampledType::Float)) {
                         return Err(Error::Refused(Refusal::ResolveFormat { pixel_format: pf }));
                     }
-                    // A resolve averages the image's own encoding.
-                    if !crate::blit::averaged(pf, texture.emulation()) {
+                    // A resolve averages the image's own encoding, or values the runtime's own
+                    // draw decodes ([`Behind::Drawn`]).
+                    if !crate::blit::averaged(pf, texture.emulation())
+                        && crate::texture::srgb_texels(pf).is_none()
+                    {
                         return Err(gap(RenderPassKind::Resolve));
                     }
                     let into = ResolveInto {
@@ -2072,7 +2109,7 @@ impl Pass {
         self.resolving = any_resolve;
         let colors = self.colors.iter().flatten();
         let resolves = (any_resolve.then(|| colors.clone()).into_iter().flatten())
-            .filter_map(|t| t.resolve.as_ref().map(|r| r.attachment.linear));
+            .filter_map(|t| t.resolve_in_rendering().map(|r| r.attachment.linear));
         // A two-plane RGB target renders its image of floats, an optimal image.
         let mixed = mixes_linear(
             colors.map(|t| t.ycbcr.is_none() && t.attachment.linear),
@@ -2092,7 +2129,8 @@ impl Pass {
                     let stand_in = StandIn::of(core, &t.texture, &t.attachment, load, store)?;
                     t.stand_in = Some(stand_in);
                 }
-                if let Some(r) = t.resolve.as_deref_mut().filter(|r| r.attachment.linear) {
+                let own = |r: &&mut Resolve| r.attachment.linear && r.behind.is_none();
+                if let Some(r) = t.resolve.as_deref_mut().filter(own) {
                     r.stand_in = Some(StandIn::of(core, &r.texture, &r.attachment, false, true)?);
                 }
             }
@@ -2311,11 +2349,14 @@ fn resolve(
         vk::ImageUsageFlags::TRANSFER_SRC,
         vk::ImageUsageFlags::TRANSFER_DST,
     );
-    let behind = into.plane.filter(|_| {
-        view.volume
+    let drawn = drawn(core, texture, attachment, &into, &view)?;
+    let planes = into.plane.filter(|_| {
+        drawn.is_none()
+            && view.volume
             && (texture.object()).can_transfer_resolve(attachment, from, false)
             && (into.texture.object()).can_transfer_resolve(&view, to, false)
     });
+    let behind = (drawn.map(|drawn| Behind::Drawn(Arc::new(drawn)))).or(planes.map(Behind::Planes));
     // Left to the rendering, a driver can drop it without a word (the runtime's README, Known gaps
     // of textures), so only the samples no command takes stay there: a transient image's.
     let transient = vk::ImageUsageFlags::TRANSIENT_ATTACHMENT;
@@ -2339,6 +2380,54 @@ fn resolve(
         follows: false,
         behind,
     })
+}
+
+/// The draws that resolve `texture`'s attachment `attachment` into `into`, whose view is `view`,
+/// where the format's samples are sRGB codes no device averages ([`Behind::Drawn`]); `None` for any
+/// other format.
+///
+/// Err: [`Gap::RenderPass`] of [`RenderPassKind::Resolve`] on a device with no fetch tail
+/// (`crate::floor::FETCH_ELEMENTS`), or a full one, for the samples' element; [`Error::Vulkan`] or
+/// [`Error::Translation`] where a view or the pipeline cannot be made.
+fn drawn(
+    core: &Arc<Core>,
+    texture: &Texture,
+    attachment: &Attachment,
+    into: &ResolveInto<'_>,
+    view: &Attachment,
+) -> Result<Option<Drawn>, Error> {
+    let d = texture.descriptor();
+    let Some(texels) = crate::texture::srgb_texels(d.pixel_format) else {
+        return Ok(None);
+    };
+    let Some(element) = texture.object().resolved_element(attachment)? else {
+        return Err(Error::Unsupported(Gap::RenderPass {
+            kind: RenderPassKind::Resolve,
+        }));
+    };
+    let source = LevelSource::Samples {
+        count: d.sample_count,
+        arrayed: d.texture_type == TextureType::Type2DMultisampleArray,
+    };
+    let pipeline = core.own.level_draw(core, (source, view.format, texels))?;
+    let layers = match attachment.layers {
+        1 => vec![(view.clone(), 0)],
+        layers => (0..layers)
+            .map(|at| {
+                let (slice, plane) = match view.volume {
+                    true => (into.slice, into.plane.map(|plane| plane + at)),
+                    false => (into.slice + at, into.plane),
+                };
+                let one = (into.texture).resolve_attachment(into.level, slice, plane, 1)?;
+                Ok((one.0, 0))
+            })
+            .collect::<Result<_, Error>>()?,
+    };
+    Ok(Some(Drawn {
+        pipeline,
+        element,
+        layers,
+    }))
 }
 
 /// The colour formats of a pass ([`Pass::formats`]): each colour attachment's by index,

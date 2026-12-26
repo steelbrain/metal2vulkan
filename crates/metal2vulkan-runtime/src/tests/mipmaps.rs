@@ -11,8 +11,9 @@
 //!   nothing, and one of an integer format is `Refusal::MipmapFormat`. The chain waits for a pass
 //!   that rendered one of the levels it writes, which its own barrier over them names.
 //! - A `BGR10_XR` and a `BGRA10_XR` texture's levels are averages of the codes above them, over the
-//!   codes' whole range, each within one code; a `BGR10_XR_sRGB` texture's, whose codes are not
-//!   linear, stay `Gap::MipmapFilter`.
+//!   codes' whole range, each within one code; a `BGR10_XR_sRGB` and a `BGRA10_XR_sRGB` texture's,
+//!   whose codes are not linear, are the codes of the averages of their values, of a target shaders
+//!   do not read and of one read through a swizzle alike.
 //! - The levels of an sRGB view of a `RGBA8Unorm` texture, and of a `RGBA8Unorm` view of an sRGB
 //!   one, of sides that do not halve evenly, are the linear filter's means of the view's values:
 //!   linear ones encoded, or the codes themselves. Of a 2D array each slice is its own, and of a cube
@@ -66,9 +67,9 @@ mod on_device {
     use crate::tests::draw::on_device::{put, texels_of};
     use crate::tests::layouts::{image_barriers, Recording};
     use crate::{
-        BlitCommandEncoder, ClearColor, Device, Error, Gap, IndexClass, LoadAction, PixelFormat,
+        BlitCommandEncoder, ClearColor, Device, Error, IndexClass, LoadAction, PixelFormat,
         Refusal, Region, RenderPassDescriptor, StorageMode, StoreAction, Texture,
-        TextureDescriptor, TextureType, TextureUsage,
+        TextureDescriptor, TextureSwizzle, TextureSwizzleChannels, TextureType, TextureUsage,
     };
     use ash::vk;
 
@@ -259,7 +260,7 @@ mod on_device {
     /// a 16-bit field's six low bits are the fraction.
     fn codes(format: PixelFormat, texel: &[u8]) -> Vec<f32> {
         match format {
-            PixelFormat::BGRA10XR => (texel.as_chunks::<2>().0.iter())
+            PixelFormat::BGRA10XR | PixelFormat::BGRA10XRSRGB => (texel.as_chunks::<2>().0.iter())
                 .map(|field| f32::from(u16::from_le_bytes(*field)) / 64.0)
                 .collect(),
             _ => {
@@ -269,12 +270,71 @@ mod on_device {
         }
     }
 
+    /// The average of four codes of a channel: of the codes, or, of an sRGB format's colour, of the
+    /// linear values they encode, as a code, not rounded.
+    fn averaged(four: [f32; 4], encoded: bool) -> f32 {
+        if !encoded {
+            return four.iter().sum::<f32>() / 4.0;
+        }
+        let value = |code: f32| {
+            let e = (code - 384.0) / 510.0;
+            linear(e.abs() * 255.0).copysign(e)
+        };
+        let mean = four.map(value).iter().sum::<f32>() / 4.0;
+        let e = match mean.abs() {
+            v if v <= 0.003_130_8 => v * 12.92,
+            v => 1.055 * v.powf(1.0 / 2.4) - 0.055,
+        };
+        384.0 + 510.0 * e.copysign(mean)
+    }
+
     #[test]
     fn every_device_averages_the_codes_of_the_linear_extended_range_formats() {
+        averages(&[
+            (PixelFormat::BGR10XR, 4, false),
+            (PixelFormat::BGRA10XR, 8, false),
+        ]);
+    }
+
+    #[test]
+    fn every_device_averages_the_values_of_the_srgb_extended_range_formats() {
+        averages(&[
+            (PixelFormat::BGR10XRSRGB, 4, false),
+            (PixelFormat::BGR10XRSRGB, 4, true),
+            (PixelFormat::BGRA10XRSRGB, 8, false),
+            (PixelFormat::BGRA10XRSRGB, 8, true),
+        ]);
+    }
+
+    /// On every device, the levels of a texture of each format, of so many bytes a texel, made
+    /// through a swizzled view of it or itself: each within one code of the average of the level
+    /// above ([`averaged`]).
+    fn averages(formats: &[(PixelFormat, u32, bool)]) {
         each_device(|name, _, device| {
-            for (format, size) in [(PixelFormat::BGR10XR, 4), (PixelFormat::BGRA10XR, 8)] {
-                let name = &format!("{name}, {format:?}");
+            use PixelFormat as P;
+            (device.grant_indices(IndexClass::Texture, 1, formats.len() as u32)).expect("a grant");
+            for (index, &(format, size, swizzled)) in (1..).zip(formats) {
+                let encoded = matches!(format, P::BGR10XRSRGB | P::BGRA10XRSRGB);
+                let name = &format!("{name}, {format:?}, swizzled {swizzled}");
                 let mipmapped = texture(name, &device, format, LEVELS);
+                let swizzle = TextureSwizzleChannels {
+                    red: TextureSwizzle::Green,
+                    green: TextureSwizzle::One,
+                    blue: TextureSwizzle::Red,
+                    alpha: TextureSwizzle::Blue,
+                };
+                let viewed = swizzled.then(|| {
+                    let ty = TextureType::Type2D;
+                    (mipmapped.new_texture_view_with_swizzle(
+                        format,
+                        ty,
+                        0..LEVELS,
+                        0..1,
+                        swizzle,
+                        Some(index),
+                    ))
+                    .unwrap_or_else(|e| panic!("{name}: {e}"))
+                });
                 // A code of every channel of every texel, over the codes' whole range, so values
                 // below 0 and above 1 are among them; alpha between 0 and 1, where Metal's average
                 // is the codes'.
@@ -284,7 +344,7 @@ mod on_device {
                 };
                 let first: Vec<u8> = (0..SIDE * SIDE)
                     .flat_map(|texel| match format {
-                        PixelFormat::BGRA10XR => (0..4)
+                        P::BGRA10XR | P::BGRA10XRSRGB => (0..4)
                             .flat_map(|c| ((code(texel, c) as u16) << 6).to_le_bytes())
                             .collect::<Vec<u8>>(),
                         _ => (0..3)
@@ -294,7 +354,8 @@ mod on_device {
                     })
                     .collect();
                 put(&mipmapped, 0, 0, &first);
-                (generate(name, &device, &mipmapped)).unwrap_or_else(|e| panic!("{name}: {e}"));
+                (generate(name, &device, viewed.as_ref().unwrap_or(&mipmapped)))
+                    .unwrap_or_else(|e| panic!("{name}: {e}"));
                 assert!(
                     level_texels(&mipmapped, 0, size) == first,
                     "{name}: level 0 is kept"
@@ -312,7 +373,8 @@ mod on_device {
                         let four = [(0, 0), (1, 0), (0, 1), (1, 1)]
                             .map(|(i, j)| at(&above, wide, 2 * x + i, 2 * y + j));
                         for (c, got) in at(&got, side, x, y).into_iter().enumerate() {
-                            let mean = four.iter().map(|codes| codes[c]).sum::<f32>() / 4.0;
+                            let four = std::array::from_fn(|i| four[i][c]);
+                            let mean = averaged(four, encoded && c < 3);
                             worst = worst.max((got - mean).abs());
                             assert!(
                                 (got - mean).abs() <= 1.0,
@@ -323,13 +385,6 @@ mod on_device {
                     }
                 }
                 println!("{name}: each level within {worst} of a code of the average above");
-            }
-            let encoded = texture(name, &device, PixelFormat::BGR10XRSRGB, LEVELS);
-            match generate(name, &device, &encoded) {
-                Err(Error::Unsupported(Gap::MipmapFilter {
-                    pixel_format: PixelFormat::BGR10XRSRGB,
-                })) => {}
-                other => panic!("{name}: a level of codes that are not linear: {other:?}"),
             }
         });
     }

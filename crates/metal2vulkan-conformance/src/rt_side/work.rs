@@ -401,6 +401,32 @@ fn make(on: &RtDevice, made: &[Made], resource: &Resource) -> Answer<Made> {
                 (parent.new_texture_view(format, kind, levels, slices, index)).map_err(of_rt)?;
             Ok(Made::Texture(view))
         }
+        Resource::Swizzled {
+            texture,
+            format,
+            swizzle,
+        } => {
+            let parent = texture_at(*texture)?;
+            let format = PixelFormat::try_from(*format).map_err(|problem| {
+                Failure::named("NoSuchPixelFormat", format!("{format}: {problem:?}"))
+            })?;
+            let d = *parent.descriptor();
+            let faces = match d.texture_type {
+                rt::TextureType::Cube | rt::TextureType::CubeArray => 6,
+                _ => 1,
+            };
+            let ranges = (0..d.mipmap_level_count, 0..d.array_length * faces);
+            let index = on.texture_index(format, d.usage);
+            let view = parent.new_texture_view_with_swizzle(
+                format,
+                d.texture_type,
+                ranges.0,
+                ranges.1,
+                *swizzle,
+                index,
+            );
+            Ok(Made::Texture(view.map_err(of_rt)?))
+        }
     }
 }
 

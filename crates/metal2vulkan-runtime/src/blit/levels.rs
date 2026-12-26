@@ -9,15 +9,19 @@
 //! its own format and written as the words of the means, its image's own format, an unsigned integer
 //! one, being none a blit filters.
 //!
+//! The levels of a `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` texture, whose image holds sRGB codes no
+//! Vulkan format decodes, are drawn too: the draw decodes and encodes them itself.
+//!
 //! A cube's faces are read as a 2D array's slices, through a view of the runtime's own in set 1's
 //! fetch tail, as Vulkan fetches no texel of a cube. A 3D texture's level is drawn a depth plane at
 //! a time.
 //!
-//! It takes a texture that shaders read, of a format held as it is, read through no swizzle, whose
-//! image takes the colour attachment usage: every render target's does, and every other's whose
+//! It takes a texture of a format held as it is or of those two, whatever swizzle a shader reads it
+//! through, whose image takes the sampled usage and the colour attachment usage: every render target's does, and every other's whose
 //! format the device renders at its size, of a 3D texture where it may be viewed in another format
-//! (`Plan`'s `resolves`). Any other is [`Gap::MipmapFilter`], and so is a cube's on a device with
-//! no fetch tail, or a full one.
+//! (`Plan`'s `resolves`). Any other is [`Gap::MipmapFilter`], and so is one whose own view does not
+//! read it, a cube's, a swizzled one or a target shaders do not read, on a device with no fetch
+//! tail, or a full one.
 
 use super::{level_size, slices, BlitCommandEncoder, Touched};
 use crate::counters::{home_moves, Metric};
@@ -29,7 +33,7 @@ use crate::texture::{Attachment, Texture, TextureObject};
 use ash::vk;
 use metal2vulkan::metal::format::{self as formats, FormatEmulation};
 use metal2vulkan::metal::TextureType;
-use metal2vulkan::pipeline::{LevelBlock, LevelSource};
+use metal2vulkan::pipeline::{LevelBlock, LevelSource, LevelTexels};
 use std::sync::Arc;
 
 /// One slice of a level, or one of its depth planes: the view it is drawn through, and its
@@ -41,7 +45,12 @@ struct Slice {
 
 /// The parameter block of the draw of slice, or depth plane, `slice` of the level `into` texels
 /// large, from the level `level` above it, `from` texels large, of the texture's element `element`.
-fn block(element: u32, [level, slice]: [u32; 2], from: [u32; 3], into: [u32; 3]) -> Vec<u8> {
+pub(crate) fn block(
+    element: u32,
+    [level, slice]: [u32; 2],
+    from: [u32; 3],
+    into: [u32; 3],
+) -> Vec<u8> {
     let mut block = vec![0; LevelBlock::BYTES as usize];
     for (at, word) in [
         (LevelBlock::TEXTURE_AT, element),
@@ -82,19 +91,20 @@ impl BlitCommandEncoder {
         let (format, word) = texture.attachment_format();
         let rendered =
             (core.format_features(format).1).contains(vk::FormatFeatureFlags2::COLOR_ATTACHMENT);
-        if texture.emulation() != FormatEmulation::Direct
+        let codes = crate::texture::srgb_texels(pixel_format);
+        if (texture.emulation() != FormatEmulation::Direct && codes.is_none())
             || formats::second_plane(pixel_format).is_some()
-            || texture.swizzled()
             || !texture.color_target()
             || !rendered
         {
             return Err(refused);
         }
-        let element = match d.texture_type {
-            TextureType::Cube | TextureType::CubeArray => texture.faces_element()?,
-            _ => texture.sampled_element()?,
+        let texels = match (codes, word) {
+            (Some(codes), _) => codes,
+            (None, Some(word)) => LevelTexels::Word(word),
+            (None, None) => LevelTexels::Format,
         };
-        let Some(element) = element else {
+        let Some(element) = texture.levels_element()? else {
             return Err(refused);
         };
         let extent = |level: u32| level_size(&d, level);
@@ -111,7 +121,7 @@ impl BlitCommandEncoder {
             };
             drawn.push(views);
         }
-        let pipeline = core.own.level_draw(&core, (source, format, word))?;
+        let pipeline = core.own.level_draw(&core, (source, format, texels))?;
         let building = self.building();
         // A segment of its own past a signal, which `touch` marks what the levels do in.
         building.open_segment()?;
@@ -136,14 +146,21 @@ impl BlitCommandEncoder {
                 .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
                 .dst_access_mask(vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE)
         };
+        // The layout the draws read the levels in, home where shaders read the texture.
+        let home = texture.home();
+        let read = crate::texture::resolved_in(home);
         // Every level but the first is written whole, its contents discarded.
-        let away = [whole(texture.levels_barrier(
-            1..d.mipmap_level_count,
-            Some(vk::ImageLayout::UNDEFINED),
-            Some(target),
-        ))];
-        building.order(command, &away, Metric::BlitBarriers);
-        let mut moved = home_moves(&away);
+        let away = [
+            whole(texture.levels_barrier(
+                1..d.mipmap_level_count,
+                Some(vk::ImageLayout::UNDEFINED),
+                Some(target),
+            )),
+            whole(texture.levels_barrier(0..1, None, Some(read))),
+        ];
+        let away = &away[..if read == home { 1 } else { 2 }];
+        building.order(command, away, Metric::BlitBarriers);
+        let mut moved = home_moves(away);
         for ((into, slices), level) in levels.into_iter().zip(1..) {
             for Slice { attachment, block } in slices {
                 building.hold_attachment_view(&attachment);
@@ -154,9 +171,9 @@ impl BlitCommandEncoder {
                     .store_op(vk::AttachmentStoreOp::STORE)];
                 // SAFETY: `command` records outside any rendering; the attachment's level is in
                 // `target` since the barrier before the chain; the element holds the texture's
-                // view, whose level above is at home, the layout the view is written with: the
-                // first level always, another since the barrier behind its draws; the pipeline
-                // reads no set 2.
+                // view, whose level above is in `read`, the layout the view is written with: the
+                // first level since that barrier or always, another since the barrier behind its
+                // draws; the pipeline reads no set 2.
                 unsafe {
                     record_ycbcr_rendering(
                         &core,
@@ -168,14 +185,20 @@ impl BlitCommandEncoder {
                     );
                 }
             }
-            // The level goes home, where the next one's draws and every later command read it.
-            let home = [whole(texture.levels_barrier(
+            // The level goes where the next one's draws read it, home where that is home.
+            let there = [whole(texture.levels_barrier(
                 level..level + 1,
                 Some(target),
-                None,
+                Some(read),
             ))];
-            building.order(command, &home, Metric::BlitBarriers);
-            moved += home_moves(&home);
+            building.order(command, &there, Metric::BlitBarriers);
+            moved += home_moves(&there);
+        }
+        if read != home {
+            let back = 0..d.mipmap_level_count;
+            let back = [whole(texture.levels_barrier(back, Some(read), None))];
+            building.order(command, &back, Metric::BlitBarriers);
+            moved += home_moves(&back);
         }
         building.count_by(Metric::HomeMoves, moved);
         Ok(())

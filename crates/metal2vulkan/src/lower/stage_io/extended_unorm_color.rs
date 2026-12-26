@@ -191,7 +191,7 @@ pub(super) fn encode(
     x: Value,
 ) -> BResult<Value> {
     let four = ExtendedRange::alpha_codes(e.pixel_format);
-    let (scale, max, offset) = extended_unorm_field(four);
+    let (scale, max, _) = extended_unorm_field(four);
     // The code's maximum: 1023, or a 16-bit field's 65535 over the 64 its six low bits count.
     let m = f64::from(max) / f64::from(scale);
     let codes_form = ExtendedRange::of_codes(e.pixel_format).unwrap_or(PLANE_CODES);
@@ -257,17 +257,7 @@ pub(super) fn encode(
             )?;
             fb.vector_shuffle(color, alpha, &[0, 1, 2, 7])?
         }
-        _ => {
-            let codes = write_codes(fb, codes_form, v)?;
-            let ft = vec4(fb)?;
-            let codes = fb.convert(ConvOp::ConvertUToF, codes, ft)?;
-            let scale = per_lane_f(fb, [scale; 4])?;
-            let offset = per_lane_f(fb, [offset; 4])?;
-            let fields = fb.binary(BinOp::FMul, codes, scale)?;
-            let fields = fb.binary(BinOp::FAdd, fields, offset)?;
-            let k = per_lane_f(fb, [1.0 / max; 4])?;
-            fb.binary(BinOp::FMul, fields, k)?
-        }
+        _ => fractions_of(fb, codes_form, v, four)?,
     };
     if four {
         return fb.vector_shuffle(fractions, fractions, &[2, 1, 0, 3]);
@@ -288,6 +278,43 @@ pub(super) fn encode(
     // ones.
     if blended && e.blend.is_some_and(|b| lane_alpha(e.pixel_format, &b)) {
         return fb.vector_shuffle(fractions, v, &[2, 1, 0, 7]);
+    }
+    let one = per_lane_f(fb, [1.0; 4])?;
+    fb.vector_shuffle(fractions, one, &[2, 1, 0, 7])
+}
+
+/// The normalized fields, red first, of the codes of `form` that the value `v` (a `vec4` of
+/// `f32`, red first) stores, `four` where the form holds alpha's.
+fn fractions_of(
+    fb: &mut FunctionBuilder<'_>,
+    form: ExtendedRange,
+    v: Value,
+    four: bool,
+) -> BResult<Value> {
+    let (scale, max, offset) = extended_unorm_field(four);
+    let codes = write_codes(fb, form, v)?;
+    let ft = vec4(fb)?;
+    let codes = fb.convert(ConvOp::ConvertUToF, codes, ft)?;
+    let scale = per_lane_f(fb, [scale; 4])?;
+    let offset = per_lane_f(fb, [offset; 4])?;
+    let fields = fb.binary(BinOp::FMul, codes, scale)?;
+    let fields = fb.binary(BinOp::FAdd, fields, offset)?;
+    let k = per_lane_f(fb, [1.0 / max; 4])?;
+    fb.binary(BinOp::FMul, fields, k)
+}
+
+/// The four `float`s a store of `v` (a `vec4` of `f32`, red first) writes to an image of the codes
+/// of `form`, a `BGR10_XR` or `BGRA10_XR` format's, in the image's channels, as an unblended output
+/// of a fragment function does ([`encode`]).
+pub(crate) fn stored(
+    fb: &mut FunctionBuilder<'_>,
+    form: ExtendedRange,
+    v: Value,
+) -> BResult<Value> {
+    let four = matches!(form, ExtendedRange::Bgra10 { .. });
+    let fractions = fractions_of(fb, form, v, four)?;
+    if four {
+        return fb.vector_shuffle(fractions, fractions, &[2, 1, 0, 3]);
     }
     let one = per_lane_f(fb, [1.0; 4])?;
     fb.vector_shuffle(fractions, one, &[2, 1, 0, 7])

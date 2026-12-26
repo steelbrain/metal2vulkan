@@ -419,25 +419,52 @@ pub(crate) mod on_device {
                 Some(gap(RenderPassKind::Resolve).to_string()),
                 "{name}: one sample"
             );
-            // Averaging UNORM codes would resolve BGR10_XR_sRGB in nonlinear space.
+            // The runtime's own draw resolves BGR10_XR_sRGB, whose codes no device decodes: into
+            // the place a pass names and no other, the clear's codes back.
             let srgb = PixelFormat::BGR10XRSRGB;
             if four(name, &device, PixelFormat::BGR10XR).is_ok() {
                 let xr = four(name, &device, srgb).expect("same 4-sample UNORM image");
-                let into = target(&device, srgb, TextureUsage::RENDER_TARGET);
+                let mut rd = TextureDescriptor::new(TextureType::Type2DArray, srgb, SIDE, SIDE);
+                rd.array_length = 2;
+                rd.usage = TextureUsage::RENDER_TARGET;
+                rd.storage_mode = StorageMode::Shared;
+                let into = (device.new_texture_for_views(&rd))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
                 let mut p = pass(&xr, None);
-                p.color_attachments[0].resolve_texture = Some(into);
+                let c = &mut p.color_attachments[0];
+                c.clear_color = ClearColor {
+                    red: 0.25,
+                    green: 0.5,
+                    blue: 1.0,
+                    alpha: 1.0,
+                };
+                c.resolve_texture = Some(into.clone());
+                c.resolve_slice = 1;
                 for action in [
                     StoreAction::MultisampleResolve,
                     StoreAction::StoreAndMultisampleResolve,
                 ] {
                     p.color_attachments[0].store_action = action;
-                    assert_eq!(
-                        refused(&device, &p).map(|e| e.to_string()),
-                        Some(gap(RenderPassKind::Resolve).to_string()),
-                        "{name}: nonlinear XR resolve with {action:?}"
-                    );
+                    let before = device.counters().metrics().resolves;
+                    let queue = device.new_command_queue(1).expect("a queue");
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    (command_buffer.render_command_encoder(&p))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"))
+                        .end_encoding();
+                    ran(name, &command_buffer);
+                    let resolves = device.counters().metrics().resolves - before;
+                    assert_eq!(resolves, 1, "{name}: {action:?}");
                 }
-                println!("{name}: both nonlinear XR resolve actions refused");
+                // `384 + 510 e` of each channel's encoded value `e`, blue in the low bits.
+                let word = 894 | 759 << 10 | 658 << 20;
+                for (slice, expected) in [(0, 0), (1, word)] {
+                    for texel in read_at(&into, SIDE, 4, 0, slice).chunks(4) {
+                        let got = u32::from_le_bytes(texel.try_into().expect("four bytes"));
+                        let got = got & 0x3fff_ffff;
+                        assert_eq!(got, expected, "{name}: slice {slice}");
+                    }
+                }
+                println!("{name}: 4 samples of sRGB codes resolved by a draw");
             }
             // An integer format's resolve, where the device makes a 4-sample one.
             if let Ok(ints) = four(name, &device, PixelFormat::RGBA8Uint) {

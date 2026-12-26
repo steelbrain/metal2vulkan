@@ -82,7 +82,7 @@ use metal2vulkan::pipeline::{PrecisionNote, SampledType};
 use std::ops::Range;
 use std::sync::Arc;
 
-mod levels;
+pub(crate) mod levels;
 mod samples;
 
 /// No Metal counterpart as a type: the slice, mipmap level and origin a blit names in one

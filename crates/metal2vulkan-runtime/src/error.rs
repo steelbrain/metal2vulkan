@@ -1864,10 +1864,11 @@ pub enum Gap {
     /// draw does not make: the format query lacks blits from or to the image's format, or its
     /// linear filtering, or the texture is a view in another format than its image's, whose blit
     /// would filter the image's, or a render target's that renders through its word
-    /// (`metal::format::WordAttachment`), and it is swizzled, or its image takes no colour
-    /// attachment (a 3D texture's made without `PixelFormatView` or `RenderTarget` usage) or no
-    /// read, or it is a cube on a device whose set 1 has no fetch tail, or a full one; or the image
-    /// holds the pixel format through a conversion (an extended-range or YCbCr format). Also
+    /// (`metal::format::WordAttachment`), and its image takes no colour attachment (a 3D texture's
+    /// made without `PixelFormatView` or `RenderTarget` usage) or no read, or it is a cube,
+    /// swizzled or a target made without `ShaderRead` on a device whose set 1 has no fetch tail,
+    /// or a full one; or the image holds the pixel format through a conversion (an extended-range
+    /// format but the `_sRGB` ones of one plane, or a YCbCr format) or beside a second plane. Also
     /// [`Buffer::new_tiled_texture`](crate::Buffer::new_tiled_texture) of more than one level,
     /// whose levels past the first are made by the same blits, of such an image or of a format
     /// other than an integer one and `RGB9E5Float` that `generate_mipmaps` refuses
@@ -2754,9 +2755,11 @@ pub enum RenderPassKind {
     /// A resolve the runtime does not build: into a resolve texture of another pixel format than
     /// its attachment's (the format's sRGB twin among them), of more than one sample, or whose
     /// level is not the attachment level's width and height; of an attachment of one sample; of
-    /// an extended-range color attachment but `BGR10_XR` and `BGRA10_XR` (whose codes average as
-    /// their values do), or a bfloat or YCbCr one, whose image Vulkan's average would read in its
-    /// own encoding; of a depth and a stencil attachment into two views
+    /// a bfloat or YCbCr color attachment, whose image Vulkan's average would read in its own
+    /// encoding; of a `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` one, whose samples the runtime's own draw
+    /// averages, on a device whose set 1 has no fetch tail, or a full one, and of a view of one
+    /// over samples of the linear format whose image takes no sampled usage; of a depth and a
+    /// stencil attachment into two views
     /// (VUID-VkRenderingInfo-pDepthAttachment-06086); or of a colour into depth planes of a 3D
     /// texture that the resolve command does not take, where either image is of another format than
     /// the view of it, renders through a word, or lies in a heap over bytes another resource holds.

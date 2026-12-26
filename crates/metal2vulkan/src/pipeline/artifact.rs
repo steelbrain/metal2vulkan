@@ -742,7 +742,8 @@ pub enum PrecisionNote {
     /// carries it.
     DeviceFilteredMipmaps,
     /// A multisample color resolve by Vulkan's `AVERAGE`, which leaves the average's rounding and
-    /// the sRGB conversion to the device. A normalized channel lies within one code of Metal's and
+    /// the sRGB conversion to the device; or, of a `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` attachment,
+    /// by the runtime's own draw, which averages the decoded values in `float`. A normalized channel lies within one code of Metal's and
     /// an sRGB one within two on the devices measured; a float channel may differ in its last bits.
     /// The runtime's render pass carries it.
     DeviceRoundedResolve,

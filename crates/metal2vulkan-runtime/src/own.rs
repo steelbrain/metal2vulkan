@@ -19,11 +19,10 @@ use crate::error::Error;
 use crate::pipeline::made_through_cache;
 use crate::times::host_time;
 use ash::vk;
-use metal2vulkan::metal::format::WordAttachment;
 use metal2vulkan::metal::PixelFormat;
 use metal2vulkan::pipeline::{
-    own_draw, own_kernel, own_level_draw, own_ycbcr_draw, LevelSource, OwnDrawModules, OwnKernel,
-    SampleAspect, SampleBytes, SampleWrite, TexelBytes, YCbCrDraw,
+    own_draw, own_kernel, own_level_draw, own_ycbcr_draw, LevelSource, LevelTexels, OwnDrawModules,
+    OwnKernel, SampleAspect, SampleBytes, SampleWrite, TexelBytes, YCbCrDraw,
 };
 use std::sync::{Mutex, MutexGuard};
 
@@ -40,7 +39,7 @@ pub(crate) struct DrawKey {
 /// What a draw that makes a texture's level from the one above it is made for: the texture's
 /// element, the format of the attachment, and the word its texels are stored as, where they are. As
 /// many as the colour formats a device filters and renders, for each of the three elements.
-type LevelKey = (LevelSource, vk::Format, Option<WordAttachment>);
+type LevelKey = (LevelSource, vk::Format, LevelTexels);
 
 impl DrawKey {
     /// The draws that write one region of the attachment, each its bit ([`SampleBytes::BIT_AT`],
@@ -563,7 +562,8 @@ impl OwnKernels {
         Ok(pipeline)
     }
 
-    /// The pipeline of the draw that makes a level of a texture from the one above it
+    /// The pipeline of the draw that makes a level of a texture from the one above it, or the
+    /// resolve of a pass's samples
     /// (`metal2vulkan::pipeline::own_level_draw`), made for `key` at its first use.
     ///
     /// Err: as [`draw`](Self::draw).
@@ -573,9 +573,9 @@ impl OwnKernels {
             return Ok(pipeline);
         }
         let began = host_time();
-        let (source, format, word) = key;
-        let words =
-            own_level_draw(source, word, core.translator.profile()).map_err(Error::translation)?;
+        let (source, format, texels) = key;
+        let words = own_level_draw(source, texels, core.translator.profile())
+            .map_err(Error::translation)?;
         let formats = [format];
         let states = DrawStates {
             of: (format, vk::SampleCountFlags::TYPE_1),

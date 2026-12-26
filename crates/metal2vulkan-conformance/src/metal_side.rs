@@ -2551,7 +2551,7 @@ fn swizzle_of(source: metal2vulkan::metal::TextureSwizzle) -> MTLTextureSwizzle 
 }
 
 /// Metal's descriptor's swizzle for the translator's.
-fn swizzle_channels(
+pub(crate) fn swizzle_channels(
     swizzle: metal2vulkan::metal::TextureSwizzleChannels,
 ) -> MTLTextureSwizzleChannels {
     MTLTextureSwizzleChannels {

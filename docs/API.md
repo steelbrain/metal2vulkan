@@ -2167,7 +2167,10 @@ category, and says what makes an operation carry the note and what may differ. E
   twin (each resolved after the pass); an attachment of either `BGR10_XR` format or `BGRA10_XR`, held as the UNORM
   codes of its bits, averages its codes as the values average, a `BGRA10_XR` field keeping the
   average's fraction of a code in its six low bits, which Metal writes as zero (lavapipe: 146 of
-  the 4,096 fields of `xr-gradient-bgra10xr-unblended-x4`, within 48 of a code's 64 steps). Also, on every device, a resolve into an 8-bit UNORM attachment's
+  the 4,096 fields of `xr-gradient-bgra10xr-unblended-x4`, within 48 of a code's 64 steps); one of
+  either's sRGB twin is resolved by the runtime's own draw, which averages the decoded values in
+  `float` and encodes the average (lavapipe: 36 of the 4,096 fields of
+  `xr-gradient-bgra10xr-srgb-unblended-x4`, one code from Metal's). Also, on every device, a resolve into an 8-bit UNORM attachment's
   sRGB twin where the device has
   the sRGB format: the crate-owned resolve decodes the samples and encodes their average by the
   device's own sRGB conversions, where Metal's resolve takes its own 12-bit tables (with correctly
@@ -2204,8 +2207,8 @@ category, and says what makes an operation carry the note and what may differ. E
   `BlitCommandEncoder::GENERATE_MIPMAPS_NOTE` on every device: each level is the device's linear
   filter of the one above at the scaled texel centres, its blit chain (`vkCmdBlitImage` with
   `VK_FILTER_LINEAR`), or, of a view in another format than its image's or a format the device
-  renders but its blits do not filter, a draw that weighs the same four texels in the fragment
-  stage; one neither makes is `Gap::MipmapFilter`. The device's filter is not Apple's datapath,
+  renders but its blits do not filter, or of `BGR10_XR_sRGB` or `BGRA10_XR_sRGB`, a draw that weighs
+  the same four texels in the fragment stage; one neither makes is `Gap::MipmapFilter`. The device's filter is not Apple's datapath,
   whose answers also differ between Apple's GPUs (an M3 Max's and an M4's by up to a unit in the
   last place). Against the M3 Max, 2 bytes of the four levels of an 8x8 `RGBA8Unorm` differ, each by
   1, on every device compared (the conformance case `blit-generated-mipmaps`: the Radeon 780M, the

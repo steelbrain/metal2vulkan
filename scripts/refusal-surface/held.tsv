@@ -217,7 +217,7 @@ rt:Gap	YCbCrPlanes:Swizzle	case texture-forms-read
 rt:Gap	YCbCrPlanes:View	case ycbcr-plane-views
 rt:Gap	YCbCrPlanes:Displaced	consumer
 rt:Gap	YCbCrPlanes:LinearStorage	host	Every test device takes the planes' formats as storage images of linear tiling, or holds the surface as a copy
-rt:Gap	MipmapFilter	case texture-forms-copied
+rt:Gap	MipmapFilter	case texture-levels-of-two-planes
 rt:Gap	TextureBytes:BothAspects	metal
 rt:Gap	TextureBytes:NoSuchAspect	metal	Metal's validation layer refuses a stencil option of `Depth32Float` (macOS 27.0.1)
 rt:Gap	TextureBytes:PackedDepth	host	No Mac that records has `Depth24Unorm_Stencil8` (`isDepth24Stencil8PixelFormatSupported`)
@@ -251,7 +251,7 @@ rt:Gap	TextureView:SecondPlane	metal	Metal's validation layer stops such a view,
 rt:Gap	RenderPass:DepthStencilViews	metal	An M3 Max's validation layer stops it (macOS 27.0.1): "the texture bound to the depth and stencil render pass attachments must be the same depth and stencil texture"
 rt:Gap	RenderPass:ClearDepth	metal	An M3 Max's validation layer stops it (macOS 27.0.1): "clear depth (1.500000) is outside of the range [0..1]"
 rt:Gap	RenderPass:SampleCounts	metal	Metal's validation layer refuses attachments of 1 and of 4 samples in one pass (macOS 27.0.1)
-rt:Gap	RenderPass:Resolve	case extended-range-srgb-samples-resolved
+rt:Gap	RenderPass:Resolve	case samples-resolved-into-planes-of-a-view
 rt:Gap	RenderPass:ResolveUsage	consumer	Every kind of texture a Metal program makes has the usage or a resolve image; a texture over the consumer's dma-buf has neither
 rt:Gap	RenderPass:ResolveFilter	case depth-samples-from-each-writer-then-used
 rt:Gap	RenderPass:LateStore	metal	An M3 Max's validation layer stops it (macOS 27.0.1): "Store action for color attachment index 0 must be one of MTLStoreActionMultisampleResolve or MTLStoreActionStoreAndMultisampleResolve"
