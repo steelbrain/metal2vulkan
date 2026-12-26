@@ -31,7 +31,8 @@
 //!    `Unsupported{Recursion}`. Between the pre-pass and building the inlined body, a value use of
 //!    an unsupplied constant that the entry's own entry block makes certain is refused as SCCP
 //!    would refuse it. **Devirtualization** then reads each member of a struct value that holds a
-//!    pointer as the value inserted into it (`members`), makes the inlined body's calls through
+//!    pointer as the value inserted into it (`members`) and, where the program keeps functions'
+//!    pointers in its thread memory, that as values, makes the inlined body's calls through
 //!    constant function addresses direct, reads visible-function tables as buffers of words and the
 //!    function pointers a program-scope constant holds as the words its addresses become
 //!    (`function_words`), and makes each call through one a switch over the functions it may call;
@@ -151,6 +152,7 @@ mod erase;
 mod fc;
 mod fold;
 mod forward;
+mod function_memory;
 pub mod function_table;
 mod function_words;
 mod generic;
@@ -1331,6 +1333,7 @@ fn inline_rounds(
         fcs: r.fcs,
         name: r.name,
     };
+    let body = held_functions(body, parts, (&params, r.words), m)?;
     let mut body = members::read(body, parts, &params, r.tables, m)?;
     let mut rounds = 0usize;
     while let Some(pass) = devirt::pass(&body, parts, stubs, &cx, m)? {
@@ -1348,9 +1351,28 @@ fn inline_rounds(
             return Err(recursion(&body, parts, r.name));
         }
         body = inlined_again(body, parts, r, m)?;
+        body = held_functions(body, parts, (&params, r.words), m)?;
         body = members::read(body, parts, &params, r.tables, m)?;
     }
     Ok(body)
+}
+
+/// `body` with its thread memory read as values ([`forward`]) where the program takes the address of
+/// a function of its own, or compares pointers beside functions that a table can hold: a function
+/// pointer it keeps in a variable, as every one is in a library compiled without optimization, is
+/// devirtualized as the function stored there.
+fn held_functions(
+    body: Body,
+    parts: &mut ModuleParts,
+    (params, words): (&[crate::ir::TypeId], &devirt::FunctionWords),
+    m: &mut Meter,
+) -> Result<Body, Error> {
+    let held = promote::has_memory(&body)
+        && (words.taken() || words.any() && function_memory::compares(&body, parts, params, m)?);
+    if !held {
+        return Ok(body);
+    }
+    Ok(forward::forward(body, parts, params, m)?.0)
 }
 
 /// The parameters among `tables` that `body` uses for nothing but their words and their address:

@@ -71,6 +71,18 @@ fn fixtures() -> (Vec<u8>, Vec<u8>) {
     (engine_fixture(CALLER), engine_fixture(FUNCTIONS))
 }
 
+/// The kernels of `caller` and, by the name `plain`, the same compiled without optimization, where
+/// each pointer lies in a variable until it is compared or called; each with the linked functions.
+fn both_ways(caller: &str, plain: &str) -> [(Vec<u8>, Vec<u8>); 2] {
+    [caller, &format!("../shader_programs/{plain}")]
+        .map(|caller| (engine_fixture(caller), engine_fixture(FUNCTIONS)))
+}
+
+/// [`fixtures`] both ways.
+fn chosen_both_ways() -> [(Vec<u8>, Vec<u8>); 2] {
+    both_ways(CALLER, "functions_chosen_unoptimized")
+}
+
 /// The functions `kernel`'s pipeline links.
 fn linked_names(kernel: &str) -> &'static [&'static str] {
     if kernel.starts_with("fpc_own_") {
@@ -284,18 +296,20 @@ fn recursed(odd: bool, n: u32, calls: u32) -> u32 {
     (if odd { 2 * n } else { n }).wrapping_add(recursed(next, n - 1, calls - 1))
 }
 
-/// Every kernel compiles and passes L3 on every committed profile, its functions linked.
+/// Every kernel compiles and passes L3 on every committed profile, its functions linked, in a
+/// library compiled without optimization too.
 #[test]
 fn chosen_pointer_kernels_validate_on_every_profile() {
-    let fx = fixtures();
-    for (stem, p) in committed_profiles().expect("profiles") {
-        for kernel in SHAPES.iter().map(|&(k, _)| k).chain(OTHERS) {
-            let a = match compile(&fx, kernel, linked_names(kernel), 1, &p) {
-                // A profile without zeroed workgroup memory takes no threadgroup memory.
-                Err(e) if refuses_threadgroup_memory(&e, &p) => continue,
-                a => a.unwrap_or_else(|e| panic!("{stem} {kernel}: {e}")),
-            };
-            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem} {kernel}: L3: {e}"));
+    for fx in chosen_both_ways() {
+        for (stem, p) in committed_profiles().expect("profiles") {
+            for kernel in SHAPES.iter().map(|&(k, _)| k).chain(OTHERS) {
+                let a = match compile(&fx, kernel, linked_names(kernel), 1, &p) {
+                    // A profile without zeroed workgroup memory takes no threadgroup memory.
+                    Err(e) if refuses_threadgroup_memory(&e, &p) => continue,
+                    a => a.unwrap_or_else(|e| panic!("{stem} {kernel}: {e}")),
+                };
+                link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem} {kernel}: L3: {e}"));
+            }
         }
     }
 }
@@ -305,15 +319,16 @@ fn chosen_pointer_kernels_validate_on_every_profile() {
 /// phi's branches write their side words.
 #[test]
 fn pointers_chosen_at_run_time_call_the_functions_they_hold() {
-    let fx = fixtures();
     let p = profile("moltenvk-m3").expect("profile");
-    for (kernel, want) in SHAPES {
-        let out = dispatch(&fx, kernel, 1, &p, &[(0, zeros()), (1, zeros())]);
-        let all: Vec<u32> = (0..N).map(want).collect();
-        assert_eq!(le_words(&out[0])[..N as usize], all, "{kernel}");
-        if kernel == "fpc_phi" {
-            let sides: Vec<u32> = (0..N).map(|t| 10 + t % 3).collect();
-            assert_eq!(le_words(&out[1])[..N as usize], sides, "{kernel} side");
+    for fx in chosen_both_ways() {
+        for (kernel, want) in SHAPES {
+            let out = dispatch(&fx, kernel, 1, &p, &[(0, zeros()), (1, zeros())]);
+            let all: Vec<u32> = (0..N).map(want).collect();
+            assert_eq!(le_words(&out[0])[..N as usize], all, "{kernel}");
+            if kernel == "fpc_phi" {
+                let sides: Vec<u32> = (0..N).map(|t| 10 + t % 3).collect();
+                assert_eq!(le_words(&out[1])[..N as usize], sides, "{kernel} side");
+            }
         }
     }
 }
@@ -325,18 +340,19 @@ fn pointers_chosen_at_run_time_call_the_functions_they_hold() {
 /// validates on every committed profile.
 #[test]
 fn pointers_a_program_scope_constant_holds_call_their_functions() {
-    let fx = (engine_fixture(TABLES), engine_fixture(FUNCTIONS));
     let p = profile("moltenvk-m3").expect("profile");
-    for (kernel, want) in HELD {
-        let out = dispatch(&fx, kernel, 1, &p, &[(0, zeros())]);
-        let all: Vec<u32> = (0..N).map(want).collect();
-        assert_eq!(le_words(&out[0])[..N as usize], all, "{kernel}");
-    }
-    for (stem, p) in committed_profiles().expect("profiles") {
-        for (kernel, _) in HELD {
-            let a = compile(&fx, kernel, linked_names(kernel), 1, &p)
-                .unwrap_or_else(|e| panic!("{stem} {kernel}: {e}"));
-            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem} {kernel}: L3: {e}"));
+    for fx in both_ways(TABLES, "functions_in_constants_unoptimized") {
+        for (kernel, want) in HELD {
+            let out = dispatch(&fx, kernel, 1, &p, &[(0, zeros())]);
+            let all: Vec<u32> = (0..N).map(want).collect();
+            assert_eq!(le_words(&out[0])[..N as usize], all, "{kernel}");
+        }
+        for (stem, p) in committed_profiles().expect("profiles") {
+            for (kernel, _) in HELD {
+                let a = compile(&fx, kernel, linked_names(kernel), 1, &p)
+                    .unwrap_or_else(|e| panic!("{stem} {kernel}: {e}"));
+                link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem} {kernel}: L3: {e}"));
+            }
         }
     }
 }
@@ -409,23 +425,24 @@ fn table_of(functions: &[u8], names: &[&str], entries: u32) -> FunctionTableWord
 /// entry holding a function's handle equal to that function's address.
 #[test]
 fn table_entries_and_addresses_call_and_compare_alike() {
-    let fx = fixtures();
     let p = profile("moltenvk-m3").expect("profile");
-    let table = table_of(&fx.1, &LINKED, 3);
-    for kernel in ["fpc_table_mix", "fpc_table_store"] {
-        let out = dispatch(&fx, kernel, 1, &p, &[(0, zeros()), (1, table.to_bytes())]);
-        let all: Vec<u32> = (0..N)
-            .map(|t| {
-                let e = (t % 3) as usize;
-                if kernel == "fpc_table_mix" {
-                    let f = if t & 4 != 0 { e } else { 2 };
-                    OPS[f](t) + if e == 0 { 1000 } else { 0 } + if f == 2 { 2000 } else { 0 }
-                } else {
-                    OPS[if (t >> 1) & 1 != 0 { 2 } else { e }](t)
-                }
-            })
-            .collect();
-        assert_eq!(le_words(&out[0])[..N as usize], all, "{kernel}");
+    for fx in chosen_both_ways() {
+        let table = table_of(&fx.1, &LINKED, 3);
+        for kernel in ["fpc_table_mix", "fpc_table_store"] {
+            let out = dispatch(&fx, kernel, 1, &p, &[(0, zeros()), (1, table.to_bytes())]);
+            let all: Vec<u32> = (0..N)
+                .map(|t| {
+                    let e = (t % 3) as usize;
+                    if kernel == "fpc_table_mix" {
+                        let f = if t & 4 != 0 { e } else { 2 };
+                        OPS[f](t) + if e == 0 { 1000 } else { 0 } + if f == 2 { 2000 } else { 0 }
+                    } else {
+                        OPS[if (t >> 1) & 1 != 0 { 2 } else { e }](t)
+                    }
+                })
+                .collect();
+            assert_eq!(le_words(&out[0])[..N as usize], all, "{kernel}");
+        }
     }
 }
 

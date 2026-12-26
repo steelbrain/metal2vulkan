@@ -109,8 +109,8 @@ impl RtSide<'_> {
             MadeBy::Specialized(..) => return Err(Failure::unavailable("a specialized kernel")),
         }
         let mut descriptor = rt::ComputePipelineDescriptor::new(rt::StageSource::Function(entry));
-        if let Some(recursion) = &run.recursion {
-            descriptor.max_call_stack_depth = recursion.call_stack;
+        if let Some(frames) = run.stated_call_stack() {
+            descriptor.max_call_stack_depth = frames;
         }
         descriptor.support_adding_binary_functions = !run.added.is_empty();
         let mut made = (on.device)

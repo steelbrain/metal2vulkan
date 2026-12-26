@@ -13,7 +13,7 @@
 //! - that type is a scalar or a vector of numbers, and no store writes a pointer's bits, or a
 //!   pointer to memory that is no thread's (a buffer's, or a texture or sampler handle). A pointer
 //!   picked by the run between thread objects would leave them no typed form, so a field of those
-//!   stays in memory.
+//!   stays in memory; one a function's address is stored in holds functions alone, and is read.
 //!
 //! A load that a way reaches without a store reads bytes no store wrote, which Metal leaves
 //! undefined: it reads zero there.
@@ -38,6 +38,7 @@ use crate::ir::{
 };
 use crate::ir::{Idx, ModuleParts, Type, TypeId, TypeLayouts, Value};
 
+use super::devirt::is_fn_ptr;
 use super::forward::{objects_of, past_index, Cx, Object};
 use super::rewrite::{filled, grown, invariant, push, scoped, Growth};
 
@@ -112,7 +113,7 @@ pub(super) fn read(
     let mut zeros: BTreeMap<TypeId, Value> = BTreeMap::new();
     for &(_, _, ty) in objects.iter().flat_map(|o| &o.loads) {
         m.tick(1)?;
-        if is_read(parts, ty) && !zeros.contains_key(&ty) {
+        if (is_read(parts, ty) || is_fn_ptr(parts, ty)) && !zeros.contains_key(&ty) {
             let value = Const::Null;
             let zero = parts.consts.intern(Constant { ty, value }, m)?;
             zeros.insert(ty, Value::Const(zero));
@@ -267,7 +268,14 @@ fn is_read(parts: &ModuleParts, ty: TypeId) -> bool {
 /// The type `field`, the accesses that share its bytes, is read as a value of (module docs).
 fn value_type(cx: Cx<'_>, field: &[Access]) -> Option<TypeId> {
     let first = field.first()?;
-    let ty = first.ty.filter(|&ty| is_read(cx.parts, ty))?;
+    let ty = first.ty.filter(|&ty| {
+        is_read(cx.parts, ty)
+            || is_fn_ptr(cx.parts, ty)
+                && field
+                    .iter()
+                    .filter_map(|a| a.store)
+                    .any(|v| is_function((cx.body, cx.parts, cx.params), v))
+    })?;
     let bits = |a: &Access| match a.store {
         Some(Value::Inst(i)) => matches!(
             cx.body.insts.get(i).map(|i| &i.kind),
@@ -280,6 +288,57 @@ fn value_type(cx: Cx<'_>, field: &[Access]) -> Option<TypeId> {
     };
     let same = |a: &Access| a.at == first.at && a.len == first.len && a.ty == Some(ty);
     field.iter().all(|a| same(a) && !bits(a)).then_some(ty)
+}
+
+/// The most values [`is_function`] looks at.
+const LOOKED_AT: usize = 32;
+
+/// Whether thread pointer `v` is a function's: its address, a choice of one, or a pointer that a
+/// program's constant holds, as such a constant holds no other thread pointer. A choice of choices
+/// is looked through as far as [`LOOKED_AT`] values.
+pub(super) fn is_function(
+    (body, parts, params): (&Body, &ModuleParts, &[TypeId]),
+    v: Value,
+) -> bool {
+    let mut seen = [v; LOOKED_AT];
+    let (mut at, mut end) = (0, 1);
+    while let Some(&v) = seen.get(at).filter(|_| at < end) {
+        at += 1;
+        let mut look = |v: Value| {
+            let known = seen.get(..end).is_some_and(|s| s.contains(&v));
+            if let (false, Some(next)) = (known, seen.get_mut(end)) {
+                *next = v;
+                end += 1;
+            }
+        };
+        match v {
+            Value::Const(c) => {
+                if matches!(
+                    parts.consts.get(c).map(|k| &k.value),
+                    Some(Const::FuncAddr(_))
+                ) {
+                    return true;
+                }
+            }
+            Value::Arg(_) => {}
+            Value::Inst(i) => match body.insts.get(i).map(|i| &i.kind) {
+                Some(InstKind::Phi { incoming, .. }) => incoming.iter().for_each(|(v, _)| look(*v)),
+                Some(InstKind::Select { t, f, .. }) => {
+                    look(*t);
+                    look(*f);
+                }
+                Some(InstKind::Load { ptr, .. }) => {
+                    let space = body.value_ty(&parts.consts, params, *ptr);
+                    let space = space.and_then(|t| parts.types.ptr_space(t));
+                    if space == Some(AddrSpace::Constant) {
+                        return true;
+                    }
+                }
+                _ => {}
+            },
+        }
+    }
+    false
 }
 
 /// The walk of one field after another over the body's blocks.

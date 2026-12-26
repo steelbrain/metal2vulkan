@@ -3479,8 +3479,8 @@ impl Side for MetalSide {
             }
             descriptor.setLinkedFunctions(Some(&linked));
         }
-        if let Some(recursion) = &run.recursion {
-            descriptor.setMaxCallStackDepth(recursion.call_stack as usize);
+        if let Some(frames) = run.stated_call_stack() {
+            descriptor.setMaxCallStackDepth(frames as usize);
         }
         let Ok(state) = self
             .device

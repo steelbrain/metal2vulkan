@@ -68,6 +68,7 @@ use crate::ir::{ConstExpr, ConstId, GlobalId};
 use crate::ir::{Constant, FastMath, FuncId, Function, Idx, Inst, InstId, InstKind};
 
 use super::fold::Folder;
+use super::function_memory;
 use super::function_table::{FIRST_ENTRY_WORD, SIZE_WORD};
 use super::link::{self, Candidate, Stub, Stubs};
 use super::out::Blocks;
@@ -182,6 +183,16 @@ impl FunctionWords {
     /// The word of `f`, a definition or an unresolved stub, when it has one.
     pub(super) fn word(&self, f: FuncId) -> Option<u32> {
         self.of.get(&f).copied()
+    }
+
+    /// Whether any function has a word: a table can hold it, or its address is taken.
+    pub(super) fn any(&self) -> bool {
+        !self.of.is_empty()
+    }
+
+    /// Whether a body the entry reaches takes the address of a function no table can hold.
+    pub(super) fn taken(&self) -> bool {
+        !self.own.is_empty()
     }
 
     /// The defined functions of type `ty` that have a word of the stage's own.
@@ -996,8 +1007,9 @@ fn analyze(
     let mut seeds = Vec::new();
     let mut id_ops: Vec<IdOp> = Vec::new();
     // The values a use needs as words: a call's callee that is no constant, a carrier of a
-    // function's address, what a function's address is compared with, and a pointer made of a word
-    // or loaded from a program-scope constant where it is compared, carried, or stored.
+    // function's address, what a function's address is compared with, a pointer made of a word
+    // or loaded from a program-scope constant where it is compared, carried, or stored, and one
+    // loaded from memory that holds functions where it is compared.
     let mut demand: Vec<InstId> = Vec::new();
     // The calls through a pointer that is no constant: each call, its callee, and its type.
     let mut indirect: Vec<(InstId, InstId, TypeId)> = Vec::new();
@@ -1091,6 +1103,15 @@ fn analyze(
                         hold(m, held, std::mem::size_of::<InstId>())?;
                         demand.push(y);
                     }
+                }
+                // Two functions' addresses, or one and null, compare as their words.
+                let null = |v: Value| {
+                    matches!(v, Value::Const(c)
+                        if matches!(parts.consts.get(c).map(|k| &k.value), Some(Const::Null)))
+                };
+                if (is_addr(*a) && (is_addr(*b) || null(*b))) || (null(*a) && is_addr(*b)) {
+                    hold(m, held, charge)?;
+                    plans.insert(i, Plan::Cmp);
                 }
             }
             InstKind::Store { val, ptr, .. }
@@ -1210,6 +1231,9 @@ fn analyze(
             }
             _ => {}
         }
+    }
+    if cx.words.any() && super::promote::has_memory(body) {
+        demand.extend(function_memory::compared(body, parts, cx.params, m, held)?);
     }
     // What a call of a recursive function passes for a parameter that is a word: a function's
     // is demanded as one, and a table's read as its resource id.

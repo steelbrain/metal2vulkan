@@ -719,3 +719,37 @@ fn a_constant_whose_addresses_name_itself_is_followed() {
         assert_eq!(output(&plan, &m, 3, &[0, 1, 2]), want, "{stem}");
     }
 }
+
+/// A function's pointer that a kernel keeps in a variable, an array or a struct of its own is
+/// compared and called on each profile, in a library compiled without optimization too, whose every
+/// variable is memory. Each kernel's words are worked out from its source. The conformance cases
+/// `functions-chosen-without-optimization` and `functions-in-constants-without-optimization` compare
+/// such kernels with Metal's; these do not run on Metal, where one of them faults the M3 Max.
+#[test]
+fn a_function_kept_in_a_variable_is_compared_and_called() {
+    let kernels: [(&str, [u32; 8]); 11] = [
+        ("one", [28, 29, 30, 31, 32, 33, 34, 35]),
+        ("two", [128, 45, 130, 47, 132, 41, 134, 43]),
+        ("branch", [9, 3, 9, 9, 9, 15, 9, 21]),
+        ("loop", [128, 3, 9, 47, 132, 15, 9, 43]),
+        ("passed", [45, 29, 3, 1001, 45, 29, 3, 1001]),
+        ("array", [44, 29, 7, 47, 32, 7, 42, 35]),
+        ("task", [45, 31, 15, 4000, 41, 35, 27, 4000]),
+        ("swapped", [1920, 222, 1926, 606, 1932, 990, 1938, 1374]),
+        ("held", [5, 6, 5, 5, 6, 5, 5, 6]),
+        ("picked", [13, 105, 15, 13, 13, 105, 15, 13]),
+        ("plan", [134, 121, 134, 21, 134, 121, 134, 21]),
+    ];
+    for library in ["function_variables", "function_variables_unoptimized"] {
+        let bc = llvm_assemble(&engine_dir().join(format!("../shader_programs/{library}.ll")));
+        for (stem, p) in committed_profiles().expect("profiles") {
+            for (name, want) in kernels {
+                let what = format!("{stem} {library} fv_{name}");
+                let (a, plan, m) = compile_kept(&bc, &format!("fv_{name}"), &p)
+                    .unwrap_or_else(|e| panic!("{what}: {e}"));
+                link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+                assert_eq!(output(&plan, &m, 8, &[1]), want, "{what}");
+            }
+        }
+    }
+}

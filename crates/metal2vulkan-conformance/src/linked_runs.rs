@@ -151,6 +151,9 @@ pub struct LinkedRun {
     pub threads: u32,
     /// The 32-bit words of each output buffer.
     pub words: u32,
+    /// `maxCallStackDepth` of the pipeline of a kernel that does not recurse: at least the longest
+    /// chain of calls below the kernel, counted in its AIR. `None` leaves Metal's own, one frame.
+    pub call_stack: Option<u32>,
     /// What a kernel that recurses takes besides; `None` for the others.
     pub recursion: Option<Recursion>,
 }
@@ -183,8 +186,15 @@ impl LinkedRun {
             second: Second::Unbound,
             threads,
             words: threads,
+            call_stack: None,
             recursion: None,
         }
+    }
+
+    /// The `maxCallStackDepth` the run states.
+    pub fn stated_call_stack(&self) -> Option<u32> {
+        let recursion = self.recursion.as_ref().map(|r| r.call_stack);
+        recursion.or(self.call_stack)
     }
 
     /// The words a case's input fingerprint covers: every field.
@@ -213,6 +223,9 @@ impl LinkedRun {
         }
         if let Some(recursion) = &self.recursion {
             out.extend(format!("{recursion:?}").into_bytes());
+        }
+        if let Some(frames) = self.call_stack {
+            out.extend(format!("call stack {frames}").into_bytes());
         }
         out
     }
