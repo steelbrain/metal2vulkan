@@ -68,7 +68,7 @@ pub mod buffer_sibling_reads;
 pub mod buffer_tails;
 pub mod buffer_target_clears;
 pub mod buffer_texture_blits;
-pub mod buffer_texture_turns;
+        boxed(buffer_texture_turns::all()),
 pub mod buffer_textures;
 pub mod chain_probes;
 pub mod chroma_pairs;
@@ -98,7 +98,7 @@ pub mod compute_threadgroups;
 pub mod consumers_calls;
 pub mod copy_offsets;
 pub mod copy_out_strides;
-pub mod counted_limits;
+        boxed(counted_limits::all()),
 pub mod cube_reads;
 pub mod debug_info_library;
 pub mod decoder_outputs;
@@ -176,7 +176,7 @@ pub mod handler_waits;
 pub mod heap_facts;
 pub mod heap_first_uses;
 pub mod heap_metal_sizes;
-pub mod heap_places;
+        boxed(heap_places::all()),
 pub mod heap_plane_targets;
 pub mod host_detach;
 pub mod host_page_writes;
@@ -247,7 +247,7 @@ pub mod one_pass_limits;
 pub mod open_gl_passes;
 pub mod opencl_arguments;
 pub mod opencl_functions;
-pub mod opencl_kernels;
+        boxed(opencl_kernels::all()),
 pub mod opencl_types;
 pub mod order_probes;
 pub mod own_color_types;

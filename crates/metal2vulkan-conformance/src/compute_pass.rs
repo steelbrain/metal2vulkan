@@ -68,12 +68,13 @@ impl Dispatching {
     }
 }
 
-/// A resource a residency declaration or a resource barrier names: a buffer or a texture, as
-/// Metal's own `id<MTLResource>` is either.
+/// A resource a residency declaration or a resource barrier names: a buffer, a texture or an
+/// indirect command buffer, as Metal's own `id<MTLResource>` is any of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PassResource {
     Buffer(Handle),
     Texture(Handle),
+    Commands(Handle),
 }
 
 /// `MTLResourceUsageRead`.
@@ -84,6 +85,9 @@ pub const USAGE_WRITE: u64 = 1 << 1;
 
 /// `MTLBarrierScopeBuffers`.
 pub const SCOPE_BUFFERS: u64 = 1 << 0;
+
+/// `MTLBarrierScopeTextures`.
+pub const SCOPE_TEXTURES: u64 = 1 << 1;
 
 /// `MTLAttributeStrideStatic`: the `attributeStride` argument that sets **no** per-bind stride, so
 /// the index is read as the plain setters leave it.

@@ -91,6 +91,15 @@ not a reading: it moves on every host under every load.
 It is off by default, and it has its own line of the exit status.
 
 ```sh
+conformance replay --cpu --alone CASE         # our side of a case, with no recording
+```
+
+A new case runs on lavapipe this way before a Mac records it. A shader that does not end holds a
+Mac's GPU, which draws the desktop too, and shows on lavapipe first. Each case's answers are
+printed, and whether it ended, ended with a refused call, or stopped at one; what a stopped case
+would have done after that call has not run.
+
+```sh
 conformance repeat                            # each case against itself, on devices seconds old
 ```
 

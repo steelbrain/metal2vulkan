@@ -77,14 +77,14 @@ pub fn all() -> Vec<Scene> {
     ]
 }
 
-const FIXTURE: &str = "shader_programs/attachment_texels";
+pub(super) const FIXTURE: &str = "shader_programs/attachment_texels";
 const COLOR: PixelFormat = PixelFormat::RGBA16Float;
 const DEPTH: PixelFormat = PixelFormat::Depth32Float;
 const SIZE: [u32; 2] = [16, 8];
 
 const WHOLE: [f32; 4] = [-1.0, -1.0, 1.0, 1.0];
-const LEFT: [f32; 4] = [-1.0, -1.0, 0.0, 1.0];
-const RIGHT: [f32; 4] = [0.0, -1.0, 1.0, 1.0];
+pub(super) const LEFT: [f32; 4] = [-1.0, -1.0, 0.0, 1.0];
+pub(super) const RIGHT: [f32; 4] = [0.0, -1.0, 1.0, 1.0];
 
 const RED: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
 const NOTHING: [f64; 4] = [0.0; 4];
@@ -99,7 +99,7 @@ fn place(b: &mut Bench<'_>, edges: [f32; 4], depths: [f32; 2]) -> Result<Handle,
 }
 
 /// A draw of one box at `depth` in `color`.
-fn boxed(
+pub(super) fn boxed(
     b: &mut Bench<'_>,
     edges: [f32; 4],
     depth: f32,
@@ -519,7 +519,7 @@ fn read_shared(b: &mut Bench<'_>) {
         let target = b.texture(&request)?;
         let depth = b.target(&TargetSpec::plain(DEPTH, SIZE))?;
         let depth = PassDepth::cleared(depth, 1.0).stored(StoreAction::DontCare);
-        let steps = read_left(b, target, FORMAT, Some(DEPTH))?;
+        let steps = read_left(b, target, &[FORMAT], Some(DEPTH))?;
         b.render(&[whole(
             RenderPass::clearing(vec![PassColor::loaded(target)])
                 .with_depth(depth)
@@ -553,7 +553,7 @@ fn read_shared(b: &mut Bench<'_>) {
                 conversion: Some((YCbCrRange::Full, YCbCrMatrix::Bt601)),
             },
         )?;
-        let steps = read_left(b, target, FORMAT, None)?;
+        let steps = read_left(b, target, &[FORMAT], None)?;
         b.render(&[whole(
             RenderPass::clearing(vec![PassColor::loaded(target)]).drawing(steps),
         )])?;
@@ -561,14 +561,17 @@ fn read_shared(b: &mut Bench<'_>) {
     });
 }
 
-/// The steps of a draw of `target`'s right half in the colours of its left one.
-fn read_left(
+/// The steps of a draw of `target`'s right half in the colours of its left one, in a pass of
+/// attachments of `formats`.
+pub(super) fn read_left(
     b: &mut Bench<'_>,
     target: Handle,
-    format: PixelFormat,
+    formats: &[PixelFormat],
     depth: Option<PixelFormat>,
 ) -> Result<Vec<RenderStep>, Abort> {
-    let colors = [Some(ColorState::new(format))];
+    let colors: Vec<_> = (formats.iter())
+        .map(|&format| Some(ColorState::new(format)))
+        .collect();
     let spec = RenderPipelineSpec::new("at_box", "at_texel", &colors).depth_stencil(depth, None);
     let mut steps = vec![
         RenderStep::Pipeline(b.pipeline(FIXTURE, &spec)?),

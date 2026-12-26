@@ -2541,20 +2541,25 @@ impl Side for RtSide<'_> {
                 format!("plane {at} of a surface of {}", spec.planes.len()),
             ));
         }
-        let index = self.on.next_index(rt::IndexClass::Texture);
-        let planes: Vec<rt::PlaneSpec> = (spec.planes.iter().enumerate())
-            .map(|(plane, laid)| {
+        // An index of its own for each surface made: one is the surface's that took it last, and a
+        // surface that is dropped gives it back.
+        let planes = |index| -> Vec<rt::PlaneSpec> {
+            let laid = |(plane, laid): (usize, &crate::case::SurfacePlane)| {
                 let [width, height] = laid.size;
                 let mut descriptor =
                     rt::TextureDescriptor::new(rt::TextureType::Type2D, laid.format, width, height);
                 descriptor.usage = rt::TextureUsage::SHADER_READ;
+                if spec.rendered {
+                    descriptor.usage |= rt::TextureUsage::RENDER_TARGET;
+                }
                 rt::PlaneSpec {
                     descriptor,
                     index: (plane == at).then_some(index),
                     rows_below: 0,
                 }
-            })
-            .collect();
+            };
+            (spec.planes.iter().enumerate()).map(laid).collect()
+        };
         let on = self.on;
         let (handles, pitch_multiple, start_multiple) = match spec.route {
             crate::case::SurfaceRoute::VaApi => (
@@ -2573,6 +2578,7 @@ impl Side for RtSide<'_> {
             ),
         };
         let make = |handle| {
+            let planes = planes(on.next_index(rt::IndexClass::Texture));
             let mut spec = rt::SurfaceSpec::new(handle, &planes);
             spec.pitch_multiple = pitch_multiple;
             spec.start_multiple = start_multiple;

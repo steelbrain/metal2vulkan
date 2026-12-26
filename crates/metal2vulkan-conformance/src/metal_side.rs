@@ -8621,7 +8621,10 @@ impl Side for MetalSide {
                 descriptor.setHeight(height as usize);
             }
             descriptor.setStorageMode(MTLStorageMode::Shared);
-            descriptor.setUsage(MTLTextureUsage::ShaderRead);
+            descriptor.setUsage(match spec.rendered {
+                true => MTLTextureUsage::ShaderRead | MTLTextureUsage::RenderTarget,
+                false => MTLTextureUsage::ShaderRead,
+            });
             let descriptor: &MTLTextureDescriptor = &descriptor;
             // SAFETY: the selector was just checked; it takes the descriptor, a live surface laid
             // as read back above and one of its planes, and answers a `+1` texture. The surface
@@ -13621,6 +13624,12 @@ impl MetalSide {
                     let held = self.held_texture(*handle)?;
                     Ok(Retained::from(ProtocolObject::<dyn MTLResource>::from_ref(
                         held,
+                    )))
+                }
+                PassResource::Commands(handle) => {
+                    let held = self.held_commands(*handle)?;
+                    Ok(Retained::from(ProtocolObject::<dyn MTLResource>::from_ref(
+                        &*held,
                     )))
                 }
             }

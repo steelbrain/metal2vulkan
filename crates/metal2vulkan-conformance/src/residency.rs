@@ -51,6 +51,7 @@ fn of_pass(resource: &PassResource) -> Key {
     match *resource {
         PassResource::Buffer(handle) => buffer(handle),
         PassResource::Texture(handle) => texture(handle),
+        PassResource::Commands(handle) => key(StepResource::Commands(handle)),
     }
 }
 

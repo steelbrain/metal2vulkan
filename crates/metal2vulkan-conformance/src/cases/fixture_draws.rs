@@ -966,6 +966,7 @@ impl Of {
                 resource: match resource {
                     PassResource::Buffer(buffer) => StepResource::Buffer(buffer),
                     PassResource::Texture(texture) => StepResource::Texture(texture),
+                    PassResource::Commands(commands) => StepResource::Commands(commands),
                 },
                 usage: match written {
                     true => ResourceUsage::READ | ResourceUsage::WRITE,

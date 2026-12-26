@@ -3224,6 +3224,9 @@ pub struct SurfaceTexture {
     pub length: u64,
     /// The plane the texture covers, whose format and extent it takes.
     pub plane: u32,
+    /// Whether render passes attach the texture too: `MTLTextureUsageRenderTarget` beside
+    /// `MTLTextureUsageShaderRead`.
+    pub rendered: bool,
     /// The route the runtime's side makes the surface by. Metal's side lays it as the case states
     /// and reads nothing of it, so it is not one of the case's inputs.
     pub route: SurfaceRoute,

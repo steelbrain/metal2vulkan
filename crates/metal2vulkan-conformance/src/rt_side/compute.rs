@@ -54,6 +54,9 @@ impl RtSide<'_> {
         Ok(match named {
             PassResource::Buffer(handle) => rt::Resource::Buffer(self.held(*handle)?),
             PassResource::Texture(handle) => rt::Resource::Texture(self.held_texture(*handle)?),
+            PassResource::Commands(handle) => {
+                rt::Resource::IndirectCommandBuffer(self.held_commands(*handle)?)
+            }
         })
     }
 
