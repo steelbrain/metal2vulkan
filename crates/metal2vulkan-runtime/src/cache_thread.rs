@@ -17,7 +17,15 @@ use std::time::{Duration, Instant};
 /// How long after its stop the cache thread still begins a write: a device's end waits for that and
 /// for the one call the disk holds. What a healthy disk takes for the 8 MiB of lowerings that may
 /// wait and one part is well below it.
-const LAST_WRITES: Duration = Duration::from_secs(5);
+///
+/// A device test's device waits a minute: a later one reads what it wrote, and a machine at work
+/// for others has held one write back past 5 s. The tests of the bound end the thread's writes
+/// themselves (`CacheThread::hurry`).
+const LAST_WRITES: Duration = Duration::from_secs(if cfg!(all(test, any(m2v_gpu, m2v_cpu_icd))) {
+    60
+} else {
+    5
+});
 
 /// What the cache thread is told.
 #[derive(Default)]
