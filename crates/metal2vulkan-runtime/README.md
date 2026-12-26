@@ -5160,11 +5160,11 @@ same colour with the larger mantissas.
   handler, and give nothing back, their places in the queue included, until it returns; every other
   queue's go on. The device's listeners are one line of their own, where Metal gives each
   `MTLSharedEventListener` its own dispatch queue: a listener that does not return holds back the
-  other listeners of the device, and no handler.
-- Across queues, and among handlers and listeners, each begins in the order it came due, once the
-  one before it returned, waits in a call of the runtime's for another thread, or has run for 10 ms.
-  So the handlers of a command buffer that waited on the GPU for another queue's never overtake that
-  one's, but where one of those runs on for 10 ms.
+  other listeners of the device, and no handler. Between two queues' handlers no order is kept, as
+  Metal keeps none, a command buffer that waited on the GPU for the other queue's included: that one
+  reads `Completed` in its handlers, and may have its own still to run. Behind a handler of its own
+  queue that still runs it reads short of `Completed` there too, as a command buffer behind a handler
+  does on Metal. A handler no longer runs once a wait for its command buffer returned.
 - A handler runs on the thread that has it due, without waking another, but for a scheduled handler
   while the leading thread waits on the GPU or is inside the driver, reading what completed work
   left, which wakes the standby. Where the leading thread's own
@@ -5462,6 +5462,12 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   - The device was lost there seven times in programs with several submissions waiting, once in one
     whose shaders only read. That the wrong pages are its cause is not shown, and neither is that the
     wait prevents it.
+- Where several queues have handlers due at once, one queue's can begin later than on Metal, which
+  runs them beside each other; none is out of its queue's order. The thread that leads runs handlers
+  one behind another until one has run for 10 ms. So behind one queue's run of 20 handlers of 5 ms
+  each another queue's begins up to 100 ms late, and where each of ten queues has a handler that
+  runs on, the tenth's begins 90 to 180 ms late, 10 to 20 ms for each one before it. Both figures
+  are the bound's arithmetic, not a measurement.
 - A lost device whose driver answers every wait with success can have the command buffers of a
   submission alone in flight end `Completed` though their work never ran: those that have no
   timestamps (`Metrics::untimed_command_buffers`), and all of them where that driver also answers

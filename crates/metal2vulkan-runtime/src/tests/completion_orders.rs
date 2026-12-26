@@ -3,14 +3,14 @@
 //!
 //! - **Across queues, after a GPU wait.** A command buffer whose work waited on the GPU for an
 //!   event another queue's command buffer signals at its end completes after it: the signaller's
-//!   status reads `Completed` once the waiter's wait returns and in each of the waiter's handlers,
-//!   and the signaller's first handler starts before any of the waiter's.
+//!   status reads `Completed` once the waiter's wait returns and in each of the waiter's handlers.
+//!   Which of the two command buffers' handlers begins first is not held: Metal keeps no order
+//!   between two queues' handlers.
 //! - **Within a command buffer, a queue, and across queues.** A command buffer's status reads
 //!   `Completed` in its handlers, its first handler returns before its second starts, and
 //!   `wait_until_completed` returns after its handlers returned; an earlier command buffer's
 //!   handlers returned before a later one's of its queue start; and a command buffer that waited on
-//!   the GPU for another queue's signal starts its handlers after the signaller's first returned,
-//!   reading it `Completed`.
+//!   the GPU for another queue's signal reads the signaller `Completed` in its handlers.
 //! - **A handler's signal.** A command buffer whose completed handler sets the value a later
 //!   command buffer of its queue waits for completes, its handler runs, and the later one, held
 //!   on the host until then, completes.
@@ -140,7 +140,7 @@ fn shapes() -> impl Iterator<Item = (bool, bool, bool)> {
 struct Broken {
     /// A's status was short of `Completed` as B's wait returned or one of B's handlers started.
     status: u32,
-    /// A handler of B's, or A's second, started before A's first.
+    /// A command buffer's second handler started before its first.
     order: u32,
 }
 
@@ -178,13 +178,17 @@ fn round(
         name == 'a' || status == CommandBufferStatus::Completed
     };
     broken.status += u32::from(!a_completed || !log.iter().all(|entry| completed(&entry)));
-    broken.order += u32::from((log[0].0, log[0].1) != ('a', 0));
+    let in_order = |of: char| {
+        let places = log.iter().filter(|(name, ..)| *name == of);
+        places.map(|(_, place, _)| *place).is_sorted()
+    };
+    broken.order += u32::from(!in_order('a') || !in_order('b'));
 }
 
 /// Over [`ROUNDS`] rounds of each shape (how many handlers A and B have, and each of [`shapes`]), A
 /// on one queue fills [`FILL`] bytes and signals the event at its end, and B on another waits for
 /// it on the GPU ([`round`]): A's status reads `Completed` once B's wait returns and in each of B's
-/// handlers, and A's first handler starts before any of B's.
+/// handlers, and each one's handlers start in the order they were added in.
 #[test]
 fn a_command_buffer_that_waited_for_another_queue_completes_after_it() {
     each_device(|name, _, device| {
@@ -214,8 +218,8 @@ fn a_command_buffer_that_waited_for_another_queue_completes_after_it() {
                 if broken.status + broken.order > 0 {
                     overtaken.push(format!(
                         "handlers of A {}, of B {}, B committed first {b_first}, shared event \
-                         {on_shared}, queues swapped {swapped}: A not completed in {}, A's first \
-                         handler not the first in {} of {ROUNDS}",
+                         {on_shared}, queues swapped {swapped}: A not completed in {}, a second \
+                         handler before the first in {} of {ROUNDS}",
                         handlers.0, handlers.1, broken.status, broken.order
                     ));
                 }
@@ -223,7 +227,7 @@ fn a_command_buffer_that_waited_for_another_queue_completes_after_it() {
         }
         assert!(
             overtaken.is_empty(),
-            "{name}: B's handlers overtook A's: {overtaken:#?}"
+            "{name}: B or its handlers overtook A, or a handler the one before it: {overtaken:#?}"
         );
         drop((
             big, word, big_block, word_block, shared, plain, first, second, device,
@@ -232,7 +236,7 @@ fn a_command_buffer_that_waited_for_another_queue_completes_after_it() {
 }
 
 /// The rounds of each shape of
-/// [`handlers_run_in_their_command_buffer_s_queue_s_and_signaller_s_order`].
+/// [`handlers_run_in_their_command_buffer_s_and_queue_s_order`].
 const ORDER_ROUNDS: u64 = 40;
 
 /// How long A's second handler holds its thread.
@@ -311,7 +315,7 @@ struct OrderBroken {
     within: u32,
     /// B's first handler started before A's second returned.
     queue: u32,
-    /// C's first handler started before A's returned, or read A short of `Completed`.
+    /// C's first handler read A short of `Completed`.
     across: u32,
 }
 
@@ -361,10 +365,8 @@ fn order_round(
     let (a_steps, b_steps) = (steps[0], steps[1]);
     broken.queue += u32::from(b_steps.first.0 < a_steps.second.1);
     if c.is_some() {
-        let c_steps = steps[2];
-        let after = c_steps.first.0 > a_steps.first.1
-            && c_steps.a_status == Some(CommandBufferStatus::Completed);
-        broken.across += u32::from(!after);
+        let completed = steps[2].a_status == Some(CommandBufferStatus::Completed);
+        broken.across += u32::from(!completed);
     }
 }
 
@@ -374,7 +376,7 @@ fn order_round(
 /// second, which waits on the GPU for an event A signals at its end. Every handler logs where it
 /// starts and returns on one counter, and each wait's return is logged after it.
 #[test]
-fn handlers_run_in_their_command_buffer_s_queue_s_and_signaller_s_order() {
+fn handlers_run_in_their_command_buffer_s_and_queue_s_order() {
     each_device(|name, _, device| {
         let (first, second) = (queue(&device), queue(&device));
         let (block, buffer) = private(&device, 4096);

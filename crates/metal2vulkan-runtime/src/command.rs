@@ -4746,15 +4746,44 @@ pub(crate) fn in_scheduled_handler() -> bool {
 }
 
 /// On the completion side, in the command buffer's place in its queue's line
-/// (`crate::complete`), with no lock of the runtime's held: tells a command buffer scheduled, runs
-/// its scheduled `handlers`, and lets a wait for its scheduling return.
-pub(crate) fn run_scheduled(inner: Arc<CbInner>, handlers: Vec<Handler>) {
+/// (`crate::complete`), with no lock of the runtime's held where there are `handlers`: tells a
+/// command buffer scheduled and runs its scheduled `handlers`. A wait for its scheduling returns
+/// behind that ([`Returned::release`]).
+pub(crate) fn run_scheduled(inner: Arc<CbInner>, handlers: Vec<Handler>) -> Returned {
     lock(&inner.state).status = CommandBufferStatus::Scheduled;
     run_submit_handlers(Arc::clone(&inner), handlers);
-    let mut state = lock(&inner.state);
-    state.scheduled_ran = true;
-    if state.schedule_waiters > 0 {
-        state.notify(&inner.scheduled);
+    Returned::Scheduled(inner)
+}
+
+/// A command buffer whose scheduled, or whose completed, handlers returned.
+#[must_use = "a wait for the command buffer returns once it is released"]
+pub(crate) enum Returned {
+    Scheduled(Arc<CbInner>),
+    Completed(Arc<CbInner>),
+}
+
+impl Returned {
+    /// Lets the waits for what returned return ([`CommandBuffer::wait_until_scheduled`],
+    /// [`CommandBuffer::wait_until_completed`]). On the completion side, under
+    /// `complete::Done::rounds`, which the caller holds until the queue's line ended or goes on: what
+    /// the program commits once its wait returned finds no line of the handlers the wait was for.
+    pub(crate) fn release(self) {
+        match self {
+            Returned::Scheduled(inner) => {
+                let mut state = lock(&inner.state);
+                state.scheduled_ran = true;
+                if state.schedule_waiters > 0 {
+                    state.notify(&inner.scheduled);
+                }
+            }
+            Returned::Completed(inner) => {
+                let mut state = lock(&inner.state);
+                state.finished = true;
+                if state.completion_waiters > 0 {
+                    state.notify(&inner.finished);
+                }
+            }
+        }
     }
 }
 
@@ -4912,10 +4941,10 @@ impl Retired {
     /// With no lock of the runtime's held where it has handlers ([`Handlers::any`]): runs them,
     /// then gives back its pair of timestamp queries (`stamps`) with those of them a submission
     /// wrote reset, its ring chunks, its occlusion queries' pools and its sets; a wait for its
-    /// completion returns after that ([`finish`]), before the handlers of any later command buffer
-    /// of its queue. Answers its recorder, which goes back at the round's end
-    /// (`complete::Recycle`).
-    pub(crate) fn hand_over(self, core: &Core) -> Option<Recorder> {
+    /// completion returns after that ([`Returned::release`]), before the handlers of any later
+    /// command buffer of its queue. Answers its recorder, which goes back at the round's end
+    /// (`complete::Recycle`), and what to release.
+    pub(crate) fn hand_over(self, core: &Core) -> (Option<Recorder>, Returned) {
         let Retired {
             inner,
             mut used,
@@ -4954,22 +4983,7 @@ impl Retired {
                 lock(&handle.inner.state).queries_reset = Some(written);
             }
         }
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        core.done
-            .enter("retiring a command buffer: marking it finished".to_owned());
-        finish(&handle.inner);
-        recorder
-    }
-}
-
-/// On the completion side, once the command buffer's handlers returned and what it used went
-/// back: a wait for its completion returns ([`CommandBuffer::wait_until_completed`]), before the
-/// round's later command buffers run their handlers.
-fn finish(inner: &CbInner) {
-    let mut state = lock(&inner.state);
-    state.finished = true;
-    if state.completion_waiters > 0 {
-        state.notify(&inner.finished);
+        (recorder, Returned::Completed(Arc::clone(&handle.inner)))
     }
 }
 

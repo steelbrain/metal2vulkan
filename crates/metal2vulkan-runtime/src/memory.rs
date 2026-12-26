@@ -1336,9 +1336,6 @@ pub(crate) enum GateAt {
     /// A thread of the completion side that let the rounds go to read from the driver what completed
     /// work left ([`crate::complete`]), before the read.
     Reading,
-    /// A thread of the completion side with a handler taken and the rounds let go
-    /// ([`crate::complete`]), a standby woken where one is, before the handler begins.
-    Taken,
     /// A thread of the completion side whose handler returned, before it comes back to the rounds.
     Returned,
     /// A loss the runtime met itself, before its report is read ([`crate::fault::report`]).
