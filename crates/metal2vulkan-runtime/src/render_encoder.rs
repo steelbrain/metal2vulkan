@@ -3743,6 +3743,11 @@ impl RenderCommandEncoder {
     ///
     /// Err: [`Refusal::ViewportNotFinite`] for any other field NaN or infinite.
     pub fn set_viewport(&mut self, viewport: Viewport) -> Result<(), Error> {
+        // The one set as it is, the pass's whole area where the encoder set none: it was checked.
+        if *self.viewports == [viewport] {
+            self.building().count(Metric::RepeatedStateSets);
+            return Ok(());
+        }
         let (v, mapped) = self.checked(viewport)?;
         if *self.viewports == [v] {
             self.building().count(Metric::RepeatedStateSets);
@@ -11119,6 +11124,11 @@ fn rect([x, y]: [[u32; 2]; 2]) -> vk::Rect2D {
 /// The pixels `v` covers in a render area of `extent`, per axis `[first, end)`: none for a
 /// viewport of no width or height.
 pub(crate) fn viewport_pixels(v: &Viewport, extent: [u32; 2]) -> [[u32; 2]; 2] {
+    // The whole of it, as nearly every viewport is.
+    let [width, height] = extent.map(f64::from);
+    if [v.origin_x, v.origin_y, v.width, v.height] == [0.0, 0.0, width, height] {
+        return extent.map(|size| [0, size]);
+    }
     let empty = v.width == 0.0 || v.height == 0.0;
     let axis = |origin: f64, size: f64, limit: u32| {
         let (low, high) = match size < 0.0 {
