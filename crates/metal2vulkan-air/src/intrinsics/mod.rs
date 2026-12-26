@@ -69,7 +69,9 @@ pub use atomic::{AccessKind, Atomic, AtomicOp, Coherent, MemoryOrder, ThreadScop
 pub use convert::{Convert, Fp8, Interleave, NumKind, Pack, PackDir, PackFormat, Rounding};
 pub use generic::PointerSpace;
 pub use group_copy::GroupCopy;
-pub use intersect::{Instancing, Intersect, IntersectTags, ResultField, Role as IntersectRole};
+pub use intersect::{
+    Instancing, Intersect, IntersectAbi, IntersectTags, ResultField, Role as IntersectRole,
+};
 pub use layout::Layout;
 pub use llvm::dropped_family;
 pub use llvm::{AgxOp, Dropped, LlvmFloatOp, LlvmIntOp, LlvmIntrinsic};
@@ -267,7 +269,8 @@ impl AirIntrinsic {
     /// the AIR 2.7 form of a simdgroup-matrix block load or store, the AIR 2.5 kernel or vertex
     /// buffer setter without its attribute stride, the AIR 2.9 form of a tensor's extent or
     /// strided initialization, the AIR 2.3 form of an asynchronous copy without its alignment, the
-    /// sample count of Metal 1.1 to 2.0 without its operand).
+    /// sample count of Metal 1.1 to 2.0 without its operand, an intersector's call in a library for
+    /// macOS 11 to 13).
     fn alternative(self) -> Option<AirIntrinsic> {
         match self {
             AirIntrinsic::Texture(t) => t.alternative().map(AirIntrinsic::Texture),
@@ -278,6 +281,7 @@ impl AirIntrinsic {
             AirIntrinsic::Tensor(t) => t.alternative().map(AirIntrinsic::Tensor),
             AirIntrinsic::AsyncCopy(a) => a.alternative().map(AirIntrinsic::AsyncCopy),
             AirIntrinsic::Fragment(f) => f.alternative().map(AirIntrinsic::Fragment),
+            AirIntrinsic::Intersect(i) => i.alternative().map(AirIntrinsic::Intersect),
             _ => None,
         }
     }

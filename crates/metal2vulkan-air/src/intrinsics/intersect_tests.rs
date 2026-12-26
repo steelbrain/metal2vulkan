@@ -142,6 +142,58 @@ fn observed_intersect_declarations_decode() {
     assert_eq!(widest.tags.result().fields().count(), 16);
 }
 
+/// The calls of libraries for macOS 11, 12 and 13, as Apple's compiler declares them for these
+/// targets, are the same intersector's; a mixture of two of them is none.
+#[test]
+fn older_intersect_declarations_decode() {
+    let call = |result: &str, settings: &str| {
+        format!(
+            "declare {{ i32, float, i32, i32, {result}<2 x float>, i1 }} \
+             @air.intersect.instancing.triangle_data(<3 x float>, <3 x float>, float, float, \
+             ptr addrspace(1), i32, ptr addrspace(1), ptr, i64, {settings}i1, i1)"
+        )
+    };
+    let (six, nine) = ("i32, ".repeat(6), "i32, ".repeat(9));
+    let data = ResultField::PrimitiveData;
+    let user = ResultField::UserInstanceId;
+    for (decl, abi, [at_data, at_user]) in [
+        (
+            call("i32, ", &six),
+            IntersectAbi::NoUserInstanceId,
+            [None, None],
+        ),
+        (
+            call("i32, i32, ", &six),
+            IntersectAbi::NoPrimitiveData,
+            [None, Some(5)],
+        ),
+        (
+            call("ptr addrspace(1), i32, i32, ", &six),
+            IntersectAbi::NoCurves,
+            [Some(4), Some(6)],
+        ),
+        (
+            call("ptr addrspace(1), i32, i32, ", &nine),
+            IntersectAbi::Current,
+            [Some(4), Some(6)],
+        ),
+    ] {
+        let i = intersect(declaration(&decl).1);
+        assert_eq!(i.tags.abi, abi, "{decl}");
+        let result = i.tags.result();
+        assert_eq!(result.index(data), at_data, "{decl}");
+        assert_eq!(result.index(user), at_user, "{decl}");
+        let settings = if abi == IntersectAbi::Current { 9 } else { 6 };
+        assert_eq!(
+            i.index(IntersectRole::AcceptAny),
+            Some(10 + settings),
+            "{decl}"
+        );
+    }
+    let (_, class) = declaration(&call("i32, ", &nine));
+    assert_eq!(class, DeclClass::Mismatch);
+}
+
 /// A declaration whose operands or result disagree with its tags is a signature mismatch.
 #[test]
 fn intersect_declarations_must_match_their_tags() {

@@ -553,6 +553,7 @@ enum	metal2vulkan-air::intrinsics::Imageblock	#[derive(Clone, Copy, Debug, Parti
 enum	metal2vulkan-air::intrinsics::IndirectCommand	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum IndirectCommand
 enum	metal2vulkan-air::intrinsics::Instancing	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum Instancing
 enum	metal2vulkan-air::intrinsics::InterpolateAt	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum InterpolateAt
+enum	metal2vulkan-air::intrinsics::IntersectAbi	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum IntersectAbi
 enum	metal2vulkan-air::intrinsics::IntersectRole	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum Role
 enum	metal2vulkan-air::intrinsics::LlvmFloatOp	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum LlvmFloatOp
 enum	metal2vulkan-air::intrinsics::LlvmIntOp	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum LlvmIntOp
@@ -1148,6 +1149,7 @@ field	metal2vulkan-air::intrinsics::Interpolate.at	pub at: InterpolateAt
 field	metal2vulkan-air::intrinsics::Interpolate.perspective	pub perspective: bool
 field	metal2vulkan-air::intrinsics::Interpolate.ty	pub ty: NumTy
 field	metal2vulkan-air::intrinsics::Intersect.tags	pub tags: IntersectTags
+field	metal2vulkan-air::intrinsics::IntersectTags.abi	pub abi: IntersectAbi
 field	metal2vulkan-air::intrinsics::IntersectTags.curve_data	pub curve_data: bool
 field	metal2vulkan-air::intrinsics::IntersectTags.extended_limits	pub extended_limits: bool
 field	metal2vulkan-air::intrinsics::IntersectTags.function_buffer	pub function_buffer: bool
@@ -8450,6 +8452,10 @@ variant	metal2vulkan-air::intrinsics::InterpolateAt::Center	Center
 variant	metal2vulkan-air::intrinsics::InterpolateAt::Centroid	Centroid
 variant	metal2vulkan-air::intrinsics::InterpolateAt::Offset	Offset
 variant	metal2vulkan-air::intrinsics::InterpolateAt::Sample	Sample
+variant	metal2vulkan-air::intrinsics::IntersectAbi::Current	Current
+variant	metal2vulkan-air::intrinsics::IntersectAbi::NoCurves	NoCurves
+variant	metal2vulkan-air::intrinsics::IntersectAbi::NoPrimitiveData	NoPrimitiveData
+variant	metal2vulkan-air::intrinsics::IntersectAbi::NoUserInstanceId	NoUserInstanceId
 variant	metal2vulkan-air::intrinsics::IntersectRole::AcceptAny	AcceptAny
 variant	metal2vulkan-air::intrinsics::IntersectRole::BaseId	BaseId
 variant	metal2vulkan-air::intrinsics::IntersectRole::CurveBasis	CurveBasis

@@ -31,6 +31,10 @@
 //! `float curve_parameter` (`curve_data`), and the world-to-object then object-to-world
 //! transforms as eight `<3 x float>` columns (`world_space_data`).
 //!
+//! A library for an older macOS has a shorter call of the same name ([`IntersectAbi`]): up to macOS 13
+//! the settings end at the geometry type, up to macOS 12 the result has no primitive data, and for
+//! macOS 11 it has no user instance id.
+//!
 //! A name whose tags are out of order, repeated, or combined in a way Apple's header rejects
 //! (`user_data` without a function buffer, `world_space_data` or `instance_motion` without
 //! instancing) is not decoded and stays an unknown intrinsic.
@@ -51,7 +55,32 @@ pub enum Instancing {
     Multi,
 }
 
-/// An intersector's tags, which decide its call's operands and result.
+/// The operands and result fields of a call by the library's target, the newest first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum IntersectAbi {
+    /// macOS 14 and later: the whole call.
+    Current,
+    /// macOS 13: no curve settings.
+    NoCurves,
+    /// macOS 12: also no primitive data.
+    NoPrimitiveData,
+    /// macOS 11: also no user instance id.
+    NoUserInstanceId,
+}
+
+impl IntersectAbi {
+    /// The next older one.
+    const fn older(self) -> Option<Self> {
+        match self {
+            IntersectAbi::Current => Some(IntersectAbi::NoCurves),
+            IntersectAbi::NoCurves => Some(IntersectAbi::NoPrimitiveData),
+            IntersectAbi::NoPrimitiveData => Some(IntersectAbi::NoUserInstanceId),
+            IntersectAbi::NoUserInstanceId => None,
+        }
+    }
+}
+
+/// An intersector's tags, which decide its call's operands and result, and the call's ABI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IntersectTags {
     /// `intersection_function_buffer`: intersection functions come from a buffer of function
@@ -73,6 +102,8 @@ pub struct IntersectTags {
     pub instance_motion: bool,
     /// `extended_limits`: larger acceleration structures; no operand or result field.
     pub extended_limits: bool,
+    /// Which of the calls of these tags this is; the name does not say.
+    pub abi: IntersectAbi,
 }
 
 impl IntersectTags {
@@ -87,6 +118,7 @@ impl IntersectTags {
         primitive_motion: false,
         instance_motion: false,
         extended_limits: false,
+        abi: IntersectAbi::Current,
     };
 
     /// Whether either motion tag is present (they share the one `time` operand).
@@ -106,6 +138,7 @@ impl IntersectTags {
             triangle_data: self.triangle_data,
             curve_data: self.curve_data,
             world_space_data: self.world_space_data,
+            abi: self.abi,
         }
     }
 }
@@ -117,6 +150,7 @@ pub struct ResultShape {
     pub triangle_data: bool,
     pub curve_data: bool,
     pub world_space_data: bool,
+    pub abi: IntersectAbi,
 }
 
 /// One field of an intersection result struct.
@@ -185,10 +219,13 @@ impl ResultShape {
             ResultField::Distance,
             ResultField::PrimitiveId,
             ResultField::GeometryId,
-            ResultField::PrimitiveData,
         ];
+        let data = (self.abi <= IntersectAbi::NoCurves).then_some(ResultField::PrimitiveData);
         let instance: &[ResultField] = match self.instancing {
             Instancing::None => &[],
+            Instancing::Single if self.abi == IntersectAbi::NoUserInstanceId => {
+                &[ResultField::InstanceId]
+            }
             Instancing::Single => &[ResultField::InstanceId, ResultField::UserInstanceId],
             Instancing::Multi => &[ResultField::InstanceCount],
         };
@@ -207,6 +244,7 @@ impl ResultShape {
             .chain((0..4).map(ResultField::ObjectToWorld))
             .filter(move |_| self.world_space_data);
         base.into_iter()
+            .chain(data)
             .chain(instance.iter().copied())
             .chain(triangle.iter().copied())
             .chain(curve.iter().copied())
@@ -344,6 +382,14 @@ impl Intersect {
         consistent.then_some(Intersect { tags: t })
     }
 
+    /// The same intersector's call in the next older library.
+    pub(super) fn alternative(&self) -> Option<Intersect> {
+        let abi = self.tags.abi.older()?;
+        Some(Intersect {
+            tags: IntersectTags { abi, ..self.tags },
+        })
+    }
+
     /// The operand positions with their roles.
     pub fn layout(&self) -> Layout<Role> {
         let t = self.tags;
@@ -392,11 +438,11 @@ impl Intersect {
             Role::OpacityCull,
             Role::ForcedOpacity,
             Role::GeometryType,
-            Role::CurveBasis,
-            Role::CurveType,
-            Role::CurveControlPoints,
         ] {
             l.push(role, i32s);
+        }
+        for role in [Role::CurveBasis, Role::CurveType, Role::CurveControlPoints] {
+            l.push_if(t.abi == IntersectAbi::Current, role, i32s);
         }
         l.push_if(t.instanced(), Role::IdentityTransforms, i1s);
         l.push(Role::AcceptAny, i1s);

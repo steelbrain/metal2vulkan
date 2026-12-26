@@ -259,6 +259,7 @@ mod library_entries_decode_once;
 mod library_hash_beside;
 mod library_modules;
 mod module_version_1;
+mod old_targets;
 mod old_typed_records;
 mod profile_fingerprint_derived;
 mod public_fixtures_engine;
