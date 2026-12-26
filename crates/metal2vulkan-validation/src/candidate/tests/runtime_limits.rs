@@ -37,11 +37,6 @@ fn held(requirement: ToolingRequirement) -> Option<Held> {
             "metal2vulkan-runtime/src/tests/draw.rs",
             "every_device_refuses_the_draws_it_does_not_build",
         ),
-        // The format's treatment decides the requirement and the refusal both.
-        R::BicubicTexels => Held::Test(
-            "metal2vulkan-runtime/src/tests/bicubic.rs",
-            "every_device_pushes_each_bicubic_slots_format_treatment",
-        ),
         // Metal's encoder has no such call either.
         R::MeshThreadgroupMemory => Held::Unpublished("setmeshthreadgroupmemorylength"),
         // The limit is a static note, which the runtime publishes with the depth upload.

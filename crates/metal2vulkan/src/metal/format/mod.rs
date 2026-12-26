@@ -1823,10 +1823,8 @@ pub fn integer_channels_word(pf: PixelFormat) -> u32 {
 /// channels), the clamp into `[0, 1]` or `[-1, 1]` (normalized channels) or neither (half and
 /// small-float channels), and the border texels of the format's channels under `swizzle`.
 ///
-/// `None` for a format of no measured family (compressed, YUV, stencil, integer and
-/// extended-range formats), whose bicubic sample Metal does not establish, and for a format of
-/// 8-bit sRGB codes, whose decode before the sum the identity domains do not establish: a
-/// consumer refuses a bicubic sample of such a texture.
+/// `None` for a format with no such treatment (a padded plane format, `R10Unorm_X6` and its kind, a
+/// stencil format or an integer one): a consumer refuses a bicubic sample of such a texture.
 pub fn bicubic_texels_word(pf: PixelFormat, swizzle: TextureSwizzleChannels) -> Option<u32> {
     crate::metal::bicubic::texels(pf).map(|t| t.with_border(pf, swizzle).0)
 }

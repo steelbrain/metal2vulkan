@@ -111,7 +111,7 @@ pub fn samples_with_min_lod_clamp(source_ll: &str, entry: &str) -> bool {
 }
 
 /// The instruction texts of each function `source_ll` defines, by name.
-pub(super) fn function_bodies(source_ll: &str) -> BTreeMap<&str, Vec<&str>> {
+fn function_bodies(source_ll: &str) -> BTreeMap<&str, Vec<&str>> {
     let mut bodies = BTreeMap::new();
     let mut current = None::<(&str, Vec<&str>)>;
     for line in source_ll.lines() {
@@ -136,23 +136,13 @@ pub(super) fn function_bodies(source_ll: &str) -> BTreeMap<&str, Vec<&str>> {
 /// The function a call instruction's text names directly (`call ... @f(...)`); `None` for any
 /// other instruction and for a call through a pointer (`call ... %f(...)`). The callee is the
 /// first named value directly followed by the operand list: a type's name (`%struct.t`) is not.
-pub(super) fn direct_callee(text: &str) -> Option<&str> {
-    direct_call(text).map(|(name, _)| name)
-}
-
-/// The function a call instruction's text names directly ([`direct_callee`]) and its operands, as
-/// [`operand_list`] splits them; `None` for any other instruction, for a call through a pointer,
-/// and for a call whose operand list does not close.
-pub(super) fn direct_call(text: &str) -> Option<(&str, Vec<&str>)> {
+fn direct_callee(text: &str) -> Option<&str> {
     let mut rest = &text[text.find("call ")? + "call ".len()..];
     loop {
         let at = rest.find(['@', '%'])?;
         let (name, after) = value_name(&rest[at + 1..])?;
-        if let Some(arguments) = after.strip_prefix('(') {
-            if rest.as_bytes()[at] != b'@' {
-                return None;
-            }
-            return Some((name, operand_list(arguments)?));
+        if after.starts_with('(') {
+            return (rest.as_bytes()[at] == b'@').then_some(name);
         }
         rest = after;
     }
@@ -160,7 +150,7 @@ pub(super) fn direct_call(text: &str) -> Option<(&str, Vec<&str>)> {
 
 /// The operands of the list `arguments` opens (the text after its `(`), split at its top level,
 /// up to the `)` that closes it; `None` when none does.
-pub(super) fn operand_list(arguments: &str) -> Option<Vec<&str>> {
+fn operand_list(arguments: &str) -> Option<Vec<&str>> {
     let mut depth = 0usize;
     let end = arguments.char_indices().find_map(|(index, ch)| match ch {
         '(' => {

@@ -272,22 +272,6 @@ requirements! {
     /// pipeline state from one is the translator's refusal
     /// (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`).
     ArgumentBufferPipelineState = "argument_buffer_pipeline_state", ENGINE, Runtime;
-    /// A texture a case binds at a texture slot its function samples through a bicubic constexpr
-    /// sampler, of a pixel format the runtime has no bicubic treatment for
-    /// (`executor_contract::bicubic_texels`): `metal2vulkan::metal::format::bicubic_texels_word`
-    /// is `None` for it (a format of no measured family, as the integer formats are). The runtime
-    /// refuses the dispatch or draw that binds it
-    /// (`metal2vulkan_runtime::Gap::BicubicTexels`, naming the slot and the format, a known gap its
-    /// README states), so the limit is the runtime's ([`Limit::Runtime`]) and the engine's
-    /// candidate does not run the case. A device test holds the refusal both ways on lavapipe:
-    /// `metal2vulkan-runtime`'s `tests::bicubic` (`every_device_pushes_each_bicubic_slots_format_treatment`)
-    /// dispatches the bicubic kernel with six formats' words bound and is refused at an
-    /// `R10Unorm_X6` one, and the conformance ledger's `bicubic-samples-of-each-format` rows record
-    /// the refusal of the two padded plane formats. The case checker raises it from the case's
-    /// literals (the bound format) against the source's structure, so no census row carries it.
-    /// The Metal oracle runs it, so a case of it stays Metal-qualified
-    /// ([`Self::qualifies_on_metal`]).
-    BicubicTexels = "bicubic_texels", ENGINE, Runtime;
     /// A texture or sampler handle a function loads from a buffer argument that binds no argument
     /// buffer (`air.buffer` with no `air.indirect_buffer` layout: a `void *` or plain-data buffer read
     /// as a struct of handles) by a load no case places (`executor_contract::layoutless_handles`):
