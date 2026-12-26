@@ -7114,15 +7114,44 @@ where two of 121,523 and 128,372 took 2,620 and 2,763 MiB, and the one module of
 
 A kernel with its calls inlined can be hundreds of times its program: ten calls of a function that
 calls another ten times copy that one a hundred times. Past 131,072 instructions of AIR so inlined,
-the translator keeps one body of each function whose copies cost more than its calls, a call counted
-as 64 instructions, and a call enters the body and returns from it over a stack in thread memory; at
-or under that bound a kernel keeps every copy, and so does one with a barrier or another operation
-among threads, whose threads would no longer meet in a body entered from many places. No Vulkan
-query states where a driver's compile stops paying for the copies, so both numbers are the same for
-every device. They were measured with `sf_two_levels` of the validation crate's
-`shader_programs/shared_functions` fixture, which is just past the bound (136,164 instructions
-inlined), made both ways and run over 65,536 threads in groups of 64, the two forms' answers equal.
-With one body of each shared function a dispatch's median over the runs is 2.9 to 3.6 ms against 3.7
+the translator merges calls: those of one function that no thread makes twice in one turn of their
+loop, the arms of a switch for one, become one call, so its body is there once, and threads that
+came by different arms run it together. Where the copies left would still cost more than 4,096
+instructions, the calls a thread makes one after another go round to one body too, in a loop of
+their own. A function in which threads meet, at a barrier or another operation among them, keeps
+its copies, and in a kernel where any does no calls go round.
+
+Where the merged body is past 32,768 instructions, or past four times those the kernel has in its
+other form, it is made in that form: from its own body, with one body of each function whose copies
+cost more than its calls, a call counted as 64 instructions, and a call enters the body and returns
+from it over a stack in thread memory. A kernel with a barrier or another operation among threads
+then keeps every copy, as its threads would no longer meet in a body entered from many places.
+
+The four was measured with kernels made in both forms, over 65,536 threads in groups of 64 (524,288
+for the generated two), the two forms' answers equal. The first, second and last are the validation
+crate's `xc_one_after_another`, `xc_in_a_loop` and `xc_in_four_loops`
+(`shader_programs/exclusive_calls`). Each cell is the other form, then the merged one: the median
+dispatch in milliseconds, and the pipeline state's making in seconds.
+
+| Kernel | Merged body, times the other's | Iris Xe of RPL-P | RX 7900 XTX | RTX 2080 |
+|---|---|---|---|---|
+| Calls one after another | 2.0 | 4.44, 3.77; 1.3, 1.7 | 0.32, 0.23; 0.11, 0.23 | 1.32, 0.63; 0.37, 0.40 |
+| Calls in a loop | 2.0 | 8.29, 7.36; 1.1, 1.6 | 0.46, 0.40; 0.19, 0.25 | 2.42, 1.71; 0.29, 0.42 |
+| Generated | 3.0 | 79.7, 12.8; 1.06, 0.31 | 2.29, 0.46; 0.06, 0.07 | 9.63, 1.66; 0.19, 0.23 |
+| Generated | 3.2 | 106.9, 16.1; 1.54, 0.73 | 2.81, 0.61; 0.08, 0.10 | 17.0, 3.23; 0.30, 0.32 |
+| Calls in four loops | 4.6 | 9.21, 7.60; 1.2, 6.1 | 0.72, 0.63; 0.20, 0.83 | 3.23, 3.25; 0.30, 0.94 |
+
+So a merged body ran no slower on any of them, and up to about three times the other's length its
+making costs at most half a second more, once: on the Iris Xe 0.3 s more for a dispatch 15% shorter
+and 0.5 s more for one 11% shorter. At 4.6 times the making takes three to five times as long, and
+on the RTX 2080 nothing is gained for it, so that kernel keeps the other form. No kernel between 3.2
+and 4.6 was measured.
+
+No Vulkan query states where a driver's compile stops paying for the copies, so these numbers are
+the same for every device. The 131,072 and the 64 were measured with `sf_two_levels` of the
+validation crate's `shader_programs/shared_functions` fixture, which is just past the bound (136,164
+instructions inlined), made with every copy and with one body each, no calls merged, and run in the
+same way. With one body of each shared function a dispatch's median over the runs is 2.9 to 3.6 ms against 3.7
 to 5.2 on a Radeon 780M (RADV, Mesa 26.3.2), 8.3 to 8.7 against 18.7 to 23.2 on an RTX 5080 Laptop
 (NVIDIA 615.71.09) and 3.9 to 4.4 against 8.3 on an RTX 2080 (NVIDIA 620.85.02), and its pipeline is
 made in 0.5 s at most against 2.6 at least; on the Iris Xe of RPL-P (ANV, Mesa 26.3.2) it runs in
@@ -7850,9 +7879,15 @@ cache is answered compile-required on both.
   helper, where Metal compiles in the program's process. A kernel whose helper passed the
   consumer's time in one device life is asked of the helper once more by the next device, which
   waits up to that time again, and is refused in every life once that helper passes it too.
+- A kernel past 131,072 inlined instructions whose calls merge can take longer to make than with
+  one body for each shared function (Kernels past the stage bound, above, gives the figures), and
+  its one body can weigh more: past the stage bound it is made from its helper's compile, where the
+  other form would compile in the process. No dispatch measured is slower for it on the Iris Xe of
+  RPL-P, an RX 7900 XTX or an RTX 2080.
 - A kernel past 131,072 inlined instructions with a barrier, a simdgroup or quad operation or a call
-  through a function pointer keeps every copy of its functions (Kernels past the stage bound,
-  above): one that inlines past the translator's instruction limit is refused
+  through a function pointer keeps every copy of each function that has one, and every copy of the
+  others that no merge of calls takes (Kernels past the stage bound, above): one that inlines past
+  the translator's instruction limit is refused
   (`Limit::InlinedInstructions`), and one under it can be refused as the kernels above are.
 - On a host whose Vulkan driver is ANV, Mesa's Intel driver, a guest's kernels of entry weight
   186,065 to 424,132 are refused (`Gap::StageSize`) where Metal makes them: their helper's compile

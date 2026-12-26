@@ -135,6 +135,7 @@ mod devirt_tests;
 pub mod discard_sink;
 #[cfg(test)]
 mod discard_sink_tests;
+mod draft;
 #[cfg(test)]
 mod dynamic_tests;
 mod erase;
@@ -155,6 +156,7 @@ mod link_tests;
 mod live;
 mod matmul2d;
 mod members;
+mod merge;
 pub mod opencl;
 mod opencl_1d;
 mod opencl_math;
@@ -589,9 +591,10 @@ pub fn specialize_dynamic(
     if let Some(calls) = calls {
         calls.release(m);
     }
-    // A kernel whose inlined body would be too large keeps its large functions with many callers as
-    // one body each.
+    // A kernel whose inlined body would be too large has the calls of its large functions merged,
+    // or, where that is not enough, keeps those with many callers as one body each.
     if recursion.is_none() && matches!(ep.stage, Stage::Kernel { .. }) {
+        scoped(m, |m, held| merge::merge(&mut parts, &stubs, func, m, held))?;
         recursion = scoped(m, |m, held| {
             let shared = share::choose(&parts.funcs, &parts.types, func, m, held)?;
             shared

@@ -320,11 +320,14 @@ fn a_call_tree_a_constant_gates_off_is_never_copied() {
         // An unsupplied constant's branch is still one that read it.
         assert_eq!(e.undefined_reads.len(), usize::from(flag.is_none()));
     }
-    // Gated on, the kernel makes it, of one body a function that is larger than its calls.
+    // Gated on, the kernel makes it, of one body a function whose copies would pass the merge's bound.
     let e = specialized(Some(1)).unwrap_or_else(|e| panic!("gated on: {e}"));
     let text = body_text(&e);
-    let copies = text.matches("store i32 77,").count();
-    assert!((1..=128).contains(&copies), "{copies}: {text}");
+    let copies = text.matches("store i32 77,").count() as u64;
+    assert!(
+        (1..=crate::canon::merge::KEEP).contains(&copies),
+        "{copies}"
+    );
 }
 
 #[test]

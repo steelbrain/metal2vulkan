@@ -108,7 +108,7 @@
 //! - A value stored or computed again is taken from where it was last made in the same activation
 //!   ([`Segments`]), so a function's long blocks between calls load it once.
 //!
-//! No switch of the machine has more than [`WAYS`] ways.
+//! No switch of the machine has more than [`WAYS`](super::draft::WAYS) ways.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -116,12 +116,13 @@ use crate::budget::{Meter, CALL_STACK_BYTES};
 use crate::error::{Error, Feature, Limit, Unsupported};
 use crate::ir::{AddrSpace, BinOp, BlockId, Body, Call, Callee, CastOp, Const, ConstId};
 use crate::ir::{Constant, FastMath, FuncId, Idx, Inst, InstId, InstKind};
-use crate::ir::{IntPredicate, ModuleParts, Sym, Type, TypeId, TypeLayouts, Value};
+use crate::ir::{IntPredicate, ModuleParts, Type, TypeId, TypeLayouts, Value};
 
 use super::CallStack;
 use crate::graph::{Cfg, DomTree, Graph, Sccs};
 
 use super::devirt::{constant_target, declare, FunctionWords};
+use super::draft::{int, Draft};
 use super::inline;
 use super::link::{Candidate, Stubs};
 use super::rewrite::{filled, hold, invariant, retarget, scoped};
@@ -826,7 +827,7 @@ fn folds(
 
 /// Make every direct call to a member, and every call through its constant address, in the
 /// bodies of `funcs` call the member's enter marker (`enter`).
-fn redirect(
+pub(super) fn redirect(
     parts: &mut ModuleParts,
     stubs: &Stubs,
     funcs: &[FuncId],
@@ -1553,115 +1554,6 @@ enum Reach {
     Remat,
 }
 
-/// A body under construction: the old body's instructions under their own ids, then new ones,
-/// and each block's instruction ids in order.
-struct Draft {
-    insts: Vec<Inst>,
-    blocks: Vec<Vec<u32>>,
-    names: Vec<Option<Sym>>,
-}
-
-impl Draft {
-    fn block(&mut self, m: &mut Meter, held: &mut usize) -> Result<BlockId, Error> {
-        let b = BlockId::from_index(self.blocks.len()).ok_or_else(|| invariant("block ids"))?;
-        let bytes = std::mem::size_of::<(Vec<u32>, Option<Sym>)>();
-        hold(m, held, bytes)?;
-        self.blocks.push(Vec::new());
-        self.names.push(None);
-        Ok(b)
-    }
-
-    fn place(&mut self, b: BlockId, id: u32, m: &mut Meter, held: &mut usize) -> Result<(), Error> {
-        hold(m, held, std::mem::size_of::<u32>())?;
-        self.blocks
-            .get_mut(b.index())
-            .ok_or_else(|| invariant("draft block"))?
-            .push(id);
-        Ok(())
-    }
-
-    /// A new instruction placed in no block yet.
-    fn make(
-        &mut self,
-        ty: TypeId,
-        kind: InstKind,
-        m: &mut Meter,
-        held: &mut usize,
-    ) -> Result<u32, Error> {
-        let id = u32::try_from(self.insts.len()).map_err(|_| invariant("instruction ids"))?;
-        hold(m, held, std::mem::size_of::<Inst>() + kind.heap_bytes())?;
-        self.insts.push(Inst { ty, kind });
-        Ok(id)
-    }
-
-    fn push(
-        &mut self,
-        b: BlockId,
-        ty: TypeId,
-        kind: InstKind,
-        m: &mut Meter,
-        held: &mut usize,
-    ) -> Result<Value, Error> {
-        let id = self.make(ty, kind, m, held)?;
-        self.place(b, id, m, held)?;
-        Ok(Value::Inst(InstId::new(id)))
-    }
-}
-
-/// The most ways one switch of a machine of shared functions chooses among; past this many, a switch
-/// chooses among switches. The bound keeps answers right: a driver that lowers a switch to a chain
-/// of tests nests each case in the one before it (Mesa's `nir_opt_loop` does), and llvmpipe drops,
-/// without an error, what nests past 80. The structurizer holds a loop's exits to the same.
-const WAYS: usize = 16;
-
-impl Draft {
-    /// End block `at` by going to the one of `ways` whose position `v` holds, and to `none` for a
-    /// position past them: the block that leads to each.
-    fn choose(
-        &mut self,
-        parts: &mut ModuleParts,
-        w: &Words,
-        (at, v, none): (BlockId, Value, BlockId),
-        ways: &[BlockId],
-        m: &mut Meter,
-        held: &mut usize,
-    ) -> Result<Vec<BlockId>, Error> {
-        hold(m, held, ways.len() * std::mem::size_of::<(BlockId, u64)>())?;
-        let mut from = Vec::with_capacity(ways.len());
-        // The positions each way of this switch spans.
-        let (mut span, mut bits) = (1usize, 0u64);
-        while ways.len().div_ceil(span) > WAYS {
-            span *= WAYS;
-            bits += u64::from(WAYS.ilog2());
-        }
-        let mut key = v;
-        let mut cases = Vec::with_capacity(ways.len().div_ceil(span));
-        if span == 1 {
-            cases.extend((0u64..).zip(ways.iter().copied()));
-            from.extend(ways.iter().map(|_| at));
-        } else {
-            let bits = int(parts, w.i32, bits, m)?;
-            let mask = int(parts, w.i32, span as u64 - 1, m)?;
-            key = self.push(at, w.i32, InstKind::bin(BinOp::LShr, v, bits), m, held)?;
-            for (n, ways) in (0u64..).zip(ways.chunks(span)) {
-                let group = self.block(m, held)?;
-                let low = InstKind::bin(BinOp::And, v, mask);
-                let low = self.push(group, w.i32, low, m, held)?;
-                from.extend(self.choose(parts, w, (group, low, none), ways, m, held)?);
-                cases.push((n, group));
-            }
-        }
-        let kind = InstKind::Switch {
-            v: key,
-            default: none,
-            cases: cases.into_boxed_slice(),
-            hints: None,
-        };
-        self.push(at, w.void, kind, m, held)?;
-        Ok(from)
-    }
-}
-
 /// The scalar types and constants assembly emits with.
 struct Words {
     void: TypeId,
@@ -1694,18 +1586,6 @@ impl Words {
             one,
         })
     }
-}
-
-/// The integer constant `v` of type `ty`.
-fn int(parts: &mut ModuleParts, ty: TypeId, v: u64, m: &mut Meter) -> Result<Value, Error> {
-    let c = parts.consts.intern(
-        Constant {
-            ty,
-            value: Const::Int(v),
-        },
-        m,
-    )?;
-    Ok(Value::Const(c))
 }
 
 /// The zero of type `ty` (the result of a call past the stack's capacity).
@@ -3525,7 +3405,7 @@ impl Asm<'_> {
             if let Some(&(ret, unreach)) = returning.get(&switch) {
                 let ways: Vec<BlockId> = list.iter().map(|&(_, cont)| cont).collect();
                 let v = Value::Inst(InstId::new(switch));
-                let from = d.choose(parts, w, (ret, v, unreach), &ways, m, held)?;
+                let from = d.choose(parts, (ret, v, Some(unreach)), &ways, m, held)?;
                 // A continuation's PHI of the answer names the block that leads to it.
                 for (cont, from) in ways.into_iter().zip(from) {
                     let first = d.blocks.get(cont.index()).and_then(|b| b.first()).copied();
@@ -3580,7 +3460,7 @@ impl Asm<'_> {
             }
             let ways: Vec<BlockId> = gate.ways.iter().map(|w| w.1).collect();
             let to = Value::Inst(InstId::new(gate.to));
-            d.choose(parts, w, (gate.block, to, gate.unreach), &ways, m, held)?;
+            d.choose(parts, (gate.block, to, Some(gate.unreach)), &ways, m, held)?;
         }
         for (param, list) in params {
             let Some(&phi) = param_phis.get(&param) else {
@@ -3602,49 +3482,6 @@ impl Asm<'_> {
                 }
             }
         }
-        // Lay out: the final id of each placed instruction.
-        let mut final_id: Vec<u32> = filled(m, held, d.insts.len(), u32::MAX)?;
-        let mut next = 0u32;
-        for block in &d.blocks {
-            for &p in block {
-                if let Some(slot) = final_id.get_mut(p as usize) {
-                    *slot = next;
-                    next += 1;
-                }
-            }
-        }
-        let replace = &replace;
-        let resolve = |v: Value| -> Result<Value, Error> {
-            let mut v = v;
-            for _ in 0..=replace.len() {
-                match v {
-                    Value::Inst(i) => match replace.get(&i.raw()) {
-                        Some(&r) => v = r,
-                        None => {
-                            let f = final_id
-                                .get(i.index())
-                                .copied()
-                                .filter(|&f| f != u32::MAX)
-                                .ok_or_else(|| invariant("a use of an instruction not placed"))?;
-                            return Ok(Value::Inst(InstId::new(f)));
-                        }
-                    },
-                    _ => return Ok(v),
-                }
-            }
-            Err(invariant("replacements form a cycle"))
-        };
-        let mut out = Body::default();
-        for (block, name) in d.blocks.iter().zip(&d.names) {
-            let start = out.next_inst()?;
-            for &p in block {
-                let inst = d.insts.get(p as usize).ok_or_else(|| invariant("draft"))?;
-                let mut kind = inst.kind.clone();
-                kind.try_map_values(resolve)?;
-                out.push_inst(Inst { ty: inst.ty, kind }, m)?;
-            }
-            out.push_block(start, *name, m)?;
-        }
-        Ok(out)
+        d.laid_out(&replace, m, held)
     }
 }

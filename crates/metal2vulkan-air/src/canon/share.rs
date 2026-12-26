@@ -34,21 +34,23 @@ pub(super) const WHOLE: u64 = 1 << 17;
 
 /// The instructions a call of a shared function counts as: what it keeps in its frame and takes back,
 /// and the switches it enters and returns through.
-const CALL: u64 = 64;
+pub(super) const CALL: u64 = 64;
 
 /// One function of the call graph.
-struct Node {
-    func: FuncId,
+pub(super) struct Node {
+    pub func: FuncId,
     /// Its own instructions.
-    own: u64,
+    pub own: u64,
     /// The functions it calls, with how many of its calls each takes.
-    calls: Vec<(usize, u64)>,
+    pub calls: Vec<(usize, u64)>,
+    /// An operation among threads is in its body ([`meets`]).
+    pub meets: bool,
     /// The inliner and the machine can take it: every call of it, and its thread memory.
     shares: bool,
 }
 
 /// The call graph under the entry, callees before callers: the entry is the last node.
-struct Graph(Vec<Node>);
+pub(super) struct Graph(pub Vec<Node>);
 
 /// Whether `f`'s thread memory has a size the machine can give it: every `alloca` of a constant
 /// count.
@@ -85,9 +87,9 @@ fn meets(kind: &InstKind) -> bool {
 }
 
 impl Graph {
-    /// The call graph under `entry`; `None` where it has a cycle, an operation among threads, or a
-    /// call the inliner refuses, which inlining then names.
-    fn of(
+    /// The call graph under `entry`; `None` where it has a cycle or a call the inliner refuses, which
+    /// inlining then names.
+    pub fn of(
         funcs: &Arena<FuncId, Function>,
         types: &TypeTable,
         entry: FuncId,
@@ -115,9 +117,6 @@ impl Graph {
                 stack.push((f, true));
                 for inst in body.insts.values() {
                     m.tick(1)?;
-                    if meets(&inst.kind) {
-                        return Ok(None);
-                    }
                     let Some(g) = inlined_callee(funcs, &inst.kind) else {
                         continue;
                     };
@@ -139,10 +138,12 @@ impl Graph {
                 func: f,
                 own: body.insts.len() as u64,
                 calls: Vec::new(),
+                meets: false,
                 shares: fixed_memory(function),
             };
             for inst in body.insts.values() {
                 m.tick(1)?;
+                node.meets |= meets(&inst.kind);
                 let Some(g) = inlined_callee(funcs, &inst.kind) else {
                     continue;
                 };
@@ -201,6 +202,30 @@ impl Graph {
             .collect();
         Ok((total, saves))
     }
+
+    /// The nodes the entry shares, and the instructions its body then has: none, and all of its
+    /// inlined body, where that is of [`WHOLE`] instructions at most or cannot share.
+    pub fn shared(&self, m: &mut Meter, held: &mut usize) -> Result<(Vec<bool>, u64), Error> {
+        let nodes = &self.0;
+        let mut shared = filled(m, held, nodes.len(), false)?;
+        let (mut total, mut saves) = self.sizes(&shared, m)?;
+        // The entry's own body becomes a part of the machine.
+        let shares = nodes.last().is_some_and(|entry| entry.shares);
+        if total <= WHOLE || !shares || nodes.iter().any(|node| node.meets) {
+            return Ok((shared, total));
+        }
+        loop {
+            let best = (saves.iter().zip(nodes).enumerate())
+                .filter(|(_, (&saved, node))| saved > 0 && node.shares)
+                .max_by_key(|&(n, (&saved, _))| (saved, std::cmp::Reverse(n)))
+                .map(|(n, _)| n);
+            let Some(slot) = best.and_then(|n| shared.get_mut(n)) else {
+                return Ok((shared, total));
+            };
+            *slot = true;
+            (total, saves) = self.sizes(&shared, m)?;
+        }
+    }
 }
 
 /// The functions `entry` shares, in ascending order, and the activations the longest chain of
@@ -217,22 +242,9 @@ pub(super) fn choose(
         return Ok(None);
     };
     let nodes = &graph.0;
-    let mut shared = filled(m, held, nodes.len(), false)?;
-    let (mut total, mut saves) = graph.sizes(&shared, m)?;
-    // The entry's own body becomes a part of the machine.
-    if total <= WHOLE || !nodes.last().is_some_and(|entry| entry.shares) {
+    let (shared, total) = graph.shared(m, held)?;
+    if !shared.contains(&true) {
         return Ok(None);
-    }
-    loop {
-        let best = (saves.iter().zip(nodes).enumerate())
-            .filter(|(_, (&saved, node))| saved > 0 && node.shares)
-            .max_by_key(|&(n, (&saved, _))| (saved, std::cmp::Reverse(n)))
-            .map(|(n, _)| n);
-        let Some(slot) = best.and_then(|n| shared.get_mut(n)) else {
-            break;
-        };
-        *slot = true;
-        (total, saves) = graph.sizes(&shared, m)?;
     }
     m.cap(Limit::InlinedInstructions, total)?;
     // Per node, the activations of the longest chain of calls from it.
@@ -247,5 +259,5 @@ pub(super) fn choose(
         .collect();
     chosen.sort_unstable();
     let deep = deep.last().copied().unwrap_or(0) + 1;
-    Ok(Some((chosen, deep)).filter(|(chosen, _)| !chosen.is_empty()))
+    Ok(Some((chosen, deep)))
 }

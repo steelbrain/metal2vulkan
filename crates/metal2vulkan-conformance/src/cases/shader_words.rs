@@ -15,12 +15,12 @@ use crate::transcript::Element::{self, F32, U32, U8};
 use metal2vulkan::metal::{AttributeFormat, DataType, StepFunction};
 
 /// Every case of this module.
-pub fn all() -> [ShaderPrograms; 8] {
+pub fn all() -> [ShaderPrograms; 10] {
     CASES
 }
 
 /// The cases of this module.
-const CASES: [ShaderPrograms; 8] = [
+const CASES: [ShaderPrograms; 10] = [
     ShaderPrograms {
         name: "shader-constant-tables",
         rows: tables,
@@ -44,6 +44,16 @@ const CASES: [ShaderPrograms; 8] = [
     ShaderPrograms {
         name: "shader-shared-functions",
         rows: shared_functions,
+        allowances: Vec::new,
+    },
+    ShaderPrograms {
+        name: "shader-exclusive-calls",
+        rows: exclusive_calls,
+        allowances: Vec::new,
+    },
+    ShaderPrograms {
+        name: "shader-exclusive-unions",
+        rows: exclusive_unions,
         allowances: Vec::new,
     },
     ShaderPrograms {
@@ -154,6 +164,50 @@ fn shared_functions() -> Vec<Row> {
                 .buffers([given(), answer(1, THREADS as usize * 8, U32)])
         })
         .collect()
+}
+
+/// Kernels whose functions are called from the arms of a few switches, of which a thread takes one
+/// each: from arms of unequal depth, in loops with a value kept over each call, with several
+/// answers live at once, with words of the caller's and of an arm's own, and with early returns.
+/// With every call's function copied into it, each body has over 130,000 instructions.
+fn exclusive_calls() -> Vec<Row> {
+    const EXCLUSIVE: &str = "shader_programs/exclusive_calls";
+    // The 8 images of 64 words the kernels read, and the 64 words that name what each arm calls.
+    const TABLE: u32 = 512 + 64;
+    const THREADS: u32 = 256;
+    let table = || {
+        let word =
+            |i: u32| i.wrapping_mul(0x9e37_79b9) ^ i.wrapping_mul(0x85eb_ca6b).rotate_left(13);
+        given(0, (0..TABLE).map(word))
+    };
+    let entries: [&[&str]; 3] = [
+        &["xc_one_after_another"],
+        &["xc_in_a_loop"],
+        &["xc_in_four_loops"],
+    ];
+    (entries.into_iter())
+        .map(|entries| {
+            Row::new(entries[0], EXCLUSIVE, entries, THREADS)
+                .buffers([table(), answer(1, THREADS as usize * 4, U32)])
+        })
+        .collect()
+}
+
+/// A kernel whose functions are called from the arms of switches as in [`exclusive_calls`], each arm
+/// with unions of its own that the caller and the function both read and write through either
+/// member, at bytes the type one member gives the union has nothing at.
+fn exclusive_unions() -> Vec<Row> {
+    const TABLE: u32 = 512;
+    const THREADS: u32 = 256;
+    let word = |i: u32| i.wrapping_mul(0x9e37_79b9) ^ i.wrapping_mul(0x85eb_ca6b).rotate_left(13);
+    let table = given(0, (0..TABLE).map(word));
+    vec![Row::new(
+        "xu_unions",
+        "shader_programs/exclusive_unions",
+        &["xu_unions"],
+        THREADS,
+    )
+    .buffers([table, answer(1, THREADS as usize * 4, U32)])]
 }
 
 /// The 32-bit constant of `value` at `index`.

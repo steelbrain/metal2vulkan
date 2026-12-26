@@ -1,0 +1,394 @@
+//! Calls of one function that exclude each other (`canon::merge`): which of a large kernel's become
+//! one, and that the values around them reach their readers. Every body here is verified after
+//! canonicalization, dominance included.
+
+use super::*;
+use crate::canon::merge::KEEP;
+use crate::canon::share::WHOLE;
+use crate::ir::Inst;
+
+/// The multiplies of the helper of [`Kernel`], whose copies they count.
+const WORK: u64 = 1024;
+
+/// The arms of a switch whose calls of the helper, each a copy, pass [`WHOLE`].
+const ARMS: u64 = WHOLE / WORK + 1;
+
+/// A kernel under construction, with a helper `i32 (ptr, ptr thread, i32)` of [`WORK`] multiplies.
+struct Kernel<'a> {
+    f: FunctionBuilder<'a>,
+    helper: FuncId,
+    i32t: TypeId,
+    dev: TypeId,
+    /// Words of the thread's own.
+    own: [Value; 4],
+    /// The block the builder is in.
+    at: BlockId,
+}
+
+impl Kernel<'_> {
+    fn enter(&mut self, block: BlockId) {
+        self.f.switch_to(block);
+        self.at = block;
+    }
+
+    fn word(&mut self, v: u64) -> Value {
+        let i32t = self.i32t;
+        self.f.module().const_int(i32t, v)
+    }
+
+    fn help(&mut self, own: usize, x: Value) -> Value {
+        let own = self.own[own];
+        call(
+            &mut self.f,
+            self.i32t,
+            Callee::Direct(self.helper),
+            &[arg(0), own, x],
+        )
+    }
+
+    fn phi(&mut self, incoming: Vec<(Value, BlockId)>) -> Value {
+        let (incoming, fmf) = (incoming.into(), FastMath::NONE);
+        self.f.push(self.i32t, InstKind::Phi { incoming, fmf })
+    }
+
+    /// End the block by going to one of `ways` new blocks by `x`: those blocks, the last of which
+    /// takes every other value.
+    fn switch(&mut self, x: Value, ways: u64) -> Vec<BlockId> {
+        let blocks: Vec<BlockId> = (0..ways).map(|_| self.f.block()).collect();
+        self.f.push_void(InstKind::Switch {
+            v: x,
+            default: *blocks.last().unwrap(),
+            cases: (0..ways - 1).zip(blocks.iter().copied()).collect(),
+            hints: None,
+        });
+        blocks
+    }
+
+    /// A switch by `x` whose `ways` arms each call the helper, in arm `n` with thread word
+    /// `own(n)`, and use a value and an address made before the call after it: the value they
+    /// join with, in the block the builder is left in.
+    fn arms(&mut self, x: Value, ways: u64, own: impl Fn(u64) -> usize) -> Value {
+        let blocks = self.switch(x, ways);
+        let join = self.f.block();
+        let mut out = Vec::new();
+        for (n, block) in (0..).zip(blocks) {
+            self.enter(block);
+            let n1 = self.word(n + 7);
+            let before = self.f.bin(BinOp::Xor, x, n1);
+            let i8t = self.f.module().int(8);
+            let at = InstKind::Gep {
+                src_ty: i8t,
+                base: arg(0),
+                indices: Box::new([before]),
+                inbounds: false,
+            };
+            let at = self.f.push(self.dev, at);
+            let r = self.help(own(n), before);
+            store(&mut self.f, r, at);
+            out.push((self.f.bin(BinOp::Add, r, before), block));
+            self.f.br(join);
+        }
+        self.enter(join);
+        self.phi(out)
+    }
+}
+
+/// The kernel `body` writes after `x = *arg 0`, storing its value; the helper ends in a `barrier`
+/// where `barrier` says so.
+fn kernel_of(barrier: bool, body: impl FnOnce(&mut Kernel<'_>, Value) -> Value) -> Entry {
+    let mut m = ModuleBuilder::new();
+    let (void, dev, i32t) = (m.void(), m.ptr(AddrSpace::Device), m.int(32));
+    let thread = m.ptr(AddrSpace::Thread);
+    let hty = m.fn_ty(i32t, &[dev, thread, i32t]);
+    let mut h = m.define("helper", hty);
+    let mut v = arg(2);
+    for _ in 0..WORK {
+        v = h.bin(BinOp::Mul, v, v);
+    }
+    store(&mut h, v, arg(1));
+    if barrier {
+        let (two, one) = (h.module().const_int(i32t, 2), h.module().const_int(i32t, 1));
+        air_call(&mut h, "air.wg.barrier", void, &[i32t, i32t], &[two, one]);
+    }
+    h.ret(Some(v));
+    let helper = h.finish();
+    let fty = m.fn_ty(void, &[dev]);
+    let mut f = m.define("k", fty);
+    let one = f.module().const_int(i32t, 1);
+    let own = [0, 1, 2, 3].map(|_| f.push(thread, InstKind::alloca(i32t, one, None)));
+    let x = load(&mut f, i32t, arg(0));
+    let mut k = Kernel {
+        f,
+        helper,
+        i32t,
+        dev,
+        own,
+        at: BlockId::new(0),
+    };
+    let v = body(&mut k, x);
+    let Kernel { mut f, own, .. } = k;
+    store(&mut f, v, arg(0));
+    // The thread's words are read, so the helper's stores stay.
+    for own in own {
+        let word = load(&mut f, i32t, own);
+        store(&mut f, word, arg(0));
+    }
+    f.ret(None);
+    let k = f.finish();
+    let module = m.finish().unwrap();
+    let abi = abi(vec![kernel(k, vec![buffer(0, 0)])], Vec::new());
+    specialize(module, &abi, &request(&[]), &mut meter()).unwrap()
+}
+
+/// How many copies of the helper the entry's body has.
+fn copies(e: &Entry) -> u64 {
+    let body = e.module.func(e.func).unwrap().body.as_ref().unwrap();
+    let multiplies = |i: &&Inst| matches!(i.kind, InstKind::BinOp { op: BinOp::Mul, .. });
+    let multiplies = body.insts.values().filter(multiplies).count() as u64;
+    assert_eq!(multiplies % WORK, 0, "whole copies");
+    multiplies / WORK
+}
+
+#[test]
+fn the_calls_of_one_switch_s_arms_become_one() {
+    assert_eq!(copies(&kernel_of(false, |k, x| k.arms(x, ARMS, |_| 0))), 1);
+    // Within the bound the body keeps its copies.
+    let few = ARMS / 2;
+    assert_eq!(copies(&kernel_of(false, |k, x| k.arms(x, few, |_| 0))), few);
+}
+
+#[test]
+fn arms_of_unequal_depth_share_what_no_path_calls_twice() {
+    let e = kernel_of(false, |k, x| {
+        let outer = k.switch(x, 3);
+        let join = k.f.block();
+        let mut out = Vec::new();
+        // One call, behind another switch; two in a row; none.
+        k.enter(outer[0]);
+        let y = k.f.bin(BinOp::Xor, x, x);
+        let v = k.arms(y, ARMS, |_| 0);
+        out.push((v, k.at));
+        k.f.br(join);
+        k.enter(outer[1]);
+        let a = k.help(0, x);
+        let b = k.help(0, a);
+        out.push((k.f.bin(BinOp::Sub, a, b), outer[1]));
+        k.f.br(join);
+        k.enter(outer[2]);
+        out.push((x, outer[2]));
+        k.f.br(join);
+        k.enter(join);
+        k.phi(out)
+    });
+    assert_eq!(copies(&e), 2);
+}
+
+#[test]
+fn a_loop_s_turns_share_one_copy_and_what_follows_it_has_its_own() {
+    let e = kernel_of(false, |k, x| {
+        let (header, exit) = (k.f.block(), k.f.block());
+        let [_, _, turn, state] = k.own;
+        let zero = k.word(0);
+        store(&mut k.f, zero, turn);
+        store(&mut k.f, x, state);
+        k.f.br(header);
+        k.enter(header);
+        let now = load(&mut k.f, k.i32t, turn);
+        let held = load(&mut k.f, k.i32t, state);
+        let v = k.arms(held, ARMS, |_| 0);
+        // What the turn began with lives over its call.
+        let one = k.word(1);
+        let next = k.f.bin(BinOp::Add, now, one);
+        let state_next = k.f.bin(BinOp::Xor, v, held);
+        store(&mut k.f, next, turn);
+        store(&mut k.f, state_next, state);
+        let i1 = k.f.module().int(1);
+        let more = InstKind::icmp(IntPredicate::Ult, next, x);
+        let more = k.f.push(i1, more);
+        k.f.cond_br(more, header, exit);
+        k.enter(exit);
+        k.help(0, state_next)
+    });
+    assert_eq!(copies(&e), 2);
+}
+
+#[test]
+fn a_word_of_the_thread_s_own_for_each_call_is_copied() {
+    let e = kernel_of(false, |k, x| k.arms(x, ARMS, |n| (n % 2) as usize));
+    assert_eq!(copies(&e), 1);
+}
+
+#[test]
+fn a_comparison_of_a_thread_s_words_leaves_them_copied() {
+    let e = kernel_of(false, |k, x| {
+        let i1 = k.f.module().int(1);
+        let [a, b, ..] = k.own;
+        let same = k.f.push(i1, InstKind::icmp(IntPredicate::Eq, a, b));
+        let same = k.f.push(k.i32t, InstKind::cast(CastOp::ZExt, same));
+        let x = k.f.bin(BinOp::Xor, x, same);
+        k.arms(x, ARMS, |n| (n % 2) as usize)
+    });
+    assert_eq!(copies(&e), 1);
+}
+
+#[test]
+fn a_variable_with_bytes_between_its_elements_is_not_copied() {
+    // What a union's type leaves out may be another member's data.
+    type Fields = fn(&mut ModuleBuilder) -> TypeId;
+    let types: [(Fields, u64); 4] = [
+        (
+            |m| {
+                let i32t = m.int(32);
+                m.struct_ty(&[i32t, i32t])
+            },
+            1,
+        ),
+        (
+            |m| {
+                let i32t = m.int(32);
+                m.vector(i32t, 4)
+            },
+            1,
+        ),
+        (
+            |m| {
+                let (i8t, i32t) = (m.int(8), m.int(32));
+                m.struct_ty(&[i8t, i32t])
+            },
+            2,
+        ),
+        (
+            |m| {
+                let i32t = m.int(32);
+                m.vector(i32t, 3)
+            },
+            2,
+        ),
+    ];
+    for (n, (of, kept)) in types.into_iter().enumerate() {
+        let e = kernel_of(false, |k, x| {
+            let (ty, thread) = (of(k.f.module()), k.f.module().ptr(AddrSpace::Thread));
+            let one = k.word(1);
+            for own in 0..2 {
+                k.own[own] = k.f.push(thread, InstKind::alloca(ty, one, None));
+            }
+            k.arms(x, ARMS, |n| (n % 2) as usize)
+        });
+        assert_eq!(copies(&e), kept, "type {n}");
+    }
+}
+
+#[test]
+fn a_function_with_many_calls_left_keeps_one_body() {
+    let e = kernel_of(false, |k, x| {
+        // One call of the arms', and one after another what no merge takes.
+        let v = k.arms(x, ARMS, |_| 0);
+        (0..KEEP / WORK + 1).fold(v, |v, _| k.help(0, v))
+    });
+    assert_eq!(copies(&e), 1);
+}
+
+/// A kernel whose switch's arms call, and after it `n` loops, each with a turn that calls and one
+/// that goes without.
+fn loops(n: u64) -> Entry {
+    kernel_of(false, |k, x| {
+        let v = k.arms(x, ARMS, |_| 0);
+        (0..n).fold(v, |v, _| {
+            let (header, exit) = (k.f.block(), k.f.block());
+            let (calls, latch) = (k.f.block(), k.f.block());
+            let state = k.own[3];
+            store(&mut k.f, v, state);
+            k.f.br(header);
+            k.enter(header);
+            let held = load(&mut k.f, k.i32t, state);
+            let i1 = k.f.module().int(1);
+            let odd = k.word(3);
+            let calls_now = k.f.push(i1, InstKind::icmp(IntPredicate::Uge, held, odd));
+            k.f.cond_br(calls_now, calls, latch);
+            k.enter(calls);
+            let next = k.help(0, held);
+            store(&mut k.f, next, state);
+            k.f.br(latch);
+            k.enter(latch);
+            let next = load(&mut k.f, k.i32t, state);
+            let more = k.f.push(i1, InstKind::icmp(IntPredicate::Ult, next, x));
+            k.f.cond_br(more, header, exit);
+            k.enter(exit);
+            next
+        })
+    })
+}
+
+/// Whether `e` goes over a stack of frames, as with one body for each shared function.
+fn has_frames(e: &Entry) -> bool {
+    let body = e.module.func(e.func).unwrap().body.as_ref().unwrap();
+    let types = &e.module.parts().types;
+    body.insts.values().any(|i| match i.kind {
+        InstKind::Alloca { ty, .. } => matches!(types.get(ty), Some(Type::Array { .. })),
+        _ => false,
+    })
+}
+
+#[test]
+fn a_body_of_many_times_the_other_form_s_text_is_not_made() {
+    // The switch's call is one copy, and each loop after it keeps its own.
+    let few = loops(1);
+    assert_eq!((copies(&few), has_frames(&few)), (2, false));
+    // Ten copies, against one body and the walk to it and back.
+    let many = loops(9);
+    assert_eq!((copies(&many), has_frames(&many)), (1, true));
+}
+
+#[test]
+fn a_loop_s_calls_in_a_row_go_round_to_one_copy() {
+    let e = kernel_of(false, |k, x| {
+        let (header, exit) = (k.f.block(), k.f.block());
+        let turn = k.own[2];
+        let zero = k.word(0);
+        store(&mut k.f, zero, turn);
+        k.f.br(header);
+        k.enter(header);
+        let now = load(&mut k.f, k.i32t, turn);
+        // Past the bound that makes them merge, and then in a row.
+        let v = k.arms(now, ARMS, |_| 0);
+        let v = (0..KEEP / WORK + 1).fold(v, |v, _| k.help(0, v));
+        let next = k.f.bin(BinOp::Add, now, v);
+        store(&mut k.f, next, turn);
+        let i1 = k.f.module().int(1);
+        let more = k.f.push(i1, InstKind::icmp(IntPredicate::Ult, next, x));
+        k.f.cond_br(more, header, exit);
+        k.enter(exit);
+        next
+    });
+    assert_eq!(copies(&e), 1);
+}
+
+#[test]
+fn a_function_whose_threads_meet_keeps_every_copy() {
+    assert_eq!(
+        copies(&kernel_of(true, |k, x| k.arms(x, ARMS, |_| 0))),
+        ARMS
+    );
+}
+
+#[test]
+fn an_address_made_before_a_merged_call_is_computed_again_after_it() {
+    let e = kernel_of(false, |k, x| k.arms(x, ARMS, |_| 0));
+    let body = e.module.func(e.func).unwrap().body.as_ref().unwrap();
+    let types = &e.module.parts().types;
+    let pointers = body.insts.values().filter(|i| {
+        let pointer = matches!(types.get(i.ty), Some(Type::Ptr { .. }));
+        pointer && matches!(i.kind, InstKind::Phi { .. })
+    });
+    assert_eq!(pointers.count(), 0);
+}
+
+#[test]
+fn values_no_two_arms_need_at_once_share_a_variable() {
+    let e = kernel_of(false, |k, x| k.arms(x, ARMS, |_| 0));
+    let body = e.module.func(e.func).unwrap().body.as_ref().unwrap();
+    let allocas = body.insts.values();
+    let allocas = allocas.filter(|i| matches!(i.kind, InstKind::Alloca { .. }));
+    // The kernel's four words, and one for what each arm reads after its call.
+    assert!(allocas.count() <= 5);
+}

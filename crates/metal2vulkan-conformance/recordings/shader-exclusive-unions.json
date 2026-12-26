@@ -1,0 +1,219 @@
+{
+  "format": 1,
+  "case": "shader-exclusive-unions",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "shader_programs/exclusive_unions.ll",
+      "entry": "xu_unions",
+      "source_sha256": "70c799cb1cc6cde39ad561842fd3ae945a079a4ffce4db5de1e4a8225a87a18c"
+    },
+    {
+      "fixture": "shader_programs/exclusive_unions.air.ll",
+      "entry": "xu_unions",
+      "source_sha256": "9553fa97731f20111ec20daaa4208c0ad8a1a76ade1835207458d07f716bf609"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "row:xu_unions",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4e7c1392313b9fecf7b6d478a2e8d384f4b2b32d0adae5a08cf4bb18b8e3e4e9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler:Repeat",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ec8dd83adeba70bc4f7a692e25b17f82dc993c6411d35769d06f8f5b805ca11c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler:Clamp",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1fe49d153be76f3ad0f109b0e495a7b49d0623845e19205b2a23566bb876a677"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library/shader_programs/exclusive_unions",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "xu_unions/pipeline/xu_unions",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "xu_unions/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "xu_unions/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "xu_unions/pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "xu_unions/read-back/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "xu_unions",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/1",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 4096
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1024,
+                            "row_pitch": 4096,
+                            "rows": 1,
+                            "image_pitch": 4096,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

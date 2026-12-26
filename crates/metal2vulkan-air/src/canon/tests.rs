@@ -35,6 +35,7 @@ mod generic_pointers;
 mod global_bindings;
 mod global_builtins;
 mod live_blocks;
+mod merged_calls;
 mod opencl;
 mod private_memory;
 mod private_reach;
