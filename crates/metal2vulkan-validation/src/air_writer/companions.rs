@@ -49,6 +49,9 @@ const LAYOUT: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16
 /// `text` as Metal's assembler and `metallib` take it: a target of Metal's own (macOS 26's for a
 /// module of none), that target's AIR version, a language version, and no declaration of a
 /// lifetime marker, whose name without a pointee ends `metal-as`. Decode has dropped its calls.
+/// An argument name, an empty one, after a master imageblock layout a node ends with: `metallib`
+/// reads the key behind that layout, which Metal's compiler always writes, and dies of a
+/// segmentation fault without one.
 fn as_metal_takes_it(text: &str) -> String {
     const TARGET: &str = "target triple = \"air64_v28-apple-macosx26.0.0\"\n";
     let without = !text.contains("\ntarget triple = ");
@@ -58,7 +61,13 @@ fn as_metal_takes_it(text: &str) -> String {
             "target datalayout = \"e\"" if without => format!("{LAYOUT}{TARGET}"),
             "target datalayout = \"e\"" => LAYOUT.to_owned(),
             _ if line.starts_with("target triple = \"spirv-") => TARGET.to_owned(),
-            _ => format!("{line}\n"),
+            _ => match line
+                .strip_suffix('}')
+                .filter(|node| ends_with_a_master(node))
+            {
+                Some(node) => format!("{node}, !\"air.arg_name\", !\"\"}}\n"),
+                None => format!("{line}\n"),
+            },
         })
         .collect();
     let release = text.split_once("-macosx").map(|(_, rest)| rest);
@@ -75,6 +84,13 @@ fn as_metal_takes_it(text: &str) -> String {
         language.0, language.1
     );
     named(&text, "air.language_version", &language, false)
+}
+
+/// Whether the operands of `node`, a node's text before its brace, end with the layout of a master
+/// imageblock: its key and one node.
+fn ends_with_a_master(node: &str) -> bool {
+    node.rsplit_once("!\"air.imageblock_master\", !")
+        .is_some_and(|(_, layout)| layout.parse::<u32>().is_ok())
 }
 
 /// `text` whose named node `name` holds one node of the text `value`: added where there is none,
@@ -160,6 +176,15 @@ fn what_the_assembler_decides_is_no_difference() {
         Some((own, "declare void @\"air.wait\"()"))
     );
     assert_eq!(first_difference("a\nb\n", "a\n"), Some(("b", "(its end)")));
+}
+
+/// `metallib` reads one key behind a master imageblock's layout, so none ends a node.
+#[test]
+fn no_node_metal_is_given_ends_with_a_master_imageblocks_layout() {
+    let text = as_metal_takes_it("!1 = !{!\"air.imageblock_master\", !7}\n");
+    assert!(text.starts_with("!1 = !{!\"air.imageblock_master\", !7, !\"air.arg_name\", !\"\"}\n"));
+    let named = "!1 = !{!\"air.imageblock_master\", !7, !\"air.arg_name\", !\"a\"}\n";
+    assert!(as_metal_takes_it(named).starts_with(named));
 }
 
 const WRITE: &str = "cargo nextest run -p metal2vulkan-validation --all-features --run-ignored \

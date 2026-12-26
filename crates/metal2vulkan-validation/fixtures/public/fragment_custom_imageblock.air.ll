@@ -22,9 +22,9 @@ define { <4 x half>, %"Depth" } @"fragment_custom_imageblock"(%"Depth" %"input")
 !19 = !{!"air.render_target", i32 0, i32 0, !"air.arg_type_name", !"half4"}
 !20 = !{i32 0, i32 2, i32 0, !"half", !"user(depth)"}
 !21 = !{i32 0, i32 2, i32 0, !"half", !"user(warped_type)", !"air.raster_order_group", i32 0, i32 2, i32 2, i32 0, !"half", !"user(depth)", !"air.raster_order_group", i32 0, i32 4, i32 2, i32 0, !"half", !"user(blending_weight)", !"air.raster_order_group", i32 0, i32 6, i32 2, i32 0, !"half", !"user(depth_buffer)", !"air.raster_order_group", i32 0}
-!22 = !{!"air.imageblock_data", !"air.imageblock_data_size", i32 8, !"air.struct_type_info", !20, !"air.imageblock_master", !21}
+!22 = !{!"air.imageblock_data", !"air.imageblock_data_size", i32 8, !"air.struct_type_info", !20, !"air.imageblock_master", !21, !"air.arg_name", !""}
 !23 = !{!19, !22}
-!24 = !{i32 0, !"air.imageblock_data", !"air.imageblock_data_size", i32 8, !"air.struct_type_info", !20, !"air.imageblock_master", !21}
+!24 = !{i32 0, !"air.imageblock_data", !"air.imageblock_data_size", i32 8, !"air.struct_type_info", !20, !"air.imageblock_master", !21, !"air.arg_name", !""}
 !25 = !{!24}
 !26 = !{{ <4 x half>, %"Depth" } (%"Depth")* @"fragment_custom_imageblock", !23, !25}
 !air.version = !{!27}
