@@ -12,7 +12,7 @@ use super::player::{
     Backend, Check, CounterRead, Counters, Counts, End, Gauges, IdDiffers, Made, PlayError, Player,
     ReadCopy, Relaid, Report, Shown, GAUGE_FRAMES, WAIT_COMPLETED,
 };
-use super::stream::{segments, Call, StreamError, StreamReader, StreamWriter};
+use super::stream::{segments, Call, StreamError, StreamReader, StreamWriter, BUFFER};
 use super::value::{hex, Value};
 use crate::ScratchDir;
 use metal2vulkan_runtime as rt;
@@ -109,6 +109,43 @@ fn a_stream_reads_back_what_was_written() {
     );
     assert_eq!(count(&data), 1, "a blob is written once");
     assert!(reader.truncated().is_none());
+}
+
+/// Reading a stream reads each byte of its records once, a buffer at a time, and of the blobs those
+/// a call needs: not a buffer for each record, which made a play read a stream of 6 GB as 237.
+#[test]
+fn a_stream_s_bytes_are_read_once() {
+    let dir = ScratchDir::new("replay-bytes-read").unwrap();
+    let data = [1u8, 2, 3].map(|k| vec![k; 5 * BUFFER]);
+    let mut blobs = Vec::new();
+    let path = written(&dir, "s.m2vr", |w| {
+        for data in &data {
+            let blob = w.blob(data)?;
+            blobs.push(blob);
+            for k in 0..4000 {
+                w.call("setBytes:length:atIndex:", k, 0, &[Value::Blob(blob)], &[])?;
+            }
+        }
+        Ok(())
+    });
+    let whole = std::fs::metadata(&path).unwrap().len();
+    let mut reader = StreamReader::open(std::slice::from_ref(&path), None).unwrap();
+    let mut read = 0;
+    while let Some(call) = reader.next_call().unwrap() {
+        // One blob is needed in the middle of the records, which go on where they were.
+        if read == 5000 {
+            assert_eq!(reader.blob(&blobs[0]).unwrap(), data[0]);
+        }
+        assert_eq!(call.args, [Value::Blob(blobs[read / 4000])]);
+        read += 1;
+    }
+    assert_eq!(read, 12_000);
+    let blob = data[0].len() as u64;
+    let records = whole - 3 * blob;
+    // A buffer read past the records before each blob passed over, and the last.
+    let most = records + blob + 4 * BUFFER as u64;
+    let got = reader.bytes_read();
+    assert!(got <= most, "{got} bytes read of {whole}, at most {most}");
 }
 
 /// A record cut short at the end of the last segment ends the stream there, and everything before

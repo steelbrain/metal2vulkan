@@ -244,8 +244,48 @@ struct BlobAt {
 
 struct Segment {
     path: PathBuf,
-    reader: BufReader<File>,
+    /// The records, read in order: each byte is read once, and a blob is passed over.
+    reader: BufReader<Counted>,
+    /// The blobs, read where they lie when a call needs one, without moving `reader`.
+    blobs: Counted,
     length: u64,
+}
+
+/// The bytes a segment's records are read at a time.
+pub(super) const BUFFER: usize = 1 << 16;
+
+/// A file, with the bytes the tests count as read from it.
+struct Counted {
+    file: File,
+    #[cfg(test)]
+    read: u64,
+}
+
+impl Counted {
+    fn open(path: &Path) -> io::Result<Self> {
+        Ok(Counted {
+            file: File::open(path)?,
+            #[cfg(test)]
+            read: 0,
+        })
+    }
+}
+
+impl Read for Counted {
+    fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
+        let read = self.file.read(into)?;
+        #[cfg(test)]
+        {
+            self.read += read as u64;
+        }
+        Ok(read)
+    }
+}
+
+impl Seek for Counted {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        self.file.seek(to)
+    }
 }
 
 /// Reads a stream's segments in order.
@@ -286,9 +326,10 @@ impl StreamReader {
         let mut first = None;
         for path in segments {
             let io = |error| StreamError::Io(path.clone(), error);
-            let file = File::open(path).map_err(io)?;
-            let length = file.metadata().map_err(io)?.len();
-            let mut reader = BufReader::new(file);
+            let file = Counted::open(path).map_err(io)?;
+            let blobs = Counted::open(path).map_err(io)?;
+            let length = file.file.metadata().map_err(io)?.len();
+            let mut reader = BufReader::with_capacity(BUFFER, file);
             let mut header = [0u8; HEADER_LEN as usize];
             if reader.read_exact(&mut header).is_err()
                 || &header[..8] != MAGIC
@@ -303,6 +344,7 @@ impl StreamReader {
             opened.push(Segment {
                 path: path.clone(),
                 reader,
+                blobs,
                 length,
             });
         }
@@ -321,6 +363,14 @@ impl StreamReader {
     /// The header flags of the stream's segments ([`FLAG_ANNOUNCED_BYTES_RECORDED`]).
     pub fn flags(&self) -> u32 {
         self.flags
+    }
+
+    /// The bytes read from the segments' files so far.
+    #[cfg(test)]
+    pub(super) fn bytes_read(&self) -> u64 {
+        (self.segments.iter())
+            .map(|s| s.reader.get_ref().read + s.blobs.read)
+            .sum()
     }
 
     /// A second reader of the same segments and blob directory, from the stream's start.
@@ -389,10 +439,8 @@ impl StreamReader {
                     if self.blobs.insert(hash, at).is_some() {
                         return Err(bad("a blob written twice"));
                     }
-                    segment
-                        .reader
-                        .seek(SeekFrom::Start(self.offset))
-                        .map_err(io)?;
+                    let past = i64::try_from(length - 32).map_err(|_| bad("its length"))?;
+                    segment.reader.seek_relative(past).map_err(io)?;
                 }
                 KIND_CALL => {
                     let payload = read_vec(&mut segment.reader, length).map_err(io)?;
@@ -472,14 +520,8 @@ impl StreamReader {
         if let Some(at) = self.blobs.get(hash).copied() {
             let segment = &mut self.segments[at.segment];
             let io = |error| StreamError::Io(segment.path.clone(), error);
-            let back = segment.reader.stream_position().map_err(io)?;
-            segment
-                .reader
-                .seek(SeekFrom::Start(at.offset))
-                .map_err(io)?;
-            let data = read_vec(&mut segment.reader, at.length).map_err(io)?;
-            segment.reader.seek(SeekFrom::Start(back)).map_err(io)?;
-            return Ok(data);
+            segment.blobs.seek(SeekFrom::Start(at.offset)).map_err(io)?;
+            return read_vec(&mut segment.blobs, at.length).map_err(io);
         }
         let Some(dir) = &self.blob_dir else {
             return Err(StreamError::MissingBlob(*hash));
@@ -496,23 +538,24 @@ impl StreamReader {
     }
 }
 
-/// The kind, the payload's length and the head's own length of the record at `offset`, or `None`
-/// where the segment ends inside the head.
+/// The kind, the payload's length and the head's own length of the record at `offset`, where the
+/// segment's reader is and which it leaves at the payload, or `None` where the segment ends inside
+/// the head.
 fn record_head(segment: &mut Segment, offset: u64) -> io::Result<Option<(u8, u64, u64)>> {
-    let room = (segment.length - offset).min(11) as usize;
-    let mut head = vec![0u8; room];
-    segment.reader.read_exact(&mut head)?;
-    segment.reader.seek(SeekFrom::Start(offset))?;
-    let mut p = Payload::new(&head[1..]);
-    let length = match p.varint() {
-        Ok(length) => length,
-        // The segment ends inside the length.
-        Err(_) if room < 11 => return Ok(None),
-        Err(why) => return Err(io::Error::new(io::ErrorKind::InvalidData, why)),
-    };
-    let used = 1 + (head.len() - 1 - p.remaining()) as u64;
-    segment.reader.seek(SeekFrom::Start(offset + used))?;
-    Ok(Some((head[0], length, used)))
+    let room = segment.length - offset;
+    let mut head = [0u8; 11];
+    let mut used = 0;
+    // The kind, then the length's bytes to the first without its continuation bit.
+    while used < 2 || (used < head.len() && head[used - 1] & 0x80 != 0) {
+        if used as u64 == room {
+            return Ok(None);
+        }
+        segment.reader.read_exact(&mut head[used..=used])?;
+        used += 1;
+    }
+    let length = (Payload::new(&head[1..used]).varint())
+        .map_err(|why| io::Error::new(io::ErrorKind::InvalidData, why))?;
+    Ok(Some((head[0], length, used as u64)))
 }
 
 fn read_vec(reader: &mut impl Read, length: u64) -> io::Result<Vec<u8>> {
