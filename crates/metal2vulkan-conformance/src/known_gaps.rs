@@ -81,6 +81,17 @@
 //! that could answer it, and leaves it the day the runtime grows one. Every replay prints their
 //! counts ([`open_work`]): the rows not built yet are the cutover's remaining work, and the
 //! consumer's own are counted on a line of their own, outside it.
+//!
+//! # One row for the whole suite
+//!
+//! No object of the runtime keeps a label or a device, and its texture descriptor does not state three
+//! of Metal's properties, so every facts type of the suite would hold the same refusal at the same
+//! getter, in hundreds of rows a reader has to look past to see the next real one. A row of the consumer's own may therefore state it once: its case and its site are
+//! both [`EVERY_CASE`], and it covers every site of every case that answers exactly the row's error,
+//! which names the call. It is no wider than that. Any other answer at such a site is a new gap, the
+//! row takes no other reason and names every venue, and a row of one case that says the same again
+//! does not parse. It is held in the second direction by a run of the whole suite: one in which no
+//! site answers so reads the row as fixed.
 
 use crate::case::Venue;
 use crate::replay::Replayed;
@@ -96,6 +107,10 @@ pub const LEDGER_FILE: &str = "known-gaps-rt.tsv";
 
 /// The venue field of a row that applies to every venue.
 pub const EVERY_VENUE: &str = "*";
+
+/// The case field, and the site field, of a row of the consumer's own that states a refusal once for
+/// every object of the suite.
+pub const EVERY_CASE: &str = "*";
 
 /// What stands between the answers of a row that lists more than one ([`KnownGap::answers`]).
 pub const ANSWER_SEPARATOR: &str = " | ";
@@ -204,8 +219,18 @@ impl KnownGap {
     /// Whether the row, within a venue it covers, is the gap a run held: the same case, verdict
     /// and site, and one of its answers.
     fn covers(&self, (case, expects, site, answer): (&str, Expects, &str, &str)) -> bool {
-        (self.case.as_str(), self.expects, self.site.as_str()) == (case, expects, site)
-            && self.answers().any(|listed| listed == answer)
+        let here = match self.of_every_case() {
+            true => self.expects == expects,
+            false => {
+                (self.case.as_str(), self.expects, self.site.as_str()) == (case, expects, site)
+            }
+        };
+        here && self.answers().any(|listed| listed == answer)
+    }
+
+    /// Whether the row states its refusal once for every case ([`EVERY_CASE`]).
+    pub fn of_every_case(&self) -> bool {
+        self.case == EVERY_CASE
     }
 
     /// Whether the row is expected on `venue`.
@@ -270,9 +295,9 @@ pub enum ConsumerObject {
     /// The `label` of an object or a descriptor: the runtime keeps no label on anything, and its
     /// consumer keeps the label it set.
     Label,
-    /// The `device` of a library, a function or a visible function table: the runtime's library and
-    /// functions are the translator's, which keep no device, its table answers none, and its
-    /// consumer knows which device it made each on.
+    /// The `device` of a library, a function, a pipeline state, a visible function table, an argument
+    /// encoder or a rate map: the translator's objects keep no device, the runtime's answer none, and
+    /// its consumer knows which device it made each on.
     Device,
     /// `MTLFunctionHandle`'s `name` and `device`: the runtime's handle is the word a table's entry
     /// holds, and its consumer keeps the function it asked with.
@@ -685,8 +710,18 @@ pub fn parse(text: &str) -> Result<Vec<KnownGap>, String> {
                  says what Metal does, what we do instead, and where the fix belongs"
             ));
         }
-        Reason::of(waiting_on.trim())
+        let reason = Reason::of(waiting_on.trim())
             .map_err(|why| format!("known-gaps-rt.tsv line {at}: {case}: {why}"))?;
+        let every = [case.trim() == EVERY_CASE, site.trim() == EVERY_CASE];
+        let once = expects == Expects::Refused
+            && venue.trim() == EVERY_VENUE
+            && matches!(reason, Reason::TheConsumers { .. });
+        if every.contains(&true) && !(every == [true, true] && once) {
+            return Err(format!(
+                "known-gaps-rt.tsv line {at}: a row of every case ({EVERY_CASE}) is a refusal of the \
+                 consumer's own on every venue, and its site is {EVERY_CASE} too"
+            ));
+        }
         rows.push(KnownGap {
             case: case.trim().to_owned(),
             venue: venue.trim().to_owned(),
@@ -695,6 +730,19 @@ pub fn parse(text: &str) -> Result<Vec<KnownGap>, String> {
             answer: answer.trim().to_owned(),
             waiting_on: waiting_on.trim().to_owned(),
         });
+    }
+    for once in rows.iter().filter(|row| row.of_every_case()) {
+        let again = rows.iter().find(|row| {
+            !row.of_every_case()
+                && once.covers((&row.case, row.expects, &row.site, row.answer.as_str()))
+        });
+        if let Some(again) = again {
+            return Err(format!(
+                "known-gaps-rt.tsv: the row of {} at {} says again what the row of every case says \
+                 of {}: drop it",
+                again.case, again.site, once.answer
+            ));
+        }
     }
     Ok(rows)
 }
@@ -763,7 +811,26 @@ pub fn against(rows: &[Replayed], ledger: &[KnownGap]) -> Vec<Expectation> {
     // venue, and only against the cases a run selected, so replaying one case does not read the
     // rest as fixed and a run on one venue does not read another venue's rows as fixed. A row of a
     // driver that loses writes is held in neither direction (`crate::lost_writes`).
-    for gap in ledger.iter().filter(|gap| gap.expects != Expects::Loses) {
+    for gap in ledger.iter().filter(|gap| gap.of_every_case()) {
+        let met = |(_, gaps): &(&Replayed, BTreeSet<Key>)| {
+            gaps.iter().any(|(case, expects, site, answer)| {
+                gap.covers((case, *expects, site.as_str(), answer.as_str()))
+            })
+        };
+        if held.iter().any(met) {
+            continue;
+        }
+        let ran: BTreeSet<&str> = rows.iter().map(|row| row.case.as_str()).collect();
+        if (crate::cases::all().iter()).all(|case| ran.contains(case.name())) {
+            found.push(Expectation::NoLongerHeld {
+                gap: gap.clone(),
+                venue: "every venue of the run".to_owned(),
+                now: Now::Matches,
+            });
+        }
+    }
+    let each = |gap: &&KnownGap| gap.expects != Expects::Loses && !gap.of_every_case();
+    for gap in ledger.iter().filter(each) {
         for (row, gaps) in &held {
             if row.case != gap.case || !gap.covers_venue(&row.venue) || !compared(row) {
                 continue;

@@ -4393,11 +4393,14 @@ fn the_known_gaps_ledger_parses_and_names_real_cases() {
     let names: std::collections::BTreeSet<&str> = cases.iter().map(|case| case.name()).collect();
     for known in &ledger {
         assert!(
-            names.contains(known.case.as_str()),
+            known.of_every_case() || names.contains(known.case.as_str()),
             "{}: no such case",
             known.case
         );
-        assert!(known.site.starts_with("case/"), "{known:?}");
+        assert!(
+            known.of_every_case() || known.site.starts_with("case/"),
+            "{known:?}"
+        );
         assert!(!known.answer.is_empty(), "{known:?}");
         // A row says where it is expected, and says "everywhere" in words rather than by leaving
         // the field blank.
@@ -4455,8 +4458,13 @@ fn the_ledger_holds_a_gap_once_and_the_suite_a_case_once() {
             .collect::<Vec<_>>()
     };
     let rows = crate::known_gaps::ledger().unwrap().into_iter().map(|row| {
+        // A row of every case is told from the next by the call its answer names.
+        let call = match row.of_every_case() {
+            true => row.answer.as_str(),
+            false => "",
+        };
         format!(
-            "{} on {}, {} at {}",
+            "{} on {}, {} at {}{call}",
             row.case, row.venue, row.expects, row.site
         )
     });
@@ -4473,6 +4481,54 @@ fn the_ledger_holds_a_gap_once_and_the_suite_a_case_once() {
         "the suite holds a case twice:\n{}",
         cases.join("\n")
     );
+}
+
+/// A row of every case covers a refusal by the very error it names, wherever it is met, and nothing
+/// else: another error at the same site, a divergence, or a call it does not name stays a new gap. It
+/// is no other reason's and no one venue's, and a row of one case saying the same again is refused.
+#[test]
+fn a_row_of_every_case_covers_its_own_error_alone() {
+    use crate::known_gaps::{against, parse, Expectation};
+    let row = |case: &str, venue: &str, expects: &str, site: &str, gap: &str| {
+        format!("{case}\t{venue}\t{expects}\t{site}\tErr(Unavailable({{call: \"label\"}}))\t{gap}")
+    };
+    let own = "refused: the consumer's own (label). The consumer keeps the label it set.";
+    let once = row("*", "*", "refused", "*", own);
+    let ledger = parse(&once).unwrap();
+    assert!(ledger[0].of_every_case());
+
+    let case = LedgerCase::new("ledger-label");
+    let recording = recording_of(&case, case.metal(7), 3);
+    let run = |failure: Failure| {
+        let mut side = StubSide::new(words(&[7])).refusing("texture", failure);
+        replay_against(&case, &mut side, &recording).unwrap()
+    };
+    let label = run(Failure::unavailable("label"));
+    assert_eq!(against(std::slice::from_ref(&label), &ledger), Vec::new());
+    let other = run(Failure::unavailable("resourceOptions"));
+    let found = against(std::slice::from_ref(&other), &ledger);
+    assert!(
+        matches!(
+            found.as_slice(),
+            [Expectation::Unlisted { listed: None, .. }]
+        ),
+        "{found:?}"
+    );
+
+    let words = "the runtime refuses what Metal does";
+    for wider in [
+        row("*", "*", "refused", "*", words),
+        row("*", "llvmpipe", "refused", "*", own),
+        row("*", "*", "divergent", "*", own),
+        row("*", "*", "refused", "case/facts/label", own),
+        row("a-case", "*", "refused", "*", own),
+    ] {
+        let why = parse(&wider).unwrap_err();
+        assert!(why.contains("a row of every case"), "{wider}: {why}");
+    }
+    let again = row("a-case", "*", "refused", "case/facts/label", own);
+    let why = parse(&format!("{once}\n{again}")).unwrap_err();
+    assert!(why.contains("says again"), "{why}");
 }
 
 /// A malformed ledger is refused rather than read loosely: a row must carry all six fields, must

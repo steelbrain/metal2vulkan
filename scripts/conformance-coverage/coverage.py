@@ -679,6 +679,16 @@ REFUSABLE = re.compile(r"^(?:crate::case::)?Field<")
 FIELD_SITE = re.compile(r'Node::leaf\(\s*"([^"]+)",\s*field\(\s*&(?:self|facts)\.(\w+)')
 
 
+#: The case, and the site, of a ledger row that states a refusal of the consumer's own once for every
+#: object of the suite.
+EVERY_CASE = "*"
+
+
+def unavailable(call: str) -> str:
+    """What our side answers, as the ledger writes it, where the runtime has no counterpart of `call`."""
+    return f'Err(Unavailable({{call: "{call}"}}))'
+
+
 def field_facts(families: dict[str, dict]) -> list[dict]:
     """The facts types a side answers field by field: each one's fields, and of them the ones a
     side may refuse on their own (`crate::case::Field`), with the leaf each records at and the
@@ -729,13 +739,20 @@ def field_facts(families: dict[str, dict]) -> list[dict]:
                     and row[3].rsplit("/", 1)[-1] == site
                     and row[4].startswith('Err(Unavailable({call: ')
                 ]
+                # A row of every case names the call and no site: it refuses the leaf of that name.
+                once = [
+                    row for row in rows
+                    if row[0] == EVERY_CASE
+                    and row[4] in (unavailable(site), unavailable(site.removesuffix("_is_the_cases")))
+                ]
+                refused += once
                 each.append(
                     {
                         "field": field,
                         "site": site,
                         "rows": len(refused),
                         "every_venue": len([row for row in refused if row[1] == "*"]),
-                        "cases": len({row[0] for row in refused}),
+                        "cases": len(cases) if once else len({row[0] for row in refused}),
                     }
                 )
             out.append(

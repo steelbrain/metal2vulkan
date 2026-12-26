@@ -53,9 +53,10 @@ them over this crate's items:
   A view's descriptor (its type, format, levels, slices and combined swizzle) is this crate's.
 - The `label` of every object and descriptor. Nothing here keeps a label; the consumer keeps the
   label it set.
-- The `device` of a library, of a function and of a visible function table. The first two are the
-  translator's, which keep no device, and a table here answers none; the consumer knows which
-  device it made each on.
+- The `device` of a library, of a function, of a pipeline state, of a visible function table, of an
+  argument encoder and of a rasterization rate map. The translator's objects keep no device, and the
+  others here answer none; the consumer knows which device it made each on. A queue's and an event's
+  are this crate's (`Queue::device`, `Event::device`).
 - `MTLLogicalToPhysicalColorAttachmentMap`, `setColorAttachmentMap:` and a pass's
   `supportColorAttachmentMapping`. A map changes nothing for a pipeline a device makes from its
   descriptor, whatever the map (one Mac's answer: an Apple M3 Max, macOS 27.0.1, the conformance

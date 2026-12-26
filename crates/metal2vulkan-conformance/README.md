@@ -217,6 +217,13 @@ about the fix. A row is held only against the cases a run selected and the venue
 replaying one case does not read every other row as fixed, and a run on one venue does not read
 another venue's rows as fixed.
 
+One kind of row speaks for the whole suite. No object of the runtime keeps a label, most keep no
+device, and its texture descriptor states no `cpuCacheMode`, `hazardTrackingMode` or
+`allowGPUOptimizedContents`, so a row of the consumer's own may name `*` as its case and `*` as its site: it covers every
+site that answers exactly its error, which names the call, and nothing else. It is always a refusal on
+every venue, a row of one case that says the same again does not parse, and a replay of the whole
+suite in which nothing answers so reads it as fixed.
+
 A row's identity is its case, the verdict it expects, the site and the answer there, so a gap that
 changed into another gap at the same site is a new gap and not the old one. Where the hosts a venue
 covers answer a site differently by a property the venue does not state, the row lists each answer
