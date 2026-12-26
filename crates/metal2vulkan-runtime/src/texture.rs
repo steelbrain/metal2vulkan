@@ -339,6 +339,9 @@ pub(crate) struct TextureInner {
     /// fetch tail's element that names it: made at the first copy that reads its samples through
     /// it ([`TextureObject::units_element`]), and freed with the texture.
     units: PlacedView,
+    /// Its views of the levels and slices a pass renders past its first, through which draws read
+    /// them as attachments ([`PartFetches`]).
+    parts: PartFetches,
     /// Its view of the stencil beside its depth, made and named by its index's second element at the
     /// first copy that reads its samples' stencil ([`TextureObject::stencil_element`]), and freed
     /// with the texture. A depth or stencil image takes no attachment reads, so nothing else names
@@ -880,6 +883,107 @@ impl UnswizzledFetch {
         let place = |view| Ok(unsafe { core.arrays.place_fetched(&core.device, (view, layout)) });
         // SAFETY: the view is made for the element alone, so no work reads it before it is placed.
         unsafe { ensure_placed(&self.placed, core, make, place) }
+    }
+}
+
+/// A texture's views of one level and the layers a pass renders of its image, through which a draw's
+/// `[[color(n)]]` reads its attachment through the feedback loop where the pass renders another level
+/// or first slice than the texture's first, or a cube's faces, whose own view Vulkan fetches no texel
+/// of; of a 3D texture, of the level. Each is made at the first draw that reads through it, in the format's natural components,
+/// takes an element of the fetch tail ([`FETCH_ELEMENTS`](crate::floor::FETCH_ELEMENTS)), which
+/// bounds them, and goes with the texture.
+struct PartFetches {
+    natural: vk::ComponentMapping,
+    placed: Mutex<Vec<PartFetch>>,
+}
+
+/// One of [`PartFetches`]: its element, and its view of the `layers` layers from `layer` of `level`.
+struct PartFetch {
+    /// The level, the first layer and the layers.
+    part: [u32; 3],
+    element: u32,
+    view: vk::ImageView,
+}
+
+impl PartFetches {
+    /// None yet, of a texture whose format's natural components are `natural`.
+    fn new(natural: vk::ComponentMapping) -> PartFetches {
+        PartFetches {
+            natural,
+            placed: Mutex::default(),
+        }
+    }
+
+    /// The element that holds the view of `part`, 0 where none does.
+    fn element(&self, part: [u32; 3]) -> u32 {
+        (lock(&self.placed).iter())
+            .find(|placed| placed.part == part)
+            .map_or(0, |placed| placed.element)
+    }
+
+    /// The element that holds the view of `part` of `inner`'s image, of the type `of`, made and placed where none does yet; `None` where the image has no sampled usage or the tail
+    /// is full.
+    ///
+    /// Err: [`Error::Vulkan`] where the view cannot be made.
+    fn ensure(
+        &self,
+        inner: &TextureInner,
+        part: [u32; 3],
+        of: vk::ImageViewType,
+    ) -> Result<Option<u32>, Error> {
+        let mut placed = lock(&self.placed);
+        if let Some(placed) = placed.iter().find(|placed| placed.part == part) {
+            return Ok(Some(placed.element));
+        }
+        let (core, image) = (&inner.core, inner.imaged());
+        if core.arrays.fetch_elements == 0 || !image.usage.contains(vk::ImageUsageFlags::SAMPLED) {
+            return Ok(None);
+        }
+        let [base_mip_level, base_array_layer, layer_count] = part;
+        let range = vk::ImageSubresourceRange {
+            aspect_mask: vk::ImageAspectFlags::COLOR,
+            base_mip_level,
+            level_count: 1,
+            base_array_layer,
+            layer_count,
+        };
+        let role = vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
+        let own = inner.views_usage.map(|usage| usage & role);
+        let usage = sampled_view_usage(image.usage, own, self.natural);
+        // SAFETY: the image is bound, of the view's format or listing it, with the sampled usage,
+        // and the pass renders the level and layers of it.
+        let view = unsafe {
+            image_view(
+                core,
+                image.image,
+                of,
+                inner.format,
+                self.natural,
+                range,
+                usage,
+            )
+        }?;
+        let looped = vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT;
+        // SAFETY: the view is live and of `core.device`, and a draw reads the element only with the
+        // image in the feedback layout.
+        let element = unsafe { core.arrays.place_fetched(&core.device, (view, looped)) };
+        let Some(element) = element else {
+            // SAFETY: the view is no element's, so no work reads it.
+            unsafe { core.device.destroy_image_view(view, None) };
+            return Ok(None);
+        };
+        placed.push(PartFetch {
+            part,
+            element,
+            view,
+        });
+        Ok(Some(element))
+    }
+
+    /// The elements and their views, which the caller gives back.
+    fn take(&mut self) -> Vec<(u32, vk::ImageView)> {
+        let placed = (self.placed.get_mut()).unwrap_or_else(std::sync::PoisonError::into_inner);
+        placed.drain(..).map(|p| (p.element, p.view)).collect()
     }
 }
 
@@ -2377,7 +2481,8 @@ impl Drop for TextureInner {
         let fetched = (self.shadow.as_mut())
             .and_then(|s| s.fetch.as_mut())
             .and_then(|f| f.placed.take());
-        for (element, view) in fetched.into_iter().chain(self.units.take()) {
+        let placed = fetched.into_iter().chain(self.units.take());
+        for (element, view) in placed.chain(self.parts.take()) {
             core.pool.release(core, Free::Fetched(element, view));
         }
         // Its run's elements go null before its views go.
@@ -3221,6 +3326,7 @@ impl Device {
             transient_fetch: None,
             stencil: Made::default(),
             units: PlacedView::default(),
+            parts: PartFetches::new(plan.natural.into()),
         };
         inner.note_extended();
         Ok(Texture {
@@ -3807,6 +3913,7 @@ impl Device {
             rows,
             stencil: Made::default(),
             units: PlacedView::default(),
+            parts: PartFetches::new(plan.natural.into()),
             transient_fetch: match borrowed_index {
                 Some(at) => Some(TransientFetch::Fallback(at)),
                 None if is_transient && index.is_some() && pre_reads => {
@@ -9522,6 +9629,7 @@ impl Texture {
                 transient_fetch: None,
                 stencil: Made::default(),
                 units: PlacedView::default(),
+                parts: PartFetches::new(plan.natural.into()),
             };
             view.plain = view.reads_plain();
             view.note_extended();
@@ -9639,6 +9747,7 @@ impl Texture {
             transient_fetch: None,
             stencil: Made::default(),
             units: PlacedView::default(),
+            parts: PartFetches::new(vk::ComponentMapping::default()),
             core,
         };
         made.plain = made.reads_plain();
@@ -10679,6 +10788,70 @@ pub(crate) trait TextureObject {
         }
         let s = self.second_resource_id().index;
         Ok((s != 0).then_some(s))
+    }
+
+    /// Whether a draw's `[[color(n)]]` reads the texture, where a pass renders `layers` layers of
+    /// it, through a 2D array's view at the fragment's own layer
+    /// (`RenderCompiled::layered_fetches`): a 2D array texture's, a multisampled one included, and a
+    /// cube's where the pass renders more than one of its faces.
+    fn fetched_arrayed(&self, layers: u32) -> bool {
+        match self.object().descriptor.texture_type {
+            TextureType::Type2DArray | TextureType::Type2DMultisampleArray => true,
+            TextureType::Cube | TextureType::CubeArray => layers > 1,
+            _ => false,
+        }
+    }
+
+    /// The part of the texture's image a draw's `[[color(n)]]` reads through a view of its own
+    /// ([`PartFetches`]) where the pass renders `at`; `None` where the texture's own view, whose
+    /// first level and slice `at` renders, reads it.
+    fn fetched_part(&self, at: &Attachment) -> Option<[u32; 3]> {
+        let part = match at.volume {
+            // Every plane of the level.
+            true => [at.level, at.layer, 1],
+            false => [at.level, at.layer, at.layers],
+        };
+        let own = self.object().base() == [at.level, at.layer]
+            && !matches!(
+                self.object().descriptor.texture_type,
+                TextureType::Cube | TextureType::CubeArray
+            );
+        (!own).then_some(part)
+    }
+
+    /// [`Self::fetched_element`] of the texture's attachment `at`, with the first plane the pass
+    /// renders of a 3D texture's in the bits above it, as `LoweringInputs::volume_fetches` reads
+    /// both.
+    fn fetched_element_at(&self, at: &Attachment) -> u32 {
+        let element = match self.fetched_part(at) {
+            Some(part) => self.object().parts.element(part),
+            None => self.fetched_element(),
+        };
+        match at.held.as_ref().filter(|_| at.volume && element != 0) {
+            // Below bit 30: a 3D texture is at most 2,048 texels deep.
+            Some(view) => element | view.layer << 18,
+            None => element,
+        }
+    }
+
+    /// [`Self::ensure_fetched_element`] of the texture's attachment `at`, which the pass reads
+    /// through the feedback loop where it renders another part of the image than the texture's
+    /// first.
+    ///
+    /// Err: as [`UnswizzledFetch::ensure`] and [`PartFetches::ensure`].
+    fn ensure_fetched_element_at(&self, at: &Attachment) -> Result<Option<u32>, Error> {
+        let object = self.object();
+        match self.fetched_part(at) {
+            Some(part) => {
+                let of = match (at.volume, self.fetched_arrayed(at.layers)) {
+                    (true, _) => vk::ImageViewType::TYPE_3D,
+                    (false, true) => vk::ImageViewType::TYPE_2D_ARRAY,
+                    (false, false) => vk::ImageViewType::TYPE_2D,
+                };
+                (object.parts).ensure(object, part, of)
+            }
+            None => self.ensure_fetched_element(),
+        }
     }
 
     /// Its image's shadow, and its own view of it at its second element, each made where it has
@@ -13389,6 +13562,7 @@ impl Device {
             transient_fetch: None,
             stencil: Made::default(),
             units: PlacedView::default(),
+            parts: PartFetches::new(vk::ComponentMapping::default()),
         };
         if form.words.is_some() {
             core.counters.rise(Gauge::WordTextureBuffers);
@@ -13684,6 +13858,7 @@ impl Device {
             transient_fetch: None,
             stencil: Made::default(),
             units: PlacedView::default(),
+            parts: PartFetches::new(plan.natural.into()),
         };
         inner.plain = inner.reads_plain();
         inner.note_extended();

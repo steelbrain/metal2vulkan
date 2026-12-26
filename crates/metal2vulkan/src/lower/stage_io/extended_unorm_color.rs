@@ -172,6 +172,7 @@ fn blend_read(cx: &mut SelectCx<'_>, color: u32) -> Result<(), Error> {
     if cx.inputs.input_attachments.get(&color) != Some(&SampledType::Float)
         || cx.inputs.tile_image_attachments
         || cx.inputs.arrayed_fetches.contains(&color)
+        || cx.inputs.volume_fetches.contains(&color)
     {
         return Err(Error::NeedsInput(RuntimeInput::OrderedColorInput));
     }

@@ -2361,6 +2361,7 @@ field	metal2vulkan::pipeline::LoweringInputs.unread_primitive_id	pub unread_prim
 field	metal2vulkan::pipeline::LoweringInputs.vertex_fetch	pub vertex_fetch: Option<VertexFetchProjection>
 field	metal2vulkan::pipeline::LoweringInputs.viewport_fold	pub viewport_fold: bool
 field	metal2vulkan::pipeline::LoweringInputs.viewport_index_varying	pub viewport_index_varying: bool
+field	metal2vulkan::pipeline::LoweringInputs.volume_fetches	pub volume_fetches: BTreeSet<u32>
 field	metal2vulkan::pipeline::LoweringInputs.widened_varyings	pub widened_varyings: BTreeMap<VaryingKey, u8>
 field	metal2vulkan::pipeline::LoweringInputs.word_bound_buffers	pub word_bound_buffers: BTreeSet<SlotRef>
 field	metal2vulkan::pipeline::LoweringInputs.xr_srgb_handles	pub xr_srgb_handles: bool

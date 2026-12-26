@@ -2614,10 +2614,10 @@ pub enum DrawKind {
     },
     /// A draw through a pipeline state whose fragment function reads a colour attachment
     /// (`[[color(n)]]`, framebuffer fetch) whose texture the draw cannot read it through: one that
-    /// is neither a 2D texture (a 2D multisample texture in a multisampled pass) whose first level
-    /// and slice the pass renders, nor a 2D array texture (a multisample one) whose slices the pass
-    /// renders at its first level from its first slice, that no shader reaches (made with no
-    /// index), whose image another attachment of the pass shares (two planes of one surface), that
+    /// is of a 3D texture on a device without the feedback loop, that no shader reaches (made with no index), whose image another
+    /// attachment of the pass shares (two planes of one surface), that the pass renders at another
+    /// level or first slice than the texture's first, or as a cube's faces, where set 1 has no fetch
+    /// tail, or a full one, or on a device that reads it through a copy, that
     /// the pass renders in a stand-in, as `AttachmentRead` says, or that the device reads no
     /// attachment through, as `AttachmentRead` says, a drawable's texture among them; and a read of
     /// an `RGB10A8_2P_XR10` texture's alpha over a surface's bytes with 256 other such textures so

@@ -53,15 +53,38 @@ pub(crate) struct KernelKey {
     pub(crate) lowers: bool,
 }
 
+/// The colours of a pass a fragment function fetches through elements holding no 2D view, bit `i`
+/// colour `i`: those of `arrays` through 2D array views (`LoweringInputs::arrayed_fetches`), and
+/// those of `volumes`, whose depth planes the pass renders, through 3D views
+/// (`LoweringInputs::volume_fetches`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) struct Layered {
+    pub(crate) arrays: u8,
+    pub(crate) volumes: u8,
+}
+
+impl Layered {
+    /// None.
+    pub(crate) const NONE: Layered = Layered {
+        arrays: 0,
+        volumes: 0,
+    };
+
+    /// `colors` of a mask, in order.
+    pub(crate) fn colors(mask: u8) -> impl Iterator<Item = u32> {
+        (0..8).filter(move |&color| mask >> color & 1 == 1)
+    }
+}
+
 /// What a content is made for beside its state's descriptor: what a draw or a dispatch binds, the
 /// pass it draws in, and the textures alive on the device. Each field is the default for a content
 /// made for nothing of its kind.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct MadeFor {
-    /// The colours a render state's fragment function fetches through elements holding 2D array
-    /// views, for a pass whose attachments of them are 2D array textures: bit `i` colour `i`
+    /// The colours a render state's fragment function fetches through elements holding 2D array or
+    /// 3D views, for a pass whose attachments of them are such textures
     /// (`RenderPipelineState::for_pass`).
-    pub(crate) arrays: u8,
+    pub(crate) layered: Layered,
     /// The buffer slots bound at a multiple of 4 below their argument's alignment, each held to
     /// what its accesses need: bit `i` a kernel's or a vertex function's slot `i`, bit `32 + i` a
     /// fragment function's. A kernel's high half is the constant-space slots it reads through

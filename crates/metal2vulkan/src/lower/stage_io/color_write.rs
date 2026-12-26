@@ -99,6 +99,7 @@ pub(crate) fn plan(
         };
         if !given
             || cx.inputs.arrayed_fetches.contains(&color)
+            || cx.inputs.volume_fetches.contains(&color)
             || cx.inputs.input_attachments.get(&color) != Some(&SampledType::Float)
         {
             return Err(Error::NeedsInput(RuntimeInput::OrderedColorInput));

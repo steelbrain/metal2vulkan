@@ -92,7 +92,7 @@ use crate::indirect::{
 };
 use crate::joined::{OpenPass, PassState, Ranges, Uses};
 use crate::kept::{Handle, Lent, Loan, Uncounted};
-use crate::kernel_map::{Aliases, Chroma, Kinds};
+use crate::kernel_map::{Aliases, Chroma, Kinds, Layered};
 use crate::memory::BlockId;
 use crate::mesh_draw::{self, Launch, MeshCall, MeshGrid};
 use crate::over::{self, Outside, Reached, Through};
@@ -2476,7 +2476,7 @@ impl RenderCommandEncoder {
     /// Err: [`Refusal::OtherDevice`] for another device's state; the error of making that content
     /// (as `new_render_pipeline_state`), whose draws the encoder then refuses: as
     /// `DrawKind::AttachmentFormats` where the state lacked colours, else as
-    /// `DrawKind::FetchedAttachment` where they fetch a 2D array attachment. The state set again
+    /// `DrawKind::FetchedAttachment` where they fetch a 2D array attachment or a 3D one. The state set again
     /// tries to make it again.
     pub fn set_render_pipeline_state(&mut self, state: &RenderPipelineState) -> Result<(), Error> {
         if !state.is_of(self.building().device.core()) {
@@ -2495,16 +2495,16 @@ impl RenderCommandEncoder {
             false if state.draws_unrasterized() => return self.set_unrasterized(state),
             false => compiled.lacked_past(&self.pass),
         };
-        let arrays = compiled.arrayed_fetches(&self.pass, |color, target| {
+        let layered = compiled.layered_fetches(&self.pass, |color, target| {
             self.fetches_in_place(&compiled.draws, color, target)
         });
-        let Some(lacked) = lacked.filter(|&lacked| lacked != 0 || arrays != 0) else {
+        let Some(lacked) = lacked.filter(|&lacked| lacked != 0 || layered != Layered::NONE) else {
             // SAFETY: the encoder holds the borrow, and it ends before its command buffer commits.
             let lent = unsafe { self.building().lend_render_pipeline(state) };
             self.set_base(lent);
             return Ok(());
         };
-        let (drawn, failed) = match state.for_pass((lacked, arrays), &self.pass) {
+        let (drawn, failed) = match state.for_pass((lacked, layered), &self.pass) {
             Ok(made) => (made, None),
             Err(error) => (state.clone(), Some(error)),
         };
@@ -8055,7 +8055,7 @@ impl RenderCommandEncoder {
     /// its own input. A tile image is read so too, which needs no usage and no layout of its
     /// image, but where the fetch reads a second plane. Either is read at the fragment's own
     /// layer, whatever slices of its texture the pass renders. Fixed for a pass, so the state set
-    /// in it takes no content for a read of an array (`RenderCompiled::arrayed_fetches`).
+    /// in it takes no content for a read of an array (`RenderCompiled::layered_fetches`).
     fn fetches_in_place(&self, draws: &Draws, color: u32, target: &Target) -> bool {
         let format = target.texture.descriptor().pixel_format;
         let held = target.texture.emulation();
@@ -8264,16 +8264,18 @@ impl RenderCommandEncoder {
                 kind: DrawKind::FetchedAttachment,
             }))
         };
-        // Each colour attachment the fragment function reads (`[[color(n)]]`), through its
-        // texture's second element at the fragment's own pixel: a 2D texture (a 2D multisample
-        // one in a multisampled pass), or a 2D array texture (a multisampled one) the function
-        // fetches at layer 0 (`RenderCompiled::arrays`) where the pass renders one layer, whose first level
-        // and layer the pass renders, which a shader reaches and the device reads attachments
-        // through, and whose image no other attachment of the pass shares (a surface's planes
-        // share one hazard id) but at another level or layer, and without the loop only for a
-        // texture of one level and slice. An `RGB10A8_2P_XR10` attachment's own alpha plane
-        // (`Pass::planes`) shares its texture's hazard id and not the image the read reaches, its
-        // colour plane's.
+        // Each colour attachment the fragment function reads (`[[color(n)]]`), at the fragment's own
+        // pixel: a 2D texture (a 2D multisample one in a multisampled pass), a 2D array texture (a
+        // multisampled one) or a cube's faces, which the function fetches at the layer its fragment
+        // renders, counted from the first the pass renders (`RenderCompiled::layered`), and one face
+        // as a 2D texture, or a 3D texture's planes, past the pass's first. A shader reaches it and the device reads attachments through it, and no
+        // other attachment of the pass shares its image (a surface's planes share one hazard id)
+        // but at another level or layer, and without the loop only for a texture of one level and
+        // slice. The texture's second element reads it where the pass renders the texture's first
+        // level from its first slice; through the loop another level or first slice, or a cube's
+        // faces, is read through a view of its own (`PartFetches`), and an alpha plane has none. An
+        // `RGB10A8_2P_XR10` attachment's own alpha plane (`Pass::planes`) shares its texture's
+        // hazard id and not the image the read reaches, its colour plane's.
         for &color in &draws.fetched {
             let Some(target) = color_of(color) else {
                 return fetched();
@@ -8292,21 +8294,26 @@ impl RenderCommandEncoder {
             let planes = (self.pass.planes.iter())
                 .filter(|p| bytes.meet(&p.texture))
                 .count();
-            let arrayed = compiled.arrays() & 1 << color != 0;
+            let layered = compiled.layered();
+            let arrayed = layered.arrays & 1 << color != 0;
             let shaped = match texture.descriptor().texture_type {
                 crate::TextureType::Type2D | crate::TextureType::Type2DMultisample => !arrayed,
-                // The function reads the layer its fragment renders, counted from the first the
-                // pass renders, which `base` below holds to be the texture's first.
-                crate::TextureType::Type2DArray | crate::TextureType::Type2DMultisampleArray => {
-                    arrayed
-                }
+                crate::TextureType::Type2DArray
+                | crate::TextureType::Type2DMultisampleArray
+                | crate::TextureType::Cube
+                | crate::TextureType::CubeArray => arrayed == texture.fetched_arrayed(a.layers),
+                // Through the loop alone: Vulkan takes no depth plane as an input attachment.
+                crate::TextureType::Type3D => texture.looped() && layered.volumes & 1 << color != 0,
                 _ => false,
             };
+            let whole = texture.fetched_part(a).is_none();
+            let placed =
+                whole || texture.looped() && draws.planes_fetched.binary_search(&color).is_err();
             let readable = shaped
                 && target.stand_in.is_none()
                 && target.ycbcr.is_none()
                 && texture.attachment_reads()
-                && texture.base() == [a.level, a.layer]
+                && placed
                 && texture.second_resource_id().index != 0
                 && ((self.pass.targets())
                     .filter(|t| bytes.meet(&t.texture))
@@ -8348,7 +8355,7 @@ impl RenderCommandEncoder {
                     }
                 }
             }
-            if texture.ensure_fetched_element()?.is_none() {
+            if texture.ensure_fetched_element_at(a)?.is_none() {
                 return fetched();
             }
             if !texture.looped() {
@@ -10104,7 +10111,7 @@ impl RenderCommandEncoder {
                 FieldValue::FetchedColor(color) => (self.pass.colors.get(color as usize))
                     .and_then(Option::as_ref)
                     .is_some_and(|target| {
-                        let fetched = target.texture.fetched_element();
+                        let fetched = target.texture.fetched_element_at(&target.attachment);
                         target.texture.looped() && fetched != 0 && word == fetched
                     }),
                 _ => false,
@@ -10433,7 +10440,9 @@ fn fill_push(
                     true => IN_PLACE,
                     false => (pass.colors.get(color as usize))
                         .and_then(Option::as_ref)
-                        .map_or(0, |target| target.texture.fetched_element()),
+                        .map_or(0, |target| {
+                            target.texture.fetched_element_at(&target.attachment)
+                        }),
                 };
                 bytes[at..at + 4].copy_from_slice(&index.to_le_bytes());
             }

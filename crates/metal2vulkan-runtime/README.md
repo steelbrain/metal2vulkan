@@ -9304,7 +9304,10 @@ cache is answered compile-required on both.
 - A fragment function's read of a colour attachment (`[[color(n)]]`, framebuffer fetch) reads the
   attachment's texture at the fragment's own pixel, through its second element (or, for a swizzled
   attachment whose swizzle changes the format's read, through an unswizzled view in set 1's
-  optional fetch tail), whose index the draw pushes (`PushField::FetchedColor`): in the feedback
+  optional fetch tail; and through the feedback loop, where the pass renders another level or first
+  slice than the texture's first, or a cube's faces, through a view of the level and layers it
+  renders, in an element of that tail for each such part, kept for the texture's life), whose index
+  the draw pushes (`PushField::FetchedColor`): in the feedback
   layout, in place through its input attachment or its tile image (below, which use identity
   attachment views directly), or through the image's shadow, copied at the draw's scissor a pixel
   wider each way, as above. Metal orders the read after every
@@ -9344,7 +9347,9 @@ cache is answered compile-required on both.
   element holds a 2D array view, which Vulkan reads through an arrayed image alone, so
   `set_render_pipeline_state` binds, for a pass whose fetched attachment is such an array, the
   state's content whose fragment function fetches that colour as an arrayed image at Vulkan's
-  `Layer` (`LoweringInputs::arrayed_fetches`): made at the first such set and kept in the device's
+  `Layer` (`LoweringInputs::arrayed_fetches`), and, through the feedback loop, of a 3D texture as a
+  3D image at the pass's first plane, which the draw pushes beside the element, and `Layer` past it
+  (`LoweringInputs::volume_fetches`): made at the first such set and kept in the device's
   map of contents as any content, and by the state among the last two it took, which a later such
   set takes, as for a pass that lacks the state's colours (below). The state's own content is the
   same as without it.
@@ -9890,9 +9895,10 @@ cache is answered compile-required on both.
   the attachment's own write, which happens after the function. A fetch of an attachment the draw
   cannot read through is
   `Gap::Draw` of `FetchedAttachment`: a drawable's texture (its image has no feedback usage and no
-  second element; no boot or replay stream fetched one), a texture made with no index, one that is
-  neither a 2D nor a 2D array texture at its first level and slice (a cube, a 3D texture, a view
-  whose first slice is not the one the pass renders, a slice past an array's first), a
+  second element; no boot or replay stream fetched one), a texture made with no index, a depth plane
+  of a 3D texture on a device with neither the feedback loop nor coherent tile-image reads, a level or first slice past the
+  texture's first or a cube's faces where set 1's fetch tail is absent or full, on a device whose
+  draws read the attachment through a copy, or of an `RGB10A8_2P_XR10` attachment's alpha, a
   texture whose storage another attachment of the pass shares (two planes of one surface; an
   `RGB10A8_2P_XR10` attachment's own alpha plane is not one, nor is an attachment of another level
   or layer of the same image, without the feedback loop where the texture is of one level and

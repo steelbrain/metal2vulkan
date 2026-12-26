@@ -41,7 +41,7 @@ Its limits, measured rather than asserted:
 | of those exercised, no case reaching it loosens anything | 399 |
 | of those exercised, a case reaching it loosens some site | 350 |
 | case modules | 427 |
-| committed recordings | 3075 |
+| committed recordings | 3076 |
 | of those, our side answers nothing of the case on any venue | 168 |
 | distinct SDK items the Metal leg reaches, of any status | 1020 |
 | of those, reached only where this cannot name the family | 3 |
@@ -387,12 +387,12 @@ An implemented container no case's Metal leg touches. These are the families of 
 | | |
 |---|---|
 | case modules | 427 |
-| committed recordings | 3075 |
+| committed recordings | 3076 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
 | cases whose recording holds more than one outcome | 0 |
-| cases running a committed shader fixture | 2491 |
-| cases whose Metal answer is `metal_run` | 2961 |
+| cases running a committed shader fixture | 2492 |
+| cases whose Metal answer is `metal_run` | 2962 |
 | cases whose Metal answer is `carried` | 110 |
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 31 |
@@ -408,7 +408,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 | Metal call sites in the leg | 3894 |
 | distinct selectors the leg sends | 903 |
 | of those, resolved to an item of the coverage map | 815 |
-| oracles the recordings name | `apple-m3-max` ×3075 |
+| oracles the recordings name | `apple-m3-max` ×3076 |
 
 ## By family
 
@@ -630,7 +630,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `objects_let_go` | 3 | 3 | 0 | every field | 0 |
 | `once_set_bindings` | 1 | 1 | 0 | every field | 0 |
 | `one_level_filters` | 2 | 2 | 0 | every field | 63 |
-| `one_pass_limits` | 10 | 10 | 5 | every field | 0 |
+| `one_pass_limits` | 11 | 11 | 5 | every field | 0 |
 | `open_gl_passes` | 2 | 2 | 0 | every field | 0 |
 | `opencl_arguments` | 11 | 11 | 0 | every field | 105 |
 | `opencl_functions` | 24 | 24 | 0 | 1 tolerance(s): `AcceptedDifference` | 105 |

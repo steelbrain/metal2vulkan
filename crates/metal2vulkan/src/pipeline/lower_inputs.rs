@@ -607,6 +607,14 @@ pub struct LoweringInputs {
     /// fetches any other as a 2D image; a colour it does not read is ignored.
     #[cfg_attr(feature = "serde", serde(default))]
     pub arrayed_fetches: BTreeSet<u32>,
+    /// Colour attachments a fragment function reads (`[[color(n)]]`) under the identity domains
+    /// through an element holding a 3D view of the level the pass renders depth planes of, whose
+    /// first the consumer pushes beside the element: the word's (`PushField::FetchedColor`) bits
+    /// 0-17 are the element, and its bits 18-30 the plane. The function fetches such an element at
+    /// that plane and the fragment's layer past it (Vulkan's `Layer`); a colour it does not read,
+    /// and one of a multisampled pipeline, is ignored.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub volume_fetches: BTreeSet<u32>,
     /// Texture slots bound to a texture of `GBGR422` or `BGRG422`, whose image holds the texture's
     /// bytes as `R8G8_UNORM` (`metal::format::FormatEmulation::ChromaPairs`): each read, sample
     /// and gather of a `float` 2D sampled image at such a slot under the identity domains takes
@@ -735,7 +743,8 @@ pub struct LoweringInputs {
     /// Under it:
     ///
     /// - a `[[color(n)]]` read of such a colour through a 2D element (not one of
-    ///   [`arrayed_fetches`](Self::arrayed_fetches)) tests bit 31 of its pushed word
+    ///   [`arrayed_fetches`](Self::arrayed_fetches) or
+    ///   [`volume_fetches`](Self::volume_fetches)) tests bit 31 of its pushed word
     ///   (`PushField::FetchedColor`): set, it reads colour `n`'s input attachment, at the
     ///   invocation's sample in a multisampled pipeline; clear, its element as without it;
     /// - a texture slot the function reads only at the fragment's own pixel

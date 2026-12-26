@@ -13,7 +13,9 @@
 //!
 //! **Of its own layer.** In a pass that renders several layers of a 2D array texture, Metal reads
 //! the layer the fragment renders. The element holds an array view from the pass's first layer
-//! (`LoweringInputs::arrayed_fetches`), read at the invocation's `Layer`.
+//! (`LoweringInputs::arrayed_fetches`), read at the invocation's `Layer`. In a pass that renders
+//! depth planes of a 3D texture it holds a 3D view (`LoweringInputs::volume_fetches`), read at the
+//! pass's first plane, which the consumer pushes with the element, and the `Layer` past it.
 //!
 //! **Writes over the texel.** A write no Vulkan blend or write mask gives would be computed by the
 //! function over an ordered read of the attachment, which is not built: a padded extended-range
@@ -100,7 +102,8 @@ pub(super) fn sample(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResu
 /// The invocation's pixel, a `uvec2` from the integer part of `FragCoord.xy` (the pixel's
 /// center, single-sampled): the texel a fetch of the attachment's pushed texture reads; where
 /// `layered`, a `uvec3` of it and the layer the invocation renders, the texel of an arrayed
-/// element, whose layer 0 is the first the pass renders, as Vulkan's `Layer` counts: "In a fragment
+/// element, or of a 3D one past the pass's first plane, whose layer 0 is the first the pass renders,
+/// as Vulkan's `Layer` counts: "In a fragment
 /// shader, a variable decorated with `Layer` contains the layer index of the primitive that the
 /// fragment invocation belongs to" (vkspec 1.4.366, 19.10, Built-In Variables).
 pub(super) fn pixel(

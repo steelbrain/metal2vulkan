@@ -68,7 +68,7 @@ a consumer's layout may hold more elements than these; the runtime's sampler arr
 the last 4,000 for sampler states bound with LOD clamps of their own, which no ID a program
 writes reaches, its sampled-image array 131,072, the last 65,536 the second elements (plus an
 optional 4,096-element fetch tail past `2 * 65,536` for unswizzled `[[color(n)]]` fetches of
-swizzled attachments when the device's update-after-bind limits hold it), and its
+swizzled attachments, and for fetches of a level, slice or cube's face past a texture's first, when the device's update-after-bind limits hold it), and its
 storage-image array 131,072, the last 65,536 the level elements: 4,096
 runs of 16, each the single-level storage views of one texture's levels in order from its first,
 which a slot written or read at a level other than the constant 0 indexes. The slot pushes the

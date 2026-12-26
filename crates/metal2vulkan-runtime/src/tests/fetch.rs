@@ -14,7 +14,7 @@ pub(crate) mod on_device {
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::ran;
     use crate::tests::command::on_device::{
-        each_device, each_device_and_without, each_device_with, Without,
+        each_device, each_device_and_without, each_device_with, within, Without,
     };
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, put, read, readable, state, texels_of, Buffers, SIDE,
@@ -27,9 +27,9 @@ pub(crate) mod on_device {
         BufferLayout, ClearColor, CommandQueue, Device, DeviceOptions, DrawKind, Error,
         ExportHandle, FunctionDescriptor, Gap, IndexClass, IndirectCommandBufferDescriptor,
         IndirectCommandType, Instance, Library, LoadAction, MemoryClass, PixelFormat, PlaneSpec,
-        PrimitiveType, Refusal, RenderPassDescriptor, RenderPipelineDescriptor, StageSource,
-        SurfaceForm, SurfaceSpec, Texture, TextureDescriptor, TexturePlace, TextureType,
-        TextureUsage,
+        PrimitiveType, Refusal, Region, RenderPassDescriptor, RenderPipelineDescriptor,
+        StageSource, SurfaceForm, SurfaceSpec, Texture, TextureDescriptor, TexturePlace,
+        TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::engine_dir;
 
@@ -1424,9 +1424,9 @@ pub(crate) mod on_device {
     /// bounded map of contents: lowered once over the passes, the map at a cap of 1 holding 1. A
     /// pass that renders both slices reads the one each draw renders, through a copy where the
     /// driver's row says an input is read at layer 0 (`DriverBug::LayeredInputReads`). One that
-    /// renders slice 1 alone is `Gap::Draw { FetchedAttachment }`. Every device runs it again
-    /// without the feedback loop, in place, or through the shadow, one copy of each layer the pass
-    /// renders.
+    /// renders slice 1 alone reads it in place or through the feedback loop, by a view of its own,
+    /// and through a shadow is `Gap::Draw { FetchedAttachment }`. Every device runs it again without
+    /// the feedback loop, in place, or through the shadow, one copy of each layer the pass renders.
     #[test]
     fn every_device_fetches_the_first_slice_of_a_2d_array_rendering_one_layer() {
         let d = fetching(
@@ -1576,10 +1576,12 @@ pub(crate) mod on_device {
                 "{name}: both slices of two, slice 1 as cleared"
             );
 
-            // Slice 1 alone: in place as slice 0 is, else refused.
+            // Slice 1 alone: in place as slice 0 is, through the loop by a view of its own, else
+            // refused.
+            let exact = in_place || looped;
             let two = array(2);
             let (drew, _) = pass_at(at, &state, (&two, [1, 0]), clear, draws, 1);
-            if in_place {
+            if exact {
                 drew.unwrap_or_else(|error| panic!("{name}: slice 1 of two: {error}"));
                 assert_eq!(
                     texels_of(&two, 0, 1, kept.len()),
@@ -1596,67 +1598,327 @@ pub(crate) mod on_device {
                 form.name(),
                 counts[1],
                 counts[0],
-                if in_place { "exact" } else { "refused" },
+                if exact { "exact" } else { "refused" },
                 lowerings[0],
             );
         });
     }
 
-    /// A depth plane of a 3D texture is no input attachment, which Vulkan forbids
-    /// (`VUID-VkDescriptorImageInfo-imageView-07795`): a fetch of one is `Gap::Draw {
-    /// FetchedAttachment }`, with the feedback loop and without it, and exact where the device
-    /// reads coherent tile images, which take no descriptor of the plane.
+    /// The parts a pass renders past its texture's first level and slice, and of a cube: the type,
+    /// the levels and slices of the texture, then the level, the first slice and the pass's length.
+    const PARTS: [(&str, TextureType, [u32; 2], [u32; 3]); 6] = [
+        ("level 1", TextureType::Type2D, [2, 1], [1, 0, 0]),
+        (
+            "level 1 of slice 1",
+            TextureType::Type2DArray,
+            [2, 2],
+            [1, 1, 0],
+        ),
+        (
+            "slices 1 and 2 of four",
+            TextureType::Type2DArray,
+            [1, 4],
+            [0, 1, 2],
+        ),
+        ("a cube's first face", TextureType::Cube, [1, 1], [0, 0, 0]),
+        ("a cube's last face", TextureType::Cube, [1, 1], [0, 5, 0]),
+        (
+            "faces 2 and 3 of a cube",
+            TextureType::Cube,
+            [1, 1],
+            [0, 2, 2],
+        ),
+    ];
+
+    /// A pass of `draws` draws of `state` into `part` of a new texture at `index`, which the level it
+    /// renders is [`SIDE`] texels a side of: what the last draw answered, and the texture.
+    fn pass_into_part(
+        (name, device, queue): (&str, &Device, &CommandQueue),
+        state: &crate::RenderPipelineState,
+        (ty, [levels, slices], [level, slice, layers]): (TextureType, [u32; 2], [u32; 3]),
+        (index, draws): (u32, u32),
+    ) -> (Result<(), Error>, Texture) {
+        let side = SIDE << level;
+        let mut t = TextureDescriptor::new(ty, PixelFormat::RGBA32Uint, side, side);
+        (t.mipmap_level_count, t.array_length) = (levels, slices);
+        pass_into(
+            (name, device, queue),
+            state,
+            (&t, [level, slice, 0, layers]),
+            (index, draws),
+        )
+    }
+
+    /// [`pass_into_part`] into a render target of `made` at `index`: its level, slice and depth
+    /// plane, and the pass's length.
+    fn pass_into(
+        (name, device, queue): (&str, &Device, &CommandQueue),
+        state: &crate::RenderPipelineState,
+        (made, [level, slice, plane, layers]): (&TextureDescriptor, [u32; 4]),
+        (index, draws): (u32, u32),
+    ) -> (Result<(), Error>, Texture) {
+        let mut t = *made;
+        t.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+        t.storage_mode = crate::StorageMode::Shared;
+        let color =
+            (device.new_texture(&t, Some(index))).unwrap_or_else(|error| panic!("{name}: {error}"));
+        let mut buffers = Buffers::new(device);
+        let whole = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
+        let positions = buffers.of(device, &floats(&whole));
+        let colors = buffers.of(device, &floats(&[0.0; 12]));
+        let mut d = RenderPassDescriptor::default();
+        let c = &mut d.color_attachments[0];
+        c.texture = Some(color.clone());
+        (c.level, c.slice, c.depth_plane) = (level, slice, plane);
+        c.load_action = LoadAction::Clear;
+        c.clear_color = ClearColor {
+            red: 0.0,
+            green: 0.0,
+            blue: 0.0,
+            alpha: 1.0,
+        };
+        d.render_target_array_length = layers;
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let mut encoder = (command_buffer.render_command_encoder(&d))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let set = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+        set(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+        set(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+        set(encoder.set_render_pipeline_state(state));
+        let drew = (0..draws)
+            .try_for_each(|_| encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+        encoder.end_encoding();
+        ran(name, &command_buffer);
+        (drew, color)
+    }
+
+    /// A draw reads the part of its attachment the pass renders where that is another level or first
+    /// slice than the texture's first, or a cube's faces ([`PARTS`]): `exf_fetch_count` over four
+    /// draws, exact there, and the texture's other parts as made. In place it takes nothing;
+    /// through the feedback loop each reads a view of its own in one element of set 1's fetch tail,
+    /// given back with the texture; and through a shadow it is `Gap::Draw { FetchedAttachment }`.
     #[test]
-    fn every_device_takes_no_depth_plane_as_an_input_attachment() {
+    fn every_device_fetches_the_part_its_pass_renders() {
         let d = fetching(
             "exf_fetch_count",
             "exf_fetch_count",
             PixelFormat::RGBA32Uint,
         );
         each_device_and_without(Without::FeedbackLoop, |name, _, device| {
-            (device.grant_indices(IndexClass::Texture, 4096, 1))
+            (device.grant_indices(IndexClass::Texture, 4096, PARTS.len() as u32))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let state = state(name, &device, &d);
             let queue = device.new_command_queue(4).expect("a queue");
-            let mut t =
-                TextureDescriptor::new(TextureType::Type3D, PixelFormat::RGBA32Uint, SIDE, SIDE);
-            t.depth = 2;
-            t.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
-            t.storage_mode = crate::StorageMode::Shared;
-            let color = (device.new_texture(&t, Some(4096)))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let clear = ClearColor {
-                red: 0.0,
-                green: 0.0,
-                blue: 0.0,
-                alpha: 1.0,
-            };
+            let free = || device.core().arrays.free_fetches();
             let draws = DRAWS[1];
-            let (drew, _) = pass_of((name, &device, &queue), &state, &color, clear, draws);
-            let tiles = device.core().capabilities.tile_image_color_read;
-            if tiles {
-                drew.unwrap_or_else(|error| panic!("{name}: a plane's tile image: {error}"));
+            for (index, (what, ty, held, part)) in (4096..).zip(PARTS) {
+                let label = format!("{name}: {what}");
+                let before = free();
+                let at = (label.as_str(), &device, &queue);
+                let (drew, color) = pass_into_part(at, &state, (ty, held, part), (index, draws));
+                let [level, slice, layers] = part;
+                // A driver that reads an input of the layer before runs no pass of several with
+                // its own inputs (`DriverBug::LayeredInputReads`).
+                let layered = layers < 2
+                    || device.core().capabilities.tile_image_color_read
+                    || !device.core().has_bug(DriverBug::LayeredInputReads);
+                let (in_place, looped) = (inputs(&device, &color) && layered, color.looped());
+                let length = (SIDE * SIDE * 16) as usize;
+                if in_place || looped {
+                    drew.unwrap_or_else(|error| panic!("{label}: {error}"));
+                    assert_eq!(
+                        texels_of(&color, level, slice, length),
+                        counted_texels(draws),
+                        "{label}: every texel"
+                    );
+                    let faces = if ty == TextureType::Cube { 6 } else { held[1] };
+                    for other in (0..faces).filter(|&other| other != slice) {
+                        // The vertex function names no layer, so the pass's other layers hold its
+                        // clear.
+                        let cleared = (slice..slice + layers).contains(&other);
+                        let want = match cleared {
+                            true => counted_texels(0),
+                            false => vec![0; length],
+                        };
+                        assert_eq!(
+                            texels_of(&color, level, other, length),
+                            want,
+                            "{label}: slice {other}"
+                        );
+                    }
+                } else {
+                    let refused: Result<(), Error> = Err(Error::Unsupported(Gap::Draw {
+                        kind: DrawKind::FetchedAttachment,
+                    }));
+                    assert_eq!(
+                        format!("{drew:?}"),
+                        format!("{refused:?}"),
+                        "{label}: through a shadow"
+                    );
+                }
+                let taken = before - free();
                 assert_eq!(
-                    texels_of(&color, 0, 0, (SIDE * SIDE * 16) as usize),
-                    counted_texels(draws),
-                    "{name}: {draws} draws, every texel of the plane"
+                    taken,
+                    usize::from(looped && !in_place),
+                    "{label}: elements of the fetch tail"
                 );
-            } else {
-                assert!(
-                    matches!(
-                        drew,
-                        Err(Error::Unsupported(Gap::Draw {
-                            kind: DrawKind::FetchedAttachment
-                        }))
-                    ),
-                    "{name}: a plane fetched: {drew:?}"
+                drop(color);
+                within("the part's element given back", || free() == before);
+                println!(
+                    "fetch-part: {label}: {}",
+                    match (in_place, looped) {
+                        (true, _) => "exact in place",
+                        (_, true) => "exact through the loop",
+                        _ => "refused",
+                    }
                 );
             }
-            println!(
-                "fetch-plane: {name}: {}",
-                if tiles { "exact" } else { "refused" }
+        });
+    }
+
+    /// With a fetch tail of one element, the second part a draw reads through the feedback loop
+    /// while the first texture lives is `Gap::Draw { FetchedAttachment }`, and is read once it is
+    /// gone.
+    #[test]
+    fn a_part_past_the_fetch_tail_is_refused_until_an_element_is_free() {
+        let d = fetching(
+            "exf_fetch_count",
+            "exf_fetch_count",
+            PixelFormat::RGBA32Uint,
+        );
+        let options = || DeviceOptions {
+            without: crate::floor::TILE_IMAGE_EXTENSIONS,
+            fetch_elements_cap: Some(1),
+            ..DeviceOptions::default()
+        };
+        each_device_with(options, |name, _, device| {
+            let core = device.core();
+            if !core.capabilities.feedback_loop || core.arrays.fetch_elements == 0 {
+                skipped(name, "no part read through the feedback loop");
+                return;
+            }
+            (device.grant_indices(IndexClass::Texture, 4096, 3))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let state = state(name, &device, &d);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let at = (name, &device, &queue);
+            let (_, ty, held, part) = PARTS[0];
+            let pass = |index| pass_into_part(at, &state, (ty, held, part), (index, 2));
+            let (drew, first) = pass(4096);
+            drew.unwrap_or_else(|error| panic!("{name}: the first: {error}"));
+            let (drew, _second) = pass(4097);
+            assert!(
+                matches!(
+                    drew,
+                    Err(Error::Unsupported(Gap::Draw {
+                        kind: DrawKind::FetchedAttachment
+                    }))
+                ),
+                "{name}: past the tail: {drew:?}"
+            );
+            drop(first);
+            within("the only element given back", || {
+                device.core().arrays.free_fetches() == 1
+            });
+            let (drew, third) = pass(4098);
+            drew.unwrap_or_else(|error| panic!("{name}: the third: {error}"));
+            assert_eq!(
+                texels_of(&third, 1, 0, (SIDE * SIDE * 16) as usize),
+                counted_texels(2),
+                "{name}: every texel of the third"
             );
         });
+    }
+
+    /// A depth plane of a 3D texture is no input attachment, which Vulkan forbids
+    /// (`VUID-VkDescriptorImageInfo-imageView-07795`): a fetch of one is `Gap::Draw {
+    /// FetchedAttachment }` without the feedback loop. With it the function reads a 3D view of the
+    /// level at the pass's first plane and the fragment's layer past it, and coherent tile images
+    /// take no descriptor of the plane: exact both ways, of the first plane, of the second of level
+    /// 1 and of planes 1 and 2 of four, the other planes as made or cleared.
+    #[test]
+    fn every_device_fetches_a_depth_plane_through_the_feedback_loop() {
+        let d = fetching(
+            "exf_fetch_count",
+            "exf_fetch_count",
+            PixelFormat::RGBA32Uint,
+        );
+        // The texture's depth and levels, then the level, the first plane and the pass's length.
+        let planes = [
+            ("plane 0 of two", [2, 1], [0, 0, 0]),
+            ("plane 1 of two of level 1", [4, 2], [1, 1, 0]),
+            ("planes 1 and 2 of four", [4, 1], [0, 1, 2]),
+        ];
+        each_device_and_without(Without::FeedbackLoop, |name, _, device| {
+            (device.grant_indices(IndexClass::Texture, 4096, planes.len() as u32))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let state = state(name, &device, &d);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let draws = DRAWS[1];
+            let core = device.core();
+            let tiles = core.capabilities.tile_image_color_read;
+            for (index, (what, [depth, levels], [level, plane, layers])) in (4096..).zip(planes) {
+                let label = format!("{name}: {what}");
+                let side = SIDE << level;
+                let mut t = TextureDescriptor::new(
+                    TextureType::Type3D,
+                    PixelFormat::RGBA32Uint,
+                    side,
+                    side,
+                );
+                (t.depth, t.mipmap_level_count) = (depth, levels);
+                let part = (&t, [level, 0, plane, layers]);
+                let at = (label.as_str(), &device, &queue);
+                let (drew, color) = pass_into(at, &state, part, (index, draws));
+                let length = (SIDE * SIDE * 16) as usize;
+                if !tiles && !color.looped() {
+                    assert!(
+                        matches!(
+                            drew,
+                            Err(Error::Unsupported(Gap::Draw {
+                                kind: DrawKind::FetchedAttachment
+                            }))
+                        ),
+                        "{label}: {drew:?}"
+                    );
+                    println!("fetch-plane: {label}: refused");
+                    continue;
+                }
+                drew.unwrap_or_else(|error| panic!("{label}: {error}"));
+                let texels = planes_of(&color, level, [SIDE, SIDE, depth >> level], 16);
+                for (at, texels) in (0..).zip(texels.chunks(length)) {
+                    let want = match at {
+                        at if at == plane => counted_texels(draws),
+                        // The vertex function names no layer, so the pass's others hold its clear.
+                        at if (plane..plane + layers).contains(&at) => counted_texels(0),
+                        _ => vec![0; length],
+                    };
+                    assert_eq!(texels, want, "{label}: plane {at}");
+                }
+                println!(
+                    "fetch-plane: {label}: exact {}",
+                    if tiles {
+                        "in place"
+                    } else {
+                        "through the loop"
+                    }
+                );
+            }
+        });
+    }
+
+    /// The bytes of every plane of `level` of the 3D texture `color`, `size` texels of `texel` bytes,
+    /// packed.
+    fn planes_of(color: &Texture, level: u32, size: [u32; 3], texel: u32) -> Vec<u8> {
+        let row = u64::from(size[0] * texel);
+        let image = row * u64::from(size[1]);
+        let mut bytes = vec![0; (image * u64::from(size[2])) as usize];
+        let region = Region {
+            origin: [0; 3],
+            size,
+        };
+        (color.get_bytes(&mut bytes, row, image, region, level, 0)).expect("get_bytes");
+        bytes
     }
 
     /// A target over a Shared buffer laid in place, a linear image on the buffer's memory, is
