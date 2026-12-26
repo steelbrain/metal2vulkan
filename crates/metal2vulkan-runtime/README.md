@@ -8355,8 +8355,11 @@ cache is answered compile-required on both.
 - A render pipeline whose fragment function returns `int` integers to an attachment of an unsigned
   integer format, or `uint` ones to one of a signed format, is made, and a draw of it stores the
   integers' bits. An Apple M3 Max under macOS 27.0.1 makes no pipeline of either
-  (`color-outputs-a-pipeline-takes`). A function's compiled form states an integer's sign in its
-  type's name alone, which the translator reads for no decision.
+  (`color-outputs-a-pipeline-takes`). The same holds of a vertex attribute of `int` or `short`
+  integers under a vertex format of unsigned ones, or of `uint` or `ushort` ones under a signed
+  format: Metal makes no pipeline of it (`formats-an-attribute-takes`), and here the attribute reads
+  the integer the format holds, cut to the attribute's width. A function's compiled form
+  states an integer's sign in its type's name alone, which the translator reads for no decision.
 - A render pipeline whose vertex or fragment stage weighs more than 99,109, the render stages'
   bound (Kernels past the stage bound), is refused (`Gap::StageSize`, `StageGap::RenderStage`)
   where Metal makes it: no helper compiles a render stage.

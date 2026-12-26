@@ -47,6 +47,7 @@ pub mod asked_more;
 pub mod asked_once;
 pub mod astc_textures;
 pub mod attached_depth_reads;
+pub mod attribute_choices;
 pub mod attribute_classes;
 pub mod attribute_formats;
 pub mod attribute_strides;
@@ -875,6 +876,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(buffer_texture_turns::all()),
         boxed(asked_more::all()),
         boxed(one_pass_limits::all()),
+        boxed(attribute_choices::all()),
         boxed(heap_pointers::all()),
         boxed(counted_limits::all()),
         boxed(device_counts::all()),
