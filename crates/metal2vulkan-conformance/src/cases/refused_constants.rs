@@ -1,5 +1,5 @@
-//! Program-scope constants Metal makes no function with, and structs of pointers of any address
-//! space that a function returns or a word chooses.
+//! Program-scope constants Metal makes no function with, structs of pointers of any address space
+//! that a function returns or a word chooses, and generic pointers made integers.
 //!
 //! - `constants-metal-makes-no-function-with`: whether a kernel is made that reads a constant
 //!   worked out from function constants: a struct copied whole from another, one of two by a
@@ -21,6 +21,8 @@
 //!   none names itself.
 //! - `structs-of-pointers-returned-or-chosen`: an empty or a filled struct, returned, and one of an
 //!   array of three, by a word.
+//! - `generic-pointers-made-integers`: how far apart two generic pointers that a thread keeps in an
+//!   array are, and which comes first, each two into one buffer or one threadgroup's memory.
 //!
 //! # Why this family is safe
 //!
@@ -30,6 +32,7 @@
 
 use crate::case::{Abort, Handle};
 use crate::compute_pass::ComputeStep;
+use crate::degradation::Degradation;
 use crate::function_facts::{ConstantAt, ConstantValue};
 use crate::scene::{Bench, Scene};
 use crate::transcript::Element;
@@ -45,6 +48,8 @@ pub fn all() -> Vec<Scene> {
         Scene::new("constants-of-a-library-without-optimization", unoptimized),
         Scene::new("constants-that-point-at-constants", pointing),
         Scene::new("structs-of-pointers-returned-or-chosen", structs),
+        Scene::new("generic-pointers-made-integers", integers)
+            .announcing(&[Degradation::ThreadPointerBits]),
     ]
 }
 
@@ -202,4 +207,24 @@ fn structs(b: &mut Bench<'_>) {
             words(b, (pipeline, 1), &buffers, Element::F32)
         });
     }
+}
+
+fn integers(b: &mut Bench<'_>) {
+    b.row("apart", |b| {
+        let from = b.words(&[11, 13, 17, 19, 23, 29, 31, 37])?;
+        // The overwriting pointer, the two read, of one memory whichever that is, and the element.
+        let which = [
+            [0, 0, 0, 3],
+            [0, 1, 1, 0],
+            [1, 0, 1, 1],
+            [1, 1, 0, 3],
+            [0, 0, 0, 0],
+            [0, 1, 1, 2],
+            [1, 0, 0, 2],
+            [1, 0, 1, 0],
+        ];
+        let which = b.words(&which.concat())?;
+        let pipeline = b.kernel("shader_programs/generic_words", "gw_apart")?;
+        words(b, (pipeline, 4), &[from, which], Element::U32)
+    });
 }

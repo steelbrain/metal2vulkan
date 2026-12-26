@@ -2279,6 +2279,7 @@ field	metal2vulkan::pipeline::GraphicsState.rasterizer_discard	pub rasterizer_di
 field	metal2vulkan::pipeline::GraphicsState.reads_barycentric_coord	pub reads_barycentric_coord: bool
 field	metal2vulkan::pipeline::GraphicsState.reads_flat_input	pub reads_flat_input: bool
 field	metal2vulkan::pipeline::GraphicsState.reads_primitive_id	pub reads_primitive_id: bool
+field	metal2vulkan::pipeline::GraphicsState.rotated_blend_color	pub rotated_blend_color: bool
 field	metal2vulkan::pipeline::GraphicsState.sample_mask	pub sample_mask: Option<u32>
 field	metal2vulkan::pipeline::GraphicsState.stencil_format	pub stencil_format: Option<vk::Format>
 field	metal2vulkan::pipeline::GraphicsState.tessellation	pub tessellation: Option<TessellationState>

@@ -17,7 +17,8 @@
 //!   both;
 //! - a query asks the tag, and whether the part it names is null; `==` asks whether both tags name
 //!   one space and its parts are equal, or both pointers are null;
-//! - a cast to a named space is that space's part;
+//! - a cast to a named space is that space's part, and one to an integer the integer that the part
+//!   the tag names makes, zero for null; `<` and the other orders compare those integers;
 //! - a slot that holds pointers of several spaces is taken apart as they are: beside its `alloca`
 //!   is one like it for the tags, and one for each space's parts, and a store or a load of such a
 //!   slot is that of the tag and of each part, at the same place of each. A copy of such slots'
@@ -25,8 +26,8 @@
 //!   slot is read as bytes, a store writes the pointer's address to the `alloca` itself as well, the
 //!   integer its part makes, and zero for null.
 //!
-//! A mixed pointer met anywhere else (stored in other memory, in an aggregate, passed to a call, made
-//! an integer, ordered) leaves the body as it was, refused as it was.
+//! A mixed pointer met anywhere else (stored in other memory, in an aggregate, passed to a call)
+//! leaves the body as it was, refused as it was.
 //!
 //! [`plan()`]: super::plan::plan
 
@@ -725,14 +726,17 @@ impl Split<'_> {
                 let (Some(a), Some(b)) = (self.pointer(*a)?, self.pointer(*b)?) else {
                     return Ok(false);
                 };
-                let equal = self.equal(&a, &b, m)?;
                 match pred {
-                    IntPredicate::Eq => equal,
+                    IntPredicate::Eq => self.equal(&a, &b, m)?,
                     IntPredicate::Ne => {
+                        let equal = self.equal(&a, &b, m)?;
                         let differ = InstKind::select(equal, self.words.no, self.words.yes);
                         self.bit(differ, m)?
                     }
-                    _ => return Ok(false),
+                    _ => {
+                        let (a, b) = (self.address(&a, m)?, self.address(&b, m)?);
+                        self.bit(InstKind::icmp(*pred, a, b), m)?
+                    }
                 }
             }
             _ if mixed == 0 => {
@@ -764,6 +768,13 @@ impl Split<'_> {
                         self.out.push(inst.ty, cast, m)?
                     }
                     _ => return Ok(false),
+                }
+            }
+            // The integer of a pointer is 64 bits, as every pointer is.
+            InstKind::Cast { op: CastOp::PtrToInt, v } if inst.ty == self.words.i64 => {
+                match self.pointer(*v)? {
+                    Some(p) => self.address(&p, m)?,
+                    None => return Ok(false),
                 }
             }
             InstKind::Call(_) if atomic(&inst.kind).is_some() => {

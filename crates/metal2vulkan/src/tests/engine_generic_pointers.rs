@@ -9,7 +9,8 @@
 //! pointer) compile. `generic_mixed` (one generic pointer into the thread or the device space as
 //! the run decides) and the kernels of `engine/mixed_pointers` (one written through, one that may
 //! be null, one that goes round a loop from space to space) and of `engine/generic_atomics`
-//! (atomics through such pointers) write on the CPU interpreter what the fixtures' headers state of
+//! (atomics through such pointers), and that of `shader_programs/generic_words` (such pointers made
+//! integers), write on the CPU interpreter what the fixtures' headers state of
 //! Metal.
 
 use crate::air::ir::print::print;
@@ -142,6 +143,44 @@ fn a_generic_pointer_of_two_spaces_may_be_null() {
         2..5 => vec![1.0, 0.0, 1.0, 1.0],
         _ => vec![4.0, 1.0, -1.0, 0.0],
     });
+}
+
+/// Two that a thread keeps in an array, made integers: how far apart they are, and which is first.
+#[test]
+fn generic_pointers_of_two_spaces_are_made_integers() {
+    let from = [11, 13, 17, 19, 23, 29, 31, 37];
+    // The overwriting pointer, the two read, and the element.
+    let which: [[u32; 4]; THREADS] = [
+        [0, 0, 0, 3],
+        [0, 1, 1, 0],
+        [1, 0, 1, 1],
+        [1, 1, 0, 3],
+        [0, 0, 0, 0],
+        [0, 1, 1, 2],
+        [1, 0, 0, 2],
+        [1, 0, 1, 0],
+    ];
+    let bytes = |words: &[u32]| words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let buffers = [vec![0; 16 * THREADS], bytes(&from), bytes(&which.concat())];
+    let bc = llvm_assemble(&engine_dir().join("../shader_programs/generic_words.ll"));
+    for (stem, buffers, _) in answers(&bc, ("gw_apart", None), &buffers) {
+        let words: Vec<u32> = (buffers[0].as_chunks::<4>().0.iter())
+            .map(|w| u32::from_le_bytes(*w))
+            .collect();
+        for (got, [over, read, _, element]) in words.chunks(4).zip(which) {
+            let memory = |at: u32| match over + read {
+                0 => from[at as usize],
+                _ => at * 100 + 7,
+            };
+            let want = [
+                4u32.wrapping_mul(element.wrapping_sub(2)),
+                u32::from(element < 2),
+                memory(2),
+                memory(element),
+            ];
+            assert_eq!(got, want, "{stem}: {over} {read} {element}");
+        }
+    }
 }
 
 /// One that goes round a loop from the thread's memory to the threadgroup's and the device's.

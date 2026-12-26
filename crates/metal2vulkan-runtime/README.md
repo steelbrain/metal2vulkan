@@ -9877,7 +9877,8 @@ cache is answered compile-required on both.
     twins', the two-plane one's colour word among them, under a mask of some of those codes), refused
     naming `FormatCause::ExtendedRangeMask`, not implemented;
   - a blend no Vulkan state gives on an attachment whose image holds its channels rotated
-    (`ARGB8Unorm` reading destination alpha), refused naming `FormatCause::RotatedBlend`, not
+    (`ARGB8Unorm` reading destination alpha, or the blend color's channels beside an attachment that reads them in
+    their own order), refused naming `FormatCause::RotatedBlend`, not
     implemented;
   - a word attachment written under a mask of some of its channels, which takes its format's own
     attachment and is refused where the device lacks that format;

@@ -1142,8 +1142,8 @@ pub enum LowerFamily {
 #[non_exhaustive]
 pub enum GenericPointer {
     /// Pointers of two address spaces reach it, as the run picks, and something reads it that
-    /// taking it apart into a pointer of each does not cover: it is stored, held in an aggregate,
-    /// passed to a call, made an integer or ordered against another.
+    /// taking it apart into a pointer of each does not cover: it is stored in memory other than the
+    /// thread's own, held in an aggregate or passed to a call.
     TwoSpaces,
     /// It is loaded from thread memory other than an allocation whose every use the translation
     /// sees and whose generic pointers no other write may overlap, or from shared memory a copy of
