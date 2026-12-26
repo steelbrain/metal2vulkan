@@ -10574,6 +10574,8 @@ fn fill_push(
         block.clear();
         block.resize(made.map_or(0, |(len, _)| len as usize), 0);
     }
+    // Nothing of the pass or the draw sends a texture's slot elsewhere: each is its own element.
+    let own = moved.is_empty() && shadow_slots.is_empty() && in_place.slots.is_empty();
     for &(place, table, value) in &draws.fields {
         let tables = &tables[table];
         let (bytes, at) = match place {
@@ -10596,6 +10598,9 @@ fn fill_push(
             }
             FieldValue::TextureId(slot) => {
                 let id = (tables.texture(slot)).map_or(0, |t| {
+                    if own {
+                        return t.gpu_resource_id().to_bits();
+                    }
                     // An in-place slot's word: bit 31, its colour, and its own element's index,
                     // which its queries read (`docs/RESOURCE-ID.md`).
                     let place = (table == FRAGMENT)
