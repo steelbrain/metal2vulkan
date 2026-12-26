@@ -7,7 +7,7 @@
 //!   buffer pointer is wide exactly when one of its roots is in the root component of `Dynamic`
 //!   (`super::roots::wide_roots`), so a pointer and its operands share one width. A buffer slot
 //!   root whose pointer escapes (stored as a value, or `ptrtoint`) stays static, and its stored or
-//!   converted address is `SlotGuestBase` plus its displacement. Such a slot's window is `Whole`
+//!   converted address is `SlotGuestBase` plus its displacement; a program-scope constant's is wide. Such a slot's window is `Whole`
 //!   when its own accesses give none.
 //! - **Slots**: every buffer or argument-buffer parameter an instruction reaches, and every
 //!   accessed element of a buffer table (an `array_ref` of buffers), with its access set, its
@@ -896,7 +896,7 @@ impl Planner<'_> {
 
     fn plan(self, m: &mut Meter) -> Result<MemoryPlan, Error> {
         self.check_tables()?;
-        let dynamic = self.any_dynamic_buffer_root();
+        let dynamic = self.any_dynamic_buffer_root() || self.kept_constants().next().is_some();
         let slots = self.slots(dynamic, m)?;
         // What the function's typed objects may still declare.
         let mut room = Room::new();
@@ -2468,6 +2468,8 @@ impl Planner<'_> {
     /// loaded pointer is the device address it holds, and an escaping root's stored or converted
     /// address is `SlotGuestBase` plus its displacement.
     ///
+    /// So is a constant whose address the function keeps ([`Planner::kept_constants`]).
+    ///
     /// Each distinct set is joined once, so the union-find reads the roots of the interned sets,
     /// not of every pointer.
     fn wide_roots(&self, dynamic: bool, m: &mut Meter) -> Result<BTreeSet<Root>, Error> {
@@ -2475,13 +2477,31 @@ impl Planner<'_> {
             return Ok(BTreeSet::new());
         }
         let mut charged = 0;
-        let distinct = self.distinct_buffer_root_sets(&mut charged, m);
-        let wide = distinct.and_then(|distinct| {
-            let sets = distinct.iter().map(|id| self.prov.sets.get(*id));
+        let wide = (|| {
+            let distinct = self.distinct_buffer_root_sets(&mut charged, m)?;
+            let mut kept = Vec::new();
+            for root in self.kept_constants() {
+                m.tick(1)?;
+                provenance::push_working(&mut kept, [Root::Dynamic, root], &mut charged, m)?;
+            }
+            let sets = (distinct.iter().map(|id| self.prov.sets.get(*id)))
+                .chain(kept.iter().map(<[Root; 2]>::as_slice));
             super::roots::wide_roots(sets, m)
-        });
+        })();
         m.release(charged);
         wide
+    }
+
+    /// Each program-scope constant whose address the function keeps: made an integer, or stored in
+    /// memory threads share. A pointer read back from there is an address, so the constant has one, in
+    /// memory the pipeline holds ([`Planner::const_globals`]).
+    fn kept_constants(&self) -> impl Iterator<Item = Root> + '_ {
+        (self.prov.uses.iter()).filter_map(|(&root, u)| {
+            let Root::Global(g) = root else { return None };
+            let constant = (self.e.module.global(g))
+                .is_some_and(|g| g.space == AddrSpace::Constant && !g.thread_local);
+            (u.escapes && constant && !self.is_static_sampler(g)).then_some(root)
+        })
     }
 
     /// The representation of every pointer value, the offsets, and the handle-table classes.

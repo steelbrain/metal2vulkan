@@ -24,6 +24,8 @@
 //! - Constants that hold the addresses of others (fixture `shader_programs/pointing_constants`: a
 //!   table of tables, a structure of a table and its length inside another, a list whose nodes name
 //!   the next) are the pipeline's data, whose addresses are made from the one the bytes lie at.
+//! - So is a constant whose address a thread takes as an integer or leaves for another (fixture
+//!   `shader_programs/places_of_constants`).
 
 use std::collections::BTreeMap;
 
@@ -37,6 +39,7 @@ use crate::pipeline::testing::{
 use crate::spirv::ids::TypeId;
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::ir::{GlobalVar, StorageClass, Type, TypedModule};
+use crate::spirv::testing::committed_profiles;
 
 use super::engine_pointer_memory::{assemble, kernel};
 use super::identity_harness::{bind, with_constants};
@@ -595,6 +598,29 @@ fn constants_that_hold_addresses_read_what_they_point_at() {
             for (low, high) in moved {
                 assert_eq!(high, low + (1 << 40), "{what}");
                 assert!(low < data.len() as u64, "{what}: {low}");
+            }
+        }
+    }
+}
+
+/// A constant whose address a thread takes as an integer, or leaves in a buffer or in threadgroup memory
+/// for another, is the pipeline's data, whose address it has: each kernel of
+/// `shader_programs/places_of_constants` is made on each profile, and the first answers how many bytes
+/// apart two places are. What the threads read through an address another left is Metal's by the
+/// conformance case `addresses-of-constants-that-threads-keep`.
+#[test]
+fn a_constant_whose_address_is_kept_has_one() {
+    let bc = llvm_assemble(&engine_dir().join("../shader_programs/places_of_constants.ll"));
+    for (stem, p) in committed_profiles().expect("profiles") {
+        for name in ["po_apart", "po_left", "po_shared"] {
+            let what = format!("{stem} {name}");
+            let (a, plan, m) =
+                compile_kept(&bc, name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            assert!(pushed(&plan), "{what}");
+            if name == "po_apart" {
+                let left = output(&plan, &m, 6, &[2, 0, 1, 1, 0, 2]);
+                assert_eq!(left, [8, 0, 4, 4, 0, 8], "{what}");
             }
         }
     }

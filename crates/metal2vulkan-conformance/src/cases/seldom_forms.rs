@@ -7,6 +7,9 @@
 //! - `generic-pointers-kept-in-an-array`: generic pointers, of a buffer and of threadgroup memory.
 //! - `generic-pointers-of-two-spaces-left-for-another`: generic pointers of a buffer or of threadgroup
 //!   memory, as the thread's place picks, that threads leave one another in threadgroup memory.
+//! - `addresses-of-constants-that-threads-keep`: how far apart two addresses in a program-scope table
+//!   are as integers, and an address of one of two tables that a thread leaves in a buffer or in
+//!   threadgroup memory and another reads through.
 //! - `a-recursion-of-uneven-frames`: two functions that call each other, one with an array of 64 words
 //!   across the call and one with a word, three calls deep, which the source states.
 //! - `recursions-64-calls-deep`: a function that calls itself with an array of 64 words kept across the
@@ -104,7 +107,7 @@ fn kept_samplers() -> Vec<Allowance> {
 /// A case's name and its rows.
 type Program = (&'static str, fn() -> Vec<Row>);
 
-const PROGRAMS: [Program; 9] = [
+const PROGRAMS: [Program; 10] = [
     ("functions-kept-in-an-array", || {
         let kept = calling("kept", CALLEES, &["rk_kept"], &["rk_twice", "rk_square"]);
         vec![kept.buffers([given(0, [0, 1, 1, 0, 2, 0, 3, 1]), answer(1, 8, U32)])]
@@ -136,6 +139,23 @@ const PROGRAMS: [Program; 9] = [
             given(1, [0, 1, 1, 0, 1, 0, 0, 1]),
             answer(2, 8, U32),
         ])]
+    }),
+    ("addresses-of-constants-that-threads-keep", || {
+        let which = || given(1, [2, 3, 5, 6, 0, 1, 4, 7]);
+        let row = |name: &str, entry: &'static [&'static str]| {
+            Row::new(name, "shader_programs/places_of_constants", entry, 8)
+        };
+        vec![
+            row("apart", &["po_apart"]).buffers([answer(0, 8, U32), which()]),
+            row("in-a-buffer", &["po_left"]).buffers([
+                answer(0, 8, F32),
+                which(),
+                Buffer::of([0; 64]).at(2, 0).scratch(),
+            ]),
+            row("in-threadgroup-memory", &["po_shared"])
+                .threadgroup_memory(64)
+                .buffers([answer(0, 8, F32), which()]),
+        ]
     }),
     ("a-recursion-of-uneven-frames", || {
         // Four activations, as many as `maxCallStackDepth` 4 holds of either function.
