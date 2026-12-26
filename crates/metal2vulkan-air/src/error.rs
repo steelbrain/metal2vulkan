@@ -1046,9 +1046,10 @@ pub enum Feature {
     /// ([`PrivateRenderField`]). Metal's answer for each was measured; building it is open work.
     PrivateRenderState(PrivateRenderField),
     /// An argument bound at program scope (MSL 3.2's `!air.global_bindings`) at a slot that a
-    /// parameter of the entry, or another binding it reads, binds with another role or type. Metal takes it: on an Apple M3 Max under macOS
-    /// 27.0.1, a `device float *` and a `constant uint *` bound at one index read the one buffer
-    /// bound there.
+    /// parameter of the entry, or another binding it reads, binds with another role or type. The
+    /// language allows one index for several names of one type alone (MSL 4.1 §5.9); on an Apple M3
+    /// Max under macOS 27.0.1, a `device float *` and a `constant uint *` bound at one index read
+    /// the one buffer bound there.
     /// Basis: metal-takes (an Apple M3 Max under macOS 27.0.1)
     ProgramScopeSharedSlot,
     /// A read of an argument bound at program scope other than a load of the pointer or handle its

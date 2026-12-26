@@ -79,7 +79,7 @@ feature	PrivateMemory	host ?
 feature	Reflection	owed
 feature	IndirectRenderState	host	Metal makes such a pipeline on the Apple10 family alone, and no test machine is one
 feature	GlobalBuiltinInFragment	metal
-feature	ProgramScopeSharedSlot	owed
+feature	ProgramScopeSharedSlot	no-oracle	The Metal Shading Language lets several names of program scope share an index only where they share a type (4.1, section 5.9)
 feature	ExternalInitialization	no-oracle	Metal documents no way to give such a constant its value, so what a read of one answers is not defined
 feature	GenericPointer	owed
 feature	PostDepthCoverage	case drawn-pdc-post-depth-coverage
