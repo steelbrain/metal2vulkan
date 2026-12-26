@@ -20,6 +20,7 @@
 //! | [`ROUTED`] | commands of a buffer beside the pipeline state they set, both of one argument buffer |
 //! | [`HOSTS`] | commands beside what only the host sets: copies of commands that each have a pipeline state, and draws into a buffer that holds a strip |
 //! | [`TEXTURED`] | draws a vertex function encodes, each with an argument buffer of its own |
+//! | [`VERTEX_TYPES`] | draws of points, lines and strips that vertex functions encode, the buffer declared ahead of the first of them |
 //! | [`DISPATCHES`] | dispatches that inherit the encoder's kernel and buffers, and the host's of a kernel that reports its region |
 //!
 //! # Why this family is safe
@@ -63,6 +64,7 @@ pub const SEVERAL: &str = "kernel-commands-of-several-types";
 pub const ROUTED: &str = "kernel-commands-beside-their-states";
 pub const HOSTS: &str = "kernel-commands-beside-the-hosts";
 pub const TEXTURED: &str = "vertex-commands-textured";
+pub const VERTEX_TYPES: &str = "vertex-commands-of-several-types";
 pub const DISPATCHES: &str = "kernel-commands-dispatches";
 
 /// The case of the same kernels, dispatched by an encoder.
@@ -91,6 +93,9 @@ pub fn all() -> Vec<Box<dyn Case>> {
         ])),
         Box::new(Scene::new(HOSTS, hosts).announcing(&[Degradation::DevicePointSize])),
         Box::new(Scene::new(TEXTURED, textured)),
+        Box::new(
+            Scene::new(VERTEX_TYPES, vertex_types).announcing(&[Degradation::DevicePointSize]),
+        ),
         Box::new(Scene::new(DISPATCHES, dispatches)),
         Box::new(ShaderPrograms {
             name: REGIONS,
@@ -1669,6 +1674,74 @@ fn textured(b: &mut Bench<'_>) {
                 ),
             ])?;
             b.shows_texels("texels", target, size, Element::U8, 4)
+        });
+    }
+}
+
+/// Vertex functions encode commands of a buffer the encoder declares once, ahead of them all: every
+/// command a strip, of whose two triangles a list would draw one, and strips beside lines and a dot.
+/// One draw writes a command, as nothing orders what the draws of a pass write.
+fn vertex_types(b: &mut Bench<'_>) {
+    const FIXTURE: &str = "forms/icb_vertex_encode_types";
+    // Instances count from the base instance, so a base of 1 is the target's lower half.
+    let strip = |i: u32| [4 * i, 4, 1, i % 2];
+    let line = [Shapes::SEGMENTS + 4, 2, 2, 0];
+    let dot = [Shapes::DOTS + 3, 1, 2, 0];
+    // Each command's draw, and the functions with the commands each encodes: the first, and how many.
+    let rows = [
+        (
+            "strips",
+            [strip(0), strip(1), strip(2), strip(3)],
+            vec![("ivy_encode_strips", 0, N)],
+        ),
+        (
+            "strips-lines-and-a-dot",
+            [strip(0), strip(1), line, dot],
+            vec![
+                ("ivy_encode_strips", 0, 2),
+                ("ivy_encode_lines", 2, 1),
+                ("ivy_encode_points", 3, 1),
+            ],
+        ),
+    ];
+    for (name, draws, functions) in rows {
+        b.row(name, |b| {
+            let shapes = Shapes::new(b)?;
+            let commands = b.commands(&own_buffers(IndirectCommandType::DRAW, 3, 0), &blank(N))?;
+            let table = b.arguments(&[ArgumentSlot::Commands(commands)])?;
+            let draws = b.words(draws.as_flattened())?;
+            let mut encode = vec![RenderStep::UseResourceInStages {
+                resource: StepResource::Commands(commands),
+                usage: ResourceUsage::WRITE,
+                stages: RenderStages::VERTEX,
+            }];
+            let bound = [table, draws, shapes.marks, shapes.frame, shapes.xy];
+            encode.extend(
+                (0..)
+                    .zip(bound)
+                    .map(|(index, buffer)| RenderStep::vertex_buffer(buffer, index)),
+            );
+            for &(entry, first, count) in &functions {
+                let encoder = RenderPipelineSpec::converting(
+                    StageFunction::named(entry),
+                    VertexLayout::new(&[], &[]),
+                );
+                encode.push(RenderStep::Pipeline(b.pipeline(FIXTURE, &encoder)?));
+                encode.push(RenderStep::DrawInstanced {
+                    primitive: PrimitiveType::Point,
+                    first,
+                    count,
+                    instances: 1,
+                });
+            }
+            let (target, pass) = words_target(b)?;
+            let mut steps = shapes.before(&[]);
+            steps.push(executing(commands, 0, N));
+            b.render(&[
+                RenderWork::Pass(RenderPass::sized([1, 1]).drawing(encode)),
+                RenderWork::Pass(pass.drawing(steps)),
+            ])?;
+            b.shows_texels("texels", target, SIZE, Element::U32, 4)
         });
     }
 }
