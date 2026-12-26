@@ -230,7 +230,7 @@ impl MetalSide {
 }
 
 /// `of`'s own data type at `name`, and its members' under it.
-fn members(facts: Facts, name: &str, of: &MTLStructType) -> Facts {
+pub(super) fn members(facts: Facts, name: &str, of: &MTLStructType) -> Facts {
     let mut facts = kind(facts, name, of);
     let members = of.members();
     for at in 0..members.count() {

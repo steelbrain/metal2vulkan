@@ -11,14 +11,16 @@ use super::{host_address, RtSide, QUEUE_COMMAND_BUFFERS};
 use crate::api_probes::{
     chain_words, listened, ramp, ApiProbe, Encoders, Facts, ADDED, ASKED_OF_THE_GPU, ASKED_REACHED,
     ASKED_TOGETHER, BOUND, CHANGED, DRAWING, FRAMES, GPU_SIGNALS, HELD_AT, HOST_SETS, KERNEL,
-    MANAGED_BYTES, NEVER_REACHED, QUEUE_MAX, RELEASES, SAMPLE_COUNTS, SETTLING, SIDE, STEPS,
-    TEXEL_WORDS, WORDS,
+    MANAGED_BYTES, NESTED, NESTED_BUFFER, NEVER_REACHED, QUEUE_MAX, RELEASES, SAMPLE_COUNTS,
+    SETTLING, SIDE, STEPS, TEXEL_WORDS, WORDS,
 };
 use crate::case::{Answer, Failure, Handle, Side};
 use crate::event_orders::{Status, COMPLETION};
 use crate::function_facts::{constant_values, ConstantAt, ConstantValue};
 use crate::transcript::Value;
+use ash::vk;
 use metal2vulkan::metal::DataType;
+use metal2vulkan::reflection::StructType;
 use metal2vulkan::Budget;
 use metal2vulkan_runtime as rt;
 use std::sync::mpsc;
@@ -96,6 +98,7 @@ impl RtSide<'_> {
             ApiProbe::LibraryReflection => self.library_reflection(library),
             ApiProbe::ExecutionWidth => self.execution_width(library),
             ApiProbe::DeviceQueries => self.queries(),
+            ApiProbe::DeviceAndTypes => self.device_and_types(library),
             ApiProbe::FunctionHandlers => self.function_handlers(library),
             ApiProbe::HandlerCommits => self.handler_commits(library),
             ApiProbe::ModifiedRanges => self.modified_ranges(library),
@@ -448,6 +451,44 @@ impl RtSide<'_> {
             ))
     }
 
+    /// [`ApiProbe::DeviceAndTypes`]: the devices listed are the ones an instance enumerates, and
+    /// one of them is the case's where its `deviceUUID` is. The translator's type objects have no
+    /// type above them, so what each says it is is the data type of the member that holds it.
+    fn device_and_types(&self, library: Handle) -> Answer<Facts> {
+        let device = &self.on.device;
+        let uuid = |instance: &ash::Instance, physical: vk::PhysicalDevice| {
+            let mut ids = vk::PhysicalDeviceVulkan11Properties::default();
+            let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut ids);
+            // SAFETY: the physical device is of `instance`, which is live for the call.
+            unsafe { instance.get_physical_device_properties2(physical, &mut properties) };
+            ids.device_uuid
+        };
+        let raw = device.raw();
+        let own = uuid(raw.instance, raw.physical_device);
+        let instance = rt::Instance::new(&[]).map_err(of_rt)?;
+        let listed = (instance.physical_devices().map_err(of_rt)?.iter())
+            .filter(|listed| uuid(instance.raw().1, listed.raw()) == own)
+            .count();
+        let facts = Facts::new()
+            .truth(
+                "device/programmable-sample-positions",
+                device.programmable_sample_positions_supported(),
+            )
+            .truth("device/unified-memory", device.has_unified_memory())
+            .count("device/times-listed", listed as u64);
+        let kernel = self.kernel(library, NESTED)?;
+        let reflection = (rt::ComputePipelineDescriptor::new(kernel))
+            .reflection(&Budget::standard())
+            .map_err(|error| self.on.translation_failure(&error))?;
+        let held = (reflection.bindings().iter())
+            .find(|binding| binding.name() == NESTED_BUFFER)
+            .and_then(|binding| binding.buffer())
+            .ok_or_else(|| Failure::named("NoBinding", NESTED_BUFFER))?;
+        let whole = (held.buffer_struct_type())
+            .ok_or_else(|| Failure::named("NoStructType", NESTED_BUFFER))?;
+        Ok(members(facts, "types", held.buffer_data_type(), &whole))
+    }
+
     /// [`ApiProbe::FunctionHandlers`]: the runtime's functions are made in the call, and its
     /// consumer hands them to the handler, so both creations are one here.
     fn function_handlers(&self, library: Handle) -> Answer<Facts> {
@@ -660,4 +701,28 @@ impl RtSide<'_> {
         }
         Ok(facts.words("words", &words_of(&out, 3 * WORDS)?))
     }
+}
+
+/// What the struct `of` is, `held`, and what each of its members' type objects is under it, as the
+/// Metal side walks them.
+fn members(facts: Facts, name: &str, held: DataType, of: &StructType<'_>) -> Facts {
+    let kind = |facts: Facts, name: &str, held: DataType| facts.count(name, held.as_raw().into());
+    let mut facts = kind(facts, name, held);
+    for member in of.members() {
+        let name = format!("{name}/{}", member.name());
+        if let Some(of) = member.struct_type() {
+            facts = members(facts, &name, member.data_type(), &of);
+        }
+        if let Some(of) = member.array_type() {
+            facts = kind(facts, &name, member.data_type());
+            if let Some(element) = of.element_struct_type() {
+                let name = format!("{name}/element");
+                facts = members(facts, &name, of.element_type(), &element);
+            }
+        }
+        if member.pointer_type().is_some() || member.texture_reference_type().is_some() {
+            facts = kind(facts, &name, member.data_type());
+        }
+    }
+    facts
 }

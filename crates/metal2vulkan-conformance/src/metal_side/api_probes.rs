@@ -1,5 +1,6 @@
 //! Metal's side of [`crate::case::Side::api_probe`] ([`crate::api_probes`]).
 
+use super::consumers_values::members;
 use super::{
     blit_encoder, command_buffer_of, completion_channel, compute_encoder, constant_values,
     file_url, metal_binding, metal_pointer, metal_struct, new_queue, our_access, our_data_type,
@@ -8,8 +9,8 @@ use super::{
 use crate::api_probes::{
     chain_words, listened, ramp, ApiProbe, Encoders, Facts, ADDED, ASKED_OF_THE_GPU, ASKED_REACHED,
     ASKED_TOGETHER, BOUND, CHANGED, DRAWING, FRAMES, GPU_SIGNALS, HELD_AT, HOST_SETS, KERNEL,
-    MANAGED_BYTES, NEVER_REACHED, QUEUE_MAX, RELEASES, SAMPLE_COUNTS, SETTLING, SIDE, STEPS,
-    TEXEL_WORDS, WORDS,
+    MANAGED_BYTES, NESTED, NESTED_BUFFER, NEVER_REACHED, QUEUE_MAX, RELEASES, SAMPLE_COUNTS,
+    SETTLING, SIDE, STEPS, TEXEL_WORDS, WORDS,
 };
 use crate::case::{Answer, Failure, Handle};
 use crate::event_orders::Status;
@@ -23,15 +24,16 @@ use objc2::{extern_class, msg_send};
 use objc2_foundation::{NSArray, NSError, NSRange, NSString};
 use objc2_metal::{
     MTLBarrierScope, MTLBinding, MTLBindingAccess, MTLBindingType, MTLBlitCommandEncoder,
-    MTLBuffer, MTLClearColor, MTLCommandBuffer, MTLCommandEncoder, MTLCommandQueue,
-    MTLCommandQueueDescriptor, MTLComputeCommandEncoder, MTLComputePassDescriptor,
-    MTLComputePipelineReflection, MTLComputePipelineState, MTLDataType, MTLDevice, MTLDispatchType,
-    MTLFence, MTLFunction, MTLFunctionDescriptor, MTLFunctionReflection, MTLHazardTrackingMode,
-    MTLLibrary, MTLLoadAction, MTLPipelineOption, MTLPixelFormat, MTLPointerType, MTLPrimitiveType,
-    MTLRenderCommandEncoder, MTLRenderPassDescriptor, MTLRenderPipelineDescriptor,
-    MTLRenderPipelineReflection, MTLRenderPipelineState, MTLRenderStages, MTLResourceOptions,
-    MTLSharedEvent, MTLSharedEventListener, MTLStages, MTLStorageMode, MTLStoreAction,
-    MTLStructType, MTLTexture, MTLTextureDescriptor, MTLTextureType, MTLTextureUsage,
+    MTLBuffer, MTLBufferBinding, MTLClearColor, MTLCommandBuffer, MTLCommandEncoder,
+    MTLCommandQueue, MTLCommandQueueDescriptor, MTLComputeCommandEncoder, MTLComputePassDescriptor,
+    MTLComputePipelineReflection, MTLComputePipelineState, MTLCopyAllDevices, MTLDataType,
+    MTLDevice, MTLDispatchType, MTLFence, MTLFunction, MTLFunctionDescriptor,
+    MTLFunctionReflection, MTLHazardTrackingMode, MTLLibrary, MTLLoadAction, MTLPipelineOption,
+    MTLPixelFormat, MTLPointerType, MTLPrimitiveType, MTLRenderCommandEncoder,
+    MTLRenderPassDescriptor, MTLRenderPipelineDescriptor, MTLRenderPipelineReflection,
+    MTLRenderPipelineState, MTLRenderStages, MTLResourceOptions, MTLSharedEvent,
+    MTLSharedEventListener, MTLStages, MTLStorageMode, MTLStoreAction, MTLStructType, MTLTexture,
+    MTLTextureDescriptor, MTLTextureType, MTLTextureUsage,
 };
 use std::ptr::NonNull;
 use std::sync::mpsc;
@@ -324,6 +326,7 @@ impl MetalSide {
             ApiProbe::LibraryReflection => self.library_reflection(library),
             ApiProbe::ExecutionWidth => self.execution_width(library),
             ApiProbe::DeviceQueries => Ok(self.queries()),
+            ApiProbe::DeviceAndTypes => self.device_and_types(library),
             ApiProbe::FunctionHandlers => self.function_handlers(library),
             ApiProbe::HandlerCommits => self.handler_commits(library),
             ApiProbe::ModifiedRanges => self.modified_ranges(library),
@@ -753,6 +756,45 @@ impl MetalSide {
                 "function-pointers-from-render",
                 self.device.supportsFunctionPointersFromRender(),
             )
+    }
+
+    /// [`ApiProbe::DeviceAndTypes`].
+    fn device_and_types(&self, library: Handle) -> Answer<Facts> {
+        let device = &self.device;
+        let listed = (MTLCopyAllDevices().iter())
+            .filter(|listed| listed.registryID() == device.registryID())
+            .count();
+        let facts = Facts::new()
+            .truth(
+                "device/programmable-sample-positions",
+                device.areProgrammableSamplePositionsSupported(),
+            )
+            .truth("device/unified-memory", device.hasUnifiedMemory())
+            .count("device/times-listed", listed as u64);
+        let kernel = self.function_of(library, NESTED)?;
+        let mut reflection = None;
+        // SAFETY: the function is of this device's library, and `reflection` is this call's own
+        // out-parameter.
+        unsafe {
+            device.newComputePipelineStateWithFunction_options_reflection_error(
+                &kernel,
+                MTLPipelineOption::BindingInfo | MTLPipelineOption::BufferTypeInfo,
+                Some(&mut reflection),
+            )
+        }
+        .map_err(|error| Failure::named("NewComputePipelineState", error.to_string()))?;
+        let reflection: Retained<MTLComputePipelineReflection> =
+            reflection.ok_or_else(|| Failure::named("NoReflection", NESTED))?;
+        let bindings: Retained<NSArray<ProtocolObject<dyn MTLBinding>>> = reflection.bindings();
+        let named = (bindings.iter())
+            .find(|binding| binding.name().to_string() == NESTED_BUFFER)
+            .ok_or_else(|| Failure::named("NoBinding", NESTED_BUFFER))?;
+        // SAFETY: `args` is a buffer of the kernel, whose binding is an `MTLBufferBinding`.
+        let buffer: Retained<ProtocolObject<dyn MTLBufferBinding>> =
+            unsafe { Retained::cast_unchecked(named) };
+        let whole: Retained<MTLStructType> = (buffer.bufferStructType())
+            .ok_or_else(|| Failure::named("NoStructType", NESTED_BUFFER))?;
+        Ok(members(facts, "types", &whole))
     }
 
     /// [`ApiProbe::FunctionHandlers`].

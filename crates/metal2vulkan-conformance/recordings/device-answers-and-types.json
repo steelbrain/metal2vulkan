@@ -1,0 +1,303 @@
+{
+  "format": 1,
+  "case": "device-answers-and-types",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "reflection/nested_members.ll",
+      "entry": "reflection_nested_members",
+      "source_sha256": "4796790d931cb7517d4c10a4a8d0379da5cc4ada9b3f03135933847f68147476"
+    },
+    {
+      "fixture": "reflection/nested_members.air.ll",
+      "entry": "reflection_nested_members",
+      "source_sha256": "b91c80a3c5d37e879800fd9914629c1b6c650f74ef789835be9db42dc7743b0b"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4796790d931cb7517d4c10a4a8d0379da5cc4ada9b3f03135933847f68147476"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b91c80a3c5d37e879800fd9914629c1b6c650f74ef789835be9db42dc7743b0b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "numbers",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "probe",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "device/programmable-sample-positions",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "device/unified-memory",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "device/times-listed",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    },
+                    {
+                      "name": "types",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    },
+                    {
+                      "name": "types/resources",
+                      "observed": {
+                        "value": {
+                          "uint": 2
+                        }
+                      }
+                    },
+                    {
+                      "name": "types/resources/element",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    },
+                    {
+                      "name": "types/resources/element/leaf",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    },
+                    {
+                      "name": "types/resources/element/leaf/image",
+                      "observed": {
+                        "value": {
+                          "uint": 58
+                        }
+                      }
+                    },
+                    {
+                      "name": "types/resources/element/leaf/words",
+                      "observed": {
+                        "value": {
+                          "uint": 60
+                        }
+                      }
+                    },
+                    {
+                      "name": "types/with_constant",
+                      "observed": {
+                        "value": {
+                          "uint": 2
+                        }
+                      }
+                    },
+                    {
+                      "name": "types/with_constant/element",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    },
+                    {
+                      "name": "types/with_constant/element/mixed",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    },
+                    {
+                      "name": "types/with_constant/element/mixed/image",
+                      "observed": {
+                        "value": {
+                          "uint": 58
+                        }
+                      }
+                    },
+                    {
+                      "name": "types/arrays",
+                      "observed": {
+                        "value": {
+                          "uint": 2
+                        }
+                      }
+                    },
+                    {
+                      "name": "types/arrays/element",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    },
+                    {
+                      "name": "types/arrays/element/leaves",
+                      "observed": {
+                        "value": {
+                          "uint": 2
+                        }
+                      }
+                    },
+                    {
+                      "name": "types/arrays/element/leaves/element",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    },
+                    {
+                      "name": "types/arrays/element/leaves/element/image",
+                      "observed": {
+                        "value": {
+                          "uint": 58
+                        }
+                      }
+                    },
+                    {
+                      "name": "types/arrays/element/leaves/element/words",
+                      "observed": {
+                        "value": {
+                          "uint": 60
+                        }
+                      }
+                    },
+                    {
+                      "name": "types/bytes",
+                      "observed": {
+                        "value": {
+                          "uint": 60
+                        }
+                      }
+                    },
+                    {
+                      "name": "types/halves",
+                      "observed": {
+                        "value": {
+                          "uint": 60
+                        }
+                      }
+                    },
+                    {
+                      "name": "types/counters",
+                      "observed": {
+                        "value": {
+                          "uint": 60
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

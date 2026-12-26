@@ -12,6 +12,7 @@
 //! | [`LIBRARY_REFLECTION`] | `reflectionForFunctionWithName:` of a kernel, a vertex and a fragment function, and of a name the library has none of |
 //! | [`EXECUTION_WIDTH`] | `threadExecutionWidth` is the `threads_per_simdgroup` a kernel reads, and a threadgroup of twice that width is two whole SIMD groups |
 //! | [`DEVICE_QUERIES`] | the sample counts every Mac GPU takes and none takes, function pointers, and what holds of each GPU's own `minimumTextureBufferAlignmentForPixelFormat:` and `maxThreadgroupMemoryLength` |
+//! | [`DEVICE_AND_TYPES`] | `programmableSamplePositionsSupported` and `hasUnifiedMemory`, which each GPU answers of itself; `MTLCopyAllDevices` lists the device once; and the `dataType` every type object of an argument buffer's structs, arrays, pointers and textures answers as the `MTLType` it is |
 //! | [`FUNCTION_HANDLERS`] | `newFunctionWithName:constantValues:completionHandler:` and `newFunctionWithDescriptor:completionHandler:`: the function each hands over runs with its constant, and a name the library lacks hands over none |
 //! | [`HANDLER_COMMITS`] | a completed handler makes, encodes and commits a command buffer of its own queue, whose own completed handler sets the event a third one, committed before, waits for |
 //! | [`MODIFIED_RANGES`] | a Managed buffer the host writes and names with `didModifyRange:`: whole for a kernel, then a part of it for a kernel and a blit |
@@ -19,12 +20,13 @@
 //!
 //! Three answers are each GPU's own and are not compared: `threadExecutionWidth` itself, the
 //! alignments and lengths of [`DEVICE_QUERIES`] beyond the relations its sites name, and whether 2
-//! and 8 are sample counts. `hasUnifiedMemory` is the GPU's own whole and no case reads it.
+//! and 8 are sample counts. A GPU whose own answer differs in [`DEVICE_AND_TYPES`] has a row of the
+//! ledger that says so.
 
 use crate::api_probes::{
     chain_words, ApiProbe, Encoders, ADDED, ASKED_OF_THE_GPU, ASKED_REACHED, ASKED_TOGETHER,
-    CHANGED, FRAMES, GPU_SIGNALS, HELD_AT, HOST_SETS, MANAGED_BYTES, NEVER_REACHED, QUEUE_MAX,
-    RELEASES, SAMPLE_COUNTS, SIDE, STEPS, WORDS,
+    CHANGED, FRAMES, GPU_SIGNALS, HELD_AT, HOST_SETS, MANAGED_BYTES, NESTED, NEVER_REACHED,
+    QUEUE_MAX, RELEASES, SAMPLE_COUNTS, SIDE, STEPS, WORDS,
 };
 use crate::case::{Abort, Case, Input, MetalSource, Side};
 use crate::fixture::Fixture;
@@ -43,13 +45,17 @@ pub const ARGUMENTS: &str = "deprecated-arguments";
 pub const LIBRARY_REFLECTION: &str = "library-function-reflection";
 pub const EXECUTION_WIDTH: &str = "thread-execution-width";
 pub const DEVICE_QUERIES: &str = "device-queries-of-every-gpu";
+pub const DEVICE_AND_TYPES: &str = "device-answers-and-types";
 pub const FUNCTION_HANDLERS: &str = "functions-through-handlers";
 pub const HANDLER_COMMITS: &str = "commits-from-a-completed-handler";
 pub const MODIFIED_RANGES: &str = "managed-ranges-modified";
 pub const HANDLER_RELEASES: &str = "queues-released-in-their-handlers";
 
-/// The fixture every probe takes its functions from.
+/// The fixture every probe takes its functions from but [`DEVICE_AND_TYPES`].
 const FIXTURE: Fixture = Fixture::new("api_probes");
+
+/// The one [`DEVICE_AND_TYPES`] reads the types of.
+const NESTED_MEMBERS: Fixture = Fixture::new("reflection/nested_members");
 
 /// The site every case's node sits at.
 const AT: &str = "probe";
@@ -57,6 +63,7 @@ const AT: &str = "probe";
 /// A case of the family: a probe, and the entry points it runs or reads.
 pub struct ApiProbes {
     name: &'static str,
+    fixture: Fixture,
     probe: ApiProbe,
     entries: &'static [&'static str],
 }
@@ -65,9 +72,10 @@ pub struct ApiProbes {
 const CHAIN: &[&str] = &["apr_words", "apr_rect", "apr_colour", "apr_texels"];
 
 /// The family.
-pub fn all() -> [ApiProbes; 15] {
+pub fn all() -> [ApiProbes; 16] {
     let case = |name, probe, entries| ApiProbes {
         name,
+        fixture: FIXTURE,
         probe,
         entries,
     };
@@ -104,6 +112,10 @@ pub fn all() -> [ApiProbes; 15] {
             ApiProbe::FunctionHandlers,
             &["apr_constant"],
         ),
+        ApiProbes {
+            fixture: NESTED_MEMBERS,
+            ..case(DEVICE_AND_TYPES, ApiProbe::DeviceAndTypes, &[NESTED])
+        },
         case(HANDLER_COMMITS, ApiProbe::HandlerCommits, &["apr_words"]),
         case(MODIFIED_RANGES, ApiProbe::ModifiedRanges, &["apr_words"]),
         case(HANDLER_RELEASES, ApiProbe::HandlerReleases, &["apr_words"]),
@@ -130,9 +142,10 @@ impl ApiProbes {
             ApiProbe::ModifiedRanges => vec![MANAGED_BYTES, CHANGED.start, CHANGED.end],
             ApiProbe::HandlerCommits => vec![WORDS as u64],
             ApiProbe::HandlerReleases => vec![WORDS as u64, RELEASES as u64],
-            ApiProbe::Arguments | ApiProbe::LibraryReflection | ApiProbe::ExecutionWidth => {
-                Vec::new()
-            }
+            ApiProbe::Arguments
+            | ApiProbe::LibraryReflection
+            | ApiProbe::ExecutionWidth
+            | ApiProbe::DeviceAndTypes => Vec::new(),
         }
     }
 }
@@ -147,11 +160,11 @@ impl Case for ApiProbes {
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
-        FIXTURE.shaders(self.entries)
+        self.fixture.shaders(self.entries)
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
-        let mut inputs = FIXTURE.inputs()?;
+        let mut inputs = self.fixture.inputs()?;
         let numbers: Vec<u8> = (self.numbers().iter())
             .flat_map(|number| number.to_le_bytes())
             .collect();
@@ -160,7 +173,7 @@ impl Case for ApiProbes {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let library = FIXTURE.library(side, sites, "library")?;
+        let library = self.fixture.library(side, sites, "library")?;
         match side.api_probe(self.probe, library) {
             Ok(facts) => sites.push(facts.node(AT)),
             Err(failure) => sites.push(Node::leaf(AT, Observed::value(failure.recorded()))),

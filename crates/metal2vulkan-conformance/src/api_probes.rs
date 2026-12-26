@@ -46,6 +46,9 @@ pub enum ApiProbe {
     ExecutionWidth,
     /// Device queries whose answers hold on every GPU.
     DeviceQueries,
+    /// Device queries whose answers each GPU gives of itself, and what each type object of a
+    /// kernel's argument buffer says it is.
+    DeviceAndTypes,
     /// Functions made through completion handlers.
     FunctionHandlers,
     /// Work a completed handler commits.
@@ -112,6 +115,11 @@ pub const NEVER_REACHED: u64 = 100;
 /// The functions whose bindings are read, of the fixture `api_probes`.
 pub const KERNEL: &str = "apr_arguments";
 pub const DRAWING: [&str; 2] = ["apr_vertex", "apr_fragment"];
+
+/// The kernel whose argument buffer [`ApiProbe::DeviceAndTypes`] walks, of the fixture
+/// `reflection/nested_members`, and the buffer's name.
+pub const NESTED: &str = "reflection_nested_members";
+pub const NESTED_BUFFER: &str = "args";
 
 /// The value [`ApiProbe::FunctionHandlers`] gives the kernel's constant.
 pub const ADDED: u32 = 41;
