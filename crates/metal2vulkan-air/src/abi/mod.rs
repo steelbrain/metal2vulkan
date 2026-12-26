@@ -96,9 +96,47 @@ pub fn decode(
             meter,
         )?)
     };
-    let abi = module::decode(module, pointees, layouts.as_ref(), meter)?;
+    let mut abi = module::decode(module, pointees, layouts.as_ref(), meter)?;
     check::module(module, pointees, layouts.as_ref(), &abi, meter)?;
+    if abi.air_version.is_some_and(|v| v < MARKS_UNUSED) {
+        for ep in &mut abi.entries {
+            mark_unread(module, ep, meter)?;
+        }
+    }
     Ok(abi)
+}
+
+/// The first AIR whose compiler writes `air.arg_unused` (macOS 12's).
+const MARKS_UNUSED: Version = Version {
+    major: 2,
+    minor: 4,
+    patch: 0,
+};
+
+/// Marks each parameter of `ep` that no instruction of its body names, as the compiler of a newer
+/// library marks it `air.arg_unused` and as Metal answers for a library of any version
+/// (the conformance cases `reflection-of-a-library-for-macos-*`). An explicit imageblock is read
+/// through its intrinsics, which name no parameter.
+fn mark_unread(module: &Module, ep: &mut EntryPoint, meter: &mut Meter) -> Result<(), Error> {
+    let Some(body) = module.func(ep.func).and_then(|f| f.body.as_ref()) else {
+        return Ok(());
+    };
+    let mut named = vec![false; ep.params.len()];
+    for inst in body.insts.values() {
+        meter.tick(1)?;
+        inst.kind.for_each_value(|v| {
+            if let crate::ir::Value::Arg(a) = v {
+                if let Some(named) = named.get_mut(a.raw() as usize) {
+                    *named = true;
+                }
+            }
+        });
+    }
+    for p in &mut ep.params {
+        let named = named.get(p.param as usize).copied().unwrap_or(true);
+        p.unused |= !named && !matches!(p.role, ParamRole::Imageblock(_));
+    }
+    Ok(())
 }
 
 /// The decoded AIR metadata ABI of one module.

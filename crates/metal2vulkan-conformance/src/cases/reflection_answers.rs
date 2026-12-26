@@ -24,11 +24,14 @@
 //! | `reflection-buffers` | struct, matrix, atomic, packed and unused buffers; a gated one; bindings declared out of index order; threadgroup memory |
 //! | `reflection-constant-branches`, `-initializers`, `-loops`, `-pointers` | which functions list a constant that a module's initializer reads: by a branch, a definedness query, a loop, a stored pointer |
 //! | `reflection-encoders`, `reflection-encoder-reads` | buffers of each plain struct, argument buffers of a texture and each constant type, and argument buffers whose every member is read |
+//! | `reflection-filled-tables` | a kernel that binds a buffer to an intersection function table |
 //! | `reflection-function-addresses` | a kernel lists no constant of a visible function it calls or takes the address of, and lists those of a plain function it calls |
 //! | `reflection-function-kinds` | required and optional constants, and the attributes and patch of triangle and quad patches of 3, 16 and 32 points |
 //! | `reflection-leftovers` | explicit imageblocks of a tile function and a kernel, a fragment function's imageblock, pipeline states in an argument buffer, and indices a constant shifts or computes |
 //! | `reflection-linked-functions` | a visible and an intersection function, no stages of a pipeline, with a user annotation and without |
+//! | `reflection-gated-points` | a patch's control points a constant leaves unread, a field of which another gates |
 //! | `reflection-more-types` | the texture types of layers, faces and samples together, integer and `half` texels of each access, textures and buffers in raster order groups, and a structure five pointers below its argument buffer |
+//! | `reflection-of-a-library-for-macos-N` | one source of a binding of each kind, built for eight versions of macOS: 10.11 to 12 state no address space, 10.11 to 10.15 name an attribute's placeholder, 12 and older call a SIMD group's width otherwise, 10.11 has no constants and 10.12 no argument buffers |
 //! | `reflection-open-patch` | a quad patch whose function states no count of control points |
 //! | `reflection-render` | a vertex descriptor's buffers beside the functions' own: undeclared attributes, shared buffers, buffer order, a dynamic stride, an instance step |
 //! | `reflection-specialized-inputs`, `-reads` | what a false constant leaves unread: a stage input, a patch's fields, control points, and a binding of each kind |
@@ -87,6 +90,22 @@ pub struct ReflectionAnswersCase {
 /// The `bool` constant at index 0, which every gated fixture reads.
 pub(super) fn gate(value: bool) -> Vec<ConstantValue> {
     vec![ConstantValue::bool_at(0, value)]
+}
+
+/// Whether a patch's function reads its control points, and whether they hold their second field.
+const HELD_POINTS: [(&str, bool, bool); 4] = [
+    ("read-both", true, true),
+    ("read-one", true, false),
+    ("unread-of-two", false, true),
+    ("unread-of-one", false, false),
+];
+
+/// The two constants of [`HELD_POINTS`]' function.
+fn points(read: bool, hold: bool) -> Vec<ConstantValue> {
+    vec![
+        ConstantValue::bool_at(0, read),
+        ConstantValue::bool_at(1, hold),
+    ]
 }
 
 /// An `int` constant at `index`.
@@ -311,9 +330,138 @@ pub(super) fn of_functions(
     }
 }
 
+/// The vertex descriptor of `ob_vertex`: its two attributes and the one it leaves unread.
+const OLD_DRAWN: VertexLayout<'static> = VertexLayout::new(
+    &[
+        POSITION,
+        VertexAttribute::new(1, VertexFormat::UShort2, 16, 0),
+        VertexAttribute::new(4, VertexFormat::Float, 20, 0),
+    ],
+    &[VertexBufferLayout::per_vertex(0, 24)],
+);
+
+/// The functions of `reflection/old_bindings`: the five of every language standard, the three
+/// that read function constants, from Metal 1.2, and the three of argument buffers and raster
+/// order groups, from Metal 2.0.
+const OLD_FUNCTIONS: &[&str] = &[
+    "ob_buffers",
+    "ob_width",
+    "ob_textures",
+    "ob_vertex",
+    "ob_fragment",
+    "ob_gated",
+    "ob_staged",
+    "ob_gated_vertex",
+    "ob_two",
+    "ob_table",
+    "ob_ordered",
+];
+
+/// The pipelines of [`OLD_FUNCTIONS`]' first five.
+fn old_plain() -> Vec<Pipeline> {
+    let mut held = kernels(&["ob_buffers", "ob_width", "ob_textures"]);
+    let drawn = ReflectedProgram::drawing(["ob_vertex", "ob_fragment"], Some(OLD_DRAWN));
+    held.push(("drawn", drawn));
+    held
+}
+
+/// [`old_plain`]'s and those a constant gates.
+fn old_gated() -> Vec<Pipeline> {
+    let mut held = old_plain();
+    let count = ConstantValue {
+        data_type: DataType::UInt,
+        ..int_at(3, 7)
+    };
+    let gate = |on| vec![ConstantValue::bool_at(0, on), count.clone()];
+    for (site, on) in [("gated-false", false), ("gated-true", true)] {
+        held.push((site, ReflectedProgram::specialized("ob_gated", gate(on))));
+    }
+    held.push((
+        "ob_staged",
+        stage_in(
+            "ob_staged",
+            &[
+                (0, AttributeFormat::Float4, 1),
+                (1, AttributeFormat::UInt, 2),
+            ],
+            &[(1, Some(16)), (2, Some(4))],
+        ),
+    ));
+    held
+}
+
+/// [`old_gated`]'s and those of argument buffers.
+fn old_tables() -> Vec<Pipeline> {
+    let mut held = old_gated();
+    held.extend(kernels(&["ob_two", "ob_table"]));
+    held
+}
+
+/// `reflection/old_bindings` built for one version of macOS: the first `held` of its functions,
+/// and `pipelines` of them.
+fn of_an_old_library(
+    name: &'static str,
+    fixture: &'static str,
+    held: usize,
+    pipelines: fn() -> Vec<Pipeline>,
+) -> ReflectionAnswersCase {
+    ReflectionAnswersCase {
+        pipelines,
+        ..of_functions(name, fixture, OLD_FUNCTIONS.split_at(held).0)
+    }
+}
+
 /// Every case of the family.
 pub fn all() -> Vec<ReflectionAnswersCase> {
     vec![
+        of_an_old_library(
+            "reflection-of-a-library-for-macos-10-11",
+            "reflection/old_bindings_10_11",
+            5,
+            old_plain,
+        ),
+        of_an_old_library(
+            "reflection-of-a-library-for-macos-10-12",
+            "reflection/old_bindings_10_12",
+            8,
+            old_gated,
+        ),
+        of_an_old_library(
+            "reflection-of-a-library-for-macos-10-13",
+            "reflection/old_bindings_10_13",
+            11,
+            old_tables,
+        ),
+        of_an_old_library(
+            "reflection-of-a-library-for-macos-10-15",
+            "reflection/old_bindings_10_15",
+            11,
+            old_tables,
+        ),
+        of_an_old_library(
+            "reflection-of-a-library-for-macos-11",
+            "reflection/old_bindings_11",
+            11,
+            old_tables,
+        ),
+        of_an_old_library(
+            "reflection-of-a-library-for-macos-12",
+            "reflection/old_bindings_12",
+            11,
+            old_tables,
+        ),
+        of_an_old_library(
+            "reflection-of-a-library-for-macos-14",
+            "reflection/old_bindings_14",
+            11,
+            old_tables,
+        ),
+        of_an_old_library(
+            "reflection-of-a-library-for-macos-26",
+            "reflection/old_bindings",
+            11,
+            old_tables,
+        ),
         ReflectionAnswersCase {
             pipelines: || kernels(&["reflection_annotated", "reflection_unannotated"]),
             ..of_functions(
@@ -590,6 +738,29 @@ pub fn all() -> Vec<ReflectionAnswersCase> {
         },
         ReflectionAnswersCase {
             specialized: || {
+                HELD_POINTS
+                    .map(|(site, read, hold)| (site, "reflection_held_points", points(read, hold)))
+                    .to_vec()
+            },
+            pipelines: || {
+                HELD_POINTS
+                    .map(|(site, read, hold)| {
+                        let mut program = patches("reflection_held_points", None, GATED_PATCH);
+                        if let ReflectedProgram::Drawing { constants, .. } = &mut program {
+                            *constants = points(read, hold);
+                        }
+                        (site, program)
+                    })
+                    .to_vec()
+            },
+            ..of_functions(
+                "reflection-gated-points",
+                "reflection/gated_points",
+                &["reflection_held_points"],
+            )
+        },
+        ReflectionAnswersCase {
+            specialized: || {
                 vec![
                     ("branch-false", "reflection_branch_read", gate(false)),
                     ("branch-true", "reflection_branch_read", gate(true)),
@@ -646,6 +817,14 @@ pub fn all() -> Vec<ReflectionAnswersCase> {
                 "reflection-stage-in",
                 "reflection/stage_in",
                 &["reflection_stage_in"],
+            )
+        },
+        ReflectionAnswersCase {
+            pipelines: || kernels(&["reflection_filled_table"]),
+            ..of_functions(
+                "reflection-filled-tables",
+                "reflection/filled_tables",
+                &["reflection_filled_table"],
             )
         },
         ReflectionAnswersCase {
