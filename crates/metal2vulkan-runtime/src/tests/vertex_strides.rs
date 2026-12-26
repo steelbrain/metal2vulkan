@@ -195,8 +195,9 @@ mod on_device {
                 ),
             ] {
                 let mut bytes = [0; 16];
-                for (to, word) in bytes.chunks_exact_mut(4).zip::<[i32; 4]>(words) {
-                    to.copy_from_slice(&word.to_le_bytes());
+                let (chunks, _) = bytes.as_chunks_mut::<4>();
+                for (to, word) in chunks.iter_mut().zip::<[i32; 4]>(words) {
+                    *to = word.to_le_bytes();
                 }
                 reads_as_floats(name, &device, &library, format, bytes, want);
             }
