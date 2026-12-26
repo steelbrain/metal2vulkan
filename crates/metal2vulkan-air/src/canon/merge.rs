@@ -20,6 +20,11 @@
 //! the thread goes on: at the start of the round, or behind one of the calls. The start is at the
 //! end of the nearest block every path to the calls passes, so nothing else enters the loop.
 //!
+//! **Calls in loops.** A round goes through the turns of the loops inside too, where each turn
+//! makes one of its calls: a loop whose every way round passes a call passes the round's header
+//! there, and is no loop of its own any more. So loops that stand one after another, or in each
+//! other, come to one copy together.
+//!
 //! **What keeps calls apart.** The calls of an irreducible loop stay. A merged call cannot choose
 //! among pointers to the thread's own memory, so two that pass different ones stay apart, but for
 //! variables the call can be given a copy of ([`own`]). In a kernel whose threads
@@ -37,11 +42,11 @@
 //! needed over all of them, and a driver would find each a register: so values share a variable
 //! where the body, as it was, never needed both at once.
 //!
-//! **What does not fit.** Calls in different loops stay apart, and in a program where loops with
-//! such calls nest the copies multiply all the same. An entry that comes out larger than [`BODY`]
-//! instructions is left as it was, for [`super::share`]. So is one of more than [`TEXT`] times the
-//! instructions it has there: a merged body spares the thread that form's walk between its bodies,
-//! and what its text adds to a driver's work is worth it up to that.
+//! **What does not fit.** A loop with a way round that makes no call stays, and its calls apart from
+//! those outside it: where such loops nest the copies multiply all the same. An entry that comes out
+//! larger than [`BODY`] instructions is left as it was, for [`super::share`]. So is one of more than
+//! [`TEXT`] times the instructions it has there: a merged body spares the thread that form's walk
+//! between its bodies, and what its text adds to a driver's work is worth it up to that.
 
 mod lost;
 mod own;
@@ -374,8 +379,7 @@ fn groups(
         Some(layouts) => own::movable(body, &cfg, (parts, layouts), m, held)?,
         None => BTreeMap::new(),
     };
-    // Per loop, its blocks that call, with their calls.
-    type Calling = BTreeMap<BlockId, Vec<InstId>>;
+    // Per loop, its calls.
     let mut by_loop: BTreeMap<Option<LoopId>, Calling> = BTreeMap::new();
     for (block, _) in body.blocks.iter() {
         for (i, inst) in body.block_insts(block) {
@@ -393,6 +397,13 @@ fn groups(
         false => None,
     };
     *held += doms.as_ref().map_or(0, DomTree::ledger_bytes);
+    if let Some(doms) = &doms {
+        let kind = |call: &Call| threads(call, &params, &movable, parts);
+        let at = (&cfg, &forest, doms);
+        if let Some(group) = across(body, marker, at, &by_loop, kind, m, held)? {
+            return Ok(vec![group]);
+        }
+    }
     for (l, calling) in by_loop {
         if l.is_some_and(|l| !forest.is_reducible(l))
             || calling.values().map(Vec::len).sum::<usize>() < 2
@@ -448,16 +459,7 @@ fn groups(
             // Two rounds of one loop could start in one block: the next pass takes the other kind.
             if let Some(levels) = alike.values().find(|levels| levels.len() > 1) {
                 let calls: Vec<(BlockId, InstId)> = levels.values().flatten().copied().collect();
-                let mut at = calls.first().map_or(cfg.entry(), |&(b, _)| b);
-                while forest.innermost(at) != l
-                    || !calls.iter().all(|&(b, _)| doms.dominates(at, b))
-                {
-                    m.tick(1)?;
-                    at = (doms.idom(at)).ok_or_else(|| invariant("calls no block dominates"))?;
-                }
-                let head = (!calls.iter().any(|&(b, _)| b == at)).then_some(at);
-                let calls = plain(&calls);
-                out.push(Group { calls, head });
+                out.push(round_of(&calls, l, (&forest, doms), m)?);
                 continue;
             }
         }
@@ -471,6 +473,124 @@ fn groups(
         }
     }
     Ok(out)
+}
+
+/// Blocks that call, with their calls.
+type Calling = BTreeMap<BlockId, Vec<InstId>>;
+
+/// The round of `calls`, whose innermost loop that holds them all is `l`.
+fn round_of(
+    calls: &[(BlockId, InstId)],
+    l: Option<LoopId>,
+    (forest, doms): (&LoopForest<BlockId>, &DomTree<BlockId>),
+    m: &mut Meter,
+) -> Result<Group, Error> {
+    let first = calls.first().map(|&(b, _)| b);
+    let mut at = first.ok_or_else(|| invariant("a round of no call"))?;
+    while forest.innermost(at) != l || !calls.iter().all(|&(b, _)| doms.dominates(at, b)) {
+        m.tick(1)?;
+        at = (doms.idom(at)).ok_or_else(|| invariant("calls no block dominates"))?;
+    }
+    Ok(Group {
+        calls: calls.iter().map(|&(_, i)| i).collect(),
+        head: (!calls.iter().any(|&(b, _)| b == at)).then_some(at),
+    })
+}
+
+/// A round that goes through the turns of loops inside it, if there is one: calls of one `kind`, of
+/// which `by_loop` lists each at its innermost loop.
+///
+/// A round leads from one of its calls on to the next and to one block, so where each turn of a loop
+/// makes one of the calls every cycle of the loop passes the round's header, and nothing is left of
+/// the loop. A loop with a turn that makes none stays, and so do its calls. No other round is made
+/// beside it: its loop may be one this takes apart.
+fn across(
+    body: &Body,
+    marker: FuncId,
+    (cfg, forest, doms): (&Cfg<BlockId>, &LoopForest<BlockId>, &DomTree<BlockId>),
+    by_loop: &BTreeMap<Option<LoopId>, Calling>,
+    kind: impl Fn(&Call) -> Vec<Own>,
+    m: &mut Meter,
+    held: &mut usize,
+) -> Result<Option<Group>, Error> {
+    let mut kinds: BTreeMap<Vec<Own>, BTreeMap<Option<LoopId>, Calling>> = BTreeMap::new();
+    for (&l, calling) in by_loop {
+        for (&block, calls) in calling {
+            for &i in calls {
+                m.tick(1)?;
+                let call = body.insts.get(i).and_then(|inst| call_of(inst, marker));
+                let kind = kind(call.ok_or_else(|| invariant("a call out of range"))?);
+                let bytes = std::mem::size_of_val::<[Own]>(&kind);
+                hold(
+                    m,
+                    held,
+                    bytes + std::mem::size_of::<(BlockId, Vec<InstId>)>() * 4,
+                )?;
+                let calling = kinds.entry(kind).or_default().entry(l).or_default();
+                calling.entry(block).or_default().push(i);
+            }
+        }
+    }
+    let mut seen = filled(m, held, cfg.node_count(), None)?;
+    let whole = |l: Option<LoopId>| l.is_none_or(|l| forest.is_reducible(l));
+    for mut places in kinds.into_values() {
+        for l in forest.innermost_first() {
+            let (at, out) = (Some(l), forest.parent(l));
+            let Some(calling) = places.get(&at).filter(|_| whole(at) && whole(out)) else {
+                continue;
+            };
+            if each_turn_calls(body, forest, l, calling, &mut seen, m)? {
+                let calling = places.remove(&at).unwrap_or_default();
+                places.entry(out).or_default().extend(calling);
+            }
+        }
+        for calling in places.into_values() {
+            let holds = |l: LoopId| calling.keys().all(|&b| forest.contains(l, b));
+            let mut at = calling.keys().next().and_then(|&b| forest.innermost(b));
+            while let Some(l) = at.filter(|&l| !holds(l)) {
+                at = forest.parent(l);
+            }
+            if calling.keys().any(|&b| forest.innermost(b) != at) {
+                let calls = calling
+                    .iter()
+                    .flat_map(|(&b, calls)| calls.iter().map(move |&i| (b, i)));
+                let calls: Vec<(BlockId, InstId)> = calls.collect();
+                return round_of(&calls, at, (forest, doms), m).map(Some);
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// Whether every turn of loop `l` passes a call `calling` lists. `seen` holds per block the last loop
+/// this came to it for, so a loop is asked about once.
+fn each_turn_calls(
+    body: &Body,
+    forest: &LoopForest<BlockId>,
+    l: LoopId,
+    calling: &Calling,
+    seen: &mut [Option<LoopId>],
+    m: &mut Meter,
+) -> Result<bool, Error> {
+    let header = forest.header(l);
+    let mut open = vec![header];
+    while let Some(b) = open.pop() {
+        m.tick(1)?;
+        if calling.contains_key(&b) {
+            continue;
+        }
+        for to in body.successors(b).filter(|&to| forest.contains(l, to)) {
+            if to == header {
+                return Ok(false);
+            }
+            match seen.get_mut(to.index()) {
+                Some(seen) if *seen != Some(l) => *seen = Some(l),
+                _ => continue,
+            }
+            open.push(to);
+        }
+    }
+    Ok(true)
 }
 
 /// Whether `ty` is a pointer to the thread's own memory.

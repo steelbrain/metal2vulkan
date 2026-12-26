@@ -288,9 +288,9 @@ fn a_function_with_many_calls_left_keeps_one_body() {
     assert_eq!(copies(&e), 1);
 }
 
-/// A kernel whose switch's arms call, and after it `n` loops, each with a turn that calls and one
-/// that goes without.
-fn loops(n: u64) -> Entry {
+/// A kernel whose switch's arms call, and after it `n` loops, a call in each turn of each; with
+/// `skips`, a turn can go without.
+fn loops(n: u64, skips: bool) -> Entry {
     kernel_of(false, |k, x| {
         let v = k.arms(x, ARMS, |_| 0);
         (0..n).fold(v, |v, _| {
@@ -302,9 +302,12 @@ fn loops(n: u64) -> Entry {
             k.enter(header);
             let held = load(&mut k.f, k.i32t, state);
             let i1 = k.f.module().int(1);
-            let odd = k.word(3);
+            let odd = k.word(if skips { 3 } else { 0 });
             let calls_now = k.f.push(i1, InstKind::icmp(IntPredicate::Uge, held, odd));
-            k.f.cond_br(calls_now, calls, latch);
+            match skips {
+                true => k.f.cond_br(calls_now, calls, latch),
+                false => k.f.br(calls),
+            }
             k.enter(calls);
             let next = k.help(0, held);
             store(&mut k.f, next, state);
@@ -332,11 +335,17 @@ fn has_frames(e: &Entry) -> bool {
 #[test]
 fn a_body_of_many_times_the_other_form_s_text_is_not_made() {
     // The switch's call is one copy, and each loop after it keeps its own.
-    let few = loops(1);
+    let few = loops(1, true);
     assert_eq!((copies(&few), has_frames(&few)), (2, false));
     // Ten copies, against one body and the walk to it and back.
-    let many = loops(9);
+    let many = loops(9, true);
     assert_eq!((copies(&many), has_frames(&many)), (1, true));
+}
+
+#[test]
+fn loops_that_call_in_each_turn_share_one_copy() {
+    let e = loops(9, false);
+    assert_eq!((copies(&e), has_frames(&e)), (1, false));
 }
 
 #[test]

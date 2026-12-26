@@ -113,8 +113,9 @@ that needs an internal item is one of the crate's own tests (`src/tests/`).
 - **One body for a kernel's large functions.** An entry is one function with its calls inlined.
   Where that body would pass a fixed bound, calls merge first (`air::canon::merge`): the calls of a
   function that no thread makes twice in one turn of their loop become one call, which a switch on
-  the call's number leaves again, and calls one after another go round to one such call. A function
-  whose threads meet, at a barrier or another operation among them, keeps its calls. Where the
+  the call's number leaves again, and calls one after another go round to one such call, those of
+  loops that call in every turn too. A function whose threads meet, at a barrier or another
+  operation among them, keeps its calls. Where the
   merged body still passes a second bound, or a multiple of what the other form has, the kernel is
   made in that form: from its own body, with one body for each of the functions whose copies cost
   most (`air::canon::share`), where a call enters the body and its return goes back through switches
