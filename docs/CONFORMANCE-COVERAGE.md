@@ -37,8 +37,8 @@ Its limits, measured rather than asserted:
 | share of the reachable exercised | 100% |
 | of those exercised, compared: our side answers some case of a family that reaches it | 759 |
 | of those exercised, recorded and refused by our side in every such case | 2 |
-| of those exercised, no case reaching it loosens anything | 372 |
-| of those exercised, a case reaching it loosens some site | 389 |
+| of those exercised, no case reaching it loosens anything | 345 |
+| of those exercised, a case reaching it loosens some site | 416 |
 | case modules | 452 |
 | committed recordings | 3606 |
 | of those, our side answers nothing of the case on any venue | 156 |
@@ -386,11 +386,11 @@ An implemented container no case's Metal leg touches. These are the families of 
 | cases whose Metal answer is `metal_run` | 3492 |
 | cases whose Metal answer is `carried` | 110 |
 | cases whose Metal answer is `never_returned` | 4 |
-| modules that loosen a measured value | 38 |
-| tolerances in all | 43 |
+| modules that loosen a measured value | 39 |
+| tolerances in all | 44 |
 | modules declaring a notice (loosening no value) | 98 |
 | loosenings used | `AnyOf`, `Absolute`, `Unchecked`, `Nonzero`, `Ulps`, `Between` |
-| justifications named | `Degradation`, `AcceptedDifference`, `WithoutCompression` |
+| justifications named | `Degradation`, `AcceptedDifference`, `WithoutCompression`, `any_notice` |
 | modules credited with no item, as no answer of theirs is a run of the suite's | `handler_waits`, `indirect_private_types`, `managed_naming`, `sample_fills`, `surface_fills`, `texture_buffer_fills`, `tiled_textures` |
 | modules forbidding a re-record | 10 |
 | `Side` methods (the suite's whole device vocabulary) | 189 |
@@ -676,7 +676,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `private_render_state` | 13 | 13 | 0 | every field | 278 |
 | `program_probes` | 11 | 11 | 0 | every field | 199 |
 | `program_scope_answers` | 4 | 4 | 0 | every field | 168 |
-| `programs` | 370 | 370 | 0 | every field | 337 |
+| `programs` | 370 | 370 | 0 | 1 tolerance(s): `any_notice` | 337 |
 | `pull_model_reads` | 2 | 2 | 0 | every field | 221 |
 | `pvrtc_cpu_order` | 6 | 6 | 6 | nothing | 110 |
 | `pvrtc_rows` | 8 | 8 | 8 | nothing | 110 |

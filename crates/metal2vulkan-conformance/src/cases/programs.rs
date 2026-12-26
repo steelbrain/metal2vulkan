@@ -21,7 +21,7 @@
 //! Nothing here can fault a GPU: the checker that admits an authored case holds every access inside
 //! a resource, or outside a texture, where Metal defines it, and every loop to a stated bound.
 
-use crate::allowance::Allowance;
+use crate::allowance::{Allowance, Justification, Loosening};
 use crate::authored_names;
 use crate::case::{
     call, Abort, Answer, ArgumentSlot, Case, Failure, Handle, Input, Linking, MetalSource,
@@ -124,6 +124,29 @@ impl Row {
             state: next()?,
         })
     }
+}
+
+/// The one element of its row that holds a `half` product's rounding error: the row, the element's
+/// byte offset, and its two answers. The kernel's `fma(1025.0h, 0x1.ff8p-1h, -1024.0h)` rounds once
+/// on Metal, to `-0x1p-10h` (`0x9400`); a device whose `Fma` rounds the product first (docs/API.md,
+/// `NativeFma` and `DeviceArithmetic`) has 1024 there, and answers 0.
+const PRODUCT_ERROR: (&str, usize, [u64; 2]) = (
+    "truncating-zero-extending-fusing-and-clamping-at-once",
+    36,
+    [0x9400, 0],
+);
+
+/// What a row compares under beside its columns: each of [`PRODUCT_ERROR`]'s two answers at its own
+/// element, where the function announces that the device's `Fma` is in it.
+fn product_error(row: &Row) -> Option<Allowance> {
+    let (title, offset, answers) = PRODUCT_ERROR;
+    (row.title == title).then(|| {
+        Allowance::new(
+            format!("case/{title}/answer/{offset}"),
+            Loosening::AnyOf(answers.map(Value::Uint).to_vec()),
+            Justification::any_notice(&[Degradation::NativeFma, Degradation::DeviceArithmetic]),
+        )
+    })
 }
 
 /// Every line of the list.
@@ -409,7 +432,8 @@ impl Case for Programs {
             let path = format!("case/{}/answer", row.title);
             crate::float_columns::allowances(row.entry, row.title, &path)
         });
-        notices.chain(bounds).collect()
+        let fused = self.rows.iter().filter_map(product_error);
+        notices.chain(bounds).chain(fused).collect()
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
@@ -2250,6 +2274,53 @@ mod tests {
             bytes_b64: Base64(vec![1, 2, 3, 4]),
         };
         assert_eq!(constant.value().unwrap().data_type, DataType::UChar4);
+    }
+
+    /// The product's rounding error compares as either of its two answers, at its own element alone
+    /// and only where the function announces its `Fma`: a third answer there differs, and so do the
+    /// same two answers at the element after it.
+    #[test]
+    fn a_products_rounding_error_is_one_of_two_answers() {
+        use crate::allowance::Offered;
+        let (title, offset, [fused, apart]) = PRODUCT_ERROR;
+        let case = (all().into_iter())
+            .find(|case| case.rows.iter().any(|row| row.title == title))
+            .expect("the row's case");
+        let recording = crate::recording::read(case.name()).expect("a committed recording");
+        let metal = (recording.answer().expect("Metal's answer").deterministic())
+            .expect("one transcript")
+            .clone();
+        let answered = |offset: usize, word: u64, announced: &[String]| {
+            let mut ours = metal.clone();
+            let mut sites = ours.root.children.iter_mut();
+            let row = (sites.find(|node| node.name == title)).expect("the row's site");
+            let answer = (row.children.iter_mut()).find(|node| node.name == "answer");
+            let Value::Bytes(bytes) = &mut answer.expect("the row's answer").observed.value else {
+                panic!("the row answers bytes");
+            };
+            let word = u32::try_from(word).expect("a 32-bit element");
+            bytes[offset..offset + 4].copy_from_slice(&word.to_le_bytes());
+            let offered = Offered::notices(announced);
+            crate::compare::compare_run(&metal, &ours, &case.allowances(), offered, false)
+        };
+        for kind in [Degradation::NativeFma, Degradation::DeviceArithmetic] {
+            let announced = [kind.code().to_owned()];
+            let same = answered(offset, fused, &announced);
+            assert!(same.is_exact(), "Metal's own answer: {same:?}");
+            let rounded = answered(offset, apart, &announced);
+            assert!(rounded.divergences.is_empty(), "{rounded:?}");
+            assert_eq!(rounded.announced.len(), 1, "{rounded:?}");
+            for (offset, word, why) in [
+                (offset, fused + 1, "a third answer"),
+                (offset + 4, fused, "the element after it"),
+                (offset + 4, apart, "the element after it"),
+            ] {
+                let held = answered(offset, word, &announced);
+                assert_eq!(held.divergences.len(), 1, "{why}: {held:?}");
+            }
+        }
+        let silent = answered(offset, apart, &[]);
+        assert!(!silent.divergences.is_empty() || !silent.bad_allowances.is_empty());
     }
 
     /// The bytes of a mipmapped array are level 0's layers, then level 1's.
