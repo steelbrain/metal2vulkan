@@ -79,7 +79,9 @@ fn cpu_time() -> Option<Duration> {
 /// With three queues' work in flight behind the gate, each command buffer signalling a shared event
 /// with a listener, the completion thread waits on the progress semaphore alone, and sleeps: over
 /// half a second it uses less than a tenth of it of CPU time, read on that thread in a completed
-/// handler before and after. Both are printed.
+/// handler before and after. Both are printed. A handler or a listener kept from its thread for
+/// 10 ms, as on a loaded host, gives the lead to a standby: the two readings are then of two threads,
+/// so the CPU time is not compared, and the test says so.
 #[test]
 fn the_completion_thread_sleeps_on_one_semaphore() {
     const HELD: Duration = Duration::from_millis(500);
@@ -94,7 +96,8 @@ fn the_completion_thread_sleeps_on_one_semaphore() {
             event.notify_listener(1, |_| ()).expect("a listener");
             let send = send.clone();
             (command_buffer.add_completed_handler(move |_| {
-                let _ = send.send((thread_name(), cpu_time()));
+                let thread = std::thread::current().id();
+                let _ = send.send((thread, thread_name(), cpu_time()));
             }))
             .expect("a handler");
             submitted(name, &device, &command_buffer);
@@ -103,8 +106,9 @@ fn the_completion_thread_sleeps_on_one_semaphore() {
         let queues = [queue(&device), queue(&device), queue(&device)];
         let events = [(); 4].map(|()| shared_event(&device));
         let first = clocked(&queues[0], &events[3]);
-        let (thread, before) = receive.recv_timeout(PATIENCE).expect("the first handler");
-        assert_eq!(thread, COMPLETION, "{name}");
+        let completes = |thread: &str| thread == COMPLETION || stands_by(thread);
+        let (led, thread, before) = receive.recv_timeout(PATIENCE).expect("the first handler");
+        assert!(completes(&thread), "{name}: {thread}");
         finished(name, &first);
         let busy = Busy::new(&device);
         let held: Vec<_> = (queues.iter().zip(&events))
@@ -113,27 +117,28 @@ fn the_completion_thread_sleeps_on_one_semaphore() {
         within(name, || device.core().done.gpu_wait().is_some());
         std::thread::sleep(HELD);
         busy.open();
-        let (thread, after) = receive.recv_timeout(PATIENCE).expect("a held handler");
-        assert_eq!(thread, COMPLETION, "{name}");
+        let (leads, thread, after) = receive.recv_timeout(PATIENCE).expect("a held handler");
+        assert!(completes(&thread), "{name}: {thread}");
         for command_buffer in &held {
             finished(name, command_buffer);
         }
+        let used =
+            (before.zip(after).filter(|_| led == leads)).map(|(before, after)| after - before);
         let waits = device.counters().event_reads();
         println!(
             "{name}: {} semaphores in {} GPU waits of the completion thread, at most {} in one; \
-             CPU time of that thread over a wait of {HELD:?}: {:?}",
-            waits.semaphores,
-            waits.wakes,
-            waits.most_semaphores,
-            before.zip(after).map(|(before, after)| after - before)
+             CPU time of that thread over a wait of {HELD:?}: {used:?}",
+            waits.semaphores, waits.wakes, waits.most_semaphores,
         );
+        if led != leads {
+            skipped(name, "the CPU time: a standby took the lead");
+        }
         assert!(waits.wakes > 0, "{name}: it waited on the GPU");
         assert_eq!(waits.most_semaphores, 1, "{name}: in one wait");
-        if let Some((before, after)) = before.zip(after) {
+        if let Some(used) = used {
             assert!(
-                after - before < HELD / 10,
-                "{name}: {:?} of CPU time in a wait of {HELD:?}",
-                after - before
+                used < HELD / 10,
+                "{name}: {used:?} of CPU time in a wait of {HELD:?}"
             );
         }
         drop((first, held, busy, queues, events, target, arena, device));

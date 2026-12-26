@@ -6,7 +6,7 @@
 //! the host sees is one a host wait confirmed, a steady value asking for no Vulkan call, and the
 //! completion thread sleeps on the GPU for a value still to come; a signal, or a command buffer
 //! with nothing for the GPU, behind earlier work in flight wakes that thread for nothing; and a
-//! shared event's listeners run on one thread, not the posting one, in the order posted.
+//! shared event's listeners run off the posting thread, one at a time, in the order posted.
 //!
 //! The GPU signals stay pending while the test reads the values: a [`Busy`] gate submitted ahead
 //! of them holds every later command of the device's one `VkQueue` until the test opens it.
@@ -17,7 +17,8 @@ use crate::tests::command::on_device::{
 };
 use crate::tests::completion_threads::submitted;
 use crate::{Buffer, CommandBuffer, CommandBufferStatus, CommandQueue, Device, Event, SharedEvent};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
 fn queue(device: &Device) -> CommandQueue {
@@ -614,32 +615,39 @@ fn each_value_a_gpu_signal_raises_is_confirmed_by_a_wait_before_the_host_sees_it
     });
 }
 
-/// The notifications of a shared event's listeners run off the posting thread, on one thread for
-/// them all, in the order posted.
+/// The notifications of a shared event's listeners run off the posting thread, one at a time and in
+/// the order posted. They may take more than one thread: where a listener is kept from its thread
+/// for 10 ms, as on a loaded host, a standby runs the ones after it.
 #[test]
 fn the_first_notification_starts_the_thread() {
     each_device(|name, _, device| {
         let event = shared_event(&device);
         event.set_signaled_value(1);
         let (send, receive) = mpsc::channel();
+        let running = Arc::new(AtomicBool::new(false));
         for n in 0..8u32 {
-            let send = send.clone();
+            let (send, running) = (send.clone(), Arc::clone(&running));
             (event.notify_listener(1, move |_| {
-                let _ = send.send((n, std::thread::current().id()));
+                let beside = running.swap(true, SeqCst);
+                std::thread::yield_now();
+                running.store(false, SeqCst);
+                let _ = send.send((n, std::thread::current().id(), beside));
             }))
             .expect("a listener");
         }
         let ran: Vec<_> = (0..8)
             .map(|_| receive.recv_timeout(PATIENCE).expect("a notification"))
             .collect();
-        let order: Vec<u32> = ran.iter().map(|&(n, _)| n).collect();
+        let order: Vec<u32> = ran.iter().map(|&(n, ..)| n).collect();
         assert_eq!(order, (0..8).collect::<Vec<_>>(), "{name}");
-        let thread = ran[0].1;
-        assert_ne!(thread, std::thread::current().id(), "{name}");
-        assert!(
-            ran.iter().all(|&(_, id)| id == thread),
-            "{name}: one thread"
-        );
+        let posting = std::thread::current().id();
+        for (n, thread, beside) in ran {
+            assert_ne!(
+                thread, posting,
+                "{name}: listener {n} on the posting thread"
+            );
+            assert!(!beside, "{name}: listener {n} beside another");
+        }
         drop((event, device));
     });
 }
