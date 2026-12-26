@@ -70,8 +70,9 @@
 //! - `Lowering(Access)`, `HandleClass`: an extraction of a handle of a class other than a
 //!   texture's or a sampler's;
 //! - `Lowering(Access)`, `PointerJoin`: a member-wise phi's pointer member that values of two
-//!   representations reach, or only null and undefined pointers, and an extraction or incoming
-//!   member whose value is in a representation other than the one it is read in;
+//!   representations reach, or only null and undefined pointers of a space whose null no value
+//!   holds, and an extraction or incoming member whose value is in a representation other than the
+//!   one it is read in;
 //! - `Lowering(Access)`, `PointerInAggregate`: a member-wise phi with a vector of pointers as a
 //!   member;
 //! - `AggregateSize`: a member-wise phi nested deeper than [`legal::MAX_DEPTH`] levels or of more
@@ -495,7 +496,8 @@ fn member_type(
 /// one every value that can reach it has, through the incoming aggregates' insertion chains and
 /// the member-wise phis they come from. A null or undefined pointer takes any representation
 /// ([`Build::Zero`]), and a global's address that of the values beside it, or its offset where
-/// there are none ([`Build::Place`]); a member only null pointers reach, and one two representations
+/// there are none ([`Build::Place`]). A member only null device or constant pointers reach is the
+/// null fat pointer; one only null pointers of another space reach, and one two representations
 /// reach, are refused as a join of pointers no one form holds (`PointerJoin`).
 /// An intersection's primitive-data pointer has no value: the member carries zeros for it, which
 /// nothing reads (its extraction is the ray tracing family's, which reads none), and a member only
@@ -546,6 +548,7 @@ fn pointer_member(
     found
         .or(valueless.then_some(DemoteTy::FatPtr))
         .or(placed.then_some(DemoteTy::ArenaOffset))
+        .or(null_pointer(cx, ty).then_some(DemoteTy::FatPtr))
         .ok_or_else(joined)
 }
 

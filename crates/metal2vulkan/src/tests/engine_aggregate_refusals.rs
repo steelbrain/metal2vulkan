@@ -5,9 +5,10 @@
 //! why: one kernel of our own per structure, in LLVM text below, compiled for moltenvk-m3 unless
 //! named:
 //!
-//! - `k_phi_null`: a member-wise phi whose pointer member only an undefined and a null pointer
+//! - `k_phi_null`: a member-wise phi whose thread pointer member only an undefined and a null pointer
 //!   reach, so no value gives it a form: `Lowering(Access)`, `PointerJoin`, as a pointer phi whose
-//!   sides the lowering cannot hold in one form;
+//!   sides the lowering cannot hold in one form. `k_phi_device_null`, the same of a device pointer,
+//!   whose null has a form, compiles;
 //! - `k_phi_ptr_vector`: a member-wise phi with a vector of pointers as a member:
 //!   `Lowering(Access)`, `PointerInAggregate`;
 //! - `k_chain`: an extraction behind an insertion chain of more than 4096 links, past the bound on
@@ -82,13 +83,15 @@ const LINKS: usize = 4100;
 fn module() -> String {
     let mut text = HEADER.to_owned();
     let pack = "{ ptr addrspace(1), i32 }";
-    text += &phi_kernel(
-        "k_phi_null",
-        pack,
-        &format!("  %a = insertvalue {pack} poison, i32 0, 1\n"),
-        &format!("  %b = insertvalue {pack} zeroinitializer, i32 1, 1\n"),
-        "1",
-    );
+    for (name, pack) in [("k_phi_null", "{ ptr, i32 }"), ("k_phi_device_null", pack)] {
+        text += &phi_kernel(
+            name,
+            pack,
+            &format!("  %a = insertvalue {pack} poison, i32 0, 1\n"),
+            &format!("  %b = insertvalue {pack} zeroinitializer, i32 1, 1\n"),
+            "1",
+        );
+    }
     let vector = "{ <2 x ptr addrspace(1)>, i32 }";
     text += &phi_kernel(
         "k_phi_ptr_vector",
@@ -179,7 +182,7 @@ join:
     text
 }
 
-const METADATA: &str = r#"!air.kernel = !{!0, !1, !2, !3, !4, !5, !7, !22, !23}
+const METADATA: &str = r#"!air.kernel = !{!0, !1, !2, !3, !4, !5, !6, !7, !22, !23}
 !air.version = !{!9}
 !air.language_version = !{!10}
 !0 = !{ptr @k_phi_null, !8, !11}
@@ -188,6 +191,7 @@ const METADATA: &str = r#"!air.kernel = !{!0, !1, !2, !3, !4, !5, !7, !22, !23}
 !3 = !{ptr @k_phi_deep, !8, !11}
 !4 = !{ptr @k_phi_count, !8, !11}
 !5 = !{ptr @k_phi_leaves, !8, !11}
+!6 = !{ptr @k_phi_device_null, !8, !11}
 !7 = !{ptr @k_accel_handle, !8, !17}
 !22 = !{ptr @k_plain_wide, !8, !11}
 !23 = !{ptr @k_plain_deep, !8, !11}
@@ -257,6 +261,7 @@ fn each_aggregate_refusal_names_its_structure() {
         &bitcode,
         vec![
             ("k_phi_null", m3, access("PointerJoin")),
+            ("k_phi_device_null", m3, "compiled".to_owned()),
             ("k_phi_ptr_vector", m3, access("PointerInAggregate")),
             ("k_chain", m3, work),
             ("k_phi_deep", m3, arith("AggregateSize")),

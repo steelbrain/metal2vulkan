@@ -17,6 +17,9 @@
 //! - `thread_bits_moved` (fixture `engine/thread_pointer_bits`: the bits computed on before they
 //!   come back, their distances, their alignment and null's) does as well; `thread_bits_wild`, a
 //!   pointer made of any integer, reaches no memory but the thread's own.
+//! - `pb_alike`, `pb_table` and `pb_union` (fixture `shader_programs/pointer_bytes`: the bytes of
+//!   pointers kept in thread memory, compared with one another's) write the words the conformance
+//!   case `fixture-pointer-bytes` records of Metal.
 //! - `pooled_context` (the same closures beside a context struct holding a constant pointer to an
 //!   argument buffer of textures) compiles and passes L3 on the profiles of
 //!   `generic_pointers`' tests; the runtime lane runs it against Metal's words.
@@ -246,5 +249,61 @@ fn a_context_s_argument_buffer_beside_a_pool_compiles() {
         let p = profile(stem).expect("profile");
         let a = compile(&bc, "pooled_context", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
+    }
+}
+
+/// The bytes of a pointer kept in thread memory are its address's, whatever its slot held before:
+/// two slots of one address have the same bytes, in a struct copied from an array's element, in a
+/// table and in a union of the pointer and an integer.
+#[test]
+fn the_bytes_of_a_pointer_in_thread_memory_are_its_address_s() {
+    const PICK: [[u32; 2]; THREADS] = [
+        [0, 0],
+        [0, 3],
+        [1, 4],
+        [0, 1],
+        [1, 3],
+        [0, 2],
+        [2, 1],
+        [2, 2],
+    ];
+    let bc = llvm_assemble(&engine_dir().join("../shader_programs/pointer_bytes.ll"));
+    let bytes = |w: &[u32]| -> Vec<u8> { w.iter().flat_map(|w| w.to_le_bytes()).collect() };
+    let pick = bytes(PICK.as_flattened());
+    let out = vec![0xff; 8 * THREADS];
+    let input = bytes(&[13, 17, 19, 23]);
+    // The five pointers are the input's, one of the thread's own words' and null, then the first
+    // two again.
+    let kept = |t: u32, k: u32| [13, t + 7, 99][(k % 3) as usize];
+    let union_at = |t: u32, k: u32| if k % 3 < 2 { t & 3 } else { 1 };
+    let words = |row: &dyn Fn(u32, [u32; 2]) -> [u32; 2]| -> Vec<u8> {
+        let rows = (0u32..).zip(PICK).flat_map(|(t, p)| row(t, p));
+        bytes(&rows.collect::<Vec<u32>>())
+    };
+    let same = |a: u32, b: u32| u32::from(a % 3 == b % 3);
+    let kernels = [
+        (
+            "pb_alike",
+            vec![out.clone(), input.clone(), pick.clone()],
+            words(&|t, [a, b]| [same(a, b), kept(t, a) + 100 * b]),
+        ),
+        (
+            "pb_table",
+            vec![out.clone(), input.clone(), pick.clone()],
+            words(&|t, [a, b]| [same(a, b), kept(t, a)]),
+        ),
+        (
+            "pb_union",
+            vec![out, input, pick],
+            words(&|t, [a, b]| {
+                let same = union_at(t, a) == union_at(t, b);
+                [u32::from(same), t + 7 * union_at(t, t)]
+            }),
+        ),
+    ];
+    for (entry, buffers, metal) in kernels {
+        for (stem, buffers, _) in answers(&bc, (entry, None), &buffers) {
+            assert_eq!(buffers[0], metal, "{stem} {entry}");
+        }
     }
 }

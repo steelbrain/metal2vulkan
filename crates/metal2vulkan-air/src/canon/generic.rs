@@ -32,9 +32,10 @@
 //! to a call other than a query or an atomic (the callee's type names the generic space) or
 //! returned, alone or in an aggregate (`Call`).
 //!
-//! Each generic pointer then is its group's pointer type, and a group that no space enters a
-//! thread pointer (it addresses nothing); an aggregate or a vector value's type is its type with
-//! each leaf its group's pointer. A cast into the generic space is its operand. A cast out of it
+//! Each generic pointer then is its group's pointer type, and one of a group that no space enters
+//! a device pointer: it is null or undefined, and a device pointer's null is one a member of an
+//! aggregate can hold. An aggregate or a vector value's type is its type with each leaf its
+//! group's pointer. A cast into the generic space is its operand. A cast out of it
 //! is its operand where it names the group's space, and poison where it names another (an
 //! `addrspacecast` of a pointer not of the space it names is poison). Every other instruction
 //! keeps its operation, its generic constants those of its group's type (a store's, its value's
@@ -492,11 +493,11 @@ fn retyped(
     parts.consts.intern(Constant { ty, value }, m)
 }
 
-/// The space a group of `space` takes: its own, or thread where none entered it.
+/// The space a group of `space` takes: its own, or device where none entered it.
 fn taken(space: Space) -> AddrSpace {
     match space {
         Space::One(s) => s,
-        _ => AddrSpace::Thread,
+        _ => AddrSpace::Device,
     }
 }
 
@@ -568,7 +569,7 @@ fn rewrite(
                 };
                 let poison = match group {
                     // A pointer computed from no pointer, made a pointer of another space.
-                    Space::Unseen => to != AddrSpace::Thread && matches!(v, Value::Inst(_)),
+                    Space::Unseen => to != AddrSpace::Device && matches!(v, Value::Inst(_)),
                     Space::One(s) => s != to,
                     Space::Many(how, _) => return Err(refused(how)),
                 };

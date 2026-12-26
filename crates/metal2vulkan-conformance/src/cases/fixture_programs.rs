@@ -95,7 +95,10 @@ const NOTICES: &[(Degradation, &[&str])] = &[
     ),
     (
         Degradation::ThreadPointerBits,
-        &["fixture-forms-threadgroup-pointers"],
+        &[
+            "fixture-forms-threadgroup-pointers",
+            "fixture-pointer-bytes",
+        ],
     ),
     (Degradation::ViewBaseTexelOffset, &["fixture-xr-bicubic"]),
 ];

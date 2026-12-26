@@ -1,0 +1,294 @@
+{
+  "format": 1,
+  "case": "fixture-pointer-bytes",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "shader_programs/pointer_bytes.ll",
+      "entry": "pb_alike",
+      "source_sha256": "4fe9bcccc323ceb362aef459cd8bca1b597c251d2fde49e2b96e9d988cd65e38"
+    },
+    {
+      "fixture": "shader_programs/pointer_bytes.air.ll",
+      "entry": "pb_alike",
+      "source_sha256": "e4df1612b7fdecb8ec8a5390e6be2787d07701c0a3a0a1509fa9b4c826d4ebf2"
+    },
+    {
+      "fixture": "shader_programs/pointer_bytes.ll",
+      "entry": "pb_table",
+      "source_sha256": "4fe9bcccc323ceb362aef459cd8bca1b597c251d2fde49e2b96e9d988cd65e38"
+    },
+    {
+      "fixture": "shader_programs/pointer_bytes.air.ll",
+      "entry": "pb_table",
+      "source_sha256": "e4df1612b7fdecb8ec8a5390e6be2787d07701c0a3a0a1509fa9b4c826d4ebf2"
+    },
+    {
+      "fixture": "shader_programs/pointer_bytes.ll",
+      "entry": "pb_union",
+      "source_sha256": "4fe9bcccc323ceb362aef459cd8bca1b597c251d2fde49e2b96e9d988cd65e38"
+    },
+    {
+      "fixture": "shader_programs/pointer_bytes.air.ll",
+      "entry": "pb_union",
+      "source_sha256": "e4df1612b7fdecb8ec8a5390e6be2787d07701c0a3a0a1509fa9b4c826d4ebf2"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4fe9bcccc323ceb362aef459cd8bca1b597c251d2fde49e2b96e9d988cd65e38"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e4df1612b7fdecb8ec8a5390e6be2787d07701c0a3a0a1509fa9b4c826d4ebf2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the bytes of structs chosen by words",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "140f3b25b69256be283206ac408a925d332ac6cd3f7525afae650a8ffb0dd0ff"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the bytes of a table's pointers",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2079f9b94aa5e17d3fdb772fda7f1832c6a3dd50fbacaee662619a122eda061b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the bytes of pointers written over integers",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "09ab3569c882710b2b125ff118c8ec1b7a1f77d6089ab491b8c7c22b635047a0"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "the bytes of structs chosen by words",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AQAAAA0AAAABAAAAOQEAAAEAAACZAQAAAAAAAHEAAAAAAAAANwEAAAAAAADVAAAAAAAAAMcAAAABAAAAKwEAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the bytes of a table's pointers",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AQAAAA0AAAABAAAADQAAAAEAAAAJAAAAAAAAAA0AAAAAAAAACwAAAAAAAAANAAAAAAAAAGMAAAABAAAAYwAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the bytes of pointers written over integers",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AQAAAAAAAAABAAAACAAAAAEAAAAJAAAAAQAAABgAAAABAAAABAAAAAEAAAAMAAAAAAAAABQAAAABAAAAHAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

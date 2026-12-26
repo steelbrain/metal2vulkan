@@ -20,7 +20,10 @@
 //! - a cast to a named space is that space's part;
 //! - a slot that holds pointers of several spaces is taken apart as they are: beside its `alloca`
 //!   is one like it for the tags, and one for each space's parts, and a store or a load of such a
-//!   slot is that of the tag and of each part, at the same place of each.
+//!   slot is that of the tag and of each part, at the same place of each. A copy of such slots'
+//!   bytes to another `alloca` ([`cells`]) is that copy between each two of them too. Where such a
+//!   slot is read as bytes, a store writes the pointer's address to the `alloca` itself as well, the
+//!   integer its part makes, and zero for null.
 //!
 //! A mixed pointer met anywhere else (stored in other memory, in an aggregate, passed to a call, made
 //! an integer, ordered) leaves the body as it was, refused as it was.
@@ -73,6 +76,8 @@ fn spaces(cx: &Cx<'_>, sets: &[u8], v: Value) -> Result<u8, Error> {
 struct Slots {
     cells: Option<Cells>,
     sets: Vec<u8>,
+    /// Whether each slot, or one a slot copy moves its bytes to, is read as bytes.
+    bytes: Vec<bool>,
 }
 
 impl Slots {
@@ -80,7 +85,31 @@ impl Slots {
         let cells = cells::find(cx, m, held)?;
         let slots = cells.as_ref().map_or(0, |c| c.slots);
         let sets = filled(m, held, slots, 0u8)?;
-        Ok(Slots { cells, sets })
+        let mut bytes = filled(m, held, slots, false)?;
+        if let Some(cells) = &cells {
+            let mut mark = |s: u32| match bytes.get_mut(s as usize) {
+                Some(slot) => !std::mem::replace(slot, true),
+                None => false,
+            };
+            let mut work = Vec::new();
+            for &s in &cells.bytes {
+                m.tick(1)?;
+                if mark(s) {
+                    m.hold::<u32>(held, 1)?;
+                    work.push(s);
+                }
+            }
+            while let Some(s) = work.pop() {
+                for &(to, from) in &cells.moves {
+                    m.tick(1)?;
+                    if to == s && mark(from) {
+                        m.hold::<u32>(held, 1)?;
+                        work.push(from);
+                    }
+                }
+            }
+        }
+        Ok(Slots { cells, sets, bytes })
     }
 
     /// The slot that generic load or store `i` reaches.
@@ -103,25 +132,27 @@ impl Slots {
         grew
     }
 
-    /// Carry the sets between the slots of one group, and from a copy's source to its destination;
-    /// whether one grew.
+    /// Carry the sets between the slots of one group, and from a copy's source to its destination,
+    /// and back where the destination holds pointers of several spaces, as the source is then taken
+    /// apart too; whether one grew.
     fn carry(&mut self, m: &mut Meter) -> Result<bool, Error> {
         let mut grew = false;
-        for k in 0.. {
-            let Some(&(a, b)) = self.cells.as_ref().and_then(|c| c.links.get(k)) else {
-                break;
-            };
-            m.tick(1)?;
-            let set = self.set(a as usize) | self.set(b as usize);
-            grew |= self.add(a as usize, set);
-            grew |= self.add(b as usize, set);
-        }
-        for k in 0.. {
-            let Some(&(to, from)) = self.cells.as_ref().and_then(|c| c.moves.get(k)) else {
-                break;
-            };
-            m.tick(1)?;
-            grew |= self.add(to as usize, self.set(from as usize));
+        for moves in [false, true] {
+            for k in 0.. {
+                let pairs = self
+                    .cells
+                    .as_ref()
+                    .map(|c| if moves { &c.moves } else { &c.links });
+                let Some(&(a, b)) = pairs.and_then(|p| p.get(k)) else {
+                    break;
+                };
+                m.tick(1)?;
+                let (a, b) = (a as usize, b as usize);
+                grew |= self.add(a, self.set(b));
+                if !moves || self.mixed(a) {
+                    grew |= self.add(b, self.set(a));
+                }
+            }
         }
         Ok(grew)
     }
@@ -131,11 +162,10 @@ impl Slots {
         self.set(s).count_ones() > 1
     }
 
-    /// Whether a copy moves the pointers of a slot that holds several spaces', or some one's into
-    /// one: the bytes copied hold no tag.
-    fn moved(&self) -> bool {
-        let moves = self.cells.as_ref().map_or(&[][..], |c| &c.moves);
-        (moves.iter()).any(|&(a, b)| self.mixed(a as usize) || self.mixed(b as usize))
+    /// Whether `i` is a copy of slots' bytes.
+    fn copies(&self, i: InstId) -> bool {
+        let cells = self.cells.as_ref();
+        cells.is_some_and(|c| c.copies.binary_search(&i).is_ok())
     }
 }
 
@@ -212,8 +242,11 @@ impl Pointer {
 struct Words {
     i1: TypeId,
     i32: TypeId,
+    i64: TypeId,
     void: TypeId,
     generic: TypeId,
+    /// The integer of a null pointer.
+    zero: Value,
     /// The tag of null, and each part's.
     none: Value,
     tags: [Value; SPACES.len()],
@@ -226,6 +259,7 @@ impl Words {
     fn new(parts: &mut ModuleParts, m: &mut Meter) -> Result<Words, Error> {
         let i1 = parts.types.intern(Type::Int(1), m)?;
         let i32 = parts.types.intern(Type::Int(32), m)?;
+        let i64 = parts.types.intern(Type::Int(64), m)?;
         let void = parts.types.intern(Type::Void, m)?;
         let space = AddrSpace::Generic;
         let generic = parts.types.intern(Type::Ptr { space }, m)?;
@@ -240,8 +274,10 @@ impl Words {
             no: constant(i1, Const::Int(0))?,
             yes: constant(i1, Const::Int(1))?,
             null: constant(generic, Const::Null)?,
+            zero: constant(i64, Const::Int(0))?,
             i1,
             i32,
+            i64,
             void,
             generic,
         })
@@ -383,6 +419,27 @@ impl Split<'_> {
             }
         }
         Ok(is)
+    }
+
+    /// The integer `p` makes: its part's, or zero where it is in no space.
+    fn address(&mut self, p: &Pointer, m: &mut Meter) -> Result<Value, Error> {
+        let mut address = self.words.zero;
+        for (k, part) in p.parts.iter().enumerate() {
+            if let Some(part) = *part {
+                let here = self.within(p, k, m)?;
+                let cast = InstKind::cast(CastOp::PtrToInt, part);
+                let own = self.out.push(self.words.i64, cast, m)?;
+                address = match here {
+                    h if h == self.words.yes => own,
+                    h if h == self.words.no => address,
+                    h => {
+                        let either = InstKind::select(h, own, address);
+                        self.out.push(self.words.i64, either, m)?
+                    }
+                };
+            }
+        }
+        Ok(address)
     }
 
     /// Whether `a` and `b` are equal.
@@ -642,9 +699,21 @@ impl Split<'_> {
                         self.word((&inst.kind, inst.ty), (*ptr, base), Some(part), m)?;
                     }
                 }
+                let slot = self.slots.of(i).and_then(|s| self.slots.bytes.get(s));
+                if let (Some(true), Some(own)) = (slot, self.alloca(*ptr)) {
+                    let own = self.renamed.value(Value::Inst(own));
+                    let address = self.address(&p, m)?;
+                    self.word((&inst.kind, inst.ty), (*ptr, own), Some(address), m)?;
+                }
                 self.words.null
             }
             InstKind::Store { .. } if self.slotted(i) => return Ok(false),
+            InstKind::Call(call) if self.slots.copies(i) => {
+                let &[to, from, ..] = &*call.args else {
+                    return Err(invariant("a copy's addresses"));
+                };
+                self.copied(inst, (to, from), m)?
+            }
             InstKind::Alloca { .. } if self.beside.contains_key(&i) => {
                 let kind = self.renamed.kind(&inst.kind);
                 let mut like = || self.out.push(inst.ty, kind.clone(), m);
@@ -727,6 +796,33 @@ impl Split<'_> {
         Ok(true)
     }
 
+    /// The copy `inst` of slots' bytes from `from` to `to`, and as many between the `alloca`s beside
+    /// the two they are in.
+    fn copied(
+        &mut self,
+        inst: &Inst,
+        (to, from): (Value, Value),
+        m: &mut Meter,
+    ) -> Result<Value, Error> {
+        let beside = |s: &Self, v| s.alloca(v).and_then(|a| s.beside.get(&a).copied());
+        let pairs = beside(self, to).zip(beside(self, from));
+        let own = self.renamed.kind(&inst.kind);
+        let own = self.out.push(inst.ty, own, m)?;
+        if let Some(((a, x), (b, y))) = pairs {
+            for (a, b) in [(a, b)].into_iter().chain(x.into_iter().zip(y)) {
+                let (to, from) = (self.place(to, a, 0, m)?, self.place(from, b, 0, m)?);
+                let mut kind = self.renamed.kind(&inst.kind);
+                if let InstKind::Call(call) = &mut kind {
+                    if let [x, y, ..] = &mut *call.args {
+                        (*x, *y) = (to, from);
+                    }
+                }
+                self.out.push(inst.ty, kind, m)?;
+            }
+        }
+        Ok(own)
+    }
+
     /// Whether `a` and `b`, compared, are generic pointers of more than one space between them.
     fn compares(&self, a: Value, b: Value) -> Result<bool, Error> {
         if !(self.cx.is_generic(a) && self.cx.is_generic(b)) {
@@ -758,9 +854,6 @@ pub(super) fn split(
         params,
     };
     let (sets, slots) = flow(&cx, m, held)?;
-    if slots.moved() {
-        return Ok(None);
-    }
     let mut missing = [words.null; SPACES.len()];
     let mut met = 0;
     for (inst, set) in body.insts.values().zip(&sets) {
@@ -807,6 +900,30 @@ pub(super) fn split(
                 };
                 let none = s.words.null;
                 s.beside.insert(a, (none, [none; SPACES.len()]));
+            }
+        }
+    }
+    // A copy of slots taken apart, at either end, takes both ends apart.
+    let mut grew = !s.beside.is_empty();
+    while grew {
+        grew = false;
+        for (i, inst) in body.insts.iter() {
+            let InstKind::Call(call) = &inst.kind else {
+                continue;
+            };
+            let (true, &[to, from, ..]) = (s.slots.copies(i), &*call.args) else {
+                continue;
+            };
+            m.tick(1)?;
+            let (Some(a), Some(b)) = (s.alloca(to), s.alloca(from)) else {
+                return Ok(None);
+            };
+            let none = s.words.null;
+            if s.beside.contains_key(&a) != s.beside.contains_key(&b) {
+                for end in [a, b] {
+                    s.beside.insert(end, (none, [none; SPACES.len()]));
+                }
+                grew = true;
             }
         }
     }

@@ -60,6 +60,12 @@ enum Held {
     CopiedPart,
     /// As `Copied`, the copy loaded back at the pointer-sized field the float `in[0]` names.
     CopiedAnywhere,
+    /// As `Copied`, the struct one of an array's two, both filled so, that `in[0]` names.
+    CopiedElement,
+    /// As `CopiedElement`, field 0 of the array's second struct the thread's own array.
+    CopiedMixed,
+    /// As `MixedStored`, byte 0 of the second array written to `out[3]` too.
+    MixedBytes,
 }
 
 /// `kernel k(device float* out, device float* in)` with a generic pointer `p` that `held` gives:
@@ -144,12 +150,27 @@ fn queried(held: Held) -> Result<Entry, Error> {
             let mine = cast(&mut f, local);
             pick(&mut f, input, mine)
         }
-        Held::MixedStored => {
+        Held::MixedStored | Held::MixedBytes => {
             let mine = cast(&mut f, local);
             let either = pick(&mut f, input, mine);
             let other = f.push(thread, InstKind::alloca(words, one, None));
             store(&mut f, either, other);
             store(&mut f, either, other);
+            if held == Held::MixedBytes {
+                let i8t = f.module().int(8);
+                let byte = load(&mut f, i8t, other);
+                let three = f.module().const_int(i32t, 3);
+                let o = f.push(
+                    dev,
+                    InstKind::Gep {
+                        src_ty: f32t,
+                        base: arg(0),
+                        indices: Box::new([three]),
+                        inbounds: true,
+                    },
+                );
+                store(&mut f, byte, o);
+            }
             load(&mut f, generic, other)
         }
         Held::Loaded => {
@@ -218,7 +239,12 @@ fn queried(held: Held) -> Result<Entry, Error> {
             store(&mut f, bits, o);
             load(&mut f, generic, local)
         }
-        Held::Copied | Held::CopiedOn | Held::CopiedPart | Held::CopiedAnywhere => {
+        Held::Copied
+        | Held::CopiedOn
+        | Held::CopiedPart
+        | Held::CopiedAnywhere
+        | Held::CopiedElement
+        | Held::CopiedMixed => {
             let i8t = f.module().int(8);
             let i64t = f.module().int(64);
             let fields = f.module().struct_ty(&[generic, i64t, generic]);
@@ -256,14 +282,43 @@ fn queried(held: Held) -> Result<Entry, Error> {
                     &[dst, src, len, volatile],
                 );
             };
-            let first = object(&mut f);
-            store(&mut f, input, first);
-            let seven = f.module().const_int(i64t, 7);
-            let count = byte(&mut f, first, 8);
-            store(&mut f, seven, count);
-            let last = byte(&mut f, first, 16);
-            store(&mut f, null, last);
+            let elements = matches!(held, Held::CopiedElement | Held::CopiedMixed);
+            let first = if elements {
+                let two = f.module().array(fields, 2);
+                f.push(thread, InstKind::alloca(two, one, None))
+            } else {
+                object(&mut f)
+            };
+            let mine = cast(&mut f, local);
+            for k in 0..=u64::from(elements) {
+                let start = byte(&mut f, first, 24 * k);
+                let given = if k == 1 && held == Held::CopiedMixed {
+                    mine
+                } else {
+                    input
+                };
+                store(&mut f, given, start);
+                let seven = f.module().const_int(i64t, 7);
+                let count = byte(&mut f, first, 24 * k + 8);
+                store(&mut f, seven, count);
+                let last = byte(&mut f, first, 24 * k + 16);
+                store(&mut f, null, last);
+            }
             let second = object(&mut f);
+            let first = if elements {
+                let word = load(&mut f, i32t, arg(1));
+                f.push(
+                    thread,
+                    InstKind::Gep {
+                        src_ty: fields,
+                        base: first,
+                        indices: Box::new([word]),
+                        inbounds: true,
+                    },
+                )
+            } else {
+                first
+            };
             if held == Held::CopiedPart {
                 let (to, from) = (byte(&mut f, second, 4), byte(&mut f, first, 4));
                 copy(&mut f, to, from, 20);
@@ -529,13 +584,31 @@ fn a_generic_pointer_of_two_spaces_is_read_in_the_arm_of_its_space() {
 
 #[test]
 fn thread_memory_holds_a_pointer_of_two_spaces_as_its_tag_and_a_pointer_of_each() {
-    for held in [Held::MixedStored, Held::AnySlot] {
+    for held in [
+        Held::MixedStored,
+        Held::MixedBytes,
+        Held::AnySlot,
+        Held::CopiedMixed,
+    ] {
         let e = queried(held).unwrap_or_else(|e| panic!("{held:?}: {e}"));
         let text = body_text(&e);
         assert!(!names_generic(&e), "{held:?}: {text}");
         // The memory of the tags and of each space's pointers, beside the original.
         assert!(text.matches(" = alloca ").count() >= 4, "{held:?}: {text}");
-        assert_eq!(stored(&e).last(), Some(&None), "{held:?}: {text}");
+        // Where its bytes are read, the pointer's address is stored for them too.
+        let addresses = text.matches("ptrtoint").count();
+        assert_eq!(
+            addresses,
+            if held == Held::MixedBytes { 4 } else { 0 },
+            "{held:?}: {text}"
+        );
+        // Both ends of a copy have them: the tags are copied, and each of the two spaces' pointers.
+        let copies = text.matches("[llvm Memcpy").count();
+        assert_eq!(
+            copies,
+            if held == Held::CopiedMixed { 3 } else { 0 },
+            "{held:?}: {text}"
+        );
     }
 }
 
@@ -617,10 +690,11 @@ fn a_generic_pointer_loaded_from_a_thread_slot_is_its_stores_space_s() {
 
 /// A generic pointer stored into a thread struct that is copied whole, and on again, is loaded
 /// from the copy as the pointer stored: a device pointer, its queries answered. The null stored
-/// at another field of the struct does not reach it.
+/// at another field of the struct does not reach it, and neither does the integer beside it, where
+/// the struct is an element the run picks of an array of them.
 #[test]
 fn a_generic_pointer_in_a_struct_copied_whole_keeps_its_space() {
-    for held in [Held::Copied, Held::CopiedOn] {
+    for held in [Held::Copied, Held::CopiedOn, Held::CopiedElement] {
         let e = queried(held).unwrap_or_else(|e| panic!("{held:?}: {e}"));
         let text = body_text(&e);
         assert!(!names_generic(&e), "{held:?}: {text}");

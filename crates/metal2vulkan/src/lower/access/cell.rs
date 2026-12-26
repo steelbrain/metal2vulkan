@@ -23,6 +23,10 @@
 //! pipeline's constant data has (`access::dynamic`). A slot never written reads as whatever the arena holds; every encoding's uses are
 //! safe on any bits (the null arm of a handle or fat-pointer switch, the arena's containment).
 //!
+//! A pool's data overlaps its pointers (`memory::provenance::cells`), so a pointer stored into one
+//! writes the eight bytes its data reads there, those of the integer a `ptrtoint` of it is: the arena
+//! offset, and zero.
+//!
 //! A volatile cell access is the same slot access whose words carry `Volatile`: the slot is the
 //! invocation's own, so a volatile load still reads the pointer last stored there.
 //!
@@ -66,6 +70,7 @@ use crate::memory::leaf::{self, Leaf, Path};
 use crate::memory::provenance::{HandleClass, PrivForm, Repr, Root};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
+use crate::spirv::ir::Type as SType;
 
 use super::dynamic::is_wide;
 use super::emit::side;
@@ -145,6 +150,8 @@ pub struct CellAccess {
     pub access: LocalAccess,
     /// The stored pointer (stores only).
     pub value: Option<CellValue>,
+    /// Whether the word stored has a zero word after it: a pool's (module doc).
+    pub zeroed: bool,
 }
 
 /// The pointer-cell strategies.
@@ -292,6 +299,12 @@ fn slot(
         leaf: leaf(enc, align),
         volatile: false,
     })
+}
+
+/// Whether `ptr` addresses a pool.
+fn pooled(cx: &SelectCx<'_>, ptr: Value) -> bool {
+    let pool = |r: &Root| matches!(r, Root::Alloca(a) if cx.memory.cells.pooled.contains(a));
+    cx.memory.roots_of(ptr).is_some_and(|r| r.iter().any(pool))
 }
 
 /// A constant pointer stored into a cell: the null or an undefined pointer (zeros, whatever the
@@ -482,6 +495,7 @@ pub fn select(
             CellStrategy::Load(CellAccess {
                 access: slot(cx, *ptr, enc, *align)?,
                 value: None,
+                zeroed: false,
             })
         }
         InstKind::Store {
@@ -527,9 +541,12 @@ pub fn select(
                 own => own?,
             };
             let (enc, value) = agree(cx, at, val, own)?;
+            let zeroed = enc == Encoding::Word && pooled(cx, *ptr);
+            let enc = if zeroed { Encoding::Pair } else { enc };
             CellStrategy::Store(CellAccess {
                 access: slot(cx, *ptr, enc, *align)?,
                 value: Some(value),
+                zeroed,
             })
         }
         // An atomic cell access (a volatile one is selected as the plain one).
@@ -569,6 +586,7 @@ fn data_store(
     Ok(Some(CellStrategy::Store(CellAccess {
         access: id_access(cx, *ptr, *align)?,
         value: Some(value),
+        zeroed: false,
     })))
 }
 
@@ -595,6 +613,14 @@ pub fn emit(
                 Some(CellValue::Side(x)) => handle::emit_side(cx, fb, x, false)?,
                 Some(CellValue::Id(x)) => handle::emit_side(cx, fb, x, true)?,
                 None => return Err(cx.fail("a cell store without a value")),
+            };
+            let v = match (a.zeroed, a.value) {
+                (true, Some(CellValue::Value(_) | CellValue::Offset(_))) => {
+                    let (elem, zero) = (fb.uint_ty(32)?, fb.u32_value(0)?);
+                    let pair = fb.module().ty(SType::Vector { elem, len: 2 })?;
+                    fb.composite_construct(pair, &[v, zero])?
+                }
+                _ => v,
             };
             local::emit_access(cx, fb, &a.access, Some(v))?;
         }

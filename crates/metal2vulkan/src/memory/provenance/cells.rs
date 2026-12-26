@@ -49,9 +49,9 @@
 //! integer of its bits) between pools, or out of any memory into a pool, is among its loads'
 //! pointers. A pointer that is `Dynamic` among them makes the loads `Dynamic`, and every access
 //! through them then opens every alloca, as above. The lowered pool holds each thread pointer as
-//! its `u32` arena offset (`lower::access::cell`); a load of bytes no pointer wrote reads whatever
-//! they hold, an arena offset that Metal's pointer of those bytes would not have, both undefined to
-//! dereference.
+//! its `u32` arena offset and a zero word (`lower::access::cell`), the bytes its data reads there; a
+//! load of bytes no pointer wrote reads whatever they hold, an arena offset that Metal's pointer of
+//! those bytes would not have, both undefined to dereference.
 //!
 //! **Spilled pointers**. A `ptrtoint` of a thread pointer whose integer is observed, or stored where
 //! no cell forwards it, lets the integer go anywhere, computed on as well as copied
