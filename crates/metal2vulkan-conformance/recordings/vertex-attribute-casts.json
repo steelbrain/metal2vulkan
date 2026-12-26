@@ -1,0 +1,1000 @@
+{
+  "format": 1,
+  "case": "vertex-attribute-casts",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/attribute_classes.ll",
+      "entry": "ac_vertex_float4",
+      "source_sha256": "b159f8502603b69afd55a06e2a8f0c92f3466d3cd2cf27b76cec9cd8312876de"
+    },
+    {
+      "fixture": "forms/attribute_classes.air.ll",
+      "entry": "ac_vertex_float4",
+      "source_sha256": "ca7f1311aa7bf37d3beb8de82834c16b007e4ca02b6b7cfcc1aa8aba724eacc4"
+    },
+    {
+      "fixture": "forms/attribute_classes.ll",
+      "entry": "ac_vertex_half4",
+      "source_sha256": "b159f8502603b69afd55a06e2a8f0c92f3466d3cd2cf27b76cec9cd8312876de"
+    },
+    {
+      "fixture": "forms/attribute_classes.air.ll",
+      "entry": "ac_vertex_half4",
+      "source_sha256": "ca7f1311aa7bf37d3beb8de82834c16b007e4ca02b6b7cfcc1aa8aba724eacc4"
+    },
+    {
+      "fixture": "forms/attribute_classes.ll",
+      "entry": "ac_vertex_int4",
+      "source_sha256": "b159f8502603b69afd55a06e2a8f0c92f3466d3cd2cf27b76cec9cd8312876de"
+    },
+    {
+      "fixture": "forms/attribute_classes.air.ll",
+      "entry": "ac_vertex_int4",
+      "source_sha256": "ca7f1311aa7bf37d3beb8de82834c16b007e4ca02b6b7cfcc1aa8aba724eacc4"
+    },
+    {
+      "fixture": "forms/attribute_classes.ll",
+      "entry": "ac_vertex_uint4",
+      "source_sha256": "b159f8502603b69afd55a06e2a8f0c92f3466d3cd2cf27b76cec9cd8312876de"
+    },
+    {
+      "fixture": "forms/attribute_classes.air.ll",
+      "entry": "ac_vertex_uint4",
+      "source_sha256": "ca7f1311aa7bf37d3beb8de82834c16b007e4ca02b6b7cfcc1aa8aba724eacc4"
+    },
+    {
+      "fixture": "forms/attribute_classes.ll",
+      "entry": "ac_vertex_short4",
+      "source_sha256": "b159f8502603b69afd55a06e2a8f0c92f3466d3cd2cf27b76cec9cd8312876de"
+    },
+    {
+      "fixture": "forms/attribute_classes.air.ll",
+      "entry": "ac_vertex_short4",
+      "source_sha256": "ca7f1311aa7bf37d3beb8de82834c16b007e4ca02b6b7cfcc1aa8aba724eacc4"
+    },
+    {
+      "fixture": "forms/attribute_classes.ll",
+      "entry": "ac_vertex_ushort4",
+      "source_sha256": "b159f8502603b69afd55a06e2a8f0c92f3466d3cd2cf27b76cec9cd8312876de"
+    },
+    {
+      "fixture": "forms/attribute_classes.air.ll",
+      "entry": "ac_vertex_ushort4",
+      "source_sha256": "ca7f1311aa7bf37d3beb8de82834c16b007e4ca02b6b7cfcc1aa8aba724eacc4"
+    },
+    {
+      "fixture": "forms/attribute_classes.ll",
+      "entry": "ac_vertex_char4",
+      "source_sha256": "b159f8502603b69afd55a06e2a8f0c92f3466d3cd2cf27b76cec9cd8312876de"
+    },
+    {
+      "fixture": "forms/attribute_classes.air.ll",
+      "entry": "ac_vertex_char4",
+      "source_sha256": "ca7f1311aa7bf37d3beb8de82834c16b007e4ca02b6b7cfcc1aa8aba724eacc4"
+    },
+    {
+      "fixture": "forms/attribute_classes.ll",
+      "entry": "ac_vertex_uchar4",
+      "source_sha256": "b159f8502603b69afd55a06e2a8f0c92f3466d3cd2cf27b76cec9cd8312876de"
+    },
+    {
+      "fixture": "forms/attribute_classes.air.ll",
+      "entry": "ac_vertex_uchar4",
+      "source_sha256": "ca7f1311aa7bf37d3beb8de82834c16b007e4ca02b6b7cfcc1aa8aba724eacc4"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b159f8502603b69afd55a06e2a8f0c92f3466d3cd2cf27b76cec9cd8312876de"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ca7f1311aa7bf37d3beb8de82834c16b007e4ca02b6b7cfcc1aa8aba724eacc4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "records",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5d736210f4e8ee7361bef47a3cfb740b10e09d625af90699892f127d3ccffa98"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipelines",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f8ba332a15e34ef6115271a30a7b361a883cf7413303eebf1579ebb3cc28b48f"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatInt/rows",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatInt2/rows",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatInt3/rows",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatInt4/rows",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatUInt/rows",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatUInt2/rows",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatUInt3/rows",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatUInt4/rows",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatInt/rows",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatInt2/rows",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatInt3/rows",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatInt4/rows",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatUInt/rows",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatUInt2/rows",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatUInt3/rows",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatUInt4/rows",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/records",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/answers",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "render",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatInt/rows",
+                  "observed": {
+                    "value": {
+                      "bytes": "AAAAAAAAAQABAAAAAAABAAEIAAAAAAEA4P8AAAAAAQD//wAAAAABAAAAAAAAAAEAAQAAAAAAAQD+/wAAAAABAA=="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 64
+                          }
+                        },
+                        "element": "u16",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 8,
+                        "rows": 8,
+                        "image_pitch": 64,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatInt2/rows",
+                  "observed": {
+                    "value": {
+                      "bytes": "AADg/wAAAQABAP//AAABAAEIAAAAAAEA4P8BAAAAAQD///7/AAABAAAAAAAAAAEAAQABAAAAAQD+/wEIAAABAA=="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 64
+                          }
+                        },
+                        "element": "u16",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 8,
+                        "rows": 8,
+                        "image_pitch": 64,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatInt3/rows",
+                  "observed": {
+                    "value": {
+                      "bytes": "AADg/wEAAQABAP///v8BAAEIAAAAAAEA4P8BAAEAAQD///7/AQgBAAAAAADg/wEAAQABAP//AQD+/wEIAAABAA=="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 64
+                          }
+                        },
+                        "element": "u16",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 8,
+                        "rows": 8,
+                        "image_pitch": 64,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatInt4/rows",
+                  "observed": {
+                    "value": {
+                      "bytes": "AADg/wEAAQABAP///v8BCAEIAAAAAOD/4P8BAAEA//////7/AQgAAAAAAADg/wEAAQABAP///v/+/wEIAAAAAA=="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 64
+                          }
+                        },
+                        "element": "u16",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 8,
+                        "rows": 8,
+                        "image_pitch": 64,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatUInt/rows",
+                  "observed": {
+                    "value": {
+                      "bytes": "AAAAAAAAAQABAAAAAAABAAEIAAAAAAEA4P8AAAAAAQD//wAAAAABAAAAAAAAAAEAAQAAAAAAAQD+/wAAAAABAA=="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 64
+                          }
+                        },
+                        "element": "u16",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 8,
+                        "rows": 8,
+                        "image_pitch": 64,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatUInt2/rows",
+                  "observed": {
+                    "value": {
+                      "bytes": "AADg/wAAAQABAP//AAABAAEIAAAAAAEA4P8BAAAAAQD///7/AAABAAAAAAAAAAEAAQABAAAAAQD+/wEIAAABAA=="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 64
+                          }
+                        },
+                        "element": "u16",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 8,
+                        "rows": 8,
+                        "image_pitch": 64,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatUInt3/rows",
+                  "observed": {
+                    "value": {
+                      "bytes": "AADg/wEAAQABAP///v8BAAEIAAAAAAEA4P8BAAEAAQD///7/AQgBAAAAAADg/wEAAQABAP//AQD+/wEIAAABAA=="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 64
+                          }
+                        },
+                        "element": "u16",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 8,
+                        "rows": 8,
+                        "image_pitch": 64,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatUInt4/rows",
+                  "observed": {
+                    "value": {
+                      "bytes": "AADg/wEAAQABAP///v8BCAEIAAAAAOD/4P8BAAEA//////7/AQgAAAAAAADg/wEAAQABAP///v/+/wEIAAAAAA=="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 64
+                          }
+                        },
+                        "element": "u16",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 8,
+                        "rows": 8,
+                        "image_pitch": 64,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatShort/rows",
+                  "observed": {
+                    "value": {
+                      "bytes": "AAAAAQEAAAEBAAAB4AAAAf8AAAEAAAABAQAAAf4AAAE="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 32
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 4,
+                        "rows": 8,
+                        "image_pitch": 32,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatShort2/rows",
+                  "observed": {
+                    "value": {
+                      "bytes": "AAAAAQEAAAEBAAAB4AAAAf//AAEAAAABAQAAAf7/AAE="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 32
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 4,
+                        "rows": 8,
+                        "image_pitch": 32,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatShort3/rows",
+                  "observed": {
+                    "value": {
+                      "bytes": "AADgAQEA/wEBAAAB4AABAf///gEAAAABAQABAf7/AQE="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 32
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 4,
+                        "rows": 8,
+                        "image_pitch": 32,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatShort4/rows",
+                  "observed": {
+                    "value": {
+                      "bytes": "AADgAAEA//8BAAAA4AABAP///v8AAAAAAQABAP7/AQA="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 32
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 4,
+                        "rows": 8,
+                        "image_pitch": 32,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatInt/rows",
+                  "observed": {
+                    "value": {
+                      "bytes": "AAAAAQEAAAEBAAAB4AAAAf8AAAEAAAABAQAAAf4AAAE="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 32
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 4,
+                        "rows": 8,
+                        "image_pitch": 32,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatInt2/rows",
+                  "observed": {
+                    "value": {
+                      "bytes": "AOAAAQH/AAEBAAAB4AEAAf/+AAEAAAABAQEAAf4BAAE="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 32
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 4,
+                        "rows": 8,
+                        "image_pitch": 32,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatInt3/rows",
+                  "observed": {
+                    "value": {
+                      "bytes": "AOABAQH//gEBAAAB4AEBAf/+AQEAAOABAQH/Af4BAAE="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 32
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 4,
+                        "rows": 8,
+                        "image_pitch": 32,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatInt4/rows",
+                  "observed": {
+                    "value": {
+                      "bytes": "AOABAQH//gEBAADg4AEB///+AQAAAOABAQH//v4BAAA="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 32
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 4,
+                        "rows": 8,
+                        "image_pitch": 32,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatUShort/rows",
+                  "observed": {
+                    "value": {
+                      "bytes": "AAAAAQEAAAEBAAAB4AAAAf8AAAEAAAABAQAAAf4AAAE="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 32
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 4,
+                        "rows": 8,
+                        "image_pitch": 32,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatUShort2/rows",
+                  "observed": {
+                    "value": {
+                      "bytes": "AAAAAQEAAAEBAAAB4AAAAf//AAEAAAABAQAAAf7/AAE="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 32
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 4,
+                        "rows": 8,
+                        "image_pitch": 32,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatUShort3/rows",
+                  "observed": {
+                    "value": {
+                      "bytes": "AADgAQEA/wEBAAAB4AABAf///gEAAAABAQABAf7/AQE="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 32
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 4,
+                        "rows": 8,
+                        "image_pitch": 32,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatUShort4/rows",
+                  "observed": {
+                    "value": {
+                      "bytes": "AADgAAEA//8BAAAA4AABAP///v8AAAAAAQABAP7/AQA="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 32
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 4,
+                        "rows": 8,
+                        "image_pitch": 32,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatUInt/rows",
+                  "observed": {
+                    "value": {
+                      "bytes": "AAAAAQEAAAEBAAAB4AAAAf8AAAEAAAABAQAAAf4AAAE="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 32
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 4,
+                        "rows": 8,
+                        "image_pitch": 32,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatUInt2/rows",
+                  "observed": {
+                    "value": {
+                      "bytes": "AOAAAQH/AAEBAAAB4AEAAf/+AAEAAAABAQEAAf4BAAE="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 32
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 4,
+                        "rows": 8,
+                        "image_pitch": 32,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatUInt3/rows",
+                  "observed": {
+                    "value": {
+                      "bytes": "AOABAQH//gEBAAAB4AEBAf/+AQEAAOABAQH/Af4BAAE="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 32
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 4,
+                        "rows": 8,
+                        "image_pitch": 32,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatUInt4/rows",
+                  "observed": {
+                    "value": {
+                      "bytes": "AOABAQH//gEBAADg4AEB///+AQAAAOABAQH//v4BAAA="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 32
+                          }
+                        },
+                        "element": "u8",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 4,
+                        "rows": 8,
+                        "image_pitch": 32,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

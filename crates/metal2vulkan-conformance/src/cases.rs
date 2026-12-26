@@ -47,6 +47,7 @@ pub mod asked_more;
 pub mod asked_once;
 pub mod astc_textures;
 pub mod attached_depth_reads;
+pub mod attribute_classes;
 pub mod attribute_formats;
 pub mod attribute_strides;
 pub mod bicubic_samples;
@@ -820,6 +821,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(pull_model_reads::all()),
         boxed([whole_copy_pairs::WholeCopyPairs]),
         boxed([vertex_unread_attributes::VertexUnreadAttributes]),
+        attribute_classes::all(),
         target_views::all(),
         drawn_textures::all(),
         bicubic_samples::all(),

@@ -1,0 +1,3075 @@
+{
+  "format": 1,
+  "case": "stage-input-attribute-classes",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/attribute_classes.ll",
+      "entry": "ac_kernel_float4",
+      "source_sha256": "b159f8502603b69afd55a06e2a8f0c92f3466d3cd2cf27b76cec9cd8312876de"
+    },
+    {
+      "fixture": "forms/attribute_classes.air.ll",
+      "entry": "ac_kernel_float4",
+      "source_sha256": "ca7f1311aa7bf37d3beb8de82834c16b007e4ca02b6b7cfcc1aa8aba724eacc4"
+    },
+    {
+      "fixture": "forms/attribute_classes.ll",
+      "entry": "ac_kernel_half4",
+      "source_sha256": "b159f8502603b69afd55a06e2a8f0c92f3466d3cd2cf27b76cec9cd8312876de"
+    },
+    {
+      "fixture": "forms/attribute_classes.air.ll",
+      "entry": "ac_kernel_half4",
+      "source_sha256": "ca7f1311aa7bf37d3beb8de82834c16b007e4ca02b6b7cfcc1aa8aba724eacc4"
+    },
+    {
+      "fixture": "forms/attribute_classes.ll",
+      "entry": "ac_kernel_int4",
+      "source_sha256": "b159f8502603b69afd55a06e2a8f0c92f3466d3cd2cf27b76cec9cd8312876de"
+    },
+    {
+      "fixture": "forms/attribute_classes.air.ll",
+      "entry": "ac_kernel_int4",
+      "source_sha256": "ca7f1311aa7bf37d3beb8de82834c16b007e4ca02b6b7cfcc1aa8aba724eacc4"
+    },
+    {
+      "fixture": "forms/attribute_classes.ll",
+      "entry": "ac_kernel_uint4",
+      "source_sha256": "b159f8502603b69afd55a06e2a8f0c92f3466d3cd2cf27b76cec9cd8312876de"
+    },
+    {
+      "fixture": "forms/attribute_classes.air.ll",
+      "entry": "ac_kernel_uint4",
+      "source_sha256": "ca7f1311aa7bf37d3beb8de82834c16b007e4ca02b6b7cfcc1aa8aba724eacc4"
+    },
+    {
+      "fixture": "forms/attribute_classes.ll",
+      "entry": "ac_kernel_short4",
+      "source_sha256": "b159f8502603b69afd55a06e2a8f0c92f3466d3cd2cf27b76cec9cd8312876de"
+    },
+    {
+      "fixture": "forms/attribute_classes.air.ll",
+      "entry": "ac_kernel_short4",
+      "source_sha256": "ca7f1311aa7bf37d3beb8de82834c16b007e4ca02b6b7cfcc1aa8aba724eacc4"
+    },
+    {
+      "fixture": "forms/attribute_classes.ll",
+      "entry": "ac_kernel_ushort4",
+      "source_sha256": "b159f8502603b69afd55a06e2a8f0c92f3466d3cd2cf27b76cec9cd8312876de"
+    },
+    {
+      "fixture": "forms/attribute_classes.air.ll",
+      "entry": "ac_kernel_ushort4",
+      "source_sha256": "ca7f1311aa7bf37d3beb8de82834c16b007e4ca02b6b7cfcc1aa8aba724eacc4"
+    },
+    {
+      "fixture": "forms/attribute_classes.ll",
+      "entry": "ac_kernel_char4",
+      "source_sha256": "b159f8502603b69afd55a06e2a8f0c92f3466d3cd2cf27b76cec9cd8312876de"
+    },
+    {
+      "fixture": "forms/attribute_classes.air.ll",
+      "entry": "ac_kernel_char4",
+      "source_sha256": "ca7f1311aa7bf37d3beb8de82834c16b007e4ca02b6b7cfcc1aa8aba724eacc4"
+    },
+    {
+      "fixture": "forms/attribute_classes.ll",
+      "entry": "ac_kernel_uchar4",
+      "source_sha256": "b159f8502603b69afd55a06e2a8f0c92f3466d3cd2cf27b76cec9cd8312876de"
+    },
+    {
+      "fixture": "forms/attribute_classes.air.ll",
+      "entry": "ac_kernel_uchar4",
+      "source_sha256": "ca7f1311aa7bf37d3beb8de82834c16b007e4ca02b6b7cfcc1aa8aba724eacc4"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b159f8502603b69afd55a06e2a8f0c92f3466d3cd2cf27b76cec9cd8312876de"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ca7f1311aa7bf37d3beb8de82834c16b007e4ca02b6b7cfcc1aa8aba724eacc4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "states:ac_kernel_float4",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "65ca2594a3ddded06cf4af11c2f9836c23858832ec9151df773bfd31c3073502"
+                        }
+                      }
+                    },
+                    {
+                      "name": "states:ac_kernel_half4",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "65ca2594a3ddded06cf4af11c2f9836c23858832ec9151df773bfd31c3073502"
+                        }
+                      }
+                    },
+                    {
+                      "name": "states:ac_kernel_int4",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e88acd9b168f18b7b16f0af0342d4177a45a4887cfc9ab087b388d8f97114fd2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "states:ac_kernel_uint4",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "39e66ce1c732e8a6e403518ece1c1ade9f8675dfa36412e5da8a1aba5a1006e0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "states:ac_kernel_short4",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e88acd9b168f18b7b16f0af0342d4177a45a4887cfc9ab087b388d8f97114fd2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "states:ac_kernel_ushort4",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "39e66ce1c732e8a6e403518ece1c1ade9f8675dfa36412e5da8a1aba5a1006e0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "states:ac_kernel_char4",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e88acd9b168f18b7b16f0af0342d4177a45a4887cfc9ab087b388d8f97114fd2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "states:ac_kernel_uchar4",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "39e66ce1c732e8a6e403518ece1c1ade9f8675dfa36412e5da8a1aba5a1006e0"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatUChar2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatUChar3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatUChar4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatChar2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatChar3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatChar4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatUChar2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatUChar3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatUChar4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatChar2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatChar3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatChar4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatUShort2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatUShort3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatUShort4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatShort2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatShort3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatShort4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatUShort2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatUShort3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatUShort4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatShort2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatShort3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatShort4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatHalf2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatHalf3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatHalf4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatFloat/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatFloat2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatFloat3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatFloat4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatInt/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatInt2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatInt3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatInt4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatUInt/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatUInt2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatUInt3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatUInt4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatInt1010102Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatUInt1010102Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatUChar4Normalized_BGRA/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatUChar/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatChar/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatUCharNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatCharNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatUShort/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatShort/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatUShortNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatShortNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatHalf/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatFloatRG11B10/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_float4/MTLAttributeFormatFloatRGB9E5/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatUChar2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatUChar3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatUChar4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatChar2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatChar3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatChar4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatUChar2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatUChar3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatUChar4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatChar2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatChar3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatChar4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatUShort2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatUShort3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatUShort4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatShort2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatShort3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatShort4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatUShort2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatUShort3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatUShort4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatShort2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatShort3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatShort4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatHalf2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatHalf3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatHalf4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatFloat/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatFloat2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatFloat3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatFloat4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatInt/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatInt2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatInt3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatInt4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatUInt/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatUInt2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatUInt3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatUInt4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatInt1010102Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatUInt1010102Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatUChar4Normalized_BGRA/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatUChar/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatChar/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatUCharNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatCharNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatUShort/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatShort/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatUShortNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatShortNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatHalf/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatFloatRG11B10/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_half4/MTLAttributeFormatFloatRGB9E5/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatChar2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatChar3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatChar4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatUChar2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatUChar3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatUChar4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatChar2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatChar3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatChar4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatShort2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatShort3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatShort4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatUShort2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatUShort3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatUShort4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatShort2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatShort3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatShort4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatHalf2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatHalf3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatHalf4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatFloat/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatFloat2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatFloat3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatFloat4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatInt/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatInt2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatInt3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatInt4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatInt1010102Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatUInt1010102Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatUChar4Normalized_BGRA/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatChar/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatUCharNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatCharNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatShort/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatUShortNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatShortNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatHalf/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatFloatRG11B10/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_int4/MTLAttributeFormatFloatRGB9E5/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatUChar2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatUChar3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatUChar4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatUChar2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatUChar3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatUChar4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatChar2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatChar3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatChar4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatUShort2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatUShort3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatUShort4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatUShort2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatUShort3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatUShort4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatShort2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatShort3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatShort4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatHalf2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatHalf3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatHalf4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatFloat/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatFloat2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatFloat3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatFloat4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatUInt/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatUInt2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatUInt3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatUInt4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatInt1010102Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatUInt1010102Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatUChar4Normalized_BGRA/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatUChar/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatUCharNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatCharNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatUShort/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatUShortNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatShortNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatHalf/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatFloatRG11B10/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uint4/MTLAttributeFormatFloatRGB9E5/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatChar2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatChar3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatChar4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatUChar2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatUChar3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatUChar4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatChar2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatChar3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatChar4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatShort2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatShort3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatShort4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatUShort2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatUShort3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatUShort4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatShort2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatShort3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatShort4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatHalf2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatHalf3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatHalf4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatFloat/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatFloat2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatFloat3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatFloat4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatInt/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatInt2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatInt3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatInt4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatInt1010102Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatUInt1010102Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatUChar4Normalized_BGRA/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatChar/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatUCharNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatCharNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatShort/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatUShortNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatShortNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatHalf/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatFloatRG11B10/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_short4/MTLAttributeFormatFloatRGB9E5/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatUChar2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatUChar3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatUChar4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatUChar2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatUChar3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatUChar4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatChar2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatChar3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatChar4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatUShort2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatUShort3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatUShort4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatUShort2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatUShort3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatUShort4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatShort2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatShort3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatShort4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatHalf2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatHalf3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatHalf4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatFloat/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatFloat2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatFloat3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatFloat4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatUInt/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatUInt2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatUInt3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatUInt4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatInt1010102Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatUInt1010102Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatUChar4Normalized_BGRA/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatUChar/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatUCharNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatCharNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatUShort/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatUShortNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatShortNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatHalf/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatFloatRG11B10/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_ushort4/MTLAttributeFormatFloatRGB9E5/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatChar2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatChar3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatChar4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatUChar2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatUChar3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatUChar4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatChar2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatChar3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatChar4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatShort2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatShort3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatShort4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatUShort2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatUShort3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatUShort4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatShort2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatShort3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatShort4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatHalf2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatHalf3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatHalf4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatFloat/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatFloat2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatFloat3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatFloat4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatInt/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatInt2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatInt3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatInt4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatInt1010102Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatUInt1010102Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatUChar4Normalized_BGRA/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatChar/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatUCharNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatCharNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatShort/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatUShortNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatShortNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatHalf/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatFloatRG11B10/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_char4/MTLAttributeFormatFloatRGB9E5/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatUChar2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatUChar3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatUChar4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatUChar2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatUChar3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatUChar4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatChar2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatChar3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatChar4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatUShort2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatUShort3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatUShort4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatUShort2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatUShort3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatUShort4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatShort2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatShort3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatShort4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatHalf2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatHalf3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatHalf4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatFloat/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatFloat2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatFloat3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatFloat4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatUInt/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatUInt2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatUInt3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatUInt4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatInt1010102Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatUInt1010102Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatUChar4Normalized_BGRA/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatUChar/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatUCharNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatCharNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatUShort/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatUShortNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatShortNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatHalf/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatFloatRG11B10/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_kernel_uchar4/MTLAttributeFormatFloatRGB9E5/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

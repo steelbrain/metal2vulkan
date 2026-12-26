@@ -515,6 +515,7 @@ one.
 | `descriptor_array_writes` | What a draw fetches and blends under a render pipeline whose attribute, layout and colour attachment arrays were written by assignment: copied, put back by nil, and after the vertex descriptor's `reset` | run on Metal |
 | `pull_model_reads` | What the pull-model `interpolant`'s four methods read at one and four samples, perspective and not, and from a branch and a loop | run on Metal |
 | `nil_texture_slots` | What a vertex and a fragment function answer beside a texture slot nothing was ever bound at | run on Metal |
+| `attribute_classes` | Whether Metal makes a pipeline state of each format for an attribute declared as each of eight types, read by a vertex function, a kernel's `[[stage_in]]`, a patch's control point and a patch, and what a vertex function reads of a 32-bit integer cast to a float and of an integer cast to a narrower one, in a library built for macOS 26 and in one for macOS 11; integer formats of the other sign than an integer attribute's are left out | run on Metal |
 | `vertex_unread_attributes` | What a vertex function fetches under a vertex descriptor of more attributes than it declares, and whether a state is made of one that lacks its own | run on Metal |
 | `whole_copy_pairs` | Which levels and slices `copyFromTexture:toTexture:` moves between textures of unlike sizes, level counts, slice counts and types | run on Metal |
 | `target_views` | What passes and copies reach through views of some slices of a multisample and of a 1D array | run on Metal |

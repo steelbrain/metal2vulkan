@@ -1,0 +1,2755 @@
+{
+  "format": 1,
+  "case": "vertex-attribute-classes",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/attribute_classes.ll",
+      "entry": "ac_vertex_float4",
+      "source_sha256": "b159f8502603b69afd55a06e2a8f0c92f3466d3cd2cf27b76cec9cd8312876de"
+    },
+    {
+      "fixture": "forms/attribute_classes.air.ll",
+      "entry": "ac_vertex_float4",
+      "source_sha256": "ca7f1311aa7bf37d3beb8de82834c16b007e4ca02b6b7cfcc1aa8aba724eacc4"
+    },
+    {
+      "fixture": "forms/attribute_classes.ll",
+      "entry": "ac_vertex_half4",
+      "source_sha256": "b159f8502603b69afd55a06e2a8f0c92f3466d3cd2cf27b76cec9cd8312876de"
+    },
+    {
+      "fixture": "forms/attribute_classes.air.ll",
+      "entry": "ac_vertex_half4",
+      "source_sha256": "ca7f1311aa7bf37d3beb8de82834c16b007e4ca02b6b7cfcc1aa8aba724eacc4"
+    },
+    {
+      "fixture": "forms/attribute_classes.ll",
+      "entry": "ac_vertex_int4",
+      "source_sha256": "b159f8502603b69afd55a06e2a8f0c92f3466d3cd2cf27b76cec9cd8312876de"
+    },
+    {
+      "fixture": "forms/attribute_classes.air.ll",
+      "entry": "ac_vertex_int4",
+      "source_sha256": "ca7f1311aa7bf37d3beb8de82834c16b007e4ca02b6b7cfcc1aa8aba724eacc4"
+    },
+    {
+      "fixture": "forms/attribute_classes.ll",
+      "entry": "ac_vertex_uint4",
+      "source_sha256": "b159f8502603b69afd55a06e2a8f0c92f3466d3cd2cf27b76cec9cd8312876de"
+    },
+    {
+      "fixture": "forms/attribute_classes.air.ll",
+      "entry": "ac_vertex_uint4",
+      "source_sha256": "ca7f1311aa7bf37d3beb8de82834c16b007e4ca02b6b7cfcc1aa8aba724eacc4"
+    },
+    {
+      "fixture": "forms/attribute_classes.ll",
+      "entry": "ac_vertex_short4",
+      "source_sha256": "b159f8502603b69afd55a06e2a8f0c92f3466d3cd2cf27b76cec9cd8312876de"
+    },
+    {
+      "fixture": "forms/attribute_classes.air.ll",
+      "entry": "ac_vertex_short4",
+      "source_sha256": "ca7f1311aa7bf37d3beb8de82834c16b007e4ca02b6b7cfcc1aa8aba724eacc4"
+    },
+    {
+      "fixture": "forms/attribute_classes.ll",
+      "entry": "ac_vertex_ushort4",
+      "source_sha256": "b159f8502603b69afd55a06e2a8f0c92f3466d3cd2cf27b76cec9cd8312876de"
+    },
+    {
+      "fixture": "forms/attribute_classes.air.ll",
+      "entry": "ac_vertex_ushort4",
+      "source_sha256": "ca7f1311aa7bf37d3beb8de82834c16b007e4ca02b6b7cfcc1aa8aba724eacc4"
+    },
+    {
+      "fixture": "forms/attribute_classes.ll",
+      "entry": "ac_vertex_char4",
+      "source_sha256": "b159f8502603b69afd55a06e2a8f0c92f3466d3cd2cf27b76cec9cd8312876de"
+    },
+    {
+      "fixture": "forms/attribute_classes.air.ll",
+      "entry": "ac_vertex_char4",
+      "source_sha256": "ca7f1311aa7bf37d3beb8de82834c16b007e4ca02b6b7cfcc1aa8aba724eacc4"
+    },
+    {
+      "fixture": "forms/attribute_classes.ll",
+      "entry": "ac_vertex_uchar4",
+      "source_sha256": "b159f8502603b69afd55a06e2a8f0c92f3466d3cd2cf27b76cec9cd8312876de"
+    },
+    {
+      "fixture": "forms/attribute_classes.air.ll",
+      "entry": "ac_vertex_uchar4",
+      "source_sha256": "ca7f1311aa7bf37d3beb8de82834c16b007e4ca02b6b7cfcc1aa8aba724eacc4"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b159f8502603b69afd55a06e2a8f0c92f3466d3cd2cf27b76cec9cd8312876de"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ca7f1311aa7bf37d3beb8de82834c16b007e4ca02b6b7cfcc1aa8aba724eacc4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "states:ac_vertex_float4",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cb4ade87d64e7321d0d399f9dcdcc3d6a43b28e0cda189e6eac99d3c3da5d67d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "states:ac_vertex_half4",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "54f3d5dfb9dfb40c448fae6ae5d68a0088debfcbbc14e7ae2a1960f982b0c5ed"
+                        }
+                      }
+                    },
+                    {
+                      "name": "states:ac_vertex_int4",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1ef85952a00e08b8f4ea2c44060159360b993ab42878c731daa86cc855314314"
+                        }
+                      }
+                    },
+                    {
+                      "name": "states:ac_vertex_uint4",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "466684f62534a23c994de6948e33233325e44dff0925bd252bb918e24f056d6e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "states:ac_vertex_short4",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "35ba2e8f595e4b07199d4f120fd9072eef212cc0e816c0df8f9a7f22c6787895"
+                        }
+                      }
+                    },
+                    {
+                      "name": "states:ac_vertex_ushort4",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "48a68abd90344513e55a49bb95ccf9a82d12ed8152f0a957d73001f131b99a16"
+                        }
+                      }
+                    },
+                    {
+                      "name": "states:ac_vertex_char4",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ba621d0235298af0d01ebe6bd16fc17667de261b75f51ab151c7924d57f0f206"
+                        }
+                      }
+                    },
+                    {
+                      "name": "states:ac_vertex_uchar4",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "41dc6e774c02b7100860dc9e4c8140d05c9acabba067cfae3c4ad7cb67f19f21"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatUChar2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatUChar3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatUChar4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatChar2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatChar3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatChar4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatUChar2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatUChar3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatUChar4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatChar2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatChar3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatChar4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatUShort2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatUShort3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatUShort4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatShort2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatShort3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatShort4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatUShort2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatUShort3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatUShort4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatShort2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatShort3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatShort4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatHalf2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatHalf3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatHalf4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatFloat/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatFloat2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatFloat3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatFloat4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatInt1010102Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatUInt1010102Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatUChar4Normalized_BGRA/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatUChar/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatChar/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatUCharNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatCharNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatUShort/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatShort/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatUShortNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatShortNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatHalf/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatFloatRG11B10/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_float4/MTLVertexFormatFloatRGB9E5/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatUChar2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatUChar3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatUChar4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatChar2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatChar3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatChar4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatUChar2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatUChar3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatUChar4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatChar2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatChar3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatChar4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatUShort2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatUShort3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatUShort4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatShort2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatShort3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatShort4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatUShort2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatUShort3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatUShort4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatShort2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatShort3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatShort4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatHalf2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatHalf3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatHalf4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatFloat/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatFloat2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatFloat3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatFloat4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatInt1010102Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatUInt1010102Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatUChar4Normalized_BGRA/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatUChar/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatChar/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatUCharNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatCharNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatUShort/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatShort/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatUShortNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatShortNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatHalf/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatFloatRG11B10/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_half4/MTLVertexFormatFloatRGB9E5/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatChar2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatChar3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatChar4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatUChar2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatUChar3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatUChar4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatChar2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatChar3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatChar4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatShort2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatShort3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatShort4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatUShort2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatUShort3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatUShort4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatShort2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatShort3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatShort4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatHalf2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatHalf3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatHalf4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatFloat/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatFloat2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatFloat3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatFloat4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatInt/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatInt2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatInt3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatInt4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatInt1010102Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatUInt1010102Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatUChar4Normalized_BGRA/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatChar/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatUCharNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatCharNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatShort/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatUShortNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatShortNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatHalf/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatFloatRG11B10/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_int4/MTLVertexFormatFloatRGB9E5/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatUChar2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatUChar3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatUChar4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatUChar2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatUChar3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatUChar4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatChar2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatChar3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatChar4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatUShort2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatUShort3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatUShort4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatUShort2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatUShort3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatUShort4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatShort2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatShort3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatShort4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatHalf2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatHalf3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatHalf4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatFloat/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatFloat2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatFloat3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatFloat4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatUInt/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatUInt2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatUInt3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatUInt4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatInt1010102Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatUInt1010102Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatUChar4Normalized_BGRA/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatUChar/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatUCharNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatCharNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatUShort/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatUShortNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatShortNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatHalf/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatFloatRG11B10/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uint4/MTLVertexFormatFloatRGB9E5/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatChar2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatChar3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatChar4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatUChar2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatUChar3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatUChar4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatChar2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatChar3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatChar4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatShort2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatShort3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatShort4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatUShort2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatUShort3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatUShort4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatShort2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatShort3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatShort4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatHalf2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatHalf3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatHalf4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatFloat/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatFloat2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatFloat3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatFloat4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatInt1010102Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatUInt1010102Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatUChar4Normalized_BGRA/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatChar/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatUCharNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatCharNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatShort/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatUShortNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatShortNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatHalf/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatFloatRG11B10/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_short4/MTLVertexFormatFloatRGB9E5/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatUChar2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatUChar3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatUChar4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatUChar2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatUChar3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatUChar4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatChar2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatChar3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatChar4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatUShort2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatUShort3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatUShort4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatUShort2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatUShort3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatUShort4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatShort2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatShort3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatShort4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatHalf2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatHalf3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatHalf4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatFloat/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatFloat2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatFloat3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatFloat4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatInt1010102Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatUInt1010102Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatUChar4Normalized_BGRA/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatUChar/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatUCharNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatCharNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatUShort/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatUShortNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatShortNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatHalf/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatFloatRG11B10/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_ushort4/MTLVertexFormatFloatRGB9E5/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatChar2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatChar3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatChar4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatUChar2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatUChar3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatUChar4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatChar2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatChar3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatChar4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatUShort2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatUShort3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatUShort4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatShort2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatShort3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatShort4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatHalf2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatHalf3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatHalf4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatFloat/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatFloat2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatFloat3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatFloat4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatInt1010102Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatUInt1010102Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatUChar4Normalized_BGRA/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatChar/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatUCharNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatCharNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatUShortNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatShortNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatHalf/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatFloatRG11B10/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_char4/MTLVertexFormatFloatRGB9E5/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatUChar2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatUChar3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatUChar4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatUChar2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatUChar3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatUChar4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatChar2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatChar3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatChar4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatUShort2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatUShort3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatUShort4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatShort2Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatShort3Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatShort4Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatHalf2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatHalf3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatHalf4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatFloat/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatFloat2/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatFloat3/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatFloat4/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatInt1010102Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatUInt1010102Normalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatUChar4Normalized_BGRA/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatUChar/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatUCharNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatCharNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatUShortNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatShortNormalized/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatHalf/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatFloatRG11B10/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "ac_vertex_uchar4/MTLVertexFormatFloatRGB9E5/pipeline-made",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}
