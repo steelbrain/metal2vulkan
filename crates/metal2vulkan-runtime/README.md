@@ -8711,13 +8711,12 @@ cache is answered compile-required on both.
   whose limit is below Metal's answers less than an M3 Max. The conformance suite's 44 cases of mesh
   pipelines, recorded on an Apple M3 Max under macOS 27.0.1, are compared on lavapipe (Mesa 26.2.4),
   the RTX 5080 Laptop (NVIDIA 615.71.09), the RTX 3090 (NVIDIA 620.70.06), and the Radeon 780M and
-  the RX 7900 XTX (RADV, Mesa 26.2.6). On each of them, 9 match Metal exactly, 5 match with their
-  precision notes announced, 29 are refused as the conformance ledger lists, and
-  `mesh-barrier-readers` differs: behind its four barriers with the fragment stage in their after
-  stages, the reader draw sees the fragment writer's words, as the header orders, where the M3's
-  reader did not; Metal's feature set tables (note 3) do not support such a barrier on Apple3
-  through Apple11 GPUs, so that recording is outside what Metal documents. An object grid past the
-  task total, drawn in pieces, is drawn by a device test of 4,194,305 object threadgroups on
+  the RX 7900 XTX (RADV, Mesa 26.2.6). On each of them, 10 match Metal exactly, 5 match with their
+  precision notes announced, and 29 are refused as the conformance ledger lists. No case puts a
+  memory barrier after the fragment stage before a mesh draw, as Metal's feature set tables
+  (note 3) do not support one on Apple3 through Apple11 GPUs; a device test holds that the draw
+  behind it sees the words the fragment function wrote, as the header orders. An object grid past
+  the task total, drawn in pieces, is drawn by a device test of 4,194,305 object threadgroups on
   lavapipe, the RTX 3090, the Radeon 780M and the RX 7900 XTX; no conformance case draws one. Each
   stage's workgroup is the state's maximum M, so a draw of a smaller threadgroup runs the rest of
   its workgroup idle, and a state without an object function launches its mesh grid from the

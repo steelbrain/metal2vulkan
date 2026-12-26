@@ -290,9 +290,6 @@ impl Residency {
                 MeshStep::MeshBuffer {
                     buffer: at, index, ..
                 } => open.binds((1, *index), *at),
-                MeshStep::FragmentBuffer {
-                    buffer: at, index, ..
-                } => open.binds((2, *index), *at),
                 MeshStep::Range {
                     stage,
                     first,

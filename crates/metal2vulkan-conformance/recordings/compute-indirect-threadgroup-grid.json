@@ -87,7 +87,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "4c376ff1fb678ac54285c759b66d7247b0ee186ff2303a6015d43c1ef39c7d0f"
+                          "hex": "baf4d531bca9a8a6a9fa3cb4192cc01a5384f0c353a4f1abba5382462e4ca2d2"
                         }
                       }
                     }
@@ -299,12 +299,7 @@
           }
         }
       ],
-      "validated": {
-        "stopped": {
-          "call": "compute_pass",
-          "message": "length(4) must be a multiple of 16 bytes."
-        }
-      }
+      "validated": "ran"
     }
   ]
 }

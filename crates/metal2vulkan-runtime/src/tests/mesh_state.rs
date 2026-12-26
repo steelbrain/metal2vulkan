@@ -461,6 +461,85 @@ mod on_device {
             .collect()
     }
 
+    /// A fragment function writes four words, and behind a memory barrier the next draw of the pass
+    /// takes them: its object function's grid, its mesh function's grid, or the arguments of its
+    /// indirect draw, with and without an object function. No conformance case can ask: Metal's
+    /// validation takes no barrier after the fragment stage on an Apple GPU.
+    #[test]
+    fn every_device_draws_by_the_words_a_fragment_function_wrote_before_a_barrier() {
+        let barrier = library(&engine_dir().join("mesh_barrier.ll"));
+        let format = PixelFormat::RGBA32Uint;
+        let of = |object: Option<&str>, mesh, fragment| {
+            let mut d = MeshPipelineDescriptor::new(stage(&barrier, mesh));
+            d.object = object.map(|object| stage(&barrier, object));
+            d.fragment = Some(stage(&barrier, fragment));
+            d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(format));
+            d
+        };
+        let writer = of(None, "mesh_barrier_cover", "mesh_barrier_fragment_writer");
+        let object = Some("mesh_barrier_object");
+        let by_object = of(object, "mesh_barrier_mesh", "mesh_barrier_fragment");
+        let by_mesh = of(None, "mesh_barrier_grid", "mesh_barrier_fragment");
+        let mut want = [[0u32; 4]; (SIDE * SIDE) as usize];
+        want[(SIDE * SIDE - 1) as usize] = [0xbbbb, 0, 0, 0];
+        for (x, y) in (0..2).flat_map(|y| (0..3).map(move |x| (x, y))) {
+            want[(y * SIDE + x) as usize] = [x, y, 1, 9];
+        }
+        each_device(|name, _, device| {
+            let listed = (device.extensions().iter())
+                .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
+            let Some(writer) = made(name, &device, &writer, listed) else {
+                skipped(name, "no mesh set");
+                return;
+            };
+            let [by_object, by_mesh] = [&by_object, &by_mesh]
+                .map(|d| made(name, &device, d, listed).expect("a state of the mesh set"));
+            let ok = |result: Result<(), Error>| {
+                result.unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            let queue = device.new_command_queue(8).expect("a queue");
+            let mut buffers = Buffers::new(&device);
+            for (reads, state, grid) in [
+                ("an object function", &by_object, Some([1; 3])),
+                ("a mesh function", &by_mesh, Some([4, 3, 1])),
+                ("an indirect draw", &by_mesh, None),
+                ("an indirect draw of an object function", &by_object, None),
+            ] {
+                let held: Vec<u8> = [1u32, 1, 1, 0]
+                    .iter()
+                    .flat_map(|w| w.to_le_bytes())
+                    .collect();
+                let held = buffers.of(&device, &held);
+                let color = target(&device, format, TextureUsage::RENDER_TARGET);
+                let mut d = RenderPassDescriptor::default();
+                d.color_attachments[0].texture = Some(color.clone());
+                d.color_attachments[0].load_action = LoadAction::Clear;
+                d.color_attachments[0].clear_color = ClearColor::new(0.0, 0.0, 0.0, 0.0);
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut e = (command_buffer.render_command_encoder(&d))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                ok(e.set_render_pipeline_state(&writer));
+                ok(e.set_fragment_buffer(Some(&held), 0, 0));
+                ok(e.draw_mesh_threadgroups([1; 3], [1; 3], [1; 3]));
+                ok(e.memory_barrier());
+                ok(e.set_render_pipeline_state(state));
+                ok(e.set_object_buffer(Some(&held), 0, 0));
+                ok(e.set_mesh_buffer(Some(&held), 0, 0));
+                match grid {
+                    Some(grid) => ok(e.draw_mesh_threadgroups(grid, [1; 3], [1; 3])),
+                    None => ok(e.draw_mesh_threadgroups_indirect(&held, 0, [1; 3], [1; 3])),
+                }
+                e.end_encoding();
+                ran(name, &command_buffer);
+                let got: Vec<[u32; 4]> = (read(&color, 16).as_chunks::<4>().0)
+                    .chunks(4)
+                    .map(|texel| std::array::from_fn(|at| u32::from_le_bytes(texel[at])))
+                    .collect();
+                assert_eq!(got, want, "{name}: {reads}");
+            }
+        });
+    }
+
     /// Two mesh draws in a `Counting` mode, on either side of a memory barrier that ends the
     /// rendering, as a draw before them wrote memory. The second sets nothing and draws a grid of
     /// its own over the first one's pixels. Then a plain draw with only its pipeline state and

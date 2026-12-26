@@ -92,11 +92,11 @@ const INDEX_FIXTURE: &str = "a4_index_word";
 const SAMPLE_FIXTURE: &str = "xr_samples";
 const SAMPLE_ENTRY: &str = "xr_sample_runtime";
 
-/// The two dynamic threadgroup lengths [`threadgroup_memory_and_grid`] allocates: a word and a
-/// kibibyte and a bit. Both hold `region_k`'s one word, so what the case asks is whether Metal's
-/// answer depends on the allocation's size, and both are far inside any device's threadgroup
-/// memory.
-const LENGTHS: [u32; 2] = [4, 1040];
+/// The two dynamic threadgroup lengths [`threadgroup_memory_and_grid`] allocates: four words, the
+/// least Metal's validation takes, and a kibibyte and a bit. Both hold `region_k`'s one word, so
+/// what the case asks is whether Metal's answer depends on the allocation's size, and both are far
+/// inside any device's threadgroup memory.
+const LENGTHS: [u32; 2] = [16, 1040];
 
 /// Where the indirect grid's three words lie in their buffer: a nonzero, four-byte-aligned offset,
 /// so a side that read the buffer from its start would dispatch a grid of guard bytes rather than

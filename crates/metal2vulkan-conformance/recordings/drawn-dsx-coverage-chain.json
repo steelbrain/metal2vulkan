@@ -207,7 +207,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "6aaf0627915b632720048dbcd17d7227d775d8f245c560d96ceea7b703c0a5ab"
+                          "hex": "72c277d9e8f2289d8132a8618ede8ae25f0a875d4695656b91ece8b20472c130"
                         }
                       }
                     }
@@ -679,12 +679,7 @@
           }
         }
       ],
-      "validated": {
-        "stopped": {
-          "call": "render",
-          "message": "Draw Errors Validation\nVertex Function(chain_spans): argument frame[0] from Buffer(1) with offset(0) and length(20) has space for 20 bytes, but argument has a length(24)."
-        }
-      }
+      "validated": "ran"
     }
   ]
 }

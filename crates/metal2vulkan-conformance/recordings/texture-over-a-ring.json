@@ -1132,12 +1132,7 @@
           }
         }
       ],
-      "validated": {
-        "stopped": {
-          "call": "target",
-          "message": "New Texture With Descriptor Validation\nresourceOptions (0x0) must match backing buffer resource options (0x10)."
-        }
-      }
+      "validated": "ran"
     }
   ]
 }

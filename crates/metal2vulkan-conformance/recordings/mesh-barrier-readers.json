@@ -87,7 +87,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "153126908b063ada41de8077525b602eb87af27e83d64e11d8ddcdc247d328f7"
+                          "hex": "77c0800a11619a25a844de6184d1e267f96d9750a74a0b75e506aae416706ee7"
                         }
                       }
                     }
@@ -297,7 +297,7 @@
                   ]
                 },
                 {
-                  "name": "fragment-to-object",
+                  "name": "mesh-to-object-resources",
                   "observed": {
                     "value": "absent"
                   },
@@ -320,199 +320,7 @@
                           }
                         },
                         {
-                          "name": "1-setFragmentBuffer",
-                          "observed": {
-                            "value": {
-                              "variant": {
-                                "name": "Ok",
-                                "payload": "absent"
-                              }
-                            }
-                          }
-                        },
-                        {
-                          "name": "2-drawMeshThreadgroups",
-                          "observed": {
-                            "value": {
-                              "variant": {
-                                "name": "Ok",
-                                "payload": "absent"
-                              }
-                            }
-                          }
-                        },
-                        {
-                          "name": "3-memoryBarrierWithScope",
-                          "observed": {
-                            "value": {
-                              "variant": {
-                                "name": "Ok",
-                                "payload": "absent"
-                              }
-                            }
-                          }
-                        },
-                        {
-                          "name": "4-setRenderPipelineState",
-                          "observed": {
-                            "value": {
-                              "variant": {
-                                "name": "Ok",
-                                "payload": "absent"
-                              }
-                            }
-                          }
-                        },
-                        {
-                          "name": "5-setObjectBuffer",
-                          "observed": {
-                            "value": {
-                              "variant": {
-                                "name": "Ok",
-                                "payload": "absent"
-                              }
-                            }
-                          }
-                        },
-                        {
-                          "name": "6-drawMeshThreadgroups",
-                          "observed": {
-                            "value": {
-                              "variant": {
-                                "name": "Ok",
-                                "payload": "absent"
-                              }
-                            }
-                          }
-                        }
-                      ]
-                    },
-                    {
-                      "name": "status",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "Ok",
-                            "payload": {
-                              "variant": {
-                                "name": "Completed",
-                                "payload": "absent"
-                              }
-                            }
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "name": "command-buffer-error",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "None",
-                            "payload": "absent"
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "name": "attachment",
-                      "observed": {
-                        "value": {
-                          "bytes": "AAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAu7sAAAAAAAAAAAAAAAAAAA=="
-                        },
-                        "shape": {
-                          "bytes": {
-                            "region": {
-                              "texture": {
-                                "level": 0,
-                                "slice": 0,
-                                "aspect": "color",
-                                "sample": 0,
-                                "origin": [
-                                  0,
-                                  0,
-                                  0
-                                ],
-                                "size": [
-                                  8,
-                                  8,
-                                  1
-                                ]
-                              }
-                            },
-                            "element": "u32",
-                            "row_offset": 0,
-                            "row_elements": 32,
-                            "row_pitch": 128,
-                            "rows": 8,
-                            "image_pitch": 1024,
-                            "images": 1,
-                            "gaps": "compared"
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "name": "drawn",
-                      "observed": {
-                        "value": {
-                          "uint": 2
-                        }
-                      }
-                    },
-                    {
-                      "name": "control-after",
-                      "observed": {
-                        "value": {
-                          "bytes": "AwAAAAIAAAABAAAACQAAAA=="
-                        },
-                        "shape": {
-                          "bytes": {
-                            "region": {
-                              "buffer": {
-                                "offset": 0,
-                                "length": 16
-                              }
-                            },
-                            "element": "u32",
-                            "row_offset": 0,
-                            "row_elements": 4,
-                            "row_pitch": 16,
-                            "rows": 1,
-                            "image_pitch": 16,
-                            "images": 1,
-                            "gaps": "ignored"
-                          }
-                        }
-                      }
-                    }
-                  ]
-                },
-                {
-                  "name": "fragment-to-object-resources",
-                  "observed": {
-                    "value": "absent"
-                  },
-                  "children": [
-                    {
-                      "name": "calls",
-                      "observed": {
-                        "value": "absent"
-                      },
-                      "children": [
-                        {
-                          "name": "0-setRenderPipelineState",
-                          "observed": {
-                            "value": {
-                              "variant": {
-                                "name": "Ok",
-                                "payload": "absent"
-                              }
-                            }
-                          }
-                        },
-                        {
-                          "name": "1-setFragmentBuffer",
+                          "name": "1-setMeshBuffer",
                           "observed": {
                             "value": {
                               "variant": {
@@ -610,7 +418,7 @@
                       "name": "attachment",
                       "observed": {
                         "value": {
-                          "bytes": "AAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAu7sAAAAAAAAAAAAAAAAAAA=="
+                          "bytes": "AAAAAAAAAAABAAAABwAAAAEAAAAAAAAAAQAAAAcAAAACAAAAAAAAAAEAAAAHAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAEAAAAHAAAAAQAAAAEAAAABAAAABwAAAAIAAAABAAAAAQAAAAcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAqqoAAAAAAAAAAAAAAAAAAA=="
                         },
                         "shape": {
                           "bytes": {
@@ -648,7 +456,7 @@
                       "name": "drawn",
                       "observed": {
                         "value": {
-                          "uint": 2
+                          "uint": 7
                         }
                       }
                     },
@@ -656,199 +464,7 @@
                       "name": "control-after",
                       "observed": {
                         "value": {
-                          "bytes": "AwAAAAIAAAABAAAACQAAAA=="
-                        },
-                        "shape": {
-                          "bytes": {
-                            "region": {
-                              "buffer": {
-                                "offset": 0,
-                                "length": 16
-                              }
-                            },
-                            "element": "u32",
-                            "row_offset": 0,
-                            "row_elements": 4,
-                            "row_pitch": 16,
-                            "rows": 1,
-                            "image_pitch": 16,
-                            "images": 1,
-                            "gaps": "ignored"
-                          }
-                        }
-                      }
-                    }
-                  ]
-                },
-                {
-                  "name": "fragment-to-mesh",
-                  "observed": {
-                    "value": "absent"
-                  },
-                  "children": [
-                    {
-                      "name": "calls",
-                      "observed": {
-                        "value": "absent"
-                      },
-                      "children": [
-                        {
-                          "name": "0-setRenderPipelineState",
-                          "observed": {
-                            "value": {
-                              "variant": {
-                                "name": "Ok",
-                                "payload": "absent"
-                              }
-                            }
-                          }
-                        },
-                        {
-                          "name": "1-setFragmentBuffer",
-                          "observed": {
-                            "value": {
-                              "variant": {
-                                "name": "Ok",
-                                "payload": "absent"
-                              }
-                            }
-                          }
-                        },
-                        {
-                          "name": "2-drawMeshThreadgroups",
-                          "observed": {
-                            "value": {
-                              "variant": {
-                                "name": "Ok",
-                                "payload": "absent"
-                              }
-                            }
-                          }
-                        },
-                        {
-                          "name": "3-memoryBarrierWithScope",
-                          "observed": {
-                            "value": {
-                              "variant": {
-                                "name": "Ok",
-                                "payload": "absent"
-                              }
-                            }
-                          }
-                        },
-                        {
-                          "name": "4-setRenderPipelineState",
-                          "observed": {
-                            "value": {
-                              "variant": {
-                                "name": "Ok",
-                                "payload": "absent"
-                              }
-                            }
-                          }
-                        },
-                        {
-                          "name": "5-setMeshBuffer",
-                          "observed": {
-                            "value": {
-                              "variant": {
-                                "name": "Ok",
-                                "payload": "absent"
-                              }
-                            }
-                          }
-                        },
-                        {
-                          "name": "6-drawMeshThreadgroups",
-                          "observed": {
-                            "value": {
-                              "variant": {
-                                "name": "Ok",
-                                "payload": "absent"
-                              }
-                            }
-                          }
-                        }
-                      ]
-                    },
-                    {
-                      "name": "status",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "Ok",
-                            "payload": {
-                              "variant": {
-                                "name": "Completed",
-                                "payload": "absent"
-                              }
-                            }
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "name": "command-buffer-error",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "None",
-                            "payload": "absent"
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "name": "attachment",
-                      "observed": {
-                        "value": {
-                          "bytes": "AAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAu7sAAAAAAAAAAAAAAAAAAA=="
-                        },
-                        "shape": {
-                          "bytes": {
-                            "region": {
-                              "texture": {
-                                "level": 0,
-                                "slice": 0,
-                                "aspect": "color",
-                                "sample": 0,
-                                "origin": [
-                                  0,
-                                  0,
-                                  0
-                                ],
-                                "size": [
-                                  8,
-                                  8,
-                                  1
-                                ]
-                              }
-                            },
-                            "element": "u32",
-                            "row_offset": 0,
-                            "row_elements": 32,
-                            "row_pitch": 128,
-                            "rows": 8,
-                            "image_pitch": 1024,
-                            "images": 1,
-                            "gaps": "compared"
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "name": "drawn",
-                      "observed": {
-                        "value": {
-                          "uint": 2
-                        }
-                      }
-                    },
-                    {
-                      "name": "control-after",
-                      "observed": {
-                        "value": {
-                          "bytes": "AwAAAAIAAAABAAAACQAAAA=="
+                          "bytes": "AwAAAAIAAAABAAAABwAAAA=="
                         },
                         "shape": {
                           "bytes": {
@@ -1065,7 +681,7 @@
                   ]
                 },
                 {
-                  "name": "fragment-to-indirect",
+                  "name": "mesh-to-indirect",
                   "observed": {
                     "value": "absent"
                   },
@@ -1088,7 +704,7 @@
                           }
                         },
                         {
-                          "name": "1-setFragmentBuffer",
+                          "name": "1-setMeshBuffer",
                           "observed": {
                             "value": {
                               "variant": {
@@ -1186,7 +802,7 @@
                       "name": "attachment",
                       "observed": {
                         "value": {
-                          "bytes": "AAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAu7sAAAAAAAAAAAAAAAAAAA=="
+                          "bytes": "AAAAAAAAAAABAAAABwAAAAEAAAAAAAAAAQAAAAcAAAACAAAAAAAAAAEAAAAHAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAEAAAAHAAAAAQAAAAEAAAABAAAABwAAAAIAAAABAAAAAQAAAAcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAqqoAAAAAAAAAAAAAAAAAAA=="
                         },
                         "shape": {
                           "bytes": {
@@ -1224,7 +840,7 @@
                       "name": "drawn",
                       "observed": {
                         "value": {
-                          "uint": 2
+                          "uint": 7
                         }
                       }
                     },
@@ -1232,7 +848,7 @@
                       "name": "control-after",
                       "observed": {
                         "value": {
-                          "bytes": "AwAAAAIAAAABAAAACQAAAA=="
+                          "bytes": "AwAAAAIAAAABAAAABwAAAA=="
                         },
                         "shape": {
                           "bytes": {
@@ -1288,7 +904,7 @@
       "validated": {
         "stopped": {
           "call": "mesh_pass",
-          "message": "Memory Barrier With Scope Validation\nafterStages (0x2) can not contain MTLRenderStageTile or MTLRenderStageFragment on this device"
+          "message": "redundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>."
         }
       }
     }

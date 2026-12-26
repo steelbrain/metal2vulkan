@@ -253,12 +253,6 @@ impl RtSide<'_> {
             } => {
                 (encoder.set_mesh_buffer(Some(self.held(*buffer)?), *offset, *index)).map_err(of_rt)
             }
-            MeshStep::FragmentBuffer {
-                buffer,
-                offset,
-                index,
-            } => (encoder.set_fragment_buffer(Some(self.held(*buffer)?), *offset, *index))
-                .map_err(of_rt),
             MeshStep::ObjectThreadgroupMemoryLength { length, index } => {
                 (encoder.set_object_threadgroup_memory_length(*length, *index)).map_err(of_rt)
             }

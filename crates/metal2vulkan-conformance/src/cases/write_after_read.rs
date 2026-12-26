@@ -8,7 +8,6 @@
 //! | `write-after-read-fetch-stored` | reads `[[color(0)]]` and stores it in a buffer, no colour written |
 //! | `write-after-read-fetch-stored-early` | the same, `[[early_fragment_tests]]` |
 //! | `write-after-read-fetch-masked` | reads `[[color(0)]]` and stores it in a buffer and in colour 1, whose write mask is none |
-//! | `write-after-read-texture-beside` | reads colour 0's texture at its own pixel and writes it to colour 1; a barrier over the render targets, after and before the fragment stage, stands between the draws |
 //!
 //! Each case is 32 passes over a 256x256 `RGBA8Unorm` target loaded from the pass before.
 //! In each, the reading draw covers the target, its function reading after a loop of 2,048
@@ -17,7 +16,11 @@
 //!
 //! The site is the count of the pixels of every pass that read the pass before's colour (`before`),
 //! the later draw's (`later`), or any other (`other`). Metal orders a pixel's colour reads and
-//! writes by draw, so `before` is every pixel in the fetching rows.
+//! writes by draw, so `before` is every pixel.
+//!
+//! A draw that reads colour 0 through its texture has no row: the barrier it needs before the later
+//! draw is after the fragment stage, which Metal's validation takes on no Apple GPU. The runtime's
+//! device tests hold that order (`write_after_read` and `attachment_after_reads`).
 
 use crate::allowance::Allowance;
 use crate::case::{call, made, Abort, Case, Failure, Handle, Input, MetalSource, Side};
@@ -29,7 +32,7 @@ use crate::render::{
     TargetSpec,
 };
 use crate::transcript::{Digest, Node, Observed, Sites, Value};
-use metal2vulkan::metal::{BarrierScope, ColorWriteMask, PixelFormat, PrimitiveType, RenderStages};
+use metal2vulkan::metal::{ColorWriteMask, PixelFormat, PrimitiveType};
 
 /// The owned fixture of the reads and the writes.
 const FIXTURE: &str = "slow_reads";
@@ -71,28 +74,26 @@ const DRAW: RenderStep = RenderStep::Draw {
     instances: 1,
 };
 
-/// A case: the reading function, whether it stores into the buffer, whether colour 1's write mask
-/// is none, and whether it reads colour 0's texture.
+/// A case: the reading function, whether it stores into the buffer, and whether colour 1's write
+/// mask is none.
 pub struct WriteAfterRead {
     case: &'static str,
     reader: &'static str,
     stores: bool,
     masked: bool,
-    texture: bool,
 }
 
 /// Every case of the family.
 pub fn all() -> Vec<Box<dyn Case>> {
-    let row = |case, reader, [stores, masked, texture]: [bool; 3]| -> Box<dyn Case> {
+    let row = |case, reader, [stores, masked]: [bool; 2]| -> Box<dyn Case> {
         Box::new(WriteAfterRead {
             case,
             reader,
             stores,
             masked,
-            texture,
         })
     };
-    let (beside, stored) = ([false; 3], [true, false, false]);
+    let (beside, stored) = ([false; 2], [true, false]);
     vec![
         row("write-after-read-fetch-beside", "slow_fetch_beside", beside),
         row(
@@ -109,12 +110,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         row(
             "write-after-read-fetch-masked",
             "slow_fetch_both",
-            [true, true, false],
-        ),
-        row(
-            "write-after-read-texture-beside",
-            "slow_read_beside",
-            [false, false, true],
+            [true, true],
         ),
     ]
 }
@@ -197,22 +193,9 @@ impl WriteAfterRead {
                     index: 2,
                 });
             }
-            if self.texture {
-                steps.push(RenderStep::FragmentTexture {
-                    texture: h.target,
-                    index: 0,
-                });
-            }
-            steps.push(DRAW);
-            if self.texture {
-                steps.push(RenderStep::BarrierScope {
-                    scope: BarrierScope::RENDER_TARGETS,
-                    after: RenderStages::FRAGMENT,
-                    before: RenderStages::FRAGMENT,
-                });
-            }
             let solid = color(pass).map(|channel| channel as f32);
             steps.extend([
+                DRAW,
                 RenderStep::Pipeline(h.writer),
                 RenderStep::FragmentBytes {
                     bytes: solid.iter().flat_map(|c| c.to_le_bytes()).collect(),
@@ -261,13 +244,10 @@ impl Case for WriteAfterRead {
         // interlock orders a fetch between draws alone and announces
         // `unordered-fetch-within-draw`, a precision note of what it leaves unordered: overlapping
         // fragments of one draw. Each draw here is one fullscreen triangle, which overlaps itself
-        // nowhere. The case that reads through a texture fetches nothing.
-        match self.texture {
-            true => Vec::new(),
-            false => vec![crate::replay::notice_allowance(
-                Degradation::UnorderedFetchWithinDraw.code(),
-            )],
-        }
+        // nowhere.
+        vec![crate::replay::notice_allowance(
+            Degradation::UnorderedFetchWithinDraw.code(),
+        )]
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {

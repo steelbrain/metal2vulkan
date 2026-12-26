@@ -367,7 +367,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "fe8438c6dede5b1058016f17ec407bc36b04386ebefec96ea2da4ac8f6581b71"
+                          "hex": "0bf0ed3f686dbbf26316817a33d60a860bf57abac86f790e4d7d71deb9dec3d1"
                         }
                       }
                     }
@@ -774,12 +774,7 @@
           }
         }
       ],
-      "validated": {
-        "stopped": {
-          "call": "render_on_queues",
-          "message": "component 1: 2 must be <= 1 for id [[ thread_position_in_grid ]]\ncomponent 1: 2 must be <= 1 for id [[ thread_position_in_grid ]]\ncomponent 1: 2 must be <= 1 for id [[ thread_position_in_grid ]]\ncomponent 1: 2 must be <= 1 for id [[ thread_position_in_grid ]]\ncomponent 1: 2 must be <= 1 for id [[ thread_position_in_grid ]]\ncomponent 1: 2 must be <= 1 for id [[ thread_position_in_grid ]]\ncomponent 1: 2 must be <= 1 for id [[ thread_position_in_grid ]]"
-        }
-      }
+      "validated": "ran"
     }
   ]
 }

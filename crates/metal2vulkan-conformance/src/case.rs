@@ -3752,12 +3752,6 @@ pub enum MeshStep {
         offset: u64,
         index: u32,
     },
-    /// `setFragmentBuffer:offset:atIndex:`.
-    FragmentBuffer {
-        buffer: Handle,
-        offset: u64,
-        index: u32,
-    },
     /// `setMeshBytes:length:atIndex:`.
     MeshBytes { bytes: Vec<u8>, index: u32 },
     /// `setObjectBufferOffset:atIndex:`.
@@ -3833,7 +3827,6 @@ impl MeshStep {
             MeshStep::ObjectBytes { .. } => "setObjectBytes",
             MeshStep::ObjectThreadgroupMemoryLength { .. } => "setObjectThreadgroupMemoryLength",
             MeshStep::MeshBuffer { .. } => "setMeshBuffer",
-            MeshStep::FragmentBuffer { .. } => "setFragmentBuffer",
             MeshStep::MeshBytes { .. } => "setMeshBytes",
             MeshStep::ObjectBufferOffset { .. } => "setObjectBufferOffset",
             MeshStep::MeshBufferOffset { .. } => "setMeshBufferOffset",

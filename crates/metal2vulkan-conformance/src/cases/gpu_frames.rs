@@ -89,7 +89,8 @@ fn over(
         buffers,
         textures,
         grid: size,
-        threads: [2, 2, 1],
+        // No wider than the grid on any axis, as a kernel of one coordinate asks.
+        threads: [2, size[1].min(2), 1],
     })
 }
 

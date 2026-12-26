@@ -11856,21 +11856,6 @@ impl MetalSide {
                     )
                 };
             }
-            MeshStep::FragmentBuffer {
-                buffer,
-                offset,
-                index,
-            } => {
-                let buffer = self.held(*buffer)?;
-                // SAFETY: as the object buffer's.
-                unsafe {
-                    encoder.setFragmentBuffer_offset_atIndex(
-                        Some(buffer),
-                        *offset as usize,
-                        *index as usize,
-                    )
-                };
-            }
             MeshStep::MeshBytes { bytes, index } => {
                 let pointer =
                     std::ptr::NonNull::new(bytes.as_ptr().cast::<std::ffi::c_void>().cast_mut())
