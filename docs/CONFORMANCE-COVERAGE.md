@@ -42,7 +42,7 @@ Its limits, measured rather than asserted:
 | of those exercised, a case reaching it loosens some site | 350 |
 | case modules | 427 |
 | committed recordings | 3075 |
-| of those, our side answers nothing of the case on any venue | 163 |
+| of those, our side answers nothing of the case on any venue | 168 |
 | distinct SDK items the Metal leg reaches, of any status | 1020 |
 | of those, reached only where this cannot name the family | 3 |
 
@@ -516,7 +516,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `etc_textures` | 10 | 10 | 0 | every field | 48 |
 | `event_orders` | 5 | 5 | 0 | 5 tolerance(s): `AcceptedDifference` | 30 |
 | `extended_range_blends` | 35 | 35 | 0 | every field | 211 |
-| `extended_range_depths` | 2 | 2 | 0 | every field | 0 |
+| `extended_range_depths` | 2 | 2 | 1 | every field | 0 |
 | `extended_range_fetch` | 23 | 23 | 0 | every field | 197 |
 | `extended_range_gamut` | 39 | 39 | 0 | every field | 196 |
 | `extended_range_gradients` | 8 | 8 | 0 | every field | 197 |
@@ -536,7 +536,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `fold_frames` | 5 | 5 | 0 | every field | 0 |
 | `format_copies` | 16 | 16 | 14 | every field | 105 |
 | `format_footprints` | 6 | 6 | 0 | 1 tolerance(s): `AcceptedDifference` | 19 |
-| `forms_some_devices_refuse` | 9 | 9 | 0 | every field | 0 |
+| `forms_some_devices_refuse` | 9 | 9 | 3 | every field | 0 |
 | `fragment_imageblock_reflection` | 1 | 1 | 0 | every field | 78 |
 | `frame_chains` | 1 | 1 | 0 | every field | 223 |
 | `frame_queues` | 8 | 8 | 0 | every field | 0 |
@@ -720,7 +720,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `screen_memory` | 5 | 5 | 0 | every field | 0 |
 | `screen_sized` | 5 | 5 | 0 | every field | 0 |
 | `screen_video` | 2 | 2 | 0 | every field | 0 |
-| `seldom_forms` | 7 | 7 | 0 | every field | 0 |
+| `seldom_forms` | 7 | 7 | 1 | every field | 0 |
 | `seldom_loads` | 3 | 3 | 0 | every field | 0 |
 | `seldom_words` | 3 | 3 | 0 | every field | 0 |
 | `self_pointing_structs` | 9 | 9 | 0 | every field | 106 |

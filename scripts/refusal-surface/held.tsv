@@ -12,7 +12,7 @@ feature	QuadOperations	host	Every test device's subgroups hold 4 lanes or more a
 feature	SimdgroupMatrix	case matrices-multiplied-by-an-object-function
 feature	SimdgroupMatrix16x16x16	host
 feature	ArgumentBufferTextures	owed
-feature	ArgumentBufferObjects	case words-beside-a-pipeline-of-a-table
+feature	ArgumentBufferObjects	owed
 feature	DereferenceLoadedPointer	owed
 feature	HandleAsPointer	no-oracle
 feature	ConstantGlobalEscaping	owed	A constant that holds a function's address beside data is left
@@ -24,7 +24,7 @@ feature	ImageAtomics	case program-unk-ulong-atomics
 feature	DescriptorCount	host	The floor's limits hold set 1, set 0 holds a kernel's buffers only where its limits do, and every test device holds the second planes' set
 feature	Float64Arithmetic	none	Metal's language has no `double`
 feature	Format	case argb8-targets-destination-alpha
-feature	DivergentImplicitLod	owed
+feature	DivergentImplicitLod	case seldom-forms-of-textures
 feature	MinLodClamp	host	Every test device has `shaderResourceMinLod`
 feature	TexelOffset	host	Every test device has `maintenance8`; Metal's constant offsets are Vulkan's least range, -8 to 7
 feature	GatherExtended	host	The runtime's floor requires `shaderImageGatherExtended`
@@ -76,7 +76,7 @@ feature	TriangleFillPoints	host	Only a portability-subset device without `pointP
 feature	DepthClipClamp	host	The runtime's floor requires `depthClamp`
 feature	ConstantAlphaBlendFactor	host	Only a portability-subset device without `constantAlphaColorBlendFactors` lacks it, which no test device is
 feature	PrivateMemory	host ?
-feature	Reflection	owed
+feature	Reflection	case reflection-gated-points
 feature	IndirectRenderState	host	Metal makes such a pipeline on the Apple10 family alone, and no test machine is one
 feature	GlobalBuiltinInFragment	metal
 feature	ProgramScopeSharedSlot	no-oracle	The Metal Shading Language lets several names of program scope share an index only where they share a type (4.1, section 5.9)
@@ -183,8 +183,8 @@ rt:Gap	IndirectCommandBuffers:CommandCopies	case commands-set-again-behind-their
 rt:Gap	IndirectCommandBuffers:Capacity	host	No test device's `maxIndirectSequenceCount` is below the most commands Metal's page allows a buffer
 rt:Gap	IndirectCommandBuffers:BindCount	metal	Metal's validation layer refuses 32 buffers a command: at most 31 (macOS 27.0.1)
 rt:Gap	IndirectCommandBuffers:UnflaggedState	metal	Metal's validation layer refuses an execution under a state made without `supportIndirectCommandBuffers` (macOS 27.0.1)
-rt:Gap	IndirectCommandBuffers:Tokens	case indirect-commands-of-every-buffer-slot
-rt:Gap	IndirectCommandBuffers:DrawInput	owed
+rt:Gap	IndirectCommandBuffers:Tokens	case commands-that-bind-fifteen-buffers
+rt:Gap	IndirectCommandBuffers:DrawInput	case commands-that-bind-forty-buffers
 rt:Gap	IndirectCommandBuffers:DispatchInput	metal	Metal answers nil for a compute pipeline state of supportIndirectCommandBuffers whose kernel has a texture or sampler argument: command-pipelines-direct-arguments, texture_kernel
 rt:Gap	IndirectCommandBuffers:DispatchCounts	case indirect-dispatches-of-many-threadgroups
 rt:Gap	IndirectCommandBuffers:EncodedSizes	case kernel-dispatches-of-given-states
@@ -242,8 +242,8 @@ rt:Gap	SwizzledReadWrite	case swizzled-storage-atomics
 rt:Gap	OpenClLineTexture	no-oracle
 rt:Gap	StorageElement	case read-write-tier-round-trip-float
 rt:Gap	BicubicTexels	case bicubic-texel-classes
-rt:Gap	TextureView:PixelFormat	owed
-rt:Gap	TextureView:SurfacePixelFormat	owed
+rt:Gap	TextureView:PixelFormat	case bytes-viewed-in-other-formats
+rt:Gap	TextureView:SurfacePixelFormat	case bytes-viewed-in-other-formats
 rt:Gap	TextureView:TextureType	metal ?	the casts left change the image's dimension or its samples
 rt:Gap	TextureView:CubeOfArray	host	Every test device makes a square array of six slices cube-compatible
 rt:Gap	TextureView:TextureBuffer	metal

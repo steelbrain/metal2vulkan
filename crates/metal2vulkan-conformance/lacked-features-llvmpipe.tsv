@@ -12,6 +12,7 @@ drawn-stage-io-tail	case/a point's weights by two interpolations	Barycentrics ne
 drawn-stage-io-tail	case/the first weight alone	Barycentrics needs any of [[Feature(FragmentShaderBarycentric)]]
 drawn-textures-integer-samples	case/R16Uint-by-2	RasterSampleCount needs any of [[Property(FramebufferIntegerColorSampleCount(2))], [Property(ColorAttachmentSampleCount(VK_FORMAT_R16_UINT, 2))]]
 drawn-textures-integer-samples	case/R32Uint-by-2	RasterSampleCount needs any of [[Property(FramebufferIntegerColorSampleCount(2))], [Property(ColorAttachmentSampleCount(VK_FORMAT_R32_UINT, 2))]]
+eight-colors-one-of-two-planes-drawn	case/a-state	InterfaceComponents needs any of [[Limit { limit: MaxFragmentOutputAttachments, required: 9, available: 8 }]]
 line-coverage-two-samples	case/render-pipeline	RasterSampleCount needs any of [[Property(FramebufferColorSampleCount(2))], [Property(ColorAttachmentSampleCount(VK_FORMAT_R8G8B8A8_UNORM, 2))]]
 managed-named-address-only	case/sequence	a device copy of each Managed buffer (Device::has_unified_memory false): with one copy a reader through the address reads the buffer's own bytes
 mesh-simd-groups	case/pipeline	SimdWidth needs any of [[Feature(SubgroupSizeControl), Property(RequiredSubgroupSizeStage(Object)), Limit { limit: MaxSubgroupSize, required: 32, available: 8 }]]
