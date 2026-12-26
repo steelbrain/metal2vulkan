@@ -26,8 +26,9 @@ pub(super) fn is_object(h: AbiHandle) -> bool {
     )
 }
 
-/// The instructions whose value an encoder operation of `body` takes: none where no layout of
-/// `structs` holds an indirect-command object.
+/// The instructions whose value encoder operations of `body` take and nothing else does: none where
+/// no layout of `structs` holds an indirect-command object. A value something else reads too (a
+/// choice between two objects, a store) is its field's bytes to each.
 pub(super) fn encoded(
     structs: &[StructInfo],
     body: &Body,
@@ -40,26 +41,36 @@ pub(super) fn encoded(
         return Ok(taken);
     }
     let entry = tree_bytes(1, std::mem::size_of::<InstId>());
-    for (_, inst) in body.insts.iter() {
-        m.tick(1)?;
-        let InstKind::Call(call) = &inst.kind else {
-            continue;
-        };
-        if !matches!(
+    let encoder = |kind: &InstKind| match kind {
+        InstKind::Call(call) => matches!(
             call.callee,
             Callee::Air {
                 op: AirIntrinsic::IndirectCommand(_),
                 ..
             }
-        ) {
-            continue;
-        }
-        for a in &call.args {
-            if let Value::Inst(i) = a {
-                m.charge(entry)?;
-                taken.insert(*i);
+        ),
+        _ => false,
+    };
+    for (_, inst) in body.insts.iter().filter(|(_, i)| encoder(&i.kind)) {
+        m.tick(1)?;
+        let mut args = 0;
+        inst.kind.for_each_value(|v| {
+            if let Value::Inst(i) = v {
+                args += usize::from(taken.insert(i));
             }
-        }
+        });
+        m.charge(entry * args)?;
+    }
+    if taken.is_empty() {
+        return Ok(taken);
+    }
+    for (_, inst) in body.insts.iter().filter(|(_, i)| !encoder(&i.kind)) {
+        m.tick(1)?;
+        inst.kind.for_each_value(|v| {
+            if let Value::Inst(i) = v {
+                taken.remove(&i);
+            }
+        });
     }
     Ok(taken)
 }

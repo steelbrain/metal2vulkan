@@ -9,6 +9,7 @@
 //! |---|---|
 //! | [`SIZED`] | commands of several threadgroup sizes in one buffer, in threadgroups and in threads: read again by a later command buffer, encoded again between two executions, and beside one the host encoded |
 //! | [`GIVEN`] | commands whose threadgroup memory's length the kernel chooses, commands it orders with barriers, and commands whose threadgroup size it reads from memory |
+//! | [`CHOSEN`] | commands of the buffer the kernel chooses as it runs, among those one argument buffer names: by a condition, by an index, from an array of its own, exchanged in a loop, and by the buffer's own size |
 //!
 //! # Why this family is safe
 //!
@@ -25,14 +26,20 @@ use metal2vulkan::metal::IndirectCommandType;
 /// The cases' names.
 pub const SIZED: &str = "kernel-dispatches-of-several-sizes";
 pub const GIVEN: &str = "kernel-dispatches-of-given-states";
+pub const CHOSEN: &str = "kernel-dispatches-into-chosen-commands";
 
 const FIXTURE: &str = "icb_sized_dispatches";
+const CHOICES: &str = "icb_chosen_commands";
 /// The words a command binds, from its own first on.
 const WORDS: u32 = 32;
 
 /// Every case of the family.
 pub fn all() -> Vec<Scene> {
-    vec![Scene::new(SIZED, sized), Scene::new(GIVEN, given)]
+    vec![
+        Scene::new(SIZED, sized),
+        Scene::new(GIVEN, given),
+        Scene::new(CHOSEN, chosen),
+    ]
 }
 
 /// A command the kernel encodes: its grid's width, the choice the kernel takes its threadgroup's
@@ -219,5 +226,49 @@ fn given(b: &mut Bench<'_>) {
             b.render(&[encoding, executing])?;
             held.shown(b)
         });
+    }
+}
+
+/// Four commands a thread each, whose buffers alternate unevenly: the grid's width, the buffer the
+/// command goes into, and the turns [`chosen`]'s loop takes.
+const INTO: [Plan; 4] = [[5, 1, 2], [3, 0, 1], [8, 0, 2], [6, 1, 1]];
+
+/// Two command buffers one argument buffer names, twice each, and a kernel that encodes a command
+/// of [`INTO`] a thread into one of them; then one of the two runs.
+fn chosen(b: &mut Bench<'_>) {
+    for (name, entry) in [
+        ("by-a-condition", "icc_chosen"),
+        ("by-an-index", "icc_indexed"),
+        ("from-an-array-of-its-own", "icc_kept"),
+        ("exchanged-in-a-loop", "icc_swapped"),
+        ("by-its-size", "icc_sized"),
+    ] {
+        for (which, run) in [("first", 0), ("second", 1)] {
+            b.row(&format!("{name}/{which}"), |b| {
+                let count = INTO.len() as u32;
+                let two = [held(b, count, None)?, held(b, count, None)?];
+                let slots = [0, 1, 0, 1].map(|of: usize| ArgumentSlot::Commands(two[of].commands));
+                let argument = b.arguments(&slots)?;
+                let words: Vec<u32> = INTO.iter().flat_map(|&[x, y, z]| [x, y, z, 0]).collect();
+                let plan = b.words(&words)?;
+                let ran = &two[run];
+                let encoding = RenderWork::Dispatch(Dispatch {
+                    pipeline: b.kernel(CHOICES, entry)?,
+                    buffers: vec![(argument, 0), (plan, 0), (ran.out, 0)],
+                    textures: Vec::new(),
+                    grid: [count, 1, 1],
+                    threads: [1, 1, 1],
+                });
+                let executing = RenderWork::InheritedComputeCommands {
+                    pipeline: b.kernel_for_commands(CHOICES, "icc_marks")?,
+                    buffers: vec![(ran.out, 0)],
+                    commands: ran.commands,
+                    first: 0,
+                    count: u64::from(count),
+                };
+                b.render(&[encoding, executing])?;
+                ran.shown(b)
+            });
+        }
     }
 }

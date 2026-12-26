@@ -70,7 +70,8 @@ const PROFILES: [&str; 2] = ["lavapipe", "moltenvk-m3"];
 
 /// Kernels that bind each command's buffers, draw indexed triangles of either index size, reset
 /// commands or copy them, and a vertex function that copies them, compile and validate under the
-/// identity domains on every profile; so do functions that read a command buffer's size.
+/// identity domains on every profile; so do functions that read a command buffer's size, and kernels
+/// that choose the command buffer as they run (its word is then a device pointer's bytes).
 #[test]
 fn kernels_encode_indexed_triangle_draws_and_resets_under_the_identity_domains() {
     let kernels = [
@@ -83,6 +84,11 @@ fn kernels_encode_indexed_triangle_draws_and_resets_under_the_identity_domains()
         ("icb_command_buffer_size", "icb_sized_copies_constant"),
         ("icb_command_buffer_size", "icb_sized_copies_vertex"),
         ("icb_command_buffer_size", "icb_sizes"),
+        ("icb_chosen_commands", "icc_chosen"),
+        ("icb_chosen_commands", "icc_indexed"),
+        ("icb_chosen_commands", "icc_kept"),
+        ("icb_chosen_commands", "icc_swapped"),
+        ("icb_chosen_commands", "icc_sized"),
     ];
     for (fixture, entry) in kernels {
         let bc = engine_fixture(fixture);

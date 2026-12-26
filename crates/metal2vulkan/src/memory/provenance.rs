@@ -3447,7 +3447,8 @@ impl Walk<'_, '_> {
                 return self.seed(Value::Inst(id), Class::Byte, m);
             }
         }
-        // An indirect-command object no encoder operation takes is its field's bytes.
+        // An indirect-command object something else than an encoder operation reads is its field's
+        // bytes.
         if let Some(h) = exact_member(e, &self.cx.abi, roots, fact.range)
             .and_then(|mem| mem.handle())
             .filter(|h| !is_object(*h) || self.encoded.contains(&id))
@@ -3455,6 +3456,28 @@ impl Walk<'_, '_> {
             self.seed(Value::Inst(id), Class::Handle(HandleClass::of_abi(h)), m)?;
         }
         Ok(())
+    }
+
+    /// Whether `v` is the word of one indirect-command object: a load of exactly its member's field,
+    /// which encoder operations alone take ([`objects::encoded`]).
+    fn names_object(&mut self, v: Value, m: &mut Meter) -> Result<bool, Error> {
+        let e = self.cx.e;
+        let Value::Inst(id) = v else {
+            return Ok(false);
+        };
+        if !self.encoded.contains(&id) {
+            return Ok(false);
+        }
+        let body = e.module.func(e.func).and_then(|f| f.body.as_ref());
+        let Some(InstKind::Load { ptr, .. }) = body.and_then(|b| b.insts.get(id)).map(|i| &i.kind)
+        else {
+            return Ok(false);
+        };
+        let fact = self.cx.get(*ptr, m)?;
+        let roots = self.cx.sets.get(fact.roots);
+        Ok(exact_member(e, &self.cx.abi, roots, fact.range)
+            .and_then(|mem| mem.handle())
+            .is_some_and(is_object))
     }
 
     fn call(
@@ -3511,7 +3534,13 @@ impl Walk<'_, '_> {
             }
             match sig.param(i) {
                 Some(Operand::Handle(h)) => {
-                    self.seed(arg, Class::Handle(HandleClass::of_kind(h)), m)?;
+                    let class = HandleClass::of_kind(h);
+                    // A command buffer that is no field's own word is the eight bytes of one.
+                    let class = match class {
+                        HandleClass::Command if !self.names_object(arg, m)? => Class::Byte,
+                        _ => Class::Handle(class),
+                    };
+                    self.seed(arg, class, m)?;
                 }
                 Some(Operand::Ptr(_)) if records_address => {
                     self.seed(arg, Class::Byte, m)?;

@@ -535,6 +535,16 @@ pub(super) fn metal_address(cx: &mut SelectCx<'_>, v: Value, m: &mut Meter) -> R
     address(cx, v, &k, m)
 }
 
+/// The Metal address of buffer pointer `v` where it is one that memory held or an integer made (a
+/// wide pointer), or null: the eight bytes themselves. `None` for any other pointer.
+pub(super) fn loaded_address(cx: &mut SelectCx<'_>, v: Value) -> Result<Option<Addr>, Error> {
+    Ok(match kind(cx, v) {
+        Ok(Kind::Null) => Some(Addr::Null),
+        Ok(Kind::Wide) => Some(Addr::Wide(dynamic::plan_entry(cx, v)?)),
+        _ => None,
+    })
+}
+
 /// Read memory-plan slot `slot`'s Metal address: its guest base becomes a push field, and a slot
 /// whose address only such a read observes gets a window (`access::finish_slots`).
 pub(super) fn observe(cx: &mut SelectCx<'_>, slot: usize) -> Result<(), Error> {

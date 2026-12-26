@@ -23,7 +23,7 @@ feature	QuadOperations	app	quad shuffles in kernels on devices without quad oper
 feature	SimdgroupMatrix	rare	simdgroup matrix kernels
 feature	SimdgroupMatrix16x16x16	rare	16x16x16 simdgroup matrix products (Metal: Apple10 GPUs and later)
 feature	ArgumentBufferTextures	app	argument buffers holding textures and samplers (bindless)
-feature	ArgumentBufferObjects	rare	pipeline states and ICBs in argument buffers
+feature	ArgumentBufferObjects	none	a command buffer that neither memory held nor null is, which the language has no way to write
 feature	DereferenceLoadedPointer	rare	a threadgroup address made of an integer literal
 feature	HandleAsPointer	rare	resource handles used as byte pointers
 feature	ConstantGlobalEscaping	rare	a program-scope constant that holds a function's address beside data a function reads

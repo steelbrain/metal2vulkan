@@ -7,9 +7,10 @@
 //! encoder operation takes is no handle but its field's bytes (`memory::provenance::objects`). A
 //! handle load is admitted only when every use of its value is an encoder operand of its class
 //! ([`plan_objects`]): the command operand of an encoder operation, the pipeline operand of
-//! `air.set_pipeline_state_{compute,render}_command`, or a copy's source command buffer. One an
-//! encoder operation takes and another instruction reads too (an integer, a compare, a store, a
-//! merge) leaves the load refused (`ArgumentBufferObjects`, `pointer::select`).
+//! `air.set_pipeline_state_{compute,render}_command`, or a copy's source command buffer. One that
+//! another instruction reads too (an integer, a compare, a store, a merge) is its field's bytes to
+//! each, a device pointer's eight, and so is a command buffer read at an index the run knows: an
+//! encoder operation over such a pointer takes the bytes as the word (`access::icb`).
 //!
 //! **Encoder operations** are `access::icb`'s, each lowered or refused there before this module is
 //! asked.

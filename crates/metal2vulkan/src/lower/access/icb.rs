@@ -2,7 +2,8 @@
 //! plain, indexed, patch and indexed patch draws, reset and copy write the records of an indirect
 //! command buffer (`pipeline::IndirectDrawLayout`) through its `gpuResourceID`, the records'
 //! device address, which an argument buffer's `command_buffer` member holds (its handle load is
-//! `object`'s word, a `u64`).
+//! `object`'s word, a `u64`; one the function chooses, keeps or passes on is a device pointer's
+//! eight bytes).
 //!
 //! Each operation reads the header's capacity, slot counts and stride, and writes only where the
 //! command's index is below the capacity and, for a buffer setter, the slot below its stage's
@@ -107,14 +108,14 @@ use crate::spirv::ir::{BinOp, ConvOp, MemAccess};
 
 mod dispatch;
 
-use super::pointer::{emit_address, metal_address, Addr};
+use super::pointer::{emit_address, loaded_address, metal_address, Addr};
 use super::{dynamic, operand, refuse, SLOT_ADDRESS_BIAS};
 
 /// One operation's writes into its command.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Command {
     /// The command buffer's word: its records' device address.
-    pub records: ValueId,
+    pub records: Addr,
     /// The command's index (`i32`, read as unsigned).
     pub index: ValueId,
     pub write: Write,
@@ -176,7 +177,7 @@ pub enum Write {
     /// Nothing: the kernel's facts state it ([`dispatch`]).
     Stated,
     /// A copy of command `index` (`i32`, read as unsigned) of the buffer of word `records`.
-    Copy { records: ValueId, index: ValueId },
+    Copy { records: Addr, index: ValueId },
 }
 
 /// The primitive type a draw names.
@@ -201,7 +202,7 @@ pub enum FactorScale {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Count {
     /// The command buffer's word: its records' device address.
-    pub records: ValueId,
+    pub records: Addr,
 }
 
 impl Count {
@@ -358,17 +359,19 @@ fn needs(cx: &SelectCx<'_>) -> Result<(), Error> {
     Ok(())
 }
 
-/// Command buffer `records`'s word, which must be an object word: any other command handle is its
-/// family's refusal.
-fn word(cx: &SelectCx<'_>, records: Value) -> Result<ValueId, Error> {
-    if !matches!(records, Value::Inst(i) if cx.families.access.objects.contains(&i)) {
-        return Err(Unsupported::not_implemented(Feature::ArgumentBufferObjects).into());
+/// Command buffer `records`'s word: an object word, or the eight bytes of a pointer the function
+/// loaded from memory, chose or passed on, which are the word of the field they came from. A
+/// pointer to anything the function was given is no command buffer, and its family's refusal.
+fn word(cx: &mut SelectCx<'_>, records: Value) -> Result<Addr, Error> {
+    if matches!(records, Value::Inst(i) if cx.families.access.objects.contains(&i)) {
+        return Ok(Addr::Wide(operand(cx, records)?));
     }
-    operand(cx, records)
+    loaded_address(cx, records)?
+        .ok_or_else(|| Unsupported::not_implemented(Feature::ArgumentBufferObjects).into())
 }
 
 /// Select the read of a command buffer's size; `None` for any other instruction.
-pub fn select_count(cx: &SelectCx<'_>, inst: &Inst) -> Result<Option<Count>, Error> {
+pub fn select_count(cx: &mut SelectCx<'_>, inst: &Inst) -> Result<Option<Count>, Error> {
     let InstKind::Call(call) = &inst.kind else {
         return Ok(None);
     };
@@ -602,7 +605,7 @@ pub fn emit_count(
     vid: ValueId,
     c: &Count,
 ) -> BResult<()> {
-    let records = cx.operand(fb, c.records)?;
+    let records = emit_address(cx, fb, &c.records)?;
     let zero = fb.u64_value(0)?;
     let present = fb.binary(BinOp::INotEqual, records, zero)?;
     let read: ArmFn<'_, ()> = Box::new(move |fb, _| {
@@ -808,14 +811,14 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
     if c.write == Write::Stated {
         return Ok(());
     }
-    let records = cx.operand(fb, c.records)?;
+    let records = emit_address(cx, fb, &c.records)?;
     if let Write::Copy {
         records: source,
         index,
-    } = c.write
+    } = &c.write
     {
         let target = (records, cx.operand(fb, c.index)?);
-        let source = (cx.operand(fb, source)?, cx.operand(fb, index)?);
+        let source = (emit_address(cx, fb, source)?, cx.operand(fb, *index)?);
         return emit_copy(cx, fb, target, source);
     }
     let address = match &c.write {

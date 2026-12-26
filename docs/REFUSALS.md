@@ -28,7 +28,7 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 
 | Kind | Variants | With a site | Reach system | Reach app | Reach rare | Reach none | Unassessed |
 |---|---|---|---|---|---|---|---|
-| Translator and front-end refusals | 101 | 101 | 7 | 18 | 56 | 20 | 0 |
+| Translator and front-end refusals | 101 | 101 | 7 | 18 | 55 | 21 | 0 |
 | Translation caps | 13 | 13 | 0 | 0 | 6 | 7 | 0 |
 | Rate maps the compile layer does not compile | 5 | 5 | 0 | 0 | 4 | 1 | 0 |
 | The translation deadline | 1 | 1 | 0 | 0 | 0 | 1 | 0 |
@@ -75,7 +75,7 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 | `SimdgroupMatrix` | Simdgroup matrix operations | every device (not implemented) | `ours` | 1: `crates/metal2vulkan/src/lower/simd/matrix.rs (not_implemented)` | `rare`: simdgroup matrix kernels |
 | `SimdgroupMatrix16x16x16` | A 16x16x16 simdgroup matrix product (`air.simdgroup_matrix_16x16x16_[widening_]multiply_accumulate`), in any stage | every device (not implemented) | `ours` | 1: `crates/metal2vulkan/src/lower/simd/matrix.rs (select)` | `rare`: 16x16x16 simdgroup matrix products (Metal: Apple10 GPUs and later) |
 | `ArgumentBufferTextures` | Argument buffers holding textures or samplers (handle domain) | devices without VkFeature::ShaderSampledImageArrayNonUniformIndexing; devices without a capability the site computes (`missing`); every device (not implemented) | `ours` | 3: `crates/metal2vulkan/src/error/mod.rs (argument_buffer)`, `crates/metal2vulkan/src/lower/sampler/mod.rs (finish)` (+1) | `app`: argument buffers holding textures and samplers (bindless) |
-| `ArgumentBufferObjects` | Argument-buffer members that are pipeline states, ICBs, function tables, or acceleration structures | every device (not implemented) | `ours` | 1: `crates/metal2vulkan/src/lower/access/icb.rs (word)` | `rare`: pipeline states and ICBs in argument buffers |
+| `ArgumentBufferObjects` | Argument-buffer members that are pipeline states, ICBs, function tables, or acceleration structures | every device (not implemented) | `ours` | 1: `crates/metal2vulkan/src/lower/access/icb.rs (word)` | `none`: a command buffer that neither memory held nor null is, which the language has no way to write |
 | `DereferenceLoadedPointer` | Dereferencing a pointer loaded from memory or made from an integer | every device (no Vulkan mechanism) | `device` | 2: `crates/metal2vulkan/src/lower/access/local.rs (access_ptr)`, `crates/metal2vulkan/src/lower/access/local.rs (threadgroup_constant_refusal)` | `app`: pointers loaded from argument buffers |
 | `HandleAsPointer` | A resource handle used as a byte pointer, or conflicting handle provenance | every device (no Vulkan mechanism); every device (not implemented) | `ours` | 6: `crates/metal2vulkan/src/lower/access/handle.rs (domain_kind)`, `crates/metal2vulkan/src/lower/access/handle.rs (element, 2 sites)` (+3) | `rare`: resource handles used as byte pointers |
 | `ConstantGlobalEscaping` | A constant global whose address escapes | every device (not implemented) | `ours` | 2: `crates/metal2vulkan/src/memory/plan.rs (blob_nodes)`, `crates/metal2vulkan/src/memory/plan.rs (serialize)` | `rare`: a constant global whose address escapes |
