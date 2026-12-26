@@ -1068,7 +1068,7 @@ fn constants_decode_and_expand() {
         (1, vec![5]),
         // [2 x i32] from DATA.
         (22, vec![5, 6]),
-        // add nsw (value 0 + value 0) is an i32 expression.
+        // add nsw (value 0 + value 0): an expression of numbers is the number.
         (1, vec![0]),
         (10, vec![0, 0, 0, 2]),
     ])
@@ -1089,10 +1089,7 @@ fn constants_decode_and_expand() {
         panic!("DATA is not an aggregate");
     };
     assert_eq!(elems.len(), 2);
-    assert!(matches!(
-        c(5),
-        Const::Expr(crate::ir::ConstExpr::BinOp { .. })
-    ));
+    assert_eq!(c(5), Const::Int(0xFFFF_FFFE));
     verify_module_level(&t).unwrap();
 }
 

@@ -213,15 +213,21 @@ fn a_pointer_s_bits_read_back_as_a_pointer_are_the_pointer() {
     assert!(text.contains("store %a1, %a2,"), "{text}");
 }
 
-/// A load of an aggregate that holds a pointer, and a load of a thread pointer one store set to
-/// null, stay, and their allocations with them: lowering reads such an aggregate's members through
-/// the chain that built it or through memory, and holds a thread pointer's null only in memory.
+/// A load of an aggregate that holds a pointer reads what was stored of each member: the number goes
+/// to `out` directly, with no allocation left.
 #[test]
-fn a_load_of_an_aggregate_holding_a_pointer_or_of_a_thread_null_stays() {
-    for shape in [Shape::Pair, Shape::NullSlot] {
-        let text = body_text(&kernel_of(shape));
-        assert!(text.contains("alloca"), "{shape:?}: {text}");
-    }
+fn a_load_of_an_aggregate_holding_a_pointer_reads_its_members_values() {
+    let text = body_text(&kernel_of(Shape::Pair));
+    assert!(!text.contains("alloca"), "{text}");
+    assert!(text.contains("store %a0, %a2,"), "{text}");
+}
+
+/// A load of a thread pointer one store set to null stays, and its allocation with it: lowering holds
+/// a thread pointer's null only in memory.
+#[test]
+fn a_load_of_a_thread_null_stays() {
+    let text = body_text(&kernel_of(Shape::NullSlot));
+    assert!(text.contains("alloca"), "{text}");
 }
 
 /// A field two stores write is the value of the store the run passed last, a PHI where the ways
