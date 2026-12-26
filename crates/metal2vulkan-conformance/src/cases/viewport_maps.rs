@@ -8,6 +8,7 @@
 //! |---|---|
 //! | `mirrored-viewports` | a triangle of no symmetry through viewports of every sign of width and height, then through the mirrored one under each cull mode: where it lands, what the fragment function reads of its position, and which side faces front |
 //! | `viewports-past-the-largest-target` | the same triangle through viewports 40,000 pixels wide, one of them mirrored and one whose origin lies 70,000 pixels off the target, and a rectangle of a few pixels' width through one 40,000 tall and one 40,000 both ways, each of which ends in its cell |
+//! | `viewports-beside-the-target` | a rectangle through viewports 40,000 pixels wide or tall that lie wholly left, right, above and below the target, then through one of the target's own size: the last draws alone |
 //!
 //! An M3 Max leaves that documented formula at a viewport 40,000 pixels tall: it draws nothing
 //! through one that starts in the target, and through one that reaches 20,000 past it on each side
@@ -39,6 +40,9 @@ pub const MIRRORED: &str = "mirrored-viewports";
 
 /// The name of the wide viewports' case.
 pub const WIDE: &str = "viewports-past-the-largest-target";
+
+/// The name of the case whose wide viewports reach no pixel.
+pub const BESIDE: &str = "viewports-beside-the-target";
 
 /// The owned fixture the triangle and the position's reader come from.
 const FIXTURE: &str = "rfb_viewports";
@@ -97,7 +101,7 @@ struct ViewportMaps {
 
 /// Every case of the family, in the order the report lists them.
 pub fn all() -> Vec<Box<dyn Case>> {
-    vec![Box::new(mirrored()), Box::new(wide())]
+    vec![Box::new(mirrored()), Box::new(wide()), Box::new(beside())]
 }
 
 /// Where cell `at` of a target of `columns` cells a row starts.
@@ -175,6 +179,32 @@ fn wide() -> ViewportMaps {
             shot(3, (middle(3) + FAR / 2.0, -FAR), rows, TRIANGLE),
             shot(4, (-70_000.0, 2.0 * FAR), rows, TRIANGLE),
         ],
+    }
+}
+
+/// Viewports past any target's size on each side of this one, and then one over its last cell.
+fn beside() -> ViewportMaps {
+    const COLUMNS: u32 = 3;
+    const FAR: f64 = 40_000.0;
+    let whole = f64::from(CELL * COLUMNS);
+    let last = cell(4, COLUMNS).map(f64::from);
+    let shots = [
+        ([-2.0 * FAR, 0.0], [FAR, whole]),
+        ([FAR, 0.0], [FAR, whole]),
+        ([0.0, -2.0 * FAR], [whole, FAR]),
+        ([0.0, FAR], [whole, FAR]),
+        ([last[0] + 2.0, last[1] + 2.0], [8.0, 8.0]),
+    ];
+    let shot = |(origin, extent)| Shot {
+        viewport: ViewportRect::new(origin, extent),
+        cull: CullMode::None,
+        span: [-1.0, 1.0],
+        draw: RECTANGLE,
+    };
+    ViewportMaps {
+        name: BESIDE,
+        columns: COLUMNS,
+        shots: shots.into_iter().map(shot).collect(),
     }
 }
 

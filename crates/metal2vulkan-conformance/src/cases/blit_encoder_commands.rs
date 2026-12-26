@@ -22,6 +22,11 @@
 //!   and four of its faces at two of its levels into slices 1 to 4 of a five-slice array under the
 //!   counted call. A cube's `arrayLength` is 1 and it has six faces, so the first says **whether
 //!   the whole copy counts faces or array elements**, which Apple's header leaves open.
+//! - [`slices_onto_later_ones`]: the same call within one texture, two slices onto the two behind
+//!   them and then the last slice onto the first, so nothing is read after it was written over.
+//! - [`fills_in_a_row`]: ten `fillBuffer:range:value:` calls of one encoder, adjacent and apart, of
+//!   one value and of others, one back over an earlier one, with a copy out between them and one
+//!   behind them.
 //! - [`texture_counts_of_none`]: the same call with `sliceCount` 0 and with `levelCount` 0. Plain
 //!   Metal copies nothing for either, so the row's answer is a negative fact and the destination's
 //!   own bytes, and a side that moved a texel emits bytes where Metal emits the fact.
@@ -507,6 +512,128 @@ static WHOLE_CUBE: Row = Row {
         let mut words = b"a cube onto a cube; faces of a cube into a 2D array".to_vec();
         for word in [face, level, faces, levels, slices, to_slice] {
             words.extend(word.to_le_bytes());
+        }
+        words
+    },
+};
+
+/// The slices [`slices_onto_later_ones`] copies: from which, how many, onto which, of a texture of
+/// how many; and the slice then copied back onto the first.
+const ONTO: (u64, u64, u64, u64) = (0, 2, 2, 5);
+
+/// `copyFromTexture:...sliceCount:levelCount:` within one texture, onto later slices and back.
+static SLICES_ONTO: Row = Row {
+    case: "blit-slices-onto-others-of-one-texture",
+    program: || {
+        let (first, count, to, slices) = ONTO;
+        let mut work = Work::new();
+        let texture = work.add(Resource::Texture {
+            spec: array_spec().array(slices),
+        });
+        let written = work.buffer(array_source(slices, None));
+        let into = work.buffer(read_back(array_regions(slices).len()));
+        write_array(&mut work, written, texture, slices);
+        for (from_slice, slice_count, to_slice) in [(first, count, to), (slices - 1, 1, first)] {
+            work.step(Step::CopyTextureSlices {
+                from: texture,
+                from_slice,
+                from_level: 0,
+                to: texture,
+                to_slice,
+                to_level: 0,
+                slice_count,
+                level_count: ARRAY_LEVELS,
+            });
+        }
+        read_array(&mut work, texture, into, slices);
+        work.step(Step::Commit);
+        work.step(Step::ReadBuffer {
+            buffer: into,
+            offset: 0,
+            length: read_back(array_regions(slices).len()).len(),
+        });
+        work
+    },
+    sites: |done| {
+        vec![
+            bytes_site("texture", done.reads.first().cloned().unwrap_or_default()),
+            statuses_site(done.statuses.clone()),
+        ]
+    },
+    parameters: || {
+        let (first, count, to, slices) = ONTO;
+        [first, count, to, slices]
+            .iter()
+            .flat_map(|word| word.to_le_bytes())
+            .collect()
+    },
+};
+
+/// The fills of [`fills_in_a_row`], each an offset, a length and a value: behind the one before with
+/// its value and with another, past a gap, back over an earlier one, and between bytes that begin
+/// and end no word.
+const FILLS: [(u64, u64, u8); 10] = [
+    (0, 64, 1),
+    (64, 64, 1),
+    (128, 32, 2),
+    (192, 32, 2),
+    (224, 3, 2),
+    (227, 5, 3),
+    (232, 1, 3),
+    (32, 40, 9),
+    (240, 16, 4),
+    (250, 5, 5),
+];
+const FILLED: u64 = 272;
+/// How many of the fills lie before the copy between them.
+const FILLS_BEFORE: usize = 6;
+
+/// `fillBuffer:range:value:` by turns in one encoder, with a copy out of the buffer among them and
+/// one behind them.
+static FILLS_IN_A_ROW: Row = Row {
+    case: "blit-fills-in-a-row",
+    program: || {
+        let mut work = Work::new();
+        let filled = work.buffer(vec![GUARD; FILLED as usize]);
+        let into = work.buffer(vec![BEFORE; 2 * FILLED as usize]);
+        let (before, behind) = FILLS.split_at(FILLS_BEFORE);
+        for (fills, to_offset) in [(before, 0), (behind, FILLED)] {
+            for &(offset, length, value) in fills {
+                work.step(Step::FillBuffer {
+                    buffer: filled,
+                    offset,
+                    length,
+                    value,
+                });
+            }
+            work.step(Step::CopyBufferToBuffer {
+                from: filled,
+                from_offset: 0,
+                to: into,
+                to_offset,
+                length: FILLED,
+            });
+        }
+        work.step(Step::Commit);
+        work.step(Step::ReadBuffer {
+            buffer: into,
+            offset: 0,
+            length: 2 * FILLED as usize,
+        });
+        work
+    },
+    sites: |done| {
+        vec![
+            bytes_site("buffer", done.reads.first().cloned().unwrap_or_default()),
+            statuses_site(done.statuses.clone()),
+        ]
+    },
+    parameters: || {
+        let mut words = (FILLS_BEFORE as u64).to_le_bytes().to_vec();
+        for (offset, length, value) in FILLS {
+            for word in [offset, length, value.into()] {
+                words.extend(word.to_le_bytes());
+            }
         }
         words
     },
@@ -1241,6 +1368,18 @@ pub fn whole_cube_copies() -> BlitEncoderCommands {
     BlitEncoderCommands { row: &WHOLE_CUBE }
 }
 
+/// The case of slices copied onto others of their own texture.
+pub fn slices_onto_later_ones() -> BlitEncoderCommands {
+    BlitEncoderCommands { row: &SLICES_ONTO }
+}
+
+/// The case of fills one behind another in one encoder.
+pub fn fills_in_a_row() -> BlitEncoderCommands {
+    BlitEncoderCommands {
+        row: &FILLS_IN_A_ROW,
+    }
+}
+
 /// The case of a copy of no slices and of no levels.
 pub fn texture_counts_of_none() -> BlitEncoderCommands {
     BlitEncoderCommands {
@@ -1334,6 +1473,8 @@ pub fn all() -> Vec<Box<dyn Case>> {
         Box::new(synchronized_managed_texture()),
         Box::new(unoptioned_copies()),
         Box::new(fenced_encoders()),
+        Box::new(slices_onto_later_ones()),
+        Box::new(fills_in_a_row()),
     ]
 }
 
@@ -1343,8 +1484,10 @@ mod tests {
     use std::collections::BTreeSet;
 
     /// Every row of the family, for the guards that read each one.
-    const EVERY_ROW: [&Row; 14] = [
+    const EVERY_ROW: [&Row; 16] = [
         &WHOLE_TEXTURE,
+        &SLICES_ONTO,
+        &FILLS_IN_A_ROW,
         &SLICE_COUNTS,
         &WHOLE_CUBE,
         &COUNTS_OF_NONE,
