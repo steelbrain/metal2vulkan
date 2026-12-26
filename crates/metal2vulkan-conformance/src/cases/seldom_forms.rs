@@ -27,6 +27,8 @@
 //! - `integers-that-overflow`: sums, differences and products of each pair of a type's edges, at
 //!   every width, signed and not, and whether each overflowed (but a 64-bit product, which Metal's
 //!   compiler for the GPU ends on).
+//! - `numbers-of-constant-expressions`: `as_type` of constants, and expressions of them, in code
+//!   Metal's compiler did not optimize.
 //! - `structs-moved-often`: a struct of numbers passed by value and returned 40 times over, in code
 //!   Metal's compiler did not optimize.
 //! - `seldom-forms-that-run`: a `switch` over a 64-bit word, a dozen steps of the same long code each
@@ -114,7 +116,7 @@ fn kept_samplers() -> Vec<Allowance> {
 /// A case's name and its rows.
 type Program = (&'static str, fn() -> Vec<Row>);
 
-const PROGRAMS: [Program; 12] = [
+const PROGRAMS: [Program; 13] = [
     ("functions-kept-in-an-array", || {
         let kept = calling("kept", CALLEES, &["rk_kept"], &["rk_twice", "rk_square"]);
         vec![kept.buffers([given(0, [0, 1, 1, 0, 2, 0, 3, 1]), answer(1, 8, U32)])]
@@ -238,6 +240,14 @@ const PROGRAMS: [Program; 12] = [
         (types.into_iter())
             .map(|entry| Row::new(entry[0], library, entry, 64).buffers([answer(0, 512, U32)]))
             .collect()
+    }),
+    ("numbers-of-constant-expressions", || {
+        let library = "shader_programs/constants_reinterpreted";
+        vec![
+            Row::new("words", library, &["cr_words"], 8).buffers([answer(0, 128, U32)]),
+            Row::new("worked", library, &["cr_worked"], 8).buffers([answer(0, 64, U32)]),
+            Row::new("chosen", library, &["cr_chosen"], 8).buffers([answer(0, 32, U32)]),
+        ]
     }),
     ("structs-moved-often", || {
         let library = "shader_programs/structs_moved_often";

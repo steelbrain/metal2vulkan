@@ -14,10 +14,12 @@
 //! A comparison of addresses the module decides (a global's address is not null, and no other
 //! global's) is its answer, and a `select` on a constant is the operand it picks. LLVM writes both
 //! as constant expressions where a function tests a pointer it is handed (`p ? *p : 0`) and a
-//! caller passes a program-scope constant's address. Every other record the typed model has no form
-//! for is a [`Const::Unmodeled`], which refuses the entries that read it and no other.
+//! caller passes a program-scope constant's address. An expression of numbers is the number it makes
+//! ([`super::numbers`]). Every other record the typed model has no form for is a
+//! [`Const::Unmodeled`], which refuses the entries that read it and no other.
 
 use super::codes::*;
+use super::numbers::Worked;
 use super::stream::{signed_vbr, Stream};
 use super::types::BitcodeTypes;
 use crate::budget::Meter;
@@ -25,7 +27,7 @@ use crate::error::Location;
 use crate::error::{invariant, BitcodeError, ConstantRecord, Error, InputError, InputErrorKind};
 use crate::ir::{
     Arena, BinOp, CastOp, Const, ConstExpr, ConstId, ConstTable, Constant, Global, GlobalId,
-    InlineAsm, IntFlags, Linkage, Type, TypeId, TypeTable,
+    InlineAsm, IntFlags, IntPredicate, Linkage, Type, TypeId, TypeTable,
 };
 
 /// One decoded constant: its id and the bitcode type index it was declared with.
@@ -119,16 +121,23 @@ enum Raw {
         inbounds: bool,
         ops: Box<[u64]>,
     },
-    /// `CE_CMP` `eq` (`equal`) or `ne` of two values that are not floats.
+    /// `CE_CMP` of two values that are not floats.
     Compare {
         ty: TypeId,
-        equal: bool,
+        pred: IntPredicate,
         ops: [u64; 2],
     },
     /// `CE_SELECT` of a scalar condition: the condition, then what it picks where it is 1 and
     /// where it is 0.
     Select {
         ty: TypeId,
+        ops: [u64; 3],
+    },
+    /// `CE_EXTRACTELT` (the vector, the index and the index again), `CE_INSERTELT` (the vector, the
+    /// lane, the index) or a shuffle (left, right, the mask).
+    Lanes {
+        ty: TypeId,
+        record: ConstantRecord,
         ops: [u64; 3],
     },
     /// A record the typed model has no form for.
@@ -143,7 +152,7 @@ impl Raw {
         match self {
             Raw::Ready(_) | Raw::Unmodeled { .. } => Ok(()),
             Raw::Compare { ops, .. } => ops.iter().try_for_each(|&v| f(v)),
-            Raw::Select { ops, .. } => ops.iter().try_for_each(|&v| f(v)),
+            Raw::Select { ops, .. } | Raw::Lanes { ops, .. } => ops.iter().try_for_each(|&v| f(v)),
             Raw::Aggregate { elems: ops, .. } | Raw::Gep { ops, .. } => {
                 ops.iter().try_for_each(|&v| f(v))
             }
@@ -336,20 +345,42 @@ fn record(
             inline_asm(s, bc_types, types, code, (bc, ty), m)
         }
         CST_CE_CMP => {
-            // LLVM's integer predicates start at 32: `eq`, then `ne`.
-            let equal = match s.op(B, code, 3)? {
-                32 => Some(true),
-                33 => Some(false),
-                _ => None,
-            };
+            // LLVM's integer predicates start at 32.
+            let pred = (s.op(B, code, 3)?.checked_sub(32))
+                .and_then(|p| IntPredicate::ALL.get(usize::try_from(p).ok()?));
             let record = ConstantRecord::Compare;
-            Ok(match (equal, types.lanes(ty)) {
-                (Some(equal), None) => Raw::Compare {
+            Ok(match pred {
+                Some(&pred) => Raw::Compare {
                     ty,
-                    equal,
+                    pred,
                     ops: [s.op(B, code, 1)?, s.op(B, code, 2)?],
                 },
-                _ => Raw::Unmodeled { ty, record },
+                None => Raw::Unmodeled { ty, record },
+            })
+        }
+        CST_CE_EXTRACTELT | CST_CE_INSERTELT | CST_CE_SHUFFLEVEC | CST_CE_SHUFVEC_EX => {
+            let record = cst_unsupported(code).ok_or_else(bad)?;
+            // An index comes last, after its type where the record names it.
+            let index = s.ops().len().checked_sub(1).filter(|&k| k >= 2);
+            let ops = match code {
+                CST_CE_EXTRACTELT => (index.ok_or_else(bad)?, 1),
+                CST_CE_INSERTELT => (index.ok_or_else(bad)?, 0),
+                CST_CE_SHUFFLEVEC => (2, 0),
+                _ => (3, 1),
+            };
+            let (last, first) = ops;
+            let second = match code {
+                CST_CE_EXTRACTELT => last,
+                _ => first + 1,
+            };
+            Ok(Raw::Lanes {
+                ty,
+                record,
+                ops: [
+                    s.op(B, code, first)?,
+                    s.op(B, code, second)?,
+                    s.op(B, code, last)?,
+                ],
             })
         }
         CST_CE_SELECT => Ok(Raw::Select {
@@ -555,13 +586,46 @@ fn resolve(
     Ok(ids)
 }
 
+/// The number a raw record's expression makes of its operands, which `get` resolves; `None` for
+/// every other record ([`super::numbers`]).
+fn number(
+    r: &Raw,
+    get: &impl Fn(u64) -> Result<ConstId, Error>,
+    cx: &mut ConstCx<'_>,
+    m: &mut Meter,
+) -> Result<Option<Constant>, Error> {
+    let mut worked = Worked {
+        types: cx.types,
+        consts: cx.consts,
+    };
+    match r {
+        Raw::Cast { ty, op, v } => worked.cast(*op, get(*v)?, *ty, m),
+        Raw::BinOp { ty, op, a, b, .. } => worked.binop(*op, *ty, (get(*a)?, get(*b)?), m),
+        Raw::Compare { ty, pred, ops } => {
+            worked.compare(*pred, *ty, (get(ops[0])?, get(ops[1])?), m)
+        }
+        Raw::Lanes { ty, record, ops } => {
+            let of = (get(ops[0])?, get(ops[1])?, get(ops[2])?);
+            match record {
+                ConstantRecord::ExtractElement => worked.extract(*ty, (of.0, of.2), m),
+                ConstantRecord::InsertElement => worked.insert(*ty, of, m),
+                _ => worked.shuffle(*ty, of, m),
+            }
+        }
+        _ => Ok(None),
+    }
+}
+
 /// The constant for a raw record whose operands `get` resolves.
 fn build(
     r: &Raw,
     get: impl Fn(u64) -> Result<ConstId, Error>,
-    cx: &ConstCx<'_>,
+    cx: &mut ConstCx<'_>,
     m: &mut Meter,
 ) -> Result<Constant, Error> {
+    if let Some(worked) = number(r, &get, cx, m)? {
+        return Ok(worked);
+    }
     // No two records of a module are one constant, whose values may differ.
     let unmodeled = |ty, record| {
         let n = u32::try_from(cx.consts.len()).map_err(|_| invariant("constants past u32"))?;
@@ -580,14 +644,22 @@ fn build(
     };
     Ok(match r {
         Raw::Ready(c) => c.clone(),
-        Raw::Unmodeled { ty, record } => unmodeled(*ty, *record)?,
-        Raw::Compare { ty, equal, ops } => match cx.same_address(get(ops[0])?, get(ops[1])?) {
-            Some(same) => Constant {
-                ty: *ty,
-                value: Const::Int(u64::from(same == *equal)),
-            },
-            None => unmodeled(*ty, ConstantRecord::Compare)?,
-        },
+        Raw::Unmodeled { ty, record } | Raw::Lanes { ty, record, .. } => unmodeled(*ty, *record)?,
+        Raw::Compare { ty, pred, ops } => {
+            let equal = match (pred, cx.types.lanes(*ty)) {
+                (IntPredicate::Eq, None) => Some(true),
+                (IntPredicate::Ne, None) => Some(false),
+                _ => None,
+            };
+            let same = cx.same_address(get(ops[0])?, get(ops[1])?);
+            match equal.zip(same) {
+                Some((equal, same)) => Constant {
+                    ty: *ty,
+                    value: Const::Int(u64::from(same == equal)),
+                },
+                None => unmodeled(*ty, ConstantRecord::Compare)?,
+            }
+        }
         Raw::Select { ty, ops: [c, t, f] } => {
             let condition = match cx.consts.get(get(*c)?).map(|c| &c.value) {
                 Some(Const::Int(c)) => Some(*c != 0),

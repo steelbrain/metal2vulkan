@@ -31,6 +31,7 @@ mod function;
 mod function_tests;
 mod metadata;
 mod module;
+mod numbers;
 mod sampler_literals;
 mod stream;
 #[cfg(test)]

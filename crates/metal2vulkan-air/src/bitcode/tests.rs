@@ -1193,11 +1193,13 @@ fn constant_errors_are_typed() {
         (35, R::Byte),
         (36, R::Byte),
     ] {
-        let twice = [(1, vec![0]), (u64::from(code), vec![0, 0, 0])];
-        let t = constants(&[&twice[..], &twice[1..]].concat()).unwrap();
-        assert_eq!(unmodeled(&t, 0).0, record, "{code}");
+        // Of a null pointer, value 0, which no expression of numbers reads.
+        let one = (u64::from(code), vec![0, 0, 0, 0]);
+        let twice = [(1, vec![1]), (2, vec![]), (1, vec![0]), one.clone(), one];
+        let t = constants(&twice).unwrap();
+        assert_eq!(unmodeled(&t, 1).0, record, "{code}");
         // Two of one record are two constants: their values may differ.
-        assert_ne!(unmodeled(&t, 0), unmodeled(&t, 1), "{code}");
+        assert_ne!(unmodeled(&t, 1), unmodeled(&t, 2), "{code}");
     }
     // A `ptrtoaddr` cast expression (CE_CAST with cast opcode 13) too; an opcode past it is no
     // LLVM cast.
@@ -1253,8 +1255,10 @@ fn compared_addresses_decode_as_their_answers() {
                 (17, vec![1, 0, 1, equal]),
                 (17, vec![1, 0, 0, equal]),
                 (13, vec![7, 3, 4]),
-                (17, vec![0, 3, 4, above]),
+                (17, vec![1, 0, 1, above]),
                 (13, vec![11, 3, 4]),
+                (17, vec![0, 3, 4, above]),
+                (13, vec![13, 3, 4]),
             ],
         );
     }))
@@ -1270,8 +1274,10 @@ fn compared_addresses_decode_as_their_answers() {
     use crate::error::ConstantRecord as R;
     let decided: Vec<_> = (6..=10).map(value).collect();
     assert_eq!(decided, [Ok(0), Ok(1), Ok(0), Ok(1), Ok(7)]);
-    // An ordering of integers, and a `select` on it.
+    // An ordering of addresses, and a `select` on it.
     assert_eq!([value(11), value(12)], [Err(R::Compare), Err(R::Select)]);
+    // An ordering of integers, and a `select` on it.
+    assert_eq!([value(13), value(14)], [Ok(1), Ok(7)]);
 }
 
 /// `records` in a module-level constants block over [`good_types`] and three more: 6 `void ()`,
@@ -2127,4 +2133,78 @@ fn typed_and_opaque_fixtures_agree_modulo_pointees() {
         compared += 1;
     }
     assert!(compared > 0);
+}
+
+/// Expressions of numbers decode as the numbers they make, whatever order the block has them in.
+#[test]
+fn expressions_of_numbers_decode_as_numbers() {
+    // Types: 0 `i32`, 1 `i8`, 2 `<4 x i8>`, 3 `<2 x i32>`, 4 `i64`, 5 `i1`, 6 `float`.
+    let types: [(u64, Vec<u64>); 8] = [
+        (1, vec![7]),
+        (7, vec![32]),
+        (7, vec![8]),
+        (12, vec![4, 1]),
+        (12, vec![2, 0]),
+        (7, vec![64]),
+        (7, vec![1]),
+        (3, vec![]),
+    ];
+    let (bitcast, sext, above) = (11, 2, 34);
+    let (add, lshr, udiv, sdiv, urem, srem) = (0, 8, 3, 4, 5, 6);
+    // Each value's type, then its record.
+    let values = [
+        (2, (22, vec![0x11, 0, 0x33, 0xff])),
+        (0, (11, vec![bitcast, 2, 0])),
+        (0, (4, vec![14])),
+        (0, (10, vec![add, 1, 2])),
+        (0, (10, vec![lshr, 3, 2])),
+        (4, (4, vec![0x2_0000_0001 << 1])),
+        (3, (11, vec![bitcast, 4, 5])),
+        (0, (14, vec![3, 6, 0, 8])),
+        (0, (4, vec![2])),
+        (3, (15, vec![6, 2, 0, 8])),
+        (3, (16, vec![6, 9, 6])),
+        (5, (17, vec![0, 1, 2, above])),
+        (4, (11, vec![sext, 0, 1])),
+        (6, (11, vec![bitcast, 0, 3])),
+        (0, (14, vec![3, 6, 8])),
+        (0, (10, vec![udiv, 1, 2])),
+        (0, (10, vec![sdiv, 1, 2])),
+        (0, (10, vec![urem, 1, 2])),
+        (0, (10, vec![srem, 1, 2])),
+    ];
+    let records: Vec<_> = (values.into_iter())
+        .flat_map(|(ty, record)| [(1, vec![ty]), record])
+        .collect();
+    let t = decode(&stream(2, 0, b"", |w| {
+        block(w, codes::TYPE_BLOCK, &types);
+        block(w, codes::CONSTANTS_BLOCK, &records);
+    }))
+    .unwrap();
+    let number = |c| match t.parts.consts.get(c).unwrap().value {
+        Const::Int(v) | Const::Float(v) => v,
+        ref other => panic!("{other:?}"),
+    };
+    let lanes = |i: u64| match &t.parts.consts.get(t.value(i).unwrap()).unwrap().value {
+        Const::Aggregate(all) => all.iter().map(|&c| number(c)).collect(),
+        _ => vec![number(t.value(i).unwrap())],
+    };
+    assert_eq!(lanes(1), [0xff33_0011]);
+    assert_eq!(lanes(3), [0xff33_0018]);
+    assert_eq!(lanes(4), [0xff33_0018 >> 7]);
+    assert_eq!(lanes(6), [1, 2]);
+    assert_eq!(lanes(7), [2]);
+    assert_eq!(lanes(9), [1, 7]);
+    assert_eq!(lanes(10), [2, 1]);
+    assert_eq!(lanes(11), [1]);
+    assert_eq!(lanes(12), [0xffff_ffff_ff33_0011]);
+    assert_eq!(lanes(13), [0xff33_0018]);
+    assert_eq!(lanes(14), [2]);
+    let (x, y) = (0xff33_0011_u32, 7);
+    let (sx, sy) = (x as i32, 7);
+    let divided = [x / y, (sx / sy) as u32, x % y, (sx % sy) as u32];
+    for (i, value) in (15..).zip(divided) {
+        assert_eq!(lanes(i), [u64::from(value)]);
+    }
+    verify_module_level(&t).unwrap();
 }

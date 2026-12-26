@@ -97,6 +97,14 @@ pub(crate) const CST_INLINEASM_OLD: u32 = 18;
 pub(crate) const CST_INLINEASM_OLD2: u32 = 23;
 pub(crate) const CST_CE_GEP_WITH_INRANGE_INDEX_OLD: u32 = 24;
 pub(crate) const CST_POISON: u32 = 26;
+/// `CE_EXTRACTELT`: `[vector type, vector, index type?, index]`.
+pub(crate) const CST_CE_EXTRACTELT: u32 = 14;
+/// `CE_INSERTELT`: `[vector, lane, index type?, index]`.
+pub(crate) const CST_CE_INSERTELT: u32 = 15;
+/// `CE_SHUFFLEVEC`: `[left, right, mask]`.
+pub(crate) const CST_CE_SHUFFLEVEC: u32 = 16;
+/// `CE_SHUFVEC_EX`: `[vector type, left, right, mask]`.
+pub(crate) const CST_CE_SHUFVEC_EX: u32 = 19;
 /// `CE_SELECT`: `[condition, true value, false value]`.
 pub(crate) const CST_CE_SELECT: u32 = 13;
 /// `CE_CMP`: `[operand type, left, right, predicate]`.
@@ -108,8 +116,8 @@ pub(crate) const CST_INLINEASM: u32 = 30;
 pub(crate) const CST_CE_GEP: u32 = 32;
 /// The constant code LLVM defines that the typed model has no form for, by its name
 /// ([`ConstantRecord`]):
-/// CE_SELECT, CE_EXTRACTELT, CE_INSERTELT, CE_SHUFFLEVEC and CE_SHUFVEC_EX, CE_CMP,
-/// BLOCKADDRESS, CE_UNOP, DSO_LOCAL_EQUIVALENT, NO_CFI_VALUE, CE_GEP_WITH_INRANGE, PTRAUTH and
+/// CE_SELECT, CE_EXTRACTELT, CE_INSERTELT, CE_SHUFFLEVEC and CE_SHUFVEC_EX, CE_CMP (each where
+/// [`super::numbers`] does not work it out), BLOCKADDRESS, CE_UNOP, DSO_LOCAL_EQUIVALENT, NO_CFI_VALUE, CE_GEP_WITH_INRANGE, PTRAUTH and
 /// PTRAUTH2, and BYTE and WIDE_BYTE (LLVM 23: constants of the refused byte type).
 pub(crate) fn cst_unsupported(code: u32) -> Option<ConstantRecord> {
     use ConstantRecord as R;
