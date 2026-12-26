@@ -306,10 +306,6 @@ impl<'a> Payload<'a> {
         self.at == self.bytes.len()
     }
 
-    pub(super) fn remaining(&self) -> usize {
-        self.bytes.len() - self.at
-    }
-
     pub(super) fn take(&mut self, n: usize) -> Result<&'a [u8], Bad> {
         let end = self
             .at
