@@ -2,7 +2,7 @@
 //!
 //! | case | what it holds |
 //! |---|---|
-//! | `surface-plane-views` | of a texture over each plane of the surfaces of [`super::surface_textures`], made for pixel format views and filled by `replaceRegion:`: a kernel's `read()` of every texel through a view in each format of [`FORMATS`] |
+//! | `surface-plane-views` | of a texture over each plane of the surfaces of [`super::surface_textures`], made for pixel format views and filled by `replaceRegion:`: a kernel's `read()` of every texel through a view in each format of `FORMATS` |
 //! | `surface-plane-views-nvidia` | the same, the runtime's surfaces made by NVIDIA's decoder's route |
 //!
 //! Each byte is below `0x40`, so every 16-bit float is finite. No view is of an sRGB format, whose
