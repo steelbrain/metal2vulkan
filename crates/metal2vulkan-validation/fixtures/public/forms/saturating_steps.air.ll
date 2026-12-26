@@ -14,7 +14,7 @@ define void @unsigned_steps(<4 x i64> addrspace(2)* nocapture noundef readonly "
   %9 = zext i32 %8 to i64
   %10 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(2)* %0, i64 %9
   %11 = load <4 x i64>, <4 x i64> addrspace(2)* %10, align 32, !tbaa !25, !alias.scope !28, !noalias !31
-  %12 = mul i32 %2, 12
+  %12 = shl i32 %2, 4
   %13 = zext i32 %12 to i64
   %14 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %1, i64 %13
   %15 = tail call <4 x i64> @llvm.uadd.sat.v4i64(<4 x i64> %7, <4 x i64> %11)
@@ -35,84 +35,118 @@ define void @unsigned_steps(<4 x i64> addrspace(2)* nocapture noundef readonly "
   %27 = insertelement <4 x i64> %24, i64 %26, i64 1
   %28 = extractelement <4 x i64> %7, i64 2
   %29 = extractelement <4 x i64> %11, i64 2
-  %30 = tail call i64 @llvm.uadd.sat.i64(i64 %28, i64 %29)
-  %31 = insertelement <4 x i64> %27, i64 %30, i64 2
-  %32 = extractelement <4 x i64> %11, i64 3
-  %33 = extractelement <4 x i64> %7, i64 3
-  %34 = tail call i64 @llvm.usub.sat.i64(i64 %33, i64 %32)
-  %35 = insertelement <4 x i64> %31, i64 %34, i64 3
-  %36 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %14, i64 3
-  store <4 x i64> %35, <4 x i64> addrspace(1)* %36, align 32, !tbaa !25, !alias.scope !31, !noalias !28
-  %37 = icmp eq i64 %22, -1
-  %38 = add i64 %22, 1
-  %39 = select i1 %37, i64 -1, i64 %38
-  %40 = insertelement <4 x i64> undef, i64 %39, i64 0
-  %41 = icmp eq i64 %25, -1
-  %42 = add i64 %25, 1
-  %43 = select i1 %41, i64 -1, i64 %42
-  %44 = insertelement <4 x i64> %40, i64 %43, i64 1
-  %45 = icmp eq i64 %28, 0
-  %46 = add i64 %28, -1
-  %47 = select i1 %45, i64 0, i64 %46
-  %48 = insertelement <4 x i64> %44, i64 %47, i64 2
-  %49 = icmp eq i64 %33, 0
-  %50 = add i64 %33, -1
-  %51 = select i1 %49, i64 0, i64 %50
-  %52 = insertelement <4 x i64> %48, i64 %51, i64 3
-  %53 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %14, i64 4
-  store <4 x i64> %52, <4 x i64> addrspace(1)* %53, align 32, !tbaa !25, !alias.scope !31, !noalias !28
-  %54 = add <4 x i64> %7, <i64 1, i64 1, i64 1, i64 1>
-  %55 = icmp eq <4 x i64> %7, <i64 -1, i64 -1, i64 -1, i64 -1>
-  %56 = select <4 x i1> %55, <4 x i64> <i64 -1, i64 -1, i64 -1, i64 -1>, <4 x i64> %54
-  %57 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %14, i64 5
-  store <4 x i64> %56, <4 x i64> addrspace(1)* %57, align 32, !tbaa !25, !alias.scope !31, !noalias !28
-  %58 = add <4 x i64> %7, <i64 -1, i64 -1, i64 -1, i64 -1>
-  %59 = icmp eq <4 x i64> %7, zeroinitializer
-  %60 = select <4 x i1> %59, <4 x i64> zeroinitializer, <4 x i64> %58
-  %61 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %14, i64 6
-  store <4 x i64> %60, <4 x i64> addrspace(1)* %61, align 32, !tbaa !25, !alias.scope !31, !noalias !28
-  %62 = icmp ne <4 x i64> %7, zeroinitializer
-  %63 = tail call <4 x i64> @air.convert.u.v4i64.u.v4i1(<4 x i1> %62) #3
-  %64 = sub <4 x i64> %7, %63
-  %65 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %14, i64 7
-  store <4 x i64> %64, <4 x i64> addrspace(1)* %65, align 32, !tbaa !25, !alias.scope !31, !noalias !28
-  %66 = extractelement <4 x i64> %11, i64 0
-  %67 = add i64 %66, %22
-  %68 = icmp ult i64 %67, %22
-  %69 = select i1 %68, i64 -2, i64 %67
-  %70 = insertelement <4 x i64> undef, i64 %69, i64 0
-  %71 = extractelement <4 x i64> %11, i64 1
-  %72 = icmp eq i64 %25, %71
-  %73 = select i1 %72, i64 -1, i64 %42
-  %74 = insertelement <4 x i64> %70, i64 %73, i64 1
-  %75 = icmp eq i64 %28, -1
-  %76 = add i64 %28, 1
-  %77 = select i1 %75, i64 7, i64 %76
-  %78 = insertelement <4 x i64> %74, i64 %77, i64 2
-  %79 = select i1 %49, i64 7, i64 %50
-  %80 = insertelement <4 x i64> %78, i64 %79, i64 3
-  %81 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %14, i64 8
-  store <4 x i64> %80, <4 x i64> addrspace(1)* %81, align 32, !tbaa !25, !alias.scope !31, !noalias !28
-  %82 = tail call i64 @air.max.u.i64(i64 %22, i64 100) #3
-  %83 = add i64 %82, -100
-  %84 = insertelement <4 x i64> undef, i64 %83, i64 0
-  %85 = tail call i64 @air.min.u.i64(i64 %25, i64 100) #3
-  %86 = sub i64 %25, %85
-  %87 = insertelement <4 x i64> %84, i64 %86, i64 1
-  %88 = tail call i64 @air.min.u.i64(i64 %28, i64 -101) #3
-  %89 = add i64 %88, 100
-  %90 = insertelement <4 x i64> %87, i64 %89, i64 2
-  %91 = tail call i64 @air.min.u.i64(i64 %33, i64 100) #3
-  %92 = sub i64 100, %91
-  %93 = insertelement <4 x i64> %90, i64 %92, i64 3
-  %94 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %14, i64 9
-  store <4 x i64> %93, <4 x i64> addrspace(1)* %94, align 32, !tbaa !25, !alias.scope !31, !noalias !28
-  %95 = tail call <4 x i64> @air.add_sat.u.v4i64(<4 x i64> %7, <4 x i64> %11) #3
-  %96 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %14, i64 10
+  %30 = add i64 %29, %28
+  %31 = icmp ult i64 %30, %28
+  %32 = select i1 %31, i64 -1, i64 %30
+  %33 = insertelement <4 x i64> %27, i64 %32, i64 2
+  %34 = extractelement <4 x i64> %11, i64 3
+  %35 = extractelement <4 x i64> %7, i64 3
+  %36 = tail call i64 @llvm.usub.sat.i64(i64 %35, i64 %34)
+  %37 = insertelement <4 x i64> %33, i64 %36, i64 3
+  %38 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %14, i64 3
+  store <4 x i64> %37, <4 x i64> addrspace(1)* %38, align 32, !tbaa !25, !alias.scope !31, !noalias !28
+  %39 = icmp eq i64 %22, -1
+  %40 = add i64 %22, 1
+  %41 = select i1 %39, i64 -1, i64 %40
+  %42 = insertelement <4 x i64> undef, i64 %41, i64 0
+  %43 = icmp eq i64 %25, -1
+  %44 = add i64 %25, 1
+  %45 = select i1 %43, i64 -1, i64 %44
+  %46 = insertelement <4 x i64> %42, i64 %45, i64 1
+  %47 = icmp eq i64 %28, 0
+  %48 = add i64 %28, -1
+  %49 = select i1 %47, i64 0, i64 %48
+  %50 = insertelement <4 x i64> %46, i64 %49, i64 2
+  %51 = icmp eq i64 %35, 0
+  %52 = add i64 %35, -1
+  %53 = select i1 %51, i64 0, i64 %52
+  %54 = insertelement <4 x i64> %50, i64 %53, i64 3
+  %55 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %14, i64 4
+  store <4 x i64> %54, <4 x i64> addrspace(1)* %55, align 32, !tbaa !25, !alias.scope !31, !noalias !28
+  %56 = add <4 x i64> %7, <i64 1, i64 1, i64 1, i64 1>
+  %57 = icmp eq <4 x i64> %7, <i64 -1, i64 -1, i64 -1, i64 -1>
+  %58 = select <4 x i1> %57, <4 x i64> <i64 -1, i64 -1, i64 -1, i64 -1>, <4 x i64> %56
+  %59 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %14, i64 5
+  store <4 x i64> %58, <4 x i64> addrspace(1)* %59, align 32, !tbaa !25, !alias.scope !31, !noalias !28
+  %60 = add <4 x i64> %7, <i64 -1, i64 -1, i64 -1, i64 -1>
+  %61 = icmp eq <4 x i64> %7, zeroinitializer
+  %62 = select <4 x i1> %61, <4 x i64> zeroinitializer, <4 x i64> %60
+  %63 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %14, i64 6
+  store <4 x i64> %62, <4 x i64> addrspace(1)* %63, align 32, !tbaa !25, !alias.scope !31, !noalias !28
+  %64 = icmp ne <4 x i64> %7, zeroinitializer
+  %65 = tail call <4 x i64> @air.convert.u.v4i64.u.v4i1(<4 x i1> %64) #3
+  %66 = sub <4 x i64> %7, %65
+  %67 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %14, i64 7
+  store <4 x i64> %66, <4 x i64> addrspace(1)* %67, align 32, !tbaa !25, !alias.scope !31, !noalias !28
+  %68 = extractelement <4 x i64> %11, i64 0
+  %69 = add i64 %68, %22
+  %70 = icmp ult i64 %69, %22
+  %71 = select i1 %70, i64 -2, i64 %69
+  %72 = insertelement <4 x i64> undef, i64 %71, i64 0
+  %73 = extractelement <4 x i64> %11, i64 1
+  %74 = icmp eq i64 %25, %73
+  %75 = select i1 %74, i64 -1, i64 %44
+  %76 = insertelement <4 x i64> %72, i64 %75, i64 1
+  %77 = icmp eq i64 %28, -1
+  %78 = add i64 %28, 1
+  %79 = select i1 %77, i64 7, i64 %78
+  %80 = insertelement <4 x i64> %76, i64 %79, i64 2
+  %81 = select i1 %51, i64 7, i64 %52
+  %82 = insertelement <4 x i64> %80, i64 %81, i64 3
+  %83 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %14, i64 8
+  store <4 x i64> %82, <4 x i64> addrspace(1)* %83, align 32, !tbaa !25, !alias.scope !31, !noalias !28
+  %84 = tail call i64 @air.max.u.i64(i64 %22, i64 100) #3
+  %85 = add i64 %84, -100
+  %86 = insertelement <4 x i64> undef, i64 %85, i64 0
+  %87 = tail call i64 @air.min.u.i64(i64 %25, i64 100) #3
+  %88 = sub i64 %25, %87
+  %89 = insertelement <4 x i64> %86, i64 %88, i64 1
+  %90 = tail call i64 @air.min.u.i64(i64 %28, i64 -101) #3
+  %91 = add i64 %90, 100
+  %92 = insertelement <4 x i64> %89, i64 %91, i64 2
+  %93 = tail call i64 @air.min.u.i64(i64 %35, i64 100) #3
+  %94 = sub i64 100, %93
+  %95 = insertelement <4 x i64> %92, i64 %94, i64 3
+  %96 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %14, i64 9
   store <4 x i64> %95, <4 x i64> addrspace(1)* %96, align 32, !tbaa !25, !alias.scope !31, !noalias !28
-  %97 = tail call <4 x i64> @air.sub_sat.u.v4i64(<4 x i64> %7, <4 x i64> %11) #3
-  %98 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %14, i64 11
+  %97 = tail call <4 x i64> @air.add_sat.u.v4i64(<4 x i64> %7, <4 x i64> %11) #3
+  %98 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %14, i64 10
   store <4 x i64> %97, <4 x i64> addrspace(1)* %98, align 32, !tbaa !25, !alias.scope !31, !noalias !28
+  %99 = tail call <4 x i64> @air.sub_sat.u.v4i64(<4 x i64> %7, <4 x i64> %11) #3
+  %100 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %14, i64 11
+  store <4 x i64> %99, <4 x i64> addrspace(1)* %100, align 32, !tbaa !25, !alias.scope !31, !noalias !28
+  %101 = add <4 x i64> %7, <i64 1, i64 2, i64 300, i64 1099511627776>
+  %102 = icmp ugt <4 x i64> %7, <i64 -2, i64 -3, i64 -301, i64 -1099511627777>
+  %103 = select <4 x i1> %102, <4 x i64> <i64 -1, i64 -1, i64 -1, i64 -1>, <4 x i64> %101
+  %104 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %14, i64 12
+  store <4 x i64> %103, <4 x i64> addrspace(1)* %104, align 32, !tbaa !25, !alias.scope !31, !noalias !28
+  %105 = add <4 x i64> %7, <i64 -1, i64 -2, i64 -300, i64 -1099511627776>
+  %106 = icmp ugt <4 x i64> %7, <i64 1, i64 2, i64 300, i64 1099511627776>
+  %107 = select <4 x i1> %106, <4 x i64> %105, <4 x i64> zeroinitializer
+  %108 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %14, i64 13
+  store <4 x i64> %107, <4 x i64> addrspace(1)* %108, align 32, !tbaa !25, !alias.scope !31, !noalias !28
+  %109 = icmp ult <4 x i64> %7, <i64 1, i64 2, i64 300, i64 1099511627776>
+  %110 = select <4 x i1> %109, <4 x i64> zeroinitializer, <4 x i64> %105
+  %111 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %14, i64 14
+  store <4 x i64> %110, <4 x i64> addrspace(1)* %111, align 32, !tbaa !25, !alias.scope !31, !noalias !28
+  %112 = icmp ult i64 %30, %29
+  %113 = or i1 %31, %112
+  %114 = select i1 %113, i64 -1, i64 %30
+  %115 = icmp ugt i64 %22, -101
+  %116 = add i64 %22, 100
+  %117 = select i1 %115, i64 -1, i64 %116
+  %118 = insertelement <4 x i64> undef, i64 %117, i64 0
+  %119 = icmp ult i64 %25, -100
+  %120 = add i64 %25, 100
+  %121 = select i1 %119, i64 %120, i64 -1
+  %122 = insertelement <4 x i64> %118, i64 %121, i64 1
+  %123 = insertelement <4 x i64> %122, i64 %114, i64 2
+  %124 = icmp ult i64 %35, 3
+  %125 = add i64 %35, -2
+  %126 = select i1 %124, i64 0, i64 %125
+  %127 = insertelement <4 x i64> %123, i64 %126, i64 3
+  %128 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %14, i64 15
+  store <4 x i64> %127, <4 x i64> addrspace(1)* %128, align 32, !tbaa !25, !alias.scope !31, !noalias !28
   ret void
 }
 
@@ -129,7 +163,7 @@ define void @signed_steps(<4 x i64> addrspace(2)* nocapture noundef readonly "ai
   %9 = zext i32 %8 to i64
   %10 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(2)* %0, i64 %9
   %11 = load <4 x i64>, <4 x i64> addrspace(2)* %10, align 32, !tbaa !25, !alias.scope !33, !noalias !36
-  %12 = mul i32 %2, 5
+  %12 = mul i32 %2, 7
   %13 = zext i32 %12 to i64
   %14 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %1, i64 %13
   %15 = add <4 x i64> %7, <i64 1, i64 1, i64 1, i64 1>
@@ -167,6 +201,29 @@ define void @signed_steps(<4 x i64> addrspace(2)* nocapture noundef readonly "ai
   %43 = tail call <4 x i64> @air.sub_sat.s.v4i64(<4 x i64> %7, <4 x i64> %11) #3
   %44 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %14, i64 4
   store <4 x i64> %43, <4 x i64> addrspace(1)* %44, align 32, !tbaa !25, !alias.scope !36, !noalias !33
+  %45 = add <4 x i64> %7, <i64 1, i64 2, i64 300, i64 1099511627776>
+  %46 = icmp sgt <4 x i64> %7, <i64 9223372036854775806, i64 9223372036854775805, i64 9223372036854775507, i64 9223370937343148031>
+  %47 = select <4 x i1> %46, <4 x i64> <i64 9223372036854775807, i64 9223372036854775807, i64 9223372036854775807, i64 9223372036854775807>, <4 x i64> %45
+  %48 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %14, i64 5
+  store <4 x i64> %47, <4 x i64> addrspace(1)* %48, align 32, !tbaa !25, !alias.scope !36, !noalias !33
+  %49 = extractelement <4 x i64> %11, i64 3
+  %50 = and i64 %49, 255
+  %51 = xor i64 %50, 9223372036854775807
+  %52 = icmp sgt i64 %35, %51
+  %53 = add nsw i64 %50, %35
+  %54 = select i1 %52, i64 9223372036854775807, i64 %53
+  %55 = icmp sgt i64 %22, 9223372036854775706
+  %56 = add nsw i64 %22, 100
+  %57 = select i1 %55, i64 9223372036854775807, i64 %56
+  %58 = insertelement <4 x i64> undef, i64 %57, i64 0
+  %59 = icmp slt i64 %26, 9223372036854775707
+  %60 = add nsw i64 %26, 100
+  %61 = select i1 %59, i64 %60, i64 9223372036854775807
+  %62 = insertelement <4 x i64> %58, i64 %61, i64 1
+  %63 = insertelement <4 x i64> %62, i64 %33, i64 2
+  %64 = insertelement <4 x i64> %63, i64 %54, i64 3
+  %65 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %14, i64 6
+  store <4 x i64> %64, <4 x i64> addrspace(1)* %65, align 32, !tbaa !25, !alias.scope !36, !noalias !33
   ret void
 }
 
@@ -205,9 +262,6 @@ declare <4 x i64> @llvm.uadd.sat.v4i64(<4 x i64>, <4 x i64>) #2
 
 ; Function Attrs: nocallback nofree nosync nounwind readnone speculatable willreturn
 declare i64 @llvm.usub.sat.i64(i64, i64) #2
-
-; Function Attrs: nocallback nofree nosync nounwind readnone speculatable willreturn
-declare i64 @llvm.uadd.sat.i64(i64, i64) #2
 
 attributes #0 = { argmemonly mustprogress nofree nosync nounwind willreturn writeonly "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="256" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
 attributes #1 = { mustprogress nofree nosync nounwind readnone willreturn }

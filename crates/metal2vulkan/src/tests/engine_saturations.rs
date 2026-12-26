@@ -10,7 +10,7 @@ use crate::pipeline::testing::{compile, llvm_assemble_text, profile, spirv_insts
 use crate::spv::{GlslStd450Op, Op};
 
 /// The kernels of the fixture that hold a number at the end of its type.
-const SATURATIONS: [&str; 9] = [
+const SATURATIONS: [&str; 22] = [
     "difference_by_maximum",
     "difference_by_minimum",
     "difference_from_constant",
@@ -20,10 +20,23 @@ const SATURATIONS: [&str; 9] = [
     "step_down",
     "signed_step_up",
     "difference_and_maximum",
+    "sum_over_constant",
+    "sum_under_constant",
+    "sums_with_constants",
+    "differences_from_constants",
+    "differences_under_constants",
+    "sum_below_either",
+    "signed_sum_over_constant",
+    "signed_sum_under_constant",
+    "signed_sums_with_constants",
+    "signed_step_down",
+    "signed_difference",
+    "signed_difference_over_constant",
+    "sum_below_one",
 ];
 
-/// Those of 64 bits that hold none, or one that is left as it is.
-const OTHERS: [&str; 11] = [
+/// Those of 64 bits that hold none.
+const OTHERS: [&str; 18] = [
     "maximum_less_another",
     "less_minimum_of_others",
     "maximum_less_another_constant",
@@ -34,7 +47,14 @@ const OTHERS: [&str; 11] = [
     "step_up_at_another",
     "step_up_by_two",
     "step_down_at_one",
-    "signed_step_down",
+    "sum_early",
+    "difference_early",
+    "sum_of_another_constant",
+    "sum_below_either_of_others",
+    "sum_below_another",
+    "signed_sum_early",
+    "signed_difference_early",
+    "signed_step_down_by_two",
 ];
 
 /// Those of 32 bits, whose sums and choices every driver run answers right.

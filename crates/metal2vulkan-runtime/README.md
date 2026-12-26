@@ -7497,9 +7497,10 @@ cache is answered compile-required on both.
   halves of its numbers on every device. NVIDIA's driver 620.85.02 on an RTX 2080 answers the plain
   form (a comparison and a choice, a minimum or a maximum) for the low halves alone, however it is
   written. What a program holds at the type's end itself, and Metal's compiler leaves as it was
-  written, is lowered so too where it is `max(x, y) - y`, `x - min(x, y)`, `min(x, ~y) + y`, or a step
-  of one up, down, or up of a signed number. Another spelling that driver takes for one of these may
-  answer wrong on it; an RTX 5080 Laptop GPU with 615.71.09 answers the plain form right. A kernel
+  written, is lowered so too where it is `max(x, y) - y`, `x - min(x, y)` or `min(x, ~y) + y`, `x + y`
+  tested against one or both of its numbers, or a number and a constant held at the end by a
+  comparison of the number. Another spelling that driver takes for one of these may answer wrong on
+  it; an RTX 5080 Laptop GPU with 615.71.09 answers the plain form right. A kernel
   that loads three numbers, multiplies two, takes one such difference and one such sum, and stores
   takes the same GPU time as with the plain form, within the spread of three alternated rounds, on an
   RX 7900 XTX (RADV, Mesa 26.3.2), an Iris Xe (ANV, Mesa 26.2.6) and an RTX 2080. One of 64 that

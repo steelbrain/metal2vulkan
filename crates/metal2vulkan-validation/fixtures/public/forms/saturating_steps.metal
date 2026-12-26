@@ -8,7 +8,7 @@ using namespace metal;
 kernel void unsigned_steps(constant ulong4 *in [[buffer(0)]], device ulong4 *out [[buffer(1)]],
                            uint at [[thread_position_in_grid]]) {
     ulong4 x = in[2 * at], y = in[2 * at + 1];
-    out += 12 * at;
+    out += 16 * at;
     ulong4 sum = x + y;
     out[0] = select(sum, ulong4(~0ul), sum < x);
     out[1] = max(x, y) - y;
@@ -29,17 +29,29 @@ kernel void unsigned_steps(constant ulong4 *in [[buffer(0)]], device ulong4 *out
                     100 - min(x.w, 100ul));
     out[10] = addsat(x, y);
     out[11] = subsat(x, y);
+    // A constant of each lane's own and a comparison with it, or with the number beside it.
+    const ulong4 c(1, 2, 300, 0x10000000000ul);
+    out[12] = select(x + c, ulong4(~0ul), x > ~c);
+    out[13] = select(ulong4(0), x - c, x > c);
+    out[14] = select(x - c, ulong4(0), x < c);
+    out[15] = ulong4(x.x > ~100ul ? ~0ul : x.x + 100, x.y < ~99ul ? x.y + 100 : ~0ul,
+                     x.z + y.z < x.z || x.z + y.z < y.z ? ~0ul : x.z + y.z, x.w < 3 ? 0 : x.w - 2);
 }
 
 kernel void signed_steps(constant long4 *in [[buffer(0)]], device long4 *out [[buffer(1)]],
                          uint at [[thread_position_in_grid]]) {
     constexpr long least = numeric_limits<long>::min(), most = numeric_limits<long>::max();
     long4 x = in[2 * at], y = in[2 * at + 1];
-    out += 5 * at;
+    out += 7 * at;
     out[0] = select(as_type<long4>(as_type<ulong4>(x) + 1), long4(most), x == most);
     out[1] = select(as_type<long4>(as_type<ulong4>(x) - 1), long4(least), x == least);
     out[2] = long4(min(x.x, most - 100) + 100, max(x.y, least + 100) - 100,
                    x.z > most - 100 ? most : x.z + 100, x.w < least + 100 ? least : x.w - 100);
     out[3] = addsat(x, y);
     out[4] = subsat(x, y);
+    const long4 c(1, 2, 300, 0x10000000000);
+    out[5] = select(as_type<long4>(as_type<ulong4>(x) + as_type<ulong4>(c)), long4(most), x > most - c);
+    out[6] = long4(x.x >= most - 100 ? most : x.x + 100, x.y < most - 100 ? x.y + 100 : most,
+                   x.z <= most - 100 ? x.z + 100 : most,
+                   x.w > most - (y.w & 255) ? most : x.w + (y.w & 255));
 }

@@ -8,13 +8,13 @@ target triple = "air64_v28-apple-macosx26.0.0"
 define void @difference_by_maximum(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #0 {
   %5 = zext i32 %3 to i64
   %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
-  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !57, !alias.scope !61, !noalias !64
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !89, !noalias !92
   %8 = getelementptr inbounds i64, i64 addrspace(1)* %2, i64 %5
-  %9 = load i64, i64 addrspace(1)* %8, align 8, !tbaa !57, !alias.scope !67, !noalias !68
-  %10 = tail call i64 @air.max.u.i64(i64 %7, i64 %9) #3
+  %9 = load i64, i64 addrspace(1)* %8, align 8, !tbaa !85, !alias.scope !95, !noalias !96
+  %10 = tail call i64 @air.max.u.i64(i64 %7, i64 %9) #4
   %11 = sub i64 %10, %9
   %12 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
-  store i64 %11, i64 addrspace(1)* %12, align 8, !tbaa !57, !alias.scope !69, !noalias !70
+  store i64 %11, i64 addrspace(1)* %12, align 8, !tbaa !85, !alias.scope !97, !noalias !98
   ret void
 }
 
@@ -22,13 +22,13 @@ define void @difference_by_maximum(i64 addrspace(1)* nocapture noundef writeonly
 define void @difference_by_minimum(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #0 {
   %5 = zext i32 %3 to i64
   %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
-  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !57, !alias.scope !71, !noalias !74
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !99, !noalias !102
   %8 = getelementptr inbounds i64, i64 addrspace(1)* %2, i64 %5
-  %9 = load i64, i64 addrspace(1)* %8, align 8, !tbaa !57, !alias.scope !77, !noalias !78
-  %10 = tail call i64 @air.min.u.i64(i64 %7, i64 %9) #3
+  %9 = load i64, i64 addrspace(1)* %8, align 8, !tbaa !85, !alias.scope !105, !noalias !106
+  %10 = tail call i64 @air.min.u.i64(i64 %7, i64 %9) #4
   %11 = sub i64 %7, %10
   %12 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
-  store i64 %11, i64 addrspace(1)* %12, align 8, !tbaa !57, !alias.scope !79, !noalias !80
+  store i64 %11, i64 addrspace(1)* %12, align 8, !tbaa !85, !alias.scope !107, !noalias !108
   ret void
 }
 
@@ -36,11 +36,11 @@ define void @difference_by_minimum(i64 addrspace(1)* nocapture noundef writeonly
 define void @difference_from_constant(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readnone "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #0 {
   %5 = zext i32 %3 to i64
   %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
-  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !57, !alias.scope !81, !noalias !84
-  %8 = tail call i64 @air.max.u.i64(i64 %7, i64 100) #3
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !109, !noalias !112
+  %8 = tail call i64 @air.max.u.i64(i64 %7, i64 100) #4
   %9 = add i64 %8, -100
   %10 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
-  store i64 %9, i64 addrspace(1)* %10, align 8, !tbaa !57, !alias.scope !84, !noalias !81
+  store i64 %9, i64 addrspace(1)* %10, align 8, !tbaa !85, !alias.scope !112, !noalias !109
   ret void
 }
 
@@ -48,14 +48,14 @@ define void @difference_from_constant(i64 addrspace(1)* nocapture noundef writeo
 define void @sum_by_minimum(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #0 {
   %5 = zext i32 %3 to i64
   %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
-  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !57, !alias.scope !86, !noalias !89
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !114, !noalias !117
   %8 = getelementptr inbounds i64, i64 addrspace(1)* %2, i64 %5
-  %9 = load i64, i64 addrspace(1)* %8, align 8, !tbaa !57, !alias.scope !92, !noalias !93
+  %9 = load i64, i64 addrspace(1)* %8, align 8, !tbaa !85, !alias.scope !120, !noalias !121
   %10 = xor i64 %9, -1
-  %11 = tail call i64 @air.min.u.i64(i64 %7, i64 %10) #3
+  %11 = tail call i64 @air.min.u.i64(i64 %7, i64 %10) #4
   %12 = add i64 %11, %9
   %13 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
-  store i64 %12, i64 addrspace(1)* %13, align 8, !tbaa !57, !alias.scope !94, !noalias !95
+  store i64 %12, i64 addrspace(1)* %13, align 8, !tbaa !85, !alias.scope !122, !noalias !123
   ret void
 }
 
@@ -63,11 +63,11 @@ define void @sum_by_minimum(i64 addrspace(1)* nocapture noundef writeonly "air-b
 define void @sum_with_constant(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readnone "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #0 {
   %5 = zext i32 %3 to i64
   %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
-  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !57, !alias.scope !96, !noalias !99
-  %8 = tail call i64 @air.min.u.i64(i64 %7, i64 -101) #3
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !124, !noalias !127
+  %8 = tail call i64 @air.min.u.i64(i64 %7, i64 -101) #4
   %9 = add i64 %8, 100
   %10 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
-  store i64 %9, i64 addrspace(1)* %10, align 8, !tbaa !57, !alias.scope !99, !noalias !96
+  store i64 %9, i64 addrspace(1)* %10, align 8, !tbaa !85, !alias.scope !127, !noalias !124
   ret void
 }
 
@@ -75,12 +75,12 @@ define void @sum_with_constant(i64 addrspace(1)* nocapture noundef writeonly "ai
 define void @step_up(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readnone "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #1 {
   %5 = zext i32 %3 to i64
   %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
-  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !57, !alias.scope !101, !noalias !104
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !129, !noalias !132
   %8 = icmp eq i64 %7, -1
   %9 = add i64 %7, 1
   %10 = select i1 %8, i64 -1, i64 %9
   %11 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
-  store i64 %10, i64 addrspace(1)* %11, align 8, !tbaa !57, !alias.scope !104, !noalias !101
+  store i64 %10, i64 addrspace(1)* %11, align 8, !tbaa !85, !alias.scope !132, !noalias !129
   ret void
 }
 
@@ -88,12 +88,12 @@ define void @step_up(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-n
 define void @step_down(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readnone "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #1 {
   %5 = zext i32 %3 to i64
   %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
-  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !57, !alias.scope !106, !noalias !109
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !134, !noalias !137
   %8 = icmp eq i64 %7, 0
   %9 = add i64 %7, -1
   %10 = select i1 %8, i64 0, i64 %9
   %11 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
-  store i64 %10, i64 addrspace(1)* %11, align 8, !tbaa !57, !alias.scope !109, !noalias !106
+  store i64 %10, i64 addrspace(1)* %11, align 8, !tbaa !85, !alias.scope !137, !noalias !134
   ret void
 }
 
@@ -101,193 +101,133 @@ define void @step_down(i64 addrspace(1)* nocapture noundef writeonly "air-buffer
 define void @signed_step_up(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readnone "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #1 {
   %5 = zext i32 %3 to i64
   %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
-  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !57, !alias.scope !111, !noalias !114
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !139, !noalias !142
   %8 = icmp eq i64 %7, 9223372036854775807
   %9 = add nsw i64 %7, 1
   %10 = select i1 %8, i64 9223372036854775807, i64 %9
   %11 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
-  store i64 %10, i64 addrspace(1)* %11, align 8, !tbaa !57, !alias.scope !114, !noalias !111
-  ret void
-}
-
-; Function Attrs: argmemonly mustprogress nofree nosync nounwind willreturn
-define void @difference_and_maximum(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #0 {
-  %5 = zext i32 %3 to i64
-  %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
-  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !57, !alias.scope !116, !noalias !119
-  %8 = getelementptr inbounds i64, i64 addrspace(1)* %2, i64 %5
-  %9 = load i64, i64 addrspace(1)* %8, align 8, !tbaa !57, !alias.scope !122, !noalias !123
-  %10 = tail call i64 @air.max.u.i64(i64 %7, i64 %9) #3
-  %11 = sub i64 %10, %9
-  %12 = shl i32 %3, 1
-  %13 = zext i32 %12 to i64
-  %14 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %13
-  store i64 %11, i64 addrspace(1)* %14, align 8, !tbaa !57, !alias.scope !124, !noalias !125
-  %15 = or i32 %12, 1
-  %16 = zext i32 %15 to i64
-  %17 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %16
-  store i64 %10, i64 addrspace(1)* %17, align 8, !tbaa !57, !alias.scope !124, !noalias !125
-  ret void
-}
-
-; Function Attrs: argmemonly mustprogress nofree nosync nounwind willreturn
-define void @maximum_less_another(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #0 {
-  %5 = zext i32 %3 to i64
-  %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
-  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !57, !alias.scope !126, !noalias !129
-  %8 = getelementptr inbounds i64, i64 addrspace(1)* %2, i64 %5
-  %9 = load i64, i64 addrspace(1)* %8, align 8, !tbaa !57, !alias.scope !132, !noalias !133
-  %10 = add i32 %3, 4
-  %11 = zext i32 %10 to i64
-  %12 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %11
-  %13 = load i64, i64 addrspace(1)* %12, align 8, !tbaa !57, !alias.scope !126, !noalias !129
-  %14 = tail call i64 @air.max.u.i64(i64 %7, i64 %13) #3
-  %15 = sub i64 %14, %9
-  %16 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
-  store i64 %15, i64 addrspace(1)* %16, align 8, !tbaa !57, !alias.scope !134, !noalias !135
-  ret void
-}
-
-; Function Attrs: argmemonly mustprogress nofree nosync nounwind willreturn
-define void @less_minimum_of_others(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #0 {
-  %5 = zext i32 %3 to i64
-  %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
-  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !57, !alias.scope !136, !noalias !139
-  %8 = getelementptr inbounds i64, i64 addrspace(1)* %2, i64 %5
-  %9 = load i64, i64 addrspace(1)* %8, align 8, !tbaa !57, !alias.scope !142, !noalias !143
-  %10 = add i32 %3, 4
-  %11 = zext i32 %10 to i64
-  %12 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %11
-  %13 = load i64, i64 addrspace(1)* %12, align 8, !tbaa !57, !alias.scope !136, !noalias !139
-  %14 = tail call i64 @air.min.u.i64(i64 %9, i64 %13) #3
-  %15 = sub i64 %7, %14
-  %16 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
-  store i64 %15, i64 addrspace(1)* %16, align 8, !tbaa !57, !alias.scope !144, !noalias !145
-  ret void
-}
-
-; Function Attrs: argmemonly mustprogress nofree nosync nounwind willreturn
-define void @maximum_less_another_constant(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readnone "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #0 {
-  %5 = zext i32 %3 to i64
-  %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
-  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !57, !alias.scope !146, !noalias !149
-  %8 = tail call i64 @air.max.u.i64(i64 %7, i64 100) #3
-  %9 = add i64 %8, -101
-  %10 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
-  store i64 %9, i64 addrspace(1)* %10, align 8, !tbaa !57, !alias.scope !149, !noalias !146
-  ret void
-}
-
-; Function Attrs: argmemonly mustprogress nofree nosync nounwind willreturn
-define void @minimum_with_another(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #0 {
-  %5 = zext i32 %3 to i64
-  %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
-  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !57, !alias.scope !151, !noalias !154
-  %8 = getelementptr inbounds i64, i64 addrspace(1)* %2, i64 %5
-  %9 = load i64, i64 addrspace(1)* %8, align 8, !tbaa !57, !alias.scope !157, !noalias !158
-  %10 = add i32 %3, 4
-  %11 = zext i32 %10 to i64
-  %12 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %11
-  %13 = load i64, i64 addrspace(1)* %12, align 8, !tbaa !57, !alias.scope !151, !noalias !154
-  %14 = xor i64 %13, -1
-  %15 = tail call i64 @air.min.u.i64(i64 %7, i64 %14) #3
-  %16 = add i64 %15, %9
-  %17 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
-  store i64 %16, i64 addrspace(1)* %17, align 8, !tbaa !57, !alias.scope !159, !noalias !160
-  ret void
-}
-
-; Function Attrs: argmemonly mustprogress nofree nosync nounwind willreturn
-define void @minimum_with_another_constant(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readnone "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #0 {
-  %5 = zext i32 %3 to i64
-  %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
-  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !57, !alias.scope !161, !noalias !164
-  %8 = tail call i64 @air.min.u.i64(i64 %7, i64 -101) #3
-  %9 = add i64 %8, 101
-  %10 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
-  store i64 %9, i64 addrspace(1)* %10, align 8, !tbaa !57, !alias.scope !164, !noalias !161
-  ret void
-}
-
-; Function Attrs: argmemonly mustprogress nofree nosync nounwind willreturn
-define void @signed_maximum(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #0 {
-  %5 = zext i32 %3 to i64
-  %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
-  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !57, !alias.scope !166, !noalias !169
-  %8 = getelementptr inbounds i64, i64 addrspace(1)* %2, i64 %5
-  %9 = load i64, i64 addrspace(1)* %8, align 8, !tbaa !57, !alias.scope !172, !noalias !173
-  %10 = tail call i64 @air.max.s.i64(i64 %7, i64 %9) #3
-  %11 = sub nsw i64 %10, %9
-  %12 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
-  store i64 %11, i64 addrspace(1)* %12, align 8, !tbaa !57, !alias.scope !174, !noalias !175
-  ret void
-}
-
-; Function Attrs: argmemonly mustprogress nofree nosync nounwind willreturn
-define void @narrow_maximum(i32 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #0 {
-  %5 = zext i32 %3 to i64
-  %6 = getelementptr inbounds i32, i32 addrspace(1)* %1, i64 %5
-  %7 = load i32, i32 addrspace(1)* %6, align 4, !tbaa !176, !alias.scope !178, !noalias !181
-  %8 = getelementptr inbounds i32, i32 addrspace(1)* %2, i64 %5
-  %9 = load i32, i32 addrspace(1)* %8, align 4, !tbaa !176, !alias.scope !184, !noalias !185
-  %10 = tail call i32 @air.max.u.i32(i32 %7, i32 %9) #3
-  %11 = sub i32 %10, %9
-  %12 = getelementptr inbounds i32, i32 addrspace(1)* %0, i64 %5
-  store i32 %11, i32 addrspace(1)* %12, align 4, !tbaa !176, !alias.scope !186, !noalias !187
+  store i64 %10, i64 addrspace(1)* %11, align 8, !tbaa !85, !alias.scope !142, !noalias !139
   ret void
 }
 
 ; Function Attrs: argmemonly mustprogress nofree norecurse nosync nounwind willreturn
-define void @step_up_from_another(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readnone "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #1 {
+define void @sum_over_constant(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readnone "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #1 {
   %5 = zext i32 %3 to i64
   %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
-  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !57, !alias.scope !188, !noalias !191
-  %8 = icmp eq i64 %7, -1
-  %9 = add i64 %7, 1
-  %10 = select i1 %8, i64 7, i64 %9
-  %11 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
-  store i64 %10, i64 addrspace(1)* %11, align 8, !tbaa !57, !alias.scope !191, !noalias !188
-  ret void
-}
-
-; Function Attrs: argmemonly mustprogress nofree norecurse nosync nounwind willreturn
-define void @step_up_at_another(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #1 {
-  %5 = zext i32 %3 to i64
-  %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
-  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !57, !alias.scope !193, !noalias !196
-  %8 = getelementptr inbounds i64, i64 addrspace(1)* %2, i64 %5
-  %9 = load i64, i64 addrspace(1)* %8, align 8, !tbaa !57, !alias.scope !199, !noalias !200
-  %10 = icmp eq i64 %7, %9
-  %11 = add i64 %7, 1
-  %12 = select i1 %10, i64 %9, i64 %11
-  %13 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
-  store i64 %12, i64 addrspace(1)* %13, align 8, !tbaa !57, !alias.scope !201, !noalias !202
-  ret void
-}
-
-; Function Attrs: argmemonly mustprogress nofree norecurse nosync nounwind willreturn
-define void @step_up_by_two(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readnone "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #1 {
-  %5 = zext i32 %3 to i64
-  %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
-  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !57, !alias.scope !203, !noalias !206
-  %8 = icmp eq i64 %7, -1
-  %9 = add i64 %7, 2
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !144, !noalias !147
+  %8 = icmp ugt i64 %7, -101
+  %9 = add i64 %7, 100
   %10 = select i1 %8, i64 -1, i64 %9
   %11 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
-  store i64 %10, i64 addrspace(1)* %11, align 8, !tbaa !57, !alias.scope !206, !noalias !203
+  store i64 %10, i64 addrspace(1)* %11, align 8, !tbaa !85, !alias.scope !147, !noalias !144
   ret void
 }
 
 ; Function Attrs: argmemonly mustprogress nofree norecurse nosync nounwind willreturn
-define void @step_down_at_one(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readnone "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #1 {
+define void @sum_under_constant(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readnone "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #1 {
   %5 = zext i32 %3 to i64
   %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
-  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !57, !alias.scope !208, !noalias !211
-  %8 = icmp eq i64 %7, 1
-  %9 = add i64 %7, -1
-  %10 = select i1 %8, i64 1, i64 %9
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !149, !noalias !152
+  %8 = icmp ult i64 %7, -100
+  %9 = add i64 %7, 100
+  %10 = select i1 %8, i64 %9, i64 -1
   %11 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
-  store i64 %10, i64 addrspace(1)* %11, align 8, !tbaa !57, !alias.scope !211, !noalias !208
+  store i64 %10, i64 addrspace(1)* %11, align 8, !tbaa !85, !alias.scope !152, !noalias !149
+  ret void
+}
+
+; Function Attrs: argmemonly mustprogress nofree norecurse nosync nounwind willreturn
+define void @sums_with_constants(<4 x i64> addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, <4 x i64> addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, <4 x i64> addrspace(1)* nocapture noundef readnone "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #2 {
+  %5 = zext i32 %3 to i64
+  %6 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %1, i64 %5
+  %7 = load <4 x i64>, <4 x i64> addrspace(1)* %6, align 32, !tbaa !154, !alias.scope !155, !noalias !158
+  %8 = add <4 x i64> %7, <i64 1, i64 2, i64 300, i64 4>
+  %9 = icmp ugt <4 x i64> %7, <i64 -2, i64 -3, i64 -301, i64 -5>
+  %10 = select <4 x i1> %9, <4 x i64> <i64 -1, i64 -1, i64 -1, i64 -1>, <4 x i64> %8
+  %11 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %0, i64 %5
+  store <4 x i64> %10, <4 x i64> addrspace(1)* %11, align 32, !tbaa !154, !alias.scope !158, !noalias !155
+  ret void
+}
+
+; Function Attrs: argmemonly mustprogress nofree norecurse nosync nounwind willreturn
+define void @differences_from_constants(<4 x i64> addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, <4 x i64> addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, <4 x i64> addrspace(1)* nocapture noundef readnone "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #2 {
+  %5 = zext i32 %3 to i64
+  %6 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %1, i64 %5
+  %7 = load <4 x i64>, <4 x i64> addrspace(1)* %6, align 32, !tbaa !154, !alias.scope !160, !noalias !163
+  %8 = add <4 x i64> %7, <i64 -1, i64 -2, i64 -300, i64 -4>
+  %9 = icmp ugt <4 x i64> %7, <i64 1, i64 2, i64 300, i64 4>
+  %10 = select <4 x i1> %9, <4 x i64> %8, <4 x i64> zeroinitializer
+  %11 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %0, i64 %5
+  store <4 x i64> %10, <4 x i64> addrspace(1)* %11, align 32, !tbaa !154, !alias.scope !163, !noalias !160
+  ret void
+}
+
+; Function Attrs: argmemonly mustprogress nofree norecurse nosync nounwind willreturn
+define void @differences_under_constants(<4 x i64> addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, <4 x i64> addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, <4 x i64> addrspace(1)* nocapture noundef readnone "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #2 {
+  %5 = zext i32 %3 to i64
+  %6 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %1, i64 %5
+  %7 = load <4 x i64>, <4 x i64> addrspace(1)* %6, align 32, !tbaa !154, !alias.scope !165, !noalias !168
+  %8 = add <4 x i64> %7, <i64 -1, i64 -2, i64 -300, i64 -4>
+  %9 = icmp ult <4 x i64> %7, <i64 1, i64 2, i64 300, i64 4>
+  %10 = select <4 x i1> %9, <4 x i64> zeroinitializer, <4 x i64> %8
+  %11 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %0, i64 %5
+  store <4 x i64> %10, <4 x i64> addrspace(1)* %11, align 32, !tbaa !154, !alias.scope !168, !noalias !165
+  ret void
+}
+
+; Function Attrs: argmemonly mustprogress nofree norecurse nosync nounwind willreturn
+define void @sum_below_either(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #1 {
+  %5 = zext i32 %3 to i64
+  %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !170, !noalias !173
+  %8 = getelementptr inbounds i64, i64 addrspace(1)* %2, i64 %5
+  %9 = load i64, i64 addrspace(1)* %8, align 8, !tbaa !85, !alias.scope !176, !noalias !177
+  %10 = add i64 %9, %7
+  %11 = icmp ult i64 %10, %7
+  %12 = icmp ult i64 %10, %9
+  %13 = or i1 %11, %12
+  %14 = select i1 %13, i64 -1, i64 %10
+  %15 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
+  store i64 %14, i64 addrspace(1)* %15, align 8, !tbaa !85, !alias.scope !178, !noalias !179
+  ret void
+}
+
+; Function Attrs: argmemonly mustprogress nofree norecurse nosync nounwind willreturn
+define void @signed_sum_over_constant(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readnone "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #1 {
+  %5 = zext i32 %3 to i64
+  %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !180, !noalias !183
+  %8 = icmp sgt i64 %7, 9223372036854775707
+  %9 = add nsw i64 %7, 100
+  %10 = select i1 %8, i64 9223372036854775807, i64 %9
+  %11 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
+  store i64 %10, i64 addrspace(1)* %11, align 8, !tbaa !85, !alias.scope !183, !noalias !180
+  ret void
+}
+
+; Function Attrs: argmemonly mustprogress nofree norecurse nosync nounwind willreturn
+define void @signed_sum_under_constant(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readnone "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #1 {
+  %5 = zext i32 %3 to i64
+  %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !185, !noalias !188
+  %8 = icmp slt i64 %7, 9223372036854775707
+  %9 = add nsw i64 %7, 100
+  %10 = select i1 %8, i64 %9, i64 9223372036854775807
+  %11 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
+  store i64 %10, i64 addrspace(1)* %11, align 8, !tbaa !85, !alias.scope !188, !noalias !185
+  ret void
+}
+
+; Function Attrs: argmemonly mustprogress nofree norecurse nosync nounwind willreturn
+define void @signed_sums_with_constants(<4 x i64> addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, <4 x i64> addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, <4 x i64> addrspace(1)* nocapture noundef readnone "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #2 {
+  %5 = zext i32 %3 to i64
+  %6 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %1, i64 %5
+  %7 = load <4 x i64>, <4 x i64> addrspace(1)* %6, align 32, !tbaa !154, !alias.scope !190, !noalias !193
+  %8 = add <4 x i64> %7, <i64 1, i64 2, i64 300, i64 4>
+  %9 = icmp sgt <4 x i64> %7, <i64 9223372036854775806, i64 9223372036854775805, i64 9223372036854775507, i64 9223372036854775803>
+  %10 = select <4 x i1> %9, <4 x i64> <i64 9223372036854775807, i64 9223372036854775807, i64 9223372036854775807, i64 9223372036854775807>, <4 x i64> %8
+  %11 = getelementptr inbounds <4 x i64>, <4 x i64> addrspace(1)* %0, i64 %5
+  store <4 x i64> %10, <4 x i64> addrspace(1)* %11, align 32, !tbaa !154, !alias.scope !193, !noalias !190
   ret void
 }
 
@@ -295,12 +235,365 @@ define void @step_down_at_one(i64 addrspace(1)* nocapture noundef writeonly "air
 define void @signed_step_down(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readnone "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #1 {
   %5 = zext i32 %3 to i64
   %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
-  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !57, !alias.scope !213, !noalias !216
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !195, !noalias !198
   %8 = icmp eq i64 %7, -9223372036854775808
   %9 = add nsw i64 %7, -1
   %10 = select i1 %8, i64 -9223372036854775808, i64 %9
   %11 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
-  store i64 %10, i64 addrspace(1)* %11, align 8, !tbaa !57, !alias.scope !216, !noalias !213
+  store i64 %10, i64 addrspace(1)* %11, align 8, !tbaa !85, !alias.scope !198, !noalias !195
+  ret void
+}
+
+; Function Attrs: argmemonly mustprogress nofree norecurse nosync nounwind willreturn
+define void @signed_difference(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readnone "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #1 {
+  %5 = zext i32 %3 to i64
+  %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !200, !noalias !203
+  %8 = icmp slt i64 %7, -9223372036854775708
+  %9 = add nsw i64 %7, -100
+  %10 = select i1 %8, i64 -9223372036854775808, i64 %9
+  %11 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
+  store i64 %10, i64 addrspace(1)* %11, align 8, !tbaa !85, !alias.scope !203, !noalias !200
+  ret void
+}
+
+; Function Attrs: argmemonly mustprogress nofree norecurse nosync nounwind willreturn
+define void @signed_difference_over_constant(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readnone "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #1 {
+  %5 = zext i32 %3 to i64
+  %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !205, !noalias !208
+  %8 = icmp sgt i64 %7, -9223372036854775708
+  %9 = add nsw i64 %7, -100
+  %10 = select i1 %8, i64 %9, i64 -9223372036854775808
+  %11 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
+  store i64 %10, i64 addrspace(1)* %11, align 8, !tbaa !85, !alias.scope !208, !noalias !205
+  ret void
+}
+
+; Function Attrs: argmemonly mustprogress nofree nosync nounwind willreturn
+define void @difference_and_maximum(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #0 {
+  %5 = zext i32 %3 to i64
+  %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !210, !noalias !213
+  %8 = getelementptr inbounds i64, i64 addrspace(1)* %2, i64 %5
+  %9 = load i64, i64 addrspace(1)* %8, align 8, !tbaa !85, !alias.scope !216, !noalias !217
+  %10 = tail call i64 @air.max.u.i64(i64 %7, i64 %9) #4
+  %11 = sub i64 %10, %9
+  %12 = shl i32 %3, 1
+  %13 = zext i32 %12 to i64
+  %14 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %13
+  store i64 %11, i64 addrspace(1)* %14, align 8, !tbaa !85, !alias.scope !218, !noalias !219
+  %15 = or i32 %12, 1
+  %16 = zext i32 %15 to i64
+  %17 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %16
+  store i64 %10, i64 addrspace(1)* %17, align 8, !tbaa !85, !alias.scope !218, !noalias !219
+  ret void
+}
+
+; Function Attrs: argmemonly mustprogress nofree norecurse nosync nounwind willreturn
+define void @sum_below_one(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #1 {
+  %5 = zext i32 %3 to i64
+  %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !220, !noalias !223
+  %8 = getelementptr inbounds i64, i64 addrspace(1)* %2, i64 %5
+  %9 = load i64, i64 addrspace(1)* %8, align 8, !tbaa !85, !alias.scope !226, !noalias !227
+  %10 = add i64 %9, %7
+  %11 = icmp ult i64 %10, %7
+  %12 = select i1 %11, i64 -1, i64 %10
+  %13 = shl i32 %3, 1
+  %14 = zext i32 %13 to i64
+  %15 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %14
+  store i64 %12, i64 addrspace(1)* %15, align 8, !tbaa !85, !alias.scope !228, !noalias !229
+  %16 = zext i1 %11 to i64
+  %17 = or i32 %13, 1
+  %18 = zext i32 %17 to i64
+  %19 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %18
+  store i64 %16, i64 addrspace(1)* %19, align 8, !tbaa !85, !alias.scope !228, !noalias !229
+  ret void
+}
+
+; Function Attrs: argmemonly mustprogress nofree nosync nounwind willreturn
+define void @maximum_less_another(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #0 {
+  %5 = zext i32 %3 to i64
+  %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !230, !noalias !233
+  %8 = getelementptr inbounds i64, i64 addrspace(1)* %2, i64 %5
+  %9 = load i64, i64 addrspace(1)* %8, align 8, !tbaa !85, !alias.scope !236, !noalias !237
+  %10 = add i32 %3, 4
+  %11 = zext i32 %10 to i64
+  %12 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %11
+  %13 = load i64, i64 addrspace(1)* %12, align 8, !tbaa !85, !alias.scope !230, !noalias !233
+  %14 = tail call i64 @air.max.u.i64(i64 %7, i64 %13) #4
+  %15 = sub i64 %14, %9
+  %16 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
+  store i64 %15, i64 addrspace(1)* %16, align 8, !tbaa !85, !alias.scope !238, !noalias !239
+  ret void
+}
+
+; Function Attrs: argmemonly mustprogress nofree nosync nounwind willreturn
+define void @less_minimum_of_others(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #0 {
+  %5 = zext i32 %3 to i64
+  %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !240, !noalias !243
+  %8 = getelementptr inbounds i64, i64 addrspace(1)* %2, i64 %5
+  %9 = load i64, i64 addrspace(1)* %8, align 8, !tbaa !85, !alias.scope !246, !noalias !247
+  %10 = add i32 %3, 4
+  %11 = zext i32 %10 to i64
+  %12 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %11
+  %13 = load i64, i64 addrspace(1)* %12, align 8, !tbaa !85, !alias.scope !240, !noalias !243
+  %14 = tail call i64 @air.min.u.i64(i64 %9, i64 %13) #4
+  %15 = sub i64 %7, %14
+  %16 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
+  store i64 %15, i64 addrspace(1)* %16, align 8, !tbaa !85, !alias.scope !248, !noalias !249
+  ret void
+}
+
+; Function Attrs: argmemonly mustprogress nofree nosync nounwind willreturn
+define void @maximum_less_another_constant(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readnone "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #0 {
+  %5 = zext i32 %3 to i64
+  %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !250, !noalias !253
+  %8 = tail call i64 @air.max.u.i64(i64 %7, i64 100) #4
+  %9 = add i64 %8, -101
+  %10 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
+  store i64 %9, i64 addrspace(1)* %10, align 8, !tbaa !85, !alias.scope !253, !noalias !250
+  ret void
+}
+
+; Function Attrs: argmemonly mustprogress nofree nosync nounwind willreturn
+define void @minimum_with_another(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #0 {
+  %5 = zext i32 %3 to i64
+  %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !255, !noalias !258
+  %8 = getelementptr inbounds i64, i64 addrspace(1)* %2, i64 %5
+  %9 = load i64, i64 addrspace(1)* %8, align 8, !tbaa !85, !alias.scope !261, !noalias !262
+  %10 = add i32 %3, 4
+  %11 = zext i32 %10 to i64
+  %12 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %11
+  %13 = load i64, i64 addrspace(1)* %12, align 8, !tbaa !85, !alias.scope !255, !noalias !258
+  %14 = xor i64 %13, -1
+  %15 = tail call i64 @air.min.u.i64(i64 %7, i64 %14) #4
+  %16 = add i64 %15, %9
+  %17 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
+  store i64 %16, i64 addrspace(1)* %17, align 8, !tbaa !85, !alias.scope !263, !noalias !264
+  ret void
+}
+
+; Function Attrs: argmemonly mustprogress nofree nosync nounwind willreturn
+define void @minimum_with_another_constant(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readnone "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #0 {
+  %5 = zext i32 %3 to i64
+  %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !265, !noalias !268
+  %8 = tail call i64 @air.min.u.i64(i64 %7, i64 -101) #4
+  %9 = add i64 %8, 101
+  %10 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
+  store i64 %9, i64 addrspace(1)* %10, align 8, !tbaa !85, !alias.scope !268, !noalias !265
+  ret void
+}
+
+; Function Attrs: argmemonly mustprogress nofree nosync nounwind willreturn
+define void @signed_maximum(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #0 {
+  %5 = zext i32 %3 to i64
+  %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !270, !noalias !273
+  %8 = getelementptr inbounds i64, i64 addrspace(1)* %2, i64 %5
+  %9 = load i64, i64 addrspace(1)* %8, align 8, !tbaa !85, !alias.scope !276, !noalias !277
+  %10 = tail call i64 @air.max.s.i64(i64 %7, i64 %9) #4
+  %11 = sub nsw i64 %10, %9
+  %12 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
+  store i64 %11, i64 addrspace(1)* %12, align 8, !tbaa !85, !alias.scope !278, !noalias !279
+  ret void
+}
+
+; Function Attrs: argmemonly mustprogress nofree nosync nounwind willreturn
+define void @narrow_maximum(i32 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #0 {
+  %5 = zext i32 %3 to i64
+  %6 = getelementptr inbounds i32, i32 addrspace(1)* %1, i64 %5
+  %7 = load i32, i32 addrspace(1)* %6, align 4, !tbaa !280, !alias.scope !282, !noalias !285
+  %8 = getelementptr inbounds i32, i32 addrspace(1)* %2, i64 %5
+  %9 = load i32, i32 addrspace(1)* %8, align 4, !tbaa !280, !alias.scope !288, !noalias !289
+  %10 = tail call i32 @air.max.u.i32(i32 %7, i32 %9) #4
+  %11 = sub i32 %10, %9
+  %12 = getelementptr inbounds i32, i32 addrspace(1)* %0, i64 %5
+  store i32 %11, i32 addrspace(1)* %12, align 4, !tbaa !280, !alias.scope !290, !noalias !291
+  ret void
+}
+
+; Function Attrs: argmemonly mustprogress nofree norecurse nosync nounwind willreturn
+define void @step_up_from_another(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readnone "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #1 {
+  %5 = zext i32 %3 to i64
+  %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !292, !noalias !295
+  %8 = icmp eq i64 %7, -1
+  %9 = add i64 %7, 1
+  %10 = select i1 %8, i64 7, i64 %9
+  %11 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
+  store i64 %10, i64 addrspace(1)* %11, align 8, !tbaa !85, !alias.scope !295, !noalias !292
+  ret void
+}
+
+; Function Attrs: argmemonly mustprogress nofree norecurse nosync nounwind willreturn
+define void @step_up_at_another(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #1 {
+  %5 = zext i32 %3 to i64
+  %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !297, !noalias !300
+  %8 = getelementptr inbounds i64, i64 addrspace(1)* %2, i64 %5
+  %9 = load i64, i64 addrspace(1)* %8, align 8, !tbaa !85, !alias.scope !303, !noalias !304
+  %10 = icmp eq i64 %7, %9
+  %11 = add i64 %7, 1
+  %12 = select i1 %10, i64 %9, i64 %11
+  %13 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
+  store i64 %12, i64 addrspace(1)* %13, align 8, !tbaa !85, !alias.scope !305, !noalias !306
+  ret void
+}
+
+; Function Attrs: argmemonly mustprogress nofree norecurse nosync nounwind willreturn
+define void @step_up_by_two(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readnone "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #1 {
+  %5 = zext i32 %3 to i64
+  %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !307, !noalias !310
+  %8 = icmp eq i64 %7, -1
+  %9 = add i64 %7, 2
+  %10 = select i1 %8, i64 -1, i64 %9
+  %11 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
+  store i64 %10, i64 addrspace(1)* %11, align 8, !tbaa !85, !alias.scope !310, !noalias !307
+  ret void
+}
+
+; Function Attrs: argmemonly mustprogress nofree norecurse nosync nounwind willreturn
+define void @step_down_at_one(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readnone "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #1 {
+  %5 = zext i32 %3 to i64
+  %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !312, !noalias !315
+  %8 = icmp eq i64 %7, 1
+  %9 = add i64 %7, -1
+  %10 = select i1 %8, i64 1, i64 %9
+  %11 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
+  store i64 %10, i64 addrspace(1)* %11, align 8, !tbaa !85, !alias.scope !315, !noalias !312
+  ret void
+}
+
+; Function Attrs: argmemonly mustprogress nofree norecurse nosync nounwind willreturn
+define void @sum_early(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readnone "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #1 {
+  %5 = zext i32 %3 to i64
+  %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !317, !noalias !320
+  %8 = icmp ugt i64 %7, -201
+  %9 = add i64 %7, 100
+  %10 = select i1 %8, i64 -1, i64 %9
+  %11 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
+  store i64 %10, i64 addrspace(1)* %11, align 8, !tbaa !85, !alias.scope !320, !noalias !317
+  ret void
+}
+
+; Function Attrs: argmemonly mustprogress nofree norecurse nosync nounwind willreturn
+define void @difference_early(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readnone "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #1 {
+  %5 = zext i32 %3 to i64
+  %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !322, !noalias !325
+  %8 = icmp ult i64 %7, 20
+  %9 = add i64 %7, -16
+  %10 = select i1 %8, i64 0, i64 %9
+  %11 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
+  store i64 %10, i64 addrspace(1)* %11, align 8, !tbaa !85, !alias.scope !325, !noalias !322
+  ret void
+}
+
+; Function Attrs: argmemonly mustprogress nofree norecurse nosync nounwind willreturn
+define void @sum_of_another_constant(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readnone "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #1 {
+  %5 = zext i32 %3 to i64
+  %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !327, !noalias !330
+  %8 = icmp ugt i64 %7, -101
+  %9 = add i64 %7, 102
+  %10 = select i1 %8, i64 -1, i64 %9
+  %11 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
+  store i64 %10, i64 addrspace(1)* %11, align 8, !tbaa !85, !alias.scope !330, !noalias !327
+  ret void
+}
+
+; Function Attrs: argmemonly mustprogress nofree norecurse nosync nounwind willreturn
+define void @sum_below_either_of_others(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #1 {
+  %5 = zext i32 %3 to i64
+  %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !332, !noalias !335
+  %8 = getelementptr inbounds i64, i64 addrspace(1)* %2, i64 %5
+  %9 = load i64, i64 addrspace(1)* %8, align 8, !tbaa !85, !alias.scope !338, !noalias !339
+  %10 = add i64 %9, %7
+  %11 = icmp ult i64 %10, %7
+  br i1 %11, label %19, label %12
+
+12:                                               ; preds = %4
+  %13 = add i32 %3, 4
+  %14 = zext i32 %13 to i64
+  %15 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %14
+  %16 = load i64, i64 addrspace(1)* %15, align 8, !tbaa !85, !alias.scope !332, !noalias !335
+  %17 = icmp ult i64 %10, %16
+  %18 = select i1 %17, i64 -1, i64 %10
+  br label %19
+
+19:                                               ; preds = %12, %4
+  %20 = phi i64 [ -1, %4 ], [ %18, %12 ]
+  %21 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
+  store i64 %20, i64 addrspace(1)* %21, align 8, !tbaa !85, !alias.scope !340, !noalias !341
+  ret void
+}
+
+; Function Attrs: argmemonly mustprogress nofree norecurse nosync nounwind willreturn
+define void @sum_below_another(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #1 {
+  %5 = zext i32 %3 to i64
+  %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !342, !noalias !345
+  %8 = getelementptr inbounds i64, i64 addrspace(1)* %2, i64 %5
+  %9 = load i64, i64 addrspace(1)* %8, align 8, !tbaa !85, !alias.scope !348, !noalias !349
+  %10 = add i32 %3, 4
+  %11 = zext i32 %10 to i64
+  %12 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %11
+  %13 = load i64, i64 addrspace(1)* %12, align 8, !tbaa !85, !alias.scope !342, !noalias !345
+  %14 = add i64 %9, %7
+  %15 = icmp ult i64 %14, %13
+  %16 = select i1 %15, i64 -1, i64 %14
+  %17 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
+  store i64 %16, i64 addrspace(1)* %17, align 8, !tbaa !85, !alias.scope !350, !noalias !351
+  ret void
+}
+
+; Function Attrs: argmemonly mustprogress nofree norecurse nosync nounwind willreturn
+define void @signed_difference_early(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readnone "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #1 {
+  %5 = zext i32 %3 to i64
+  %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !352, !noalias !355
+  %8 = icmp slt i64 %7, -9223372036854775608
+  %9 = add nsw i64 %7, -100
+  %10 = select i1 %8, i64 -9223372036854775808, i64 %9
+  %11 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
+  store i64 %10, i64 addrspace(1)* %11, align 8, !tbaa !85, !alias.scope !355, !noalias !352
+  ret void
+}
+
+; Function Attrs: argmemonly mustprogress nofree norecurse nosync nounwind willreturn
+define void @signed_step_down_by_two(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readnone "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #1 {
+  %5 = zext i32 %3 to i64
+  %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !357, !noalias !360
+  %8 = icmp eq i64 %7, -9223372036854775808
+  %9 = add nsw i64 %7, -2
+  %10 = select i1 %8, i64 -9223372036854775808, i64 %9
+  %11 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
+  store i64 %10, i64 addrspace(1)* %11, align 8, !tbaa !85, !alias.scope !360, !noalias !357
+  ret void
+}
+
+; Function Attrs: argmemonly mustprogress nofree norecurse nosync nounwind willreturn
+define void @signed_sum_early(i64 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i64 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i64 addrspace(1)* nocapture noundef readnone "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #1 {
+  %5 = zext i32 %3 to i64
+  %6 = getelementptr inbounds i64, i64 addrspace(1)* %1, i64 %5
+  %7 = load i64, i64 addrspace(1)* %6, align 8, !tbaa !85, !alias.scope !362, !noalias !365
+  %8 = icmp sgt i64 %7, 9223372036854775607
+  %9 = add nsw i64 %7, 100
+  %10 = select i1 %8, i64 9223372036854775807, i64 %9
+  %11 = getelementptr inbounds i64, i64 addrspace(1)* %0, i64 %5
+  store i64 %10, i64 addrspace(1)* %11, align 8, !tbaa !85, !alias.scope !365, !noalias !362
   ret void
 }
 
@@ -308,38 +601,39 @@ define void @signed_step_down(i64 addrspace(1)* nocapture noundef writeonly "air
 define void @narrow_step_up(i32 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i32 addrspace(1)* nocapture noundef readnone "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #1 {
   %5 = zext i32 %3 to i64
   %6 = getelementptr inbounds i32, i32 addrspace(1)* %1, i64 %5
-  %7 = load i32, i32 addrspace(1)* %6, align 4, !tbaa !176, !alias.scope !218, !noalias !221
+  %7 = load i32, i32 addrspace(1)* %6, align 4, !tbaa !280, !alias.scope !367, !noalias !370
   %8 = icmp eq i32 %7, -1
   %9 = add i32 %7, 1
   %10 = select i1 %8, i32 -1, i32 %9
   %11 = getelementptr inbounds i32, i32 addrspace(1)* %0, i64 %5
-  store i32 %10, i32 addrspace(1)* %11, align 4, !tbaa !176, !alias.scope !221, !noalias !218
+  store i32 %10, i32 addrspace(1)* %11, align 4, !tbaa !280, !alias.scope !370, !noalias !367
   ret void
 }
 
 ; Function Attrs: mustprogress nofree nosync nounwind readnone willreturn
-declare i64 @air.max.u.i64(i64, i64) local_unnamed_addr #2
+declare i64 @air.max.u.i64(i64, i64) local_unnamed_addr #3
 
 ; Function Attrs: mustprogress nofree nosync nounwind readnone willreturn
-declare i64 @air.min.u.i64(i64, i64) local_unnamed_addr #2
+declare i64 @air.min.u.i64(i64, i64) local_unnamed_addr #3
 
 ; Function Attrs: mustprogress nofree nosync nounwind readnone willreturn
-declare i64 @air.max.s.i64(i64, i64) local_unnamed_addr #2
+declare i64 @air.max.s.i64(i64, i64) local_unnamed_addr #3
 
 ; Function Attrs: mustprogress nofree nosync nounwind readnone willreturn
-declare i32 @air.max.u.i32(i32, i32) local_unnamed_addr #2
+declare i32 @air.max.u.i32(i32, i32) local_unnamed_addr #3
 
 attributes #0 = { argmemonly mustprogress nofree nosync nounwind willreturn "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
 attributes #1 = { argmemonly mustprogress nofree norecurse nosync nounwind willreturn "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
-attributes #2 = { mustprogress nofree nosync nounwind readnone willreturn }
-attributes #3 = { nounwind readnone willreturn }
+attributes #2 = { argmemonly mustprogress nofree norecurse nosync nounwind willreturn "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="256" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
+attributes #3 = { mustprogress nofree nosync nounwind readnone willreturn }
+attributes #4 = { nounwind readnone willreturn }
 
 !llvm.module.flags = !{!0, !1, !2, !3, !4, !5, !6, !7, !8}
-!air.kernel = !{!9, !16, !17, !20, !21, !22, !23, !24, !29, !30, !31, !32, !33, !34, !35, !38, !43, !44, !45, !46, !47, !48}
-!air.compile_options = !{!51, !52, !53}
-!llvm.ident = !{!54}
-!air.version = !{!55}
-!air.language_version = !{!56}
+!air.kernel = !{!9, !16, !17, !20, !21, !22, !23, !24, !29, !30, !31, !36, !37, !38, !39, !40, !41, !46, !47, !48, !49, !50, !51, !52, !53, !54, !55, !56, !59, !64, !65, !66, !67, !68, !69, !70, !71, !72, !73, !74, !75, !76}
+!air.compile_options = !{!79, !80, !81}
+!llvm.ident = !{!82}
+!air.version = !{!83}
+!air.language_version = !{!84}
 
 !0 = !{i32 2, !"SDK Version", [2 x i32] [i32 27, i32 3]}
 !1 = !{i32 1, !"wchar_size", i32 4}
@@ -370,197 +664,346 @@ attributes #3 = { nounwind readnone willreturn }
 !26 = !{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 8, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"long", !"air.arg_name", !"out"}
 !27 = !{i32 1, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read", !"air.address_space", i32 1, !"air.arg_type_size", i32 8, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"long", !"air.arg_name", !"in"}
 !28 = !{i32 2, !"air.buffer", !"air.location_index", i32 2, i32 1, !"air.read", !"air.address_space", i32 1, !"air.arg_type_size", i32 8, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"long", !"air.arg_name", !"by", !"air.arg_unused"}
-!29 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @difference_and_maximum, !10, !11}
-!30 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @maximum_less_another, !10, !11}
-!31 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @less_minimum_of_others, !10, !11}
-!32 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @maximum_less_another_constant, !10, !18}
-!33 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @minimum_with_another, !10, !11}
-!34 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @minimum_with_another_constant, !10, !18}
-!35 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @signed_maximum, !10, !36}
-!36 = !{!26, !27, !37, !15}
-!37 = !{i32 2, !"air.buffer", !"air.location_index", i32 2, i32 1, !"air.read", !"air.address_space", i32 1, !"air.arg_type_size", i32 8, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"long", !"air.arg_name", !"by"}
-!38 = !{void (i32 addrspace(1)*, i32 addrspace(1)*, i32 addrspace(1)*, i32)* @narrow_maximum, !10, !39}
-!39 = !{!40, !41, !42, !15}
-!40 = !{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"out"}
-!41 = !{i32 1, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"in"}
-!42 = !{i32 2, !"air.buffer", !"air.location_index", i32 2, i32 1, !"air.read", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"by"}
-!43 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @step_up_from_another, !10, !18}
-!44 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @step_up_at_another, !10, !11}
-!45 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @step_up_by_two, !10, !18}
-!46 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @step_down_at_one, !10, !18}
-!47 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @signed_step_down, !10, !25}
-!48 = !{void (i32 addrspace(1)*, i32 addrspace(1)*, i32 addrspace(1)*, i32)* @narrow_step_up, !10, !49}
-!49 = !{!40, !41, !50, !15}
-!50 = !{i32 2, !"air.buffer", !"air.location_index", i32 2, i32 1, !"air.read", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"by", !"air.arg_unused"}
-!51 = !{!"air.compile.denorms_disable"}
-!52 = !{!"air.compile.fast_math_enable"}
-!53 = !{!"air.compile.framebuffer_fetch_enable"}
-!54 = !{!"Apple metal version 32023.928 (metalfe-32023.928.1)"}
-!55 = !{i32 2, i32 8, i32 0}
-!56 = !{!"Metal", i32 4, i32 0, i32 0}
-!57 = !{!58, !58, i64 0}
-!58 = !{!"long", !59, i64 0}
-!59 = !{!"omnipotent char", !60, i64 0}
-!60 = !{!"Simple C++ TBAA"}
-!61 = !{!62}
-!62 = distinct !{!62, !63, !"air-alias-scope-arg(1)"}
-!63 = distinct !{!63, !"air-alias-scopes(difference_by_maximum)"}
-!64 = !{!65, !66}
-!65 = distinct !{!65, !63, !"air-alias-scope-arg(0)"}
-!66 = distinct !{!66, !63, !"air-alias-scope-arg(2)"}
-!67 = !{!66}
-!68 = !{!65, !62}
-!69 = !{!65}
-!70 = !{!62, !66}
-!71 = !{!72}
-!72 = distinct !{!72, !73, !"air-alias-scope-arg(1)"}
-!73 = distinct !{!73, !"air-alias-scopes(difference_by_minimum)"}
-!74 = !{!75, !76}
-!75 = distinct !{!75, !73, !"air-alias-scope-arg(0)"}
-!76 = distinct !{!76, !73, !"air-alias-scope-arg(2)"}
-!77 = !{!76}
-!78 = !{!75, !72}
-!79 = !{!75}
-!80 = !{!72, !76}
-!81 = !{!82}
-!82 = distinct !{!82, !83, !"air-alias-scope-arg(1)"}
-!83 = distinct !{!83, !"air-alias-scopes(difference_from_constant)"}
-!84 = !{!85}
-!85 = distinct !{!85, !83, !"air-alias-scope-arg(0)"}
-!86 = !{!87}
-!87 = distinct !{!87, !88, !"air-alias-scope-arg(1)"}
-!88 = distinct !{!88, !"air-alias-scopes(sum_by_minimum)"}
-!89 = !{!90, !91}
-!90 = distinct !{!90, !88, !"air-alias-scope-arg(0)"}
-!91 = distinct !{!91, !88, !"air-alias-scope-arg(2)"}
-!92 = !{!91}
-!93 = !{!90, !87}
-!94 = !{!90}
-!95 = !{!87, !91}
-!96 = !{!97}
-!97 = distinct !{!97, !98, !"air-alias-scope-arg(1)"}
-!98 = distinct !{!98, !"air-alias-scopes(sum_with_constant)"}
+!29 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @sum_over_constant, !10, !18}
+!30 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @sum_under_constant, !10, !18}
+!31 = !{void (<4 x i64> addrspace(1)*, <4 x i64> addrspace(1)*, <4 x i64> addrspace(1)*, i32)* @sums_with_constants, !10, !32}
+!32 = !{!33, !34, !35, !15}
+!33 = !{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 32, !"air.arg_type_align_size", i32 32, !"air.arg_type_name", !"ulong4", !"air.arg_name", !"out"}
+!34 = !{i32 1, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read", !"air.address_space", i32 1, !"air.arg_type_size", i32 32, !"air.arg_type_align_size", i32 32, !"air.arg_type_name", !"ulong4", !"air.arg_name", !"in"}
+!35 = !{i32 2, !"air.buffer", !"air.location_index", i32 2, i32 1, !"air.read", !"air.address_space", i32 1, !"air.arg_type_size", i32 32, !"air.arg_type_align_size", i32 32, !"air.arg_type_name", !"ulong4", !"air.arg_name", !"by", !"air.arg_unused"}
+!36 = !{void (<4 x i64> addrspace(1)*, <4 x i64> addrspace(1)*, <4 x i64> addrspace(1)*, i32)* @differences_from_constants, !10, !32}
+!37 = !{void (<4 x i64> addrspace(1)*, <4 x i64> addrspace(1)*, <4 x i64> addrspace(1)*, i32)* @differences_under_constants, !10, !32}
+!38 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @sum_below_either, !10, !11}
+!39 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @signed_sum_over_constant, !10, !25}
+!40 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @signed_sum_under_constant, !10, !25}
+!41 = !{void (<4 x i64> addrspace(1)*, <4 x i64> addrspace(1)*, <4 x i64> addrspace(1)*, i32)* @signed_sums_with_constants, !10, !42}
+!42 = !{!43, !44, !45, !15}
+!43 = !{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 32, !"air.arg_type_align_size", i32 32, !"air.arg_type_name", !"long4", !"air.arg_name", !"out"}
+!44 = !{i32 1, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read", !"air.address_space", i32 1, !"air.arg_type_size", i32 32, !"air.arg_type_align_size", i32 32, !"air.arg_type_name", !"long4", !"air.arg_name", !"in"}
+!45 = !{i32 2, !"air.buffer", !"air.location_index", i32 2, i32 1, !"air.read", !"air.address_space", i32 1, !"air.arg_type_size", i32 32, !"air.arg_type_align_size", i32 32, !"air.arg_type_name", !"long4", !"air.arg_name", !"by", !"air.arg_unused"}
+!46 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @signed_step_down, !10, !25}
+!47 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @signed_difference, !10, !25}
+!48 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @signed_difference_over_constant, !10, !25}
+!49 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @difference_and_maximum, !10, !11}
+!50 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @sum_below_one, !10, !11}
+!51 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @maximum_less_another, !10, !11}
+!52 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @less_minimum_of_others, !10, !11}
+!53 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @maximum_less_another_constant, !10, !18}
+!54 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @minimum_with_another, !10, !11}
+!55 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @minimum_with_another_constant, !10, !18}
+!56 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @signed_maximum, !10, !57}
+!57 = !{!26, !27, !58, !15}
+!58 = !{i32 2, !"air.buffer", !"air.location_index", i32 2, i32 1, !"air.read", !"air.address_space", i32 1, !"air.arg_type_size", i32 8, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"long", !"air.arg_name", !"by"}
+!59 = !{void (i32 addrspace(1)*, i32 addrspace(1)*, i32 addrspace(1)*, i32)* @narrow_maximum, !10, !60}
+!60 = !{!61, !62, !63, !15}
+!61 = !{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"out"}
+!62 = !{i32 1, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"in"}
+!63 = !{i32 2, !"air.buffer", !"air.location_index", i32 2, i32 1, !"air.read", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"by"}
+!64 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @step_up_from_another, !10, !18}
+!65 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @step_up_at_another, !10, !11}
+!66 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @step_up_by_two, !10, !18}
+!67 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @step_down_at_one, !10, !18}
+!68 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @sum_early, !10, !18}
+!69 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @difference_early, !10, !18}
+!70 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @sum_of_another_constant, !10, !18}
+!71 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @sum_below_either_of_others, !10, !11}
+!72 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @sum_below_another, !10, !11}
+!73 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @signed_difference_early, !10, !25}
+!74 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @signed_step_down_by_two, !10, !25}
+!75 = !{void (i64 addrspace(1)*, i64 addrspace(1)*, i64 addrspace(1)*, i32)* @signed_sum_early, !10, !25}
+!76 = !{void (i32 addrspace(1)*, i32 addrspace(1)*, i32 addrspace(1)*, i32)* @narrow_step_up, !10, !77}
+!77 = !{!61, !62, !78, !15}
+!78 = !{i32 2, !"air.buffer", !"air.location_index", i32 2, i32 1, !"air.read", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"by", !"air.arg_unused"}
+!79 = !{!"air.compile.denorms_disable"}
+!80 = !{!"air.compile.fast_math_enable"}
+!81 = !{!"air.compile.framebuffer_fetch_enable"}
+!82 = !{!"Apple metal version 32023.928 (metalfe-32023.928.1)"}
+!83 = !{i32 2, i32 8, i32 0}
+!84 = !{!"Metal", i32 4, i32 0, i32 0}
+!85 = !{!86, !86, i64 0}
+!86 = !{!"long", !87, i64 0}
+!87 = !{!"omnipotent char", !88, i64 0}
+!88 = !{!"Simple C++ TBAA"}
+!89 = !{!90}
+!90 = distinct !{!90, !91, !"air-alias-scope-arg(1)"}
+!91 = distinct !{!91, !"air-alias-scopes(difference_by_maximum)"}
+!92 = !{!93, !94}
+!93 = distinct !{!93, !91, !"air-alias-scope-arg(0)"}
+!94 = distinct !{!94, !91, !"air-alias-scope-arg(2)"}
+!95 = !{!94}
+!96 = !{!93, !90}
+!97 = !{!93}
+!98 = !{!90, !94}
 !99 = !{!100}
-!100 = distinct !{!100, !98, !"air-alias-scope-arg(0)"}
-!101 = !{!102}
-!102 = distinct !{!102, !103, !"air-alias-scope-arg(1)"}
-!103 = distinct !{!103, !"air-alias-scopes(step_up)"}
-!104 = !{!105}
-!105 = distinct !{!105, !103, !"air-alias-scope-arg(0)"}
-!106 = !{!107}
-!107 = distinct !{!107, !108, !"air-alias-scope-arg(1)"}
-!108 = distinct !{!108, !"air-alias-scopes(step_down)"}
+!100 = distinct !{!100, !101, !"air-alias-scope-arg(1)"}
+!101 = distinct !{!101, !"air-alias-scopes(difference_by_minimum)"}
+!102 = !{!103, !104}
+!103 = distinct !{!103, !101, !"air-alias-scope-arg(0)"}
+!104 = distinct !{!104, !101, !"air-alias-scope-arg(2)"}
+!105 = !{!104}
+!106 = !{!103, !100}
+!107 = !{!103}
+!108 = !{!100, !104}
 !109 = !{!110}
-!110 = distinct !{!110, !108, !"air-alias-scope-arg(0)"}
-!111 = !{!112}
-!112 = distinct !{!112, !113, !"air-alias-scope-arg(1)"}
-!113 = distinct !{!113, !"air-alias-scopes(signed_step_up)"}
+!110 = distinct !{!110, !111, !"air-alias-scope-arg(1)"}
+!111 = distinct !{!111, !"air-alias-scopes(difference_from_constant)"}
+!112 = !{!113}
+!113 = distinct !{!113, !111, !"air-alias-scope-arg(0)"}
 !114 = !{!115}
-!115 = distinct !{!115, !113, !"air-alias-scope-arg(0)"}
-!116 = !{!117}
-!117 = distinct !{!117, !118, !"air-alias-scope-arg(1)"}
-!118 = distinct !{!118, !"air-alias-scopes(difference_and_maximum)"}
-!119 = !{!120, !121}
-!120 = distinct !{!120, !118, !"air-alias-scope-arg(0)"}
-!121 = distinct !{!121, !118, !"air-alias-scope-arg(2)"}
-!122 = !{!121}
-!123 = !{!120, !117}
-!124 = !{!120}
-!125 = !{!117, !121}
-!126 = !{!127}
-!127 = distinct !{!127, !128, !"air-alias-scope-arg(1)"}
-!128 = distinct !{!128, !"air-alias-scopes(maximum_less_another)"}
-!129 = !{!130, !131}
-!130 = distinct !{!130, !128, !"air-alias-scope-arg(0)"}
-!131 = distinct !{!131, !128, !"air-alias-scope-arg(2)"}
-!132 = !{!131}
-!133 = !{!130, !127}
-!134 = !{!130}
-!135 = !{!127, !131}
-!136 = !{!137}
-!137 = distinct !{!137, !138, !"air-alias-scope-arg(1)"}
-!138 = distinct !{!138, !"air-alias-scopes(less_minimum_of_others)"}
-!139 = !{!140, !141}
-!140 = distinct !{!140, !138, !"air-alias-scope-arg(0)"}
-!141 = distinct !{!141, !138, !"air-alias-scope-arg(2)"}
-!142 = !{!141}
-!143 = !{!140, !137}
-!144 = !{!140}
-!145 = !{!137, !141}
-!146 = !{!147}
-!147 = distinct !{!147, !148, !"air-alias-scope-arg(1)"}
-!148 = distinct !{!148, !"air-alias-scopes(maximum_less_another_constant)"}
+!115 = distinct !{!115, !116, !"air-alias-scope-arg(1)"}
+!116 = distinct !{!116, !"air-alias-scopes(sum_by_minimum)"}
+!117 = !{!118, !119}
+!118 = distinct !{!118, !116, !"air-alias-scope-arg(0)"}
+!119 = distinct !{!119, !116, !"air-alias-scope-arg(2)"}
+!120 = !{!119}
+!121 = !{!118, !115}
+!122 = !{!118}
+!123 = !{!115, !119}
+!124 = !{!125}
+!125 = distinct !{!125, !126, !"air-alias-scope-arg(1)"}
+!126 = distinct !{!126, !"air-alias-scopes(sum_with_constant)"}
+!127 = !{!128}
+!128 = distinct !{!128, !126, !"air-alias-scope-arg(0)"}
+!129 = !{!130}
+!130 = distinct !{!130, !131, !"air-alias-scope-arg(1)"}
+!131 = distinct !{!131, !"air-alias-scopes(step_up)"}
+!132 = !{!133}
+!133 = distinct !{!133, !131, !"air-alias-scope-arg(0)"}
+!134 = !{!135}
+!135 = distinct !{!135, !136, !"air-alias-scope-arg(1)"}
+!136 = distinct !{!136, !"air-alias-scopes(step_down)"}
+!137 = !{!138}
+!138 = distinct !{!138, !136, !"air-alias-scope-arg(0)"}
+!139 = !{!140}
+!140 = distinct !{!140, !141, !"air-alias-scope-arg(1)"}
+!141 = distinct !{!141, !"air-alias-scopes(signed_step_up)"}
+!142 = !{!143}
+!143 = distinct !{!143, !141, !"air-alias-scope-arg(0)"}
+!144 = !{!145}
+!145 = distinct !{!145, !146, !"air-alias-scope-arg(1)"}
+!146 = distinct !{!146, !"air-alias-scopes(sum_over_constant)"}
+!147 = !{!148}
+!148 = distinct !{!148, !146, !"air-alias-scope-arg(0)"}
 !149 = !{!150}
-!150 = distinct !{!150, !148, !"air-alias-scope-arg(0)"}
-!151 = !{!152}
-!152 = distinct !{!152, !153, !"air-alias-scope-arg(1)"}
-!153 = distinct !{!153, !"air-alias-scopes(minimum_with_another)"}
-!154 = !{!155, !156}
-!155 = distinct !{!155, !153, !"air-alias-scope-arg(0)"}
-!156 = distinct !{!156, !153, !"air-alias-scope-arg(2)"}
-!157 = !{!156}
-!158 = !{!155, !152}
-!159 = !{!155}
-!160 = !{!152, !156}
-!161 = !{!162}
-!162 = distinct !{!162, !163, !"air-alias-scope-arg(1)"}
-!163 = distinct !{!163, !"air-alias-scopes(minimum_with_another_constant)"}
-!164 = !{!165}
-!165 = distinct !{!165, !163, !"air-alias-scope-arg(0)"}
-!166 = !{!167}
-!167 = distinct !{!167, !168, !"air-alias-scope-arg(1)"}
-!168 = distinct !{!168, !"air-alias-scopes(signed_maximum)"}
-!169 = !{!170, !171}
-!170 = distinct !{!170, !168, !"air-alias-scope-arg(0)"}
-!171 = distinct !{!171, !168, !"air-alias-scope-arg(2)"}
-!172 = !{!171}
-!173 = !{!170, !167}
-!174 = !{!170}
-!175 = !{!167, !171}
-!176 = !{!177, !177, i64 0}
-!177 = !{!"int", !59, i64 0}
-!178 = !{!179}
-!179 = distinct !{!179, !180, !"air-alias-scope-arg(1)"}
-!180 = distinct !{!180, !"air-alias-scopes(narrow_maximum)"}
-!181 = !{!182, !183}
-!182 = distinct !{!182, !180, !"air-alias-scope-arg(0)"}
-!183 = distinct !{!183, !180, !"air-alias-scope-arg(2)"}
-!184 = !{!183}
-!185 = !{!182, !179}
-!186 = !{!182}
-!187 = !{!179, !183}
+!150 = distinct !{!150, !151, !"air-alias-scope-arg(1)"}
+!151 = distinct !{!151, !"air-alias-scopes(sum_under_constant)"}
+!152 = !{!153}
+!153 = distinct !{!153, !151, !"air-alias-scope-arg(0)"}
+!154 = !{!87, !87, i64 0}
+!155 = !{!156}
+!156 = distinct !{!156, !157, !"air-alias-scope-arg(1)"}
+!157 = distinct !{!157, !"air-alias-scopes(sums_with_constants)"}
+!158 = !{!159}
+!159 = distinct !{!159, !157, !"air-alias-scope-arg(0)"}
+!160 = !{!161}
+!161 = distinct !{!161, !162, !"air-alias-scope-arg(1)"}
+!162 = distinct !{!162, !"air-alias-scopes(differences_from_constants)"}
+!163 = !{!164}
+!164 = distinct !{!164, !162, !"air-alias-scope-arg(0)"}
+!165 = !{!166}
+!166 = distinct !{!166, !167, !"air-alias-scope-arg(1)"}
+!167 = distinct !{!167, !"air-alias-scopes(differences_under_constants)"}
+!168 = !{!169}
+!169 = distinct !{!169, !167, !"air-alias-scope-arg(0)"}
+!170 = !{!171}
+!171 = distinct !{!171, !172, !"air-alias-scope-arg(1)"}
+!172 = distinct !{!172, !"air-alias-scopes(sum_below_either)"}
+!173 = !{!174, !175}
+!174 = distinct !{!174, !172, !"air-alias-scope-arg(0)"}
+!175 = distinct !{!175, !172, !"air-alias-scope-arg(2)"}
+!176 = !{!175}
+!177 = !{!174, !171}
+!178 = !{!174}
+!179 = !{!171, !175}
+!180 = !{!181}
+!181 = distinct !{!181, !182, !"air-alias-scope-arg(1)"}
+!182 = distinct !{!182, !"air-alias-scopes(signed_sum_over_constant)"}
+!183 = !{!184}
+!184 = distinct !{!184, !182, !"air-alias-scope-arg(0)"}
+!185 = !{!186}
+!186 = distinct !{!186, !187, !"air-alias-scope-arg(1)"}
+!187 = distinct !{!187, !"air-alias-scopes(signed_sum_under_constant)"}
 !188 = !{!189}
-!189 = distinct !{!189, !190, !"air-alias-scope-arg(1)"}
-!190 = distinct !{!190, !"air-alias-scopes(step_up_from_another)"}
-!191 = !{!192}
-!192 = distinct !{!192, !190, !"air-alias-scope-arg(0)"}
+!189 = distinct !{!189, !187, !"air-alias-scope-arg(0)"}
+!190 = !{!191}
+!191 = distinct !{!191, !192, !"air-alias-scope-arg(1)"}
+!192 = distinct !{!192, !"air-alias-scopes(signed_sums_with_constants)"}
 !193 = !{!194}
-!194 = distinct !{!194, !195, !"air-alias-scope-arg(1)"}
-!195 = distinct !{!195, !"air-alias-scopes(step_up_at_another)"}
-!196 = !{!197, !198}
-!197 = distinct !{!197, !195, !"air-alias-scope-arg(0)"}
-!198 = distinct !{!198, !195, !"air-alias-scope-arg(2)"}
-!199 = !{!198}
-!200 = !{!197, !194}
-!201 = !{!197}
-!202 = !{!194, !198}
+!194 = distinct !{!194, !192, !"air-alias-scope-arg(0)"}
+!195 = !{!196}
+!196 = distinct !{!196, !197, !"air-alias-scope-arg(1)"}
+!197 = distinct !{!197, !"air-alias-scopes(signed_step_down)"}
+!198 = !{!199}
+!199 = distinct !{!199, !197, !"air-alias-scope-arg(0)"}
+!200 = !{!201}
+!201 = distinct !{!201, !202, !"air-alias-scope-arg(1)"}
+!202 = distinct !{!202, !"air-alias-scopes(signed_difference)"}
 !203 = !{!204}
-!204 = distinct !{!204, !205, !"air-alias-scope-arg(1)"}
-!205 = distinct !{!205, !"air-alias-scopes(step_up_by_two)"}
-!206 = !{!207}
-!207 = distinct !{!207, !205, !"air-alias-scope-arg(0)"}
+!204 = distinct !{!204, !202, !"air-alias-scope-arg(0)"}
+!205 = !{!206}
+!206 = distinct !{!206, !207, !"air-alias-scope-arg(1)"}
+!207 = distinct !{!207, !"air-alias-scopes(signed_difference_over_constant)"}
 !208 = !{!209}
-!209 = distinct !{!209, !210, !"air-alias-scope-arg(1)"}
-!210 = distinct !{!210, !"air-alias-scopes(step_down_at_one)"}
-!211 = !{!212}
-!212 = distinct !{!212, !210, !"air-alias-scope-arg(0)"}
-!213 = !{!214}
-!214 = distinct !{!214, !215, !"air-alias-scope-arg(1)"}
-!215 = distinct !{!215, !"air-alias-scopes(signed_step_down)"}
-!216 = !{!217}
-!217 = distinct !{!217, !215, !"air-alias-scope-arg(0)"}
-!218 = !{!219}
-!219 = distinct !{!219, !220, !"air-alias-scope-arg(1)"}
-!220 = distinct !{!220, !"air-alias-scopes(narrow_step_up)"}
-!221 = !{!222}
-!222 = distinct !{!222, !220, !"air-alias-scope-arg(0)"}
+!209 = distinct !{!209, !207, !"air-alias-scope-arg(0)"}
+!210 = !{!211}
+!211 = distinct !{!211, !212, !"air-alias-scope-arg(1)"}
+!212 = distinct !{!212, !"air-alias-scopes(difference_and_maximum)"}
+!213 = !{!214, !215}
+!214 = distinct !{!214, !212, !"air-alias-scope-arg(0)"}
+!215 = distinct !{!215, !212, !"air-alias-scope-arg(2)"}
+!216 = !{!215}
+!217 = !{!214, !211}
+!218 = !{!214}
+!219 = !{!211, !215}
+!220 = !{!221}
+!221 = distinct !{!221, !222, !"air-alias-scope-arg(1)"}
+!222 = distinct !{!222, !"air-alias-scopes(sum_below_one)"}
+!223 = !{!224, !225}
+!224 = distinct !{!224, !222, !"air-alias-scope-arg(0)"}
+!225 = distinct !{!225, !222, !"air-alias-scope-arg(2)"}
+!226 = !{!225}
+!227 = !{!224, !221}
+!228 = !{!224}
+!229 = !{!221, !225}
+!230 = !{!231}
+!231 = distinct !{!231, !232, !"air-alias-scope-arg(1)"}
+!232 = distinct !{!232, !"air-alias-scopes(maximum_less_another)"}
+!233 = !{!234, !235}
+!234 = distinct !{!234, !232, !"air-alias-scope-arg(0)"}
+!235 = distinct !{!235, !232, !"air-alias-scope-arg(2)"}
+!236 = !{!235}
+!237 = !{!234, !231}
+!238 = !{!234}
+!239 = !{!231, !235}
+!240 = !{!241}
+!241 = distinct !{!241, !242, !"air-alias-scope-arg(1)"}
+!242 = distinct !{!242, !"air-alias-scopes(less_minimum_of_others)"}
+!243 = !{!244, !245}
+!244 = distinct !{!244, !242, !"air-alias-scope-arg(0)"}
+!245 = distinct !{!245, !242, !"air-alias-scope-arg(2)"}
+!246 = !{!245}
+!247 = !{!244, !241}
+!248 = !{!244}
+!249 = !{!241, !245}
+!250 = !{!251}
+!251 = distinct !{!251, !252, !"air-alias-scope-arg(1)"}
+!252 = distinct !{!252, !"air-alias-scopes(maximum_less_another_constant)"}
+!253 = !{!254}
+!254 = distinct !{!254, !252, !"air-alias-scope-arg(0)"}
+!255 = !{!256}
+!256 = distinct !{!256, !257, !"air-alias-scope-arg(1)"}
+!257 = distinct !{!257, !"air-alias-scopes(minimum_with_another)"}
+!258 = !{!259, !260}
+!259 = distinct !{!259, !257, !"air-alias-scope-arg(0)"}
+!260 = distinct !{!260, !257, !"air-alias-scope-arg(2)"}
+!261 = !{!260}
+!262 = !{!259, !256}
+!263 = !{!259}
+!264 = !{!256, !260}
+!265 = !{!266}
+!266 = distinct !{!266, !267, !"air-alias-scope-arg(1)"}
+!267 = distinct !{!267, !"air-alias-scopes(minimum_with_another_constant)"}
+!268 = !{!269}
+!269 = distinct !{!269, !267, !"air-alias-scope-arg(0)"}
+!270 = !{!271}
+!271 = distinct !{!271, !272, !"air-alias-scope-arg(1)"}
+!272 = distinct !{!272, !"air-alias-scopes(signed_maximum)"}
+!273 = !{!274, !275}
+!274 = distinct !{!274, !272, !"air-alias-scope-arg(0)"}
+!275 = distinct !{!275, !272, !"air-alias-scope-arg(2)"}
+!276 = !{!275}
+!277 = !{!274, !271}
+!278 = !{!274}
+!279 = !{!271, !275}
+!280 = !{!281, !281, i64 0}
+!281 = !{!"int", !87, i64 0}
+!282 = !{!283}
+!283 = distinct !{!283, !284, !"air-alias-scope-arg(1)"}
+!284 = distinct !{!284, !"air-alias-scopes(narrow_maximum)"}
+!285 = !{!286, !287}
+!286 = distinct !{!286, !284, !"air-alias-scope-arg(0)"}
+!287 = distinct !{!287, !284, !"air-alias-scope-arg(2)"}
+!288 = !{!287}
+!289 = !{!286, !283}
+!290 = !{!286}
+!291 = !{!283, !287}
+!292 = !{!293}
+!293 = distinct !{!293, !294, !"air-alias-scope-arg(1)"}
+!294 = distinct !{!294, !"air-alias-scopes(step_up_from_another)"}
+!295 = !{!296}
+!296 = distinct !{!296, !294, !"air-alias-scope-arg(0)"}
+!297 = !{!298}
+!298 = distinct !{!298, !299, !"air-alias-scope-arg(1)"}
+!299 = distinct !{!299, !"air-alias-scopes(step_up_at_another)"}
+!300 = !{!301, !302}
+!301 = distinct !{!301, !299, !"air-alias-scope-arg(0)"}
+!302 = distinct !{!302, !299, !"air-alias-scope-arg(2)"}
+!303 = !{!302}
+!304 = !{!301, !298}
+!305 = !{!301}
+!306 = !{!298, !302}
+!307 = !{!308}
+!308 = distinct !{!308, !309, !"air-alias-scope-arg(1)"}
+!309 = distinct !{!309, !"air-alias-scopes(step_up_by_two)"}
+!310 = !{!311}
+!311 = distinct !{!311, !309, !"air-alias-scope-arg(0)"}
+!312 = !{!313}
+!313 = distinct !{!313, !314, !"air-alias-scope-arg(1)"}
+!314 = distinct !{!314, !"air-alias-scopes(step_down_at_one)"}
+!315 = !{!316}
+!316 = distinct !{!316, !314, !"air-alias-scope-arg(0)"}
+!317 = !{!318}
+!318 = distinct !{!318, !319, !"air-alias-scope-arg(1)"}
+!319 = distinct !{!319, !"air-alias-scopes(sum_early)"}
+!320 = !{!321}
+!321 = distinct !{!321, !319, !"air-alias-scope-arg(0)"}
+!322 = !{!323}
+!323 = distinct !{!323, !324, !"air-alias-scope-arg(1)"}
+!324 = distinct !{!324, !"air-alias-scopes(difference_early)"}
+!325 = !{!326}
+!326 = distinct !{!326, !324, !"air-alias-scope-arg(0)"}
+!327 = !{!328}
+!328 = distinct !{!328, !329, !"air-alias-scope-arg(1)"}
+!329 = distinct !{!329, !"air-alias-scopes(sum_of_another_constant)"}
+!330 = !{!331}
+!331 = distinct !{!331, !329, !"air-alias-scope-arg(0)"}
+!332 = !{!333}
+!333 = distinct !{!333, !334, !"air-alias-scope-arg(1)"}
+!334 = distinct !{!334, !"air-alias-scopes(sum_below_either_of_others)"}
+!335 = !{!336, !337}
+!336 = distinct !{!336, !334, !"air-alias-scope-arg(0)"}
+!337 = distinct !{!337, !334, !"air-alias-scope-arg(2)"}
+!338 = !{!337}
+!339 = !{!336, !333}
+!340 = !{!336}
+!341 = !{!333, !337}
+!342 = !{!343}
+!343 = distinct !{!343, !344, !"air-alias-scope-arg(1)"}
+!344 = distinct !{!344, !"air-alias-scopes(sum_below_another)"}
+!345 = !{!346, !347}
+!346 = distinct !{!346, !344, !"air-alias-scope-arg(0)"}
+!347 = distinct !{!347, !344, !"air-alias-scope-arg(2)"}
+!348 = !{!347}
+!349 = !{!346, !343}
+!350 = !{!346}
+!351 = !{!343, !347}
+!352 = !{!353}
+!353 = distinct !{!353, !354, !"air-alias-scope-arg(1)"}
+!354 = distinct !{!354, !"air-alias-scopes(signed_difference_early)"}
+!355 = !{!356}
+!356 = distinct !{!356, !354, !"air-alias-scope-arg(0)"}
+!357 = !{!358}
+!358 = distinct !{!358, !359, !"air-alias-scope-arg(1)"}
+!359 = distinct !{!359, !"air-alias-scopes(signed_step_down_by_two)"}
+!360 = !{!361}
+!361 = distinct !{!361, !359, !"air-alias-scope-arg(0)"}
+!362 = !{!363}
+!363 = distinct !{!363, !364, !"air-alias-scope-arg(1)"}
+!364 = distinct !{!364, !"air-alias-scopes(signed_sum_early)"}
+!365 = !{!366}
+!366 = distinct !{!366, !364, !"air-alias-scope-arg(0)"}
+!367 = !{!368}
+!368 = distinct !{!368, !369, !"air-alias-scope-arg(1)"}
+!369 = distinct !{!369, !"air-alias-scopes(narrow_step_up)"}
+!370 = !{!371}
+!371 = distinct !{!371, !369, !"air-alias-scope-arg(0)"}
