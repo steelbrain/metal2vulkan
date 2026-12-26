@@ -303,7 +303,7 @@ fn bytes(count: u32, (size, texels): Layout, seed: u32) -> Vec<u8> {
             }
         }
         Texels::Blocks { clear, set } => {
-            for block in bytes.chunks_exact_mut(16) {
+            for block in bytes.as_chunks_mut::<16>().0 {
                 for (at, byte) in block.iter_mut().enumerate() {
                     *byte = *byte & !clear.to_le_bytes()[at] | set.to_le_bytes()[at];
                 }
@@ -313,7 +313,7 @@ fn bytes(count: u32, (size, texels): Layout, seed: u32) -> Vec<u8> {
         // halves below 2.
         Texels::Voids | Texels::HalfVoids => {
             let half = matches!(texels, Texels::HalfVoids);
-            for block in bytes.chunks_exact_mut(16) {
+            for block in bytes.as_chunks_mut::<16>().0 {
                 block[..8].fill(0xff);
                 block[0] = 0xfc;
                 block[1] = if half { 0xff } else { 0xfd };
@@ -492,8 +492,10 @@ fn surfaces(b: &mut Bench<'_>) {
         let codes: Vec<u8> = noise((SIDE * SIDE * 4) as usize, 99).collect();
         let mut colors = vec![0.0_f32; (SIDE * SIDE * COLOR / 4) as usize];
         for (color, code) in colors
-            .chunks_exact_mut(COLOR as usize / 4)
-            .zip(codes.chunks_exact(4))
+            .as_chunks_mut::<{ COLOR as usize / 4 }>()
+            .0
+            .iter_mut()
+            .zip(codes.as_chunks::<4>().0)
         {
             let ten = |at: usize| (f32::from(code[at]) * 4.0 - 384.0) / 510.0;
             color[..4].copy_from_slice(&[ten(0), ten(1), ten(2), f32::from(code[3]) / 255.0]);
@@ -602,6 +604,6 @@ mod tests {
             assert!(ycbcr_format(format).is_some(), "{format:?}");
         }
         // The widest row of codes: twelve pairs of a 4:4:4 plane, or twelve 10-bit words.
-        assert!(24 <= ROW);
+        const { assert!(24 <= ROW) };
     }
 }
