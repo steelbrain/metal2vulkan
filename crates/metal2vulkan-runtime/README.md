@@ -9609,6 +9609,14 @@ cache is answered compile-required on both.
   `VK_KHR_dynamic_rendering_local_read` takes its multisampled attachments' local reads whole.
   Such a colour read still ends the rendering, as no test here orders a multisampled read through
   the loop after a barrier inside the rendering.
+- A pass whose first draw reads, through the loop, a target its load clears begins its rendering for
+  the clear, ends it, moves the target and begins it again
+  (`Metrics::renderings_before_first_draw`). Beginning in the feedback layout, with one by-region
+  barrier for the clear, costs less in counts and more in time: on a Radeon RX 7900 XTX (Mesa
+  26.3.2), whose colour compression is off in that layout, a target drawn over, then cleared and
+  read by a small draw took 101 µs against 63 at 3840 × 2160 and 9 against 8 at 256 × 256, each
+  the two passes' GPU time. Moved from the undefined layout, the large target took the same as now
+  and the small one still 9.
 - A draw that reads its own pass's attachment through an argument buffer or a resource ID reads a
   descriptor whose layout differs from the image's, which Vulkan leaves undefined
   (`VUID-vkCmdDraw-imageLayout-00344`); such draws count in
