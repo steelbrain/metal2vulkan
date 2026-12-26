@@ -40,7 +40,8 @@
 //! declaration attachments and LLVM writes them for any module whose globals carry metadata (e.g.
 //! debug info, which the spec already tolerates). The check requires `[value id, (kind id, node
 //! id)+]`, the value to be a module global or function, and each attached id to name a metadata
-//! node once the block ends. Kind ids are not checked: the IR keeps no attachment kinds on globals.
+//! node once the block ends: a tuple, or the debug-info record that describes the global or the
+//! declared function. Kind ids are not checked: the IR keeps no attachment kinds on globals.
 
 use std::collections::{HashMap, HashSet};
 
@@ -339,7 +340,7 @@ pub(crate) fn decode(
     }
     for &id in &attached {
         m.tick(1)?;
-        if !matches!(cx.metadata.get(id), Some(Md::Node { .. })) {
+        if !matches!(cx.metadata.get(id), Some(Md::Node { .. } | Md::Debug)) {
             return Err(s.err(BitcodeError::BadMetadata));
         }
     }

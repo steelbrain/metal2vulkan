@@ -648,6 +648,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed([self_pointing_structs::SelfPointingReflection]),
         boxed(linked_functions::all()),
         boxed([debug_info_library::DebugInfoLibrary]),
+        boxed(debug_info_library::of_globals()),
         boxed(queue_orders::all()),
         boxed(refusals::all()),
         boxed(surface_turns::all()),

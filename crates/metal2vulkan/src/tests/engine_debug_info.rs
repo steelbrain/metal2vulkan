@@ -20,22 +20,27 @@
 //! `.air`, whose calls the decoded bodies no longer hold) and as `llvm-as` writes its text (the
 //! `.ll`, whose markers LLVM's reader turns into debug records).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 use crate::air::ir::{Callee, InstKind};
 use crate::budget::SPIRV_WORDS;
-use crate::device::Device;
+use crate::device::{Device, DeviceProfile};
 use crate::library::{FunctionConstantValues, Library};
 use crate::lower::select::LowerInputs;
 use crate::metal::PixelFormat;
 use crate::pipeline::compile::{compile_bitcode_linked, EntryRef, LinkedSource};
+use crate::pipeline::interface::StageInterface;
 use crate::pipeline::testing::{
-    compile, engine_dir, fixtures_dir, link_and_validate, llvm_assemble, llvm_assemble_text, meter,
+    compile, engine_dir, fixtures_dir, link_and_validate, llvm_assemble, llvm_assemble_text,
+    metal_compile, meter, profile, AssembleError,
 };
 use crate::pipeline::{
     ColorAttachmentDescriptor, ComputePipelineDescriptor, FunctionDescriptor,
     RenderPipelineDescriptor, StageModule, StageSource,
 };
+use crate::spirv::serialize::RelocatableModule;
 use crate::spirv::testing::{committed_descriptions, committed_profiles};
 use crate::Budget;
 
@@ -124,6 +129,19 @@ attributes #2 = { nounwind willreturn memory(none) }
 !47 = distinct !{!47, !"air-alias-scopes(fill)"}
 <d>!48 = !DILocation(line: 5, column: 1, scope: !35)
 </d>"#;
+
+/// Debug info describes a program-scope constant, a function constant, a threadgroup variable and a
+/// function another library defines, each by a record attached to it, and the module decodes.
+#[test]
+fn a_module_whose_globals_debug_info_describes_decodes() {
+    let bitcode = llvm_assemble(&debug_info_dir().join("debug_globals.ll"));
+    let library = Library::from_air(&bitcode).expect("the library");
+    for name in ["dg_table", "dg_calls"] {
+        let function = library.function(name).expect(name);
+        let reflected = function.reflection(&Budget::default());
+        assert!(reflected.is_ok(), "{name}: {reflected:?}");
+    }
+}
 
 /// `FILL` with its debug info or without it.
 fn fill(debug: bool) -> String {
@@ -385,4 +403,123 @@ fn a_module_with_full_debug_info_compiles_to_the_same_stage_modules() {
             assert_eq!(locals_stages(&debug, &dev), plain, "{what} on {stem}");
         }
     }
+}
+
+/// Compiler settings a library may be built with, and whether a function's module stays the one of
+/// a build without them. `-gline-tables-only` is what Xcode's Debug configuration passes, `-Os` the
+/// one optimization level its settings offer beside the default, and the last two its math modes.
+const SETTINGS: [(&str, bool); 5] = [
+    ("-g", true),
+    ("-gline-tables-only", true),
+    ("-Os", false),
+    ("-fmetal-math-mode=safe", false),
+    ("-fmetal-math-mode=relaxed", false),
+];
+
+/// What each function of `source` gives with `options`: its compiled module and interface, or the
+/// refusal. `None` where Apple's compiler does not take the source.
+fn translated(
+    source: &Path,
+    options: &[&str],
+    p: &DeviceProfile,
+) -> Option<Vec<(String, Result<(RelocatableModule, StageInterface), String>)>> {
+    let bitcode = match metal_compile(source, options) {
+        Ok(bitcode) => bitcode,
+        Err(AssembleError::Missing(why)) => panic!("{why}"),
+        Err(AssembleError::Rejected(_)) => return None,
+    };
+    let library = match Library::from_air(&bitcode) {
+        Ok(library) => library,
+        Err(e) => return Some(vec![("the library".to_owned(), Err(e.to_string()))]),
+    };
+    let compiled = library.functions().map(|f| {
+        let name = f.name.to_owned();
+        let result = compile(&bitcode, &name, p)
+            .map(|a| (a.module.clone(), a.interface.clone()))
+            .map_err(|e| e.to_string());
+        (name, result)
+    });
+    Some(compiled.collect())
+}
+
+/// Each of our Metal sources, compiled with each of [`SETTINGS`], keeps every function that
+/// translates without the setting. Ignored: Apple's compiler runs thousands of times, minutes on
+/// every core of a Mac.
+///
+///   cargo nextest run -p metal2vulkan --all-features --run-ignored only every_compiler_setting
+#[test]
+#[ignore]
+fn a_function_translates_under_every_compiler_setting() {
+    let mut sources = Vec::new();
+    let mut folders = vec![fixtures_dir()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).expect("a fixtures folder") {
+            let path = entry.expect("an entry").path();
+            let hidden = (path.file_name()).is_some_and(|n| n.to_string_lossy().starts_with('.'));
+            if path.is_dir() {
+                folders.push(path);
+            } else if !hidden && path.extension().is_some_and(|e| e == "metal") {
+                sources.push(path);
+            }
+        }
+    }
+    sources.sort();
+    let p = profile("amd-780m-radv").expect("profile");
+    let (next, held) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let broken = Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..std::thread::available_parallelism().map_or(1, usize::from) {
+            scope.spawn(|| {
+                while let Some(source) = sources.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let text = std::fs::read_to_string(source).expect("a source");
+                    let stated = |key: &str| {
+                        (text.lines()).find_map(|line| line.strip_prefix(key).map(str::trim))
+                    };
+                    let mut options = Vec::new();
+                    let std = stated("// metal-std:").map(|v| format!("-std={v}"));
+                    let min =
+                        stated("// metal-macos-min:").map(|v| format!("-mmacosx-version-min={v}"));
+                    options.extend(std.as_deref());
+                    options.extend(min.as_deref());
+                    if stated("// metal-fast-math:") == Some("off") {
+                        options.push("-fno-fast-math");
+                    }
+                    let Some(plain) = translated(source, &options, &p) else {
+                        continue;
+                    };
+                    for (setting, same) in SETTINGS {
+                        let mut with = options.clone();
+                        with.push(setting);
+                        let built = translated(source, &with, &p).unwrap_or_default();
+                        for (name, plain) in plain.iter().filter(|(_, r)| r.is_ok()) {
+                            held.fetch_add(1, Ordering::Relaxed);
+                            let built = built.iter().find(|(n, _)| n == name || n == "the library");
+                            let why = match built {
+                                Some((_, Err(e))) => e,
+                                Some((_, built)) if same && built != plain => "another module",
+                                Some(_) => continue,
+                                None => "no such function",
+                            };
+                            let line = format!("{} {name} {setting}: {why}", source.display());
+                            broken.lock().expect("the list").push(line);
+                        }
+                    }
+                }
+            });
+        }
+    });
+    let mut broken = broken.into_inner().expect("the list");
+    broken.sort();
+    let held = held.into_inner();
+    eprintln!(
+        "{} sources, {held} functions under a setting",
+        sources.len()
+    );
+    assert!(held > 5000, "{held} functions compared");
+    assert!(
+        broken.is_empty(),
+        "{}:\n{}",
+        broken.len(),
+        broken.join("\n")
+    );
 }

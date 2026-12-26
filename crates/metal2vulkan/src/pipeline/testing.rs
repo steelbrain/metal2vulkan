@@ -30,8 +30,8 @@ use crate::pipeline::sym::{ResourceKind, ResourceSlot, SlotClass, SlotRef, Stage
 use crate::spirv::ir::TypedModule;
 use crate::spirv::testing::check_words_valid;
 pub use metal2vulkan_devtools::{
-    engine_dir, fixtures_dir, llvm_assemble, llvm_assemble_text, metal_assemble, profiles_dir,
-    tools, try_llvm_assemble, try_llvm_assemble_text, AssembleError,
+    engine_dir, fixtures_dir, llvm_assemble, llvm_assemble_text, metal_assemble, metal_compile,
+    profiles_dir, tools, try_llvm_assemble, try_llvm_assemble_text, AssembleError,
 };
 
 /// A scratch directory of the caller's own, `<temp dir>/<stem>-<process id>-<n>` with `n` from a

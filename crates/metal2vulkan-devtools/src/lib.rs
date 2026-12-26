@@ -267,6 +267,17 @@ pub fn metal_assemble(air_ll: &Path) -> Result<Vec<u8>, AssembleError> {
     assemble_file("xcrun", &["metal-as".as_ref()], air_ll)
 }
 
+/// The AIR bitcode Apple's compiler writes for the source `metal` with `options` (`xcrun metal -c`,
+/// macOS only).
+pub fn metal_compile(metal: &Path, options: &[&str]) -> Result<Vec<u8>, AssembleError> {
+    if !cfg!(target_os = "macos") {
+        return Err(AssembleError::Missing("metal needs macOS".to_owned()));
+    }
+    let mut pre: Vec<&OsStr> = ["metal", "-x", "metal", "-c"].map(OsStr::new).to_vec();
+    pre.extend(options.iter().map(OsStr::new));
+    assemble_file("xcrun", &pre, metal)
+}
+
 /// The `--version` output of external tool `cmd`, resolved as [`llvm_assemble`] and the L3 check
 /// resolve it (`METAL2VULKAN_<TOOL>`, the Homebrew LLVM prefixes, then `PATH`): what a validation
 /// cache keys that tool's behavior by. `Missing` when it cannot be launched, `Rejected` when it

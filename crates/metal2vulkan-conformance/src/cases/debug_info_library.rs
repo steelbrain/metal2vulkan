@@ -5,11 +5,19 @@
 //! its kernel, `dbg_gather`, over 64 floats: each thread scales eight of them into the array and
 //! writes the sum of two entries. No float it reads or writes is inexact, and the kernel's one loop
 //! runs eight times.
+//!
+//! `debug-info-of-globals`: a library whose debug info describes its program-scope constant, its
+//! function constant, a threadgroup variable and a function another library defines. Its kernel
+//! `dg_table` reads the first three over four threads, one threadgroup, with no loop.
 
 use crate::case::{call, made, Abort, Bindings, Case, Input, MetalSource, Side};
+use crate::compute_pass::ComputeStep;
 use crate::fixture::Fixture;
+use crate::function_facts::{ConstantAt, ConstantValue};
 use crate::recording::ShaderRef;
+use crate::scene::{Bench, Scene};
 use crate::transcript::{ByteLayout, Element, Node, Observed, Sites, Value};
+use metal2vulkan::metal::DataType;
 
 const FIXTURE: Fixture = Fixture {
     name: "debug_info/debug_locals_g",
@@ -73,6 +81,38 @@ impl Case for DebugInfoLibrary {
         sites.push(Node::leaf("sums", Observed::bytes(bytes, layout)));
         Ok(())
     }
+}
+
+/// The case of a library whose globals its debug info describes.
+pub fn of_globals() -> Vec<Scene> {
+    vec![Scene::new("debug-info-of-globals", globals)]
+}
+
+fn globals(b: &mut Bench<'_>) {
+    b.row("table", |b| {
+        let pick = ConstantValue {
+            at: ConstantAt::Index(0),
+            data_type: DataType::UInt,
+            bytes: PICK.to_le_bytes().to_vec(),
+        };
+        let kernel = b.kernel_with("debug_info/debug_globals", "dg_table", &[pick])?;
+        let out = b.zeroed(16)?;
+        b.compute(&[
+            ComputeStep::Pipeline(kernel),
+            ComputeStep::Buffer {
+                buffer: out,
+                offset: 0,
+                index: 0,
+            },
+            ComputeStep::DispatchThreads {
+                grid: [4, 1, 1],
+                threads: [4, 1, 1],
+            },
+        ])?;
+        let read = b.read(out, 16)?;
+        b.shows("out", read, Element::F32, 4);
+        Ok(())
+    });
 }
 
 #[cfg(test)]

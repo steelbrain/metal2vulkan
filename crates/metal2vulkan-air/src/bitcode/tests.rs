@@ -1434,6 +1434,12 @@ fn global_attachments_are_checked_and_dropped() {
     let t = attach(vec![0, 0, 3, 1, 3]).unwrap();
     assert_eq!(t.parts.metadata.len(), 4);
     assert!(attach(vec![1, 7, 3]).is_ok());
+    // Debug info describes a global by a record (metadata 4, a location of code 7 here).
+    let described = with_body(|w| {
+        let records = [(7, vec![0, 1, 1, 3, 0]), (ATTACH, vec![0, 0, 4, 1, 4])];
+        block(w, codes::METADATA_BLOCK, &records);
+    });
+    assert_eq!(described.unwrap().parts.metadata.len(), 5);
     // A module constant (value 3) or a missing value is not a global object.
     for v in [3, 40] {
         let e = attach(vec![v, 0, 3]).unwrap_err();
