@@ -312,9 +312,10 @@ impl ComputeCommandEncoder {
         // What each run dispatches, and how: every state is looked at before anything is recorded.
         let mut of = Vec::with_capacity(runs.len());
         for run in runs {
-            let Some(own) = &run.dispatched else {
+            let Some(dispatches) = run.dispatches() else {
                 continue;
             };
+            let own = &dispatches.dispatched;
             let state = (own.state.as_ref()).or(self.pipeline.as_deref());
             let Some(state) = state else {
                 return Err(Error::Refused(Refusal::NoPipeline));
@@ -326,8 +327,8 @@ impl ComputeCommandEncoder {
                 tiles,
                 only,
             };
-            let Some(encoded) = &run.encoded else {
-                of.push(vec![pass(Dispatched::clone(own), None)]);
+            let Some(encoded) = &dispatches.encoded else {
+                of.push(vec![pass(own.clone(), None)]);
                 continue;
             };
             let interface = &state.inner.compiled.whole.interface;
@@ -382,8 +383,11 @@ impl ComputeCommandEncoder {
             let Some(run) = passes.first().map(|pass| pass.run) else {
                 continue;
             };
+            let Some(dispatches) = run.dispatches() else {
+                continue;
+            };
             // Where any command may have a barrier, each is recorded alone, behind one.
-            let each = (run.encoded.as_ref()).is_some_and(|encoded| encoded.barrier());
+            let each = (dispatches.encoded.as_ref()).is_some_and(|encoded| encoded.barrier());
             let step = match each {
                 true => 1,
                 false => run.commands.end - run.commands.start,
@@ -407,13 +411,13 @@ impl ComputeCommandEncoder {
                         buffer,
                         layout,
                         commands: first..first + step,
-                        strides: &run.strides,
+                        strides: &dispatches.strides,
                         tiles: pass.tiles,
                         counts: counts.as_ref().map(|held| (held, run.commands.start)),
                         shared,
                     };
                     let size = pass.dispatched.size.unwrap_or_default();
-                    self.dispatch(Grid::Commands(&commands), size)?;
+                    self.dispatch::<true>(Grid::Commands(&commands), size)?;
                 }
             }
         }

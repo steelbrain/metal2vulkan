@@ -77,6 +77,7 @@ pub(crate) mod on_device {
             copies_commands: false,
             encodes: None,
             draws: Types::default(),
+            reaches_commands: false,
             handle_float_images: false,
             handle_float_writes: false,
             planes: false,

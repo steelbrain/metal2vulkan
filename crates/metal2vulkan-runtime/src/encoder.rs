@@ -7,7 +7,6 @@ use crate::bound::{null, Descriptor};
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::command::{Again, Building, CommandBuffer, Owed};
 use crate::command_dispatch::{self, CommandRun};
-use crate::command_functions::Written;
 use crate::constants::Constants;
 use crate::counters::{Gauge, Metric};
 use crate::declared::{self, declared_through, Declared, DeclaredResources};
@@ -311,9 +310,6 @@ pub struct ComputeCommandEncoder {
     imageblock: [u32; 2],
     /// `use_resource` declarations.
     declared: DeclaredResources,
-    /// The indirect command buffers among them that its kernels may write, and what the kernels it
-    /// dispatched encode of their commands that no record holds.
-    written: Written,
     /// A heap was declared ([`ComputeCommandEncoder::use_heap`]): a handle a dispatch reads may
     /// name a texture made in it after the dispatch is encoded (`Kernel::binds_words`).
     heaps: bool,
@@ -685,7 +681,6 @@ impl CommandBuffer {
             threadgroup_lengths: Vec::new(),
             imageblock: [1, 1],
             declared: DeclaredResources::default(),
-            written: Written::default(),
             heaps: false,
             last: None,
             twin: vk::Pipeline::null(),
@@ -1298,8 +1293,8 @@ impl ComputeCommandEncoder {
     ) -> Result<(), Error> {
         if let Resource::IndirectCommandBuffer(commands) = resource {
             if usage.access().is_some_and(|access| access.writes()) {
-                self.written
-                    .declare(recording(&mut self.building), commands)?;
+                let written = self.declared.commands_written();
+                written.declare(recording(&mut self.building), commands)?;
             }
         }
         let building = recording(&mut self.building);
@@ -1430,7 +1425,7 @@ impl ComputeCommandEncoder {
         threads_per_threadgroup: [u32; 3],
     ) -> Result<(), Error> {
         let grid = Direct::of_threadgroups(threadgroups_per_grid, threads_per_threadgroup);
-        self.dispatch(Grid::Direct(grid), threads_per_threadgroup)
+        self.dispatch::<false>(Grid::Direct(grid), threads_per_threadgroup)
     }
 
     /// `dispatchThreads:threadsPerThreadgroup:`: the threadgroups the grid's threads fill, the
@@ -1449,7 +1444,7 @@ impl ComputeCommandEncoder {
         threads_per_threadgroup: [u32; 3],
     ) -> Result<(), Error> {
         let grid = Direct::of_threads(threads_per_grid, threads_per_threadgroup);
-        self.dispatch(Grid::Direct(grid), threads_per_threadgroup)
+        self.dispatch::<false>(Grid::Direct(grid), threads_per_threadgroup)
     }
 
     /// `dispatchThreadgroupsWithIndirectBuffer:indirectBufferOffset:threadsPerThreadgroup:`:
@@ -1468,7 +1463,7 @@ impl ComputeCommandEncoder {
         threads_per_threadgroup: [u32; 3],
     ) -> Result<(), Error> {
         check_arguments(self.building().device.core(), buffer, offset, 12)?;
-        self.dispatch(Grid::Indirect(buffer, offset), threads_per_threadgroup)
+        self.dispatch::<false>(Grid::Indirect(buffer, offset), threads_per_threadgroup)
     }
 
     /// For the device tests: the slots of the encoder's argument table that hold something, and
@@ -1520,15 +1515,20 @@ impl ComputeCommandEncoder {
         }
     }
 
-    /// Dispatches `grid` at threadgroup size `size`: where it is commands of an indirect command
-    /// buffer, each of the run, whose content reads its command's record.
-    pub(crate) fn dispatch(&mut self, grid: Grid<'_>, size: [u32; 3]) -> Result<(), Error> {
+    /// Dispatches `grid` at threadgroup size `size`: where `COMMANDS`, it is commands of an
+    /// indirect command buffer, each of the run, whose content reads its command's record. A
+    /// function of its own, so that no other dispatch asks which it is.
+    pub(crate) fn dispatch<const COMMANDS: bool>(
+        &mut self,
+        grid: Grid<'_>,
+        size: [u32; 3],
+    ) -> Result<(), Error> {
         let Some(pipeline) = &self.pipeline else {
             return Err(Error::Refused(Refusal::NoPipeline));
         };
         let commands = match grid {
-            Grid::Commands(commands) => Some(commands),
-            Grid::Direct(_) | Grid::Indirect(..) => None,
+            Grid::Commands(commands) if COMMANDS => Some(commands),
+            _ => None,
         };
         let table = (commands.and_then(|commands| commands.table)).unwrap_or(&self.tables[0]);
         let state = &pipeline.inner;
@@ -1566,8 +1566,8 @@ impl ComputeCommandEncoder {
         // module that runs answers for itself below, where it is another; a buffer bound at a
         // multiple of 4 below its argument's alignment is the variant's below. Where buffers moved
         // to another offset alone, the facts may hold as they are.
-        if !self.facts.aligned
-            && commands.is_none()
+        if !COMMANDS
+            && !self.facts.aligned
             && !(self.past.is_empty() && self.facts.take_moved(table, interface, self.core.bases))
         {
             if let Some(facts) = facts_without_textures(&self.core, table, state)? {
@@ -1818,12 +1818,6 @@ impl ComputeCommandEncoder {
             recording(&mut self.building).count(Metric::DispatchesWithoutEffects);
             return Ok(());
         }
-        // What it encodes of commands that no record holds goes to each buffer it may write.
-        let interface = &inner.whole.interface;
-        if interface.encodes.is_some() || !interface.draws.is_empty() {
-            let building = recording(&mut self.building);
-            (self.written).encode(building, interface.encodes.as_ref(), interface.draws)?;
-        }
         // A dispatch of a content lowered for a 4:2:2 texture, or for one held in two planes.
         if variant.is_some() && self.facts.chroma.four_two_two() {
             recording(&mut self.building).count(Metric::ChromaLaunches);
@@ -1856,12 +1850,11 @@ impl ComputeCommandEncoder {
                 imageblock: commands.dispatched.imageblock,
             },
         };
-        let choice = match commands {
-            None => choose(&inner.form, direct, size),
-            Some(commands) => commands.choose(&inner.form)?,
-        };
         let need = Need::Dispatch(state.descriptor());
-        let (choice, module, kernel) = decide_of(inner, choice, size, need)?;
+        let (choice, module, kernel) = match commands {
+            None => decide(inner, direct, size, need)?,
+            Some(commands) => decide_of(inner, commands.choose(&inner.form)?, size, need)?,
+        };
         let Choice {
             local,
             nominal,
@@ -1956,9 +1949,18 @@ impl ComputeCommandEncoder {
                 let held = &mut self.facts.nil;
                 *held = (held.0.max(nil), held.1.max(zero));
             }
-            // Looked at by each dispatch of such a kernel, which never holds its facts.
-            if let (true, Some(indirect)) = (interface.copies_commands, &core.indirect) {
-                indirect.no_command_copies()?;
+            if interface.reaches_commands {
+                // Looked at by each dispatch of such a kernel, which never holds its facts.
+                if let (true, Some(indirect)) = (interface.copies_commands, &core.indirect) {
+                    indirect.no_command_copies()?;
+                }
+                // What it encodes of commands that no record holds goes to each buffer it may
+                // write, once for the facts: a buffer declared later takes it as it is.
+                if interface.encodes.is_some() || !interface.draws.is_empty() {
+                    let building = recording(&mut self.building);
+                    let written = self.declared.commands_written();
+                    written.encode(building, interface.encodes.as_ref(), interface.draws)?;
+                }
             }
             // Whether its bound slots reach a device copy or write Shared memory, and what they
             // write of either, once for the facts: the bindings are the same until they change,
@@ -2022,8 +2024,8 @@ impl ComputeCommandEncoder {
             None => (None, &mut self.declared),
         };
         // The first commands of an execution alone wait for what was written before it.
-        let waits = commands.map(CommandRun::waits);
-        let accesses = Accesses {
+        let waits = commands.is_none_or(CommandRun::waits);
+        let accesses = Accesses::<COMMANDS> {
             table,
             declared: &declared.each,
             rows: self.facts.rows,
@@ -2036,7 +2038,6 @@ impl ComputeCommandEncoder {
                 )),
                 Grid::Direct(_) | Grid::Commands(_) => None,
             },
-            records: waits,
             over: self.over,
         };
         let wrote = {
@@ -2122,8 +2123,7 @@ impl ComputeCommandEncoder {
                 self.away.moved(owed);
             }
             building.again.views &= self.facts.filled;
-            let serial = self.serial && waits != Some(false);
-            let wrote = building.dispatch_hazards(serial, interface, &accesses)?;
+            let wrote = building.dispatch_hazards(self.serial, waits, interface, &accesses)?;
             building.overs_after_again(
                 || accesses.overs(interface, true, true),
                 interface.writes_unbound,
@@ -2147,7 +2147,7 @@ impl ComputeCommandEncoder {
         // Where a slot's set-0 descriptor starts (`view`).
         let align = core.bases;
         let recorded = match (direct, grid) {
-            (Some((threads, groups, ragged)), _) => {
+            (Some((threads, groups, ragged)), _) if !COMMANDS => {
                 let arena = match interface.private_arena {
                     None => None,
                     Some(slot_bytes) => {
@@ -2211,7 +2211,7 @@ impl ComputeCommandEncoder {
                 }
                 Ok(())
             }
-            (None, Grid::Indirect(buffer, offset)) => {
+            (None, Grid::Indirect(buffer, offset)) if !COMMANDS => {
                 let region = region([0; 3], [0; 3], false)?;
                 let (reached, at) = buffer.device_range();
                 let mut launch = Launch::Indirect(reached, at + offset);
@@ -2241,7 +2241,7 @@ impl ComputeCommandEncoder {
                 }
                 Ok(())
             }
-            (None, Grid::Commands(commands)) => {
+            (None, Grid::Commands(commands)) if COMMANDS => {
                 let building = recording(&mut self.building);
                 let mut arena = (interface.private_arena)
                     .map(|slot_bytes| {
@@ -2275,7 +2275,7 @@ impl ComputeCommandEncoder {
                 }
                 Ok(())
             }
-            (None, Grid::Direct(_)) => return Ok(()),
+            _ => return Ok(()),
         };
         if let Some(commands) = commands {
             commands.wrote(interface.writes_unbound);
@@ -2312,6 +2312,8 @@ impl ComputeCommandEncoder {
     /// command per texture, as the copies over buffers track a texture by its image. A kernel that
     /// reaches textures through handles may reach, under `use_heap` alone, any texture of a heap,
     /// so none over a heap's buffer takes them there.
+    // Inlined: both kinds of dispatch call it, and one caller alone would inline it.
+    #[inline(always)]
     fn rows_slots(&self, interface: &Interface) -> u128 {
         if interface.rows & self.table().odd == 0 {
             return 0;
@@ -2414,6 +2416,8 @@ pub(crate) fn decide<'a>(
 }
 
 /// [`decide`]'s module and kernel of `choice`, of threadgroup size `size`.
+// Inlined: each dispatch decides, and hands no choice over in memory.
+#[inline(always)]
 fn decide_of<'a>(
     compiled: &'a Compiled,
     choice: Choice,
@@ -3484,8 +3488,10 @@ fn textures_through<'a>(
     })
 }
 
-/// What a dispatch touches besides its pipeline's own facts.
-pub(crate) struct Accesses<'a> {
+/// What a dispatch touches besides its pipeline's own facts, or, where `COMMANDS`, commands of an
+/// indirect command buffer ([`ComputeCommandEncoder::dispatch`]): a type of its own, so that the
+/// walks of the one stay inlined beside those of the other.
+pub(crate) struct Accesses<'a, const COMMANDS: bool> {
     table: &'a Tables,
     declared: &'a [Declared],
     /// The texture slots that take their textures' rows (`DispatchFacts::rows`): each reaches its
@@ -3493,14 +3499,11 @@ pub(crate) struct Accesses<'a> {
     rows: u128,
     /// An indirect dispatch's buffer.
     indirect: Option<Arguments<'a>>,
-    /// For commands of an indirect command buffer, whose records, which no resource names, hold
-    /// their arguments: whether they wait for what was written before them.
-    records: Option<bool>,
     /// Whether a bound buffer or the indirect dispatch's may lie over an older one's bytes.
     over: bool,
 }
 
-impl Accesses<'_> {
+impl<const COMMANDS: bool> Accesses<'_, COMMANDS> {
     /// Each resource the dispatch of a kernel of `interface` touches, with its access, by its id
     /// in the hazard sets ([`Buffer::tracked_id`], [`Texture::tracked_id`]: a heap's resources
     /// take the heap's) and its own as bytes ([`Buffer::id`], [`Texture::hazard_id`]), the two
@@ -3840,13 +3843,18 @@ impl Building {
     /// every such resource takes a shared id, both run if the sets hold more than its marks: a
     /// write of a resource it reads may be among them, which its barrier would count by. After its
     /// barrier, sets that held its marks alone would hold the same again, and stay.
-    fn dispatch_hazards(
+    ///
+    /// The records of `COMMANDS` are arguments no resource names, and those that do not wait
+    /// (`waits`) order after nothing the encoder dispatched before them.
+    fn dispatch_hazards<const COMMANDS: bool>(
         &mut self,
         serial: bool,
+        waits: bool,
         interface: &Interface,
-        accesses: &Accesses<'_>,
+        accesses: &Accesses<'_, COMMANDS>,
     ) -> Result<bool, Error> {
-        let indirect = accesses.indirect.is_some() || accesses.records.is_some();
+        let serial = serial && (!COMMANDS || waits);
+        let indirect = COMMANDS || accesses.indirect.is_some();
         let reach = Reach::Dispatches { indirect };
         let command = self.current()?;
         let owed = self.owed();
@@ -3854,9 +3862,12 @@ impl Building {
         let hazards = self.hazards();
         // In either kind of encoder: the barriers since a write of the arguments may have left
         // indirect argument reads out.
-        let args = (accesses.indirect)
-            .is_some_and(|([_, tracked], older, ..)| hazards.arguments_unordered(tracked, older))
-            || (accesses.records == Some(true) && hazards.unnamed_arguments_unordered());
+        let args = match COMMANDS {
+            true => waits && hazards.unnamed_arguments_unordered(),
+            false => (accesses.indirect).is_some_and(|([_, tracked], older, ..)| {
+                hazards.arguments_unordered(tracked, older)
+            }),
+        };
         // Metal orders the dispatch after what the sets hold in a serial encoder, and after what
         // an owed barrier orders in either kind.
         let ordered = serial || owed.is_some();
@@ -3934,13 +3945,17 @@ impl Building {
 
     /// Adds what a dispatch of a kernel of `interface` touches to the hazard sets, which the
     /// encoder's next dispatch may find so ([`Again::marked`]). True where it writes.
-    fn mark_dispatch(&mut self, interface: &Interface, accesses: &Accesses<'_>) -> bool {
+    fn mark_dispatch<const COMMANDS: bool>(
+        &mut self,
+        interface: &Interface,
+        accesses: &Accesses<'_, COMMANDS>,
+    ) -> bool {
         // Every buffer marked was looked up at its first use, which this asserts of each.
         #[cfg(debug_assertions)]
         accesses.older(interface).for_each(drop);
         let hazards = self.hazards();
         // An indirect dispatch marks its arguments too, which the next need not read.
-        let alone = !hazards.touched() && accesses.indirect.is_none() && accesses.records.is_none();
+        let alone = !hazards.touched() && !COMMANDS && accesses.indirect.is_none();
         let mut marks = Marks::default();
         for (ids, access) in accesses.buffers(interface) {
             marks.add(hazards, ids, access);

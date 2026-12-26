@@ -392,9 +392,11 @@ struct IcbInner {
     offset: u64,
     /// The device's zeros, which a nil buffer's address names.
     nil: u64,
-    layout: Records,
-    /// `inheritBuffers`.
-    inherits_buffers: bool,
+    /// How an execution reads its draws; of a buffer of dispatches, the layout of commands without a
+    /// slot, which nothing reads.
+    commands: Commands,
+    /// How the records of its dispatches lie; none of a buffer of draws.
+    dispatches: Option<IndirectDispatchLayout>,
     /// The kinds of draw its commands may make; none of a buffer of dispatches.
     draws: CommandDraws,
     capacity: u32,
@@ -714,12 +716,15 @@ impl IndirectCommandBuffer {
 
     /// Its records' layout.
     pub(crate) fn layout(&self) -> Records {
-        self.inner.layout
+        match self.inner.dispatches {
+            None => Records::Draws(self.inner.commands.layout),
+            Some(layout) => Records::Dispatches(layout),
+        }
     }
 
     /// `inheritBuffers`.
     pub(crate) fn inherits_buffers(&self) -> bool {
-        self.inner.inherits_buffers
+        self.inner.commands.inherits_buffers
     }
 
     /// The threadgroup memory indices of a dispatch (`maxKernelThreadgroupMemoryBindCount`).
@@ -731,9 +736,9 @@ impl IndirectCommandBuffer {
     ///
     /// Err: [`Refusal::CommandKind`].
     pub(crate) fn check_draws(&self) -> Result<(), Error> {
-        match self.inner.layout {
-            Records::Draws(_) => Ok(()),
-            Records::Dispatches(_) => Err(Error::Refused(Refusal::CommandKind)),
+        match self.inner.dispatches {
+            None => Ok(()),
+            Some(_) => Err(Error::Refused(Refusal::CommandKind)),
         }
     }
 
@@ -741,21 +746,13 @@ impl IndirectCommandBuffer {
     ///
     /// Err: [`Refusal::CommandKind`] for a buffer of draws.
     pub(crate) fn dispatches(&self) -> Result<IndirectDispatchLayout, Error> {
-        match self.inner.layout {
-            Records::Dispatches(layout) => Ok(layout),
-            Records::Draws(_) => Err(Error::Refused(Refusal::CommandKind)),
-        }
+        (self.inner.dispatches).ok_or(Error::Refused(Refusal::CommandKind))
     }
 
     /// How an execution reads its commands, which are draws ([`check_draws`](Self::check_draws)).
     pub(crate) fn commands(&self) -> Commands {
-        match self.inner.layout {
-            Records::Draws(layout) => Commands {
-                layout,
-                inherits_buffers: self.inner.inherits_buffers,
-            },
-            Records::Dispatches(_) => unreachable!("a buffer of dispatches holds no draw"),
-        }
+        debug_assert!(self.check_draws().is_ok(), "a buffer of dispatches");
+        self.inner.commands
     }
 
     /// The kinds of draw its commands may make.
@@ -1759,7 +1756,7 @@ impl Execution {
         at: u32,
     ) {
         let layout = buffer.commands().layout;
-        let (header, capacity) = (buffer.gpu_resource_id(), buffer.size());
+        let header = buffer.gpu_resource_id();
         let sequences = commands.end - commands.start;
         let device = &core.device;
         // The first part's push is the draw's own.
@@ -1793,7 +1790,7 @@ impl Execution {
                     let counted = match counts {
                         Counted::Whole => 0,
                         Counted::Range(counts) => counts.of(part as u32).address,
-                        Counted::Typed(of) => header + layout.draws(capacity, first, of),
+                        Counted::Typed(of) => header + layout.draws(buffer.size(), first, of),
                     };
                     let size = u64::from(count) * u64::from(layout.stride());
                     let region = *preprocess + shapes.part_stride() * (u64::from(at) + part as u64);
@@ -1842,7 +1839,7 @@ impl Execution {
                             Some((at.buffer, at.offset))
                         }
                         Counted::Typed(of) => {
-                            Some((records, base + layout.draws(capacity, first, of)))
+                            Some((records, base + layout.draws(buffer.size(), first, of)))
                         }
                     };
                     for &kind in draws.kinds {
@@ -2230,10 +2227,12 @@ fn command_buffer(
     let zeros = indirect.zeros(core)?.memory.address;
     let header = layout.header(capacity, zeros);
     let inherits = descriptor.inherit_pipeline_state;
-    let states = match layout {
-        Records::Draws(_) => CommandStates::new(capacity, inherits),
+    let (draws_layout, dispatches, states) = match layout {
+        Records::Draws(layout) => (layout, None, CommandStates::new(capacity, inherits)),
         Records::Dispatches(layout) => {
-            CommandStates::of_dispatches(capacity, layout.slots(), inherits)
+            let states = CommandStates::of_dispatches(capacity, layout.slots(), inherits);
+            let none = IndirectDrawLayout::new(0, 0).expect("a layout of no slots");
+            (none, Some(layout), states)
         }
     };
     core.counters.rise(Gauge::IndirectCommandBuffers);
@@ -2246,8 +2245,11 @@ fn command_buffer(
             records,
             offset,
             nil: zeros,
-            layout,
-            inherits_buffers: descriptor.inherit_buffers,
+            commands: Commands {
+                layout: draws_layout,
+                inherits_buffers: descriptor.inherit_buffers,
+            },
+            dispatches,
             draws,
             capacity,
             threadgroup_slots: descriptor.max_kernel_threadgroup_memory_bind_count,

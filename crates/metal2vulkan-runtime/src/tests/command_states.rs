@@ -34,7 +34,7 @@ fn a_run_s_types_are_the_cpu_s_and_the_functions() {
     let runs = || {
         (states.runs(&Uncommitted::of(0), 0..4).iter())
             .map(|run| {
-                let several: Vec<_> = run.types.iter().map(|of| of.primitive_type).collect();
+                let several: Vec<_> = run.types().iter().map(|of| of.primitive_type).collect();
                 match several.is_empty() {
                     true => (run.commands.clone(), vec![run.primitives.primitive_type]),
                     false => (run.commands.clone(), several),

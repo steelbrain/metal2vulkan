@@ -165,7 +165,6 @@ impl RenderCommandEncoder {
             restart,
             depth_bias,
             declared,
-            written,
             object_lengths,
             // Every other field is named, with no `..`: the runtime does not compile with a new one
             // until it is said here whether the next piece takes it. The encoder's making gives
@@ -243,7 +242,7 @@ impl RenderCommandEncoder {
             self.read_heap(heap)?;
         }
         let building = super::recording(&mut self.building);
-        self.written = written.again(building)?;
+        declared.all.commands_again(building)?;
         self.declared = carried(declared, building);
         let mut bytes = false;
         for (table, held) in self.tables.iter_mut().zip(tables.iter()) {

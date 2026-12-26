@@ -58,9 +58,10 @@ const _: () = assert!(
 /// `maxFragmentBufferBindCount`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct IndirectDrawLayout {
-    vertex_slots: u32,
-    fragment_slots: u32,
-    strides: bool,
+    /// The slots' words of a command, its strides' among them, its vertex slots and its fragment
+    /// slots, [`Self::PUSHED_BITS`] each from bit 0 up: what [`Self::push_word`] pushes, and one word
+    /// for a consumer that finds an execution's pipelines and layouts by the layout to hash.
+    counts: u32,
 }
 
 /// Where the word of a primitive type lies ([`IndirectDrawLayout::draws`]).
@@ -131,41 +132,49 @@ impl IndirectDrawLayout {
     /// [`Self::MAX_SLOTS`] of either.
     pub fn new(vertex_slots: u32, fragment_slots: u32) -> Option<IndirectDrawLayout> {
         (vertex_slots <= Self::MAX_SLOTS && fragment_slots <= Self::MAX_SLOTS).then_some(
-            IndirectDrawLayout {
-                vertex_slots,
-                fragment_slots,
-                strides: false,
-            },
+            IndirectDrawLayout::of(vertex_slots + fragment_slots, vertex_slots, fragment_slots),
         )
+    }
+
+    /// The layout of commands of `words` slot words.
+    const fn of(words: u32, vertex_slots: u32, fragment_slots: u32) -> IndirectDrawLayout {
+        IndirectDrawLayout {
+            counts: words
+                | vertex_slots << Self::PUSHED_BITS
+                | fragment_slots << (2 * Self::PUSHED_BITS),
+        }
+    }
+
+    /// The slots' words of a command, its strides' among them.
+    const fn words(self) -> u32 {
+        self.counts & ((1 << Self::PUSHED_BITS) - 1)
     }
 
     /// The layout of commands that hold an attribute stride a vertex slot too, where `strides`:
     /// those of a buffer made with `supportDynamicAttributeStride`.
     pub fn with_strides(self, strides: bool) -> IndirectDrawLayout {
-        IndirectDrawLayout { strides, ..self }
+        let (vertex, fragment) = (self.vertex_slots(), self.fragment_slots());
+        // A stride is half a word.
+        let words = match strides {
+            true => vertex.div_ceil(2),
+            false => 0,
+        };
+        IndirectDrawLayout::of(vertex + words + fragment, vertex, fragment)
     }
 
     /// Whether a command holds an attribute stride for each of its vertex slots.
     pub fn holds_strides(self) -> bool {
-        self.strides && self.vertex_slots != 0
-    }
-
-    /// The slots' words of a command that its strides take, two a word.
-    fn stride_words(self) -> u32 {
-        match self.strides {
-            true => self.vertex_slots.div_ceil(2),
-            false => 0,
-        }
+        self.words() != self.vertex_slots() + self.fragment_slots()
     }
 
     /// The vertex buffer slots a command holds.
     pub fn vertex_slots(self) -> u32 {
-        self.vertex_slots
+        self.counts >> Self::PUSHED_BITS & ((1 << Self::PUSHED_BITS) - 1)
     }
 
     /// The fragment buffer slots a command holds.
     pub fn fragment_slots(self) -> u32 {
-        self.fragment_slots
+        self.counts >> (2 * Self::PUSHED_BITS)
     }
 
     /// The bytes of one command, a multiple of 8, at most 560, or 688 with strides.
@@ -180,18 +189,18 @@ impl IndirectDrawLayout {
 
     /// The offset in a command of fragment slot `slot`'s word.
     pub fn fragment_slot(self, slot: u32) -> u32 {
-        Self::SLOT_BYTES * (self.vertex_slots + self.stride_words() + slot)
+        Self::SLOT_BYTES * (self.words() - self.fragment_slots() + slot)
     }
 
     /// The offset in a command of vertex slot `slot`'s attribute stride (a `u32`), in a layout that
     /// [holds strides](Self::holds_strides).
     pub fn vertex_stride(self, slot: u32) -> u32 {
-        Self::SLOT_BYTES * self.vertex_slots + 4 * slot
+        Self::SLOT_BYTES * self.vertex_slots() + 4 * slot
     }
 
     /// The offset in a command of the index buffer token's data, a multiple of 8.
     pub fn index(self) -> u32 {
-        Self::SLOT_BYTES * (self.vertex_slots + self.stride_words() + self.fragment_slots)
+        Self::SLOT_BYTES * self.words()
     }
 
     /// The offset in a command of a patch draw's tessellation factors' address (a `u64`), in the
@@ -258,20 +267,15 @@ impl IndirectDrawLayout {
 
     /// The word a consumer that runs commands of the layout as the draws of a multi-draw pushes at
     /// `PushField::IndirectLayout`: the slot words of a command, its strides' among them, in bits 0
-    /// to 7; the vertex and the
-    /// fragment slots it binds itself in bits 8 to 15 and 16 to 23, none where the buffer inherits
-    /// the encoder's (`inheritBuffers`); and bit 24 for a multi-draw of its indexed draws
-    /// ([`Self::draw`]), which it makes without an index buffer.
+    /// to 7; the vertex and the fragment slots it binds itself in bits 8 to 15 and 16 to 23, none
+    /// where the buffer inherits the encoder's (`inheritBuffers`); and bit 24 for a multi-draw of
+    /// its indexed draws ([`Self::draw`]), which it makes without an index buffer.
     pub fn push_word(self, inherits_buffers: bool, indexed: bool) -> u32 {
-        let slots = self.index() / Self::SLOT_BYTES;
-        let own = match inherits_buffers {
-            true => 0,
-            false => {
-                self.vertex_slots << Self::PUSHED_BITS
-                    | self.fragment_slots << (2 * Self::PUSHED_BITS)
-            }
+        let counts = match inherits_buffers {
+            true => self.words(),
+            false => self.counts,
         };
-        slots | own | u32::from(indexed) << Self::INDEXED_BIT
+        counts | u32::from(indexed) << Self::INDEXED_BIT
     }
 
     /// The offset in the buffer's memory of command `command`.
@@ -295,8 +299,8 @@ impl IndirectDrawLayout {
         let mut header = [0; Self::HEADER_BYTES as usize];
         let words = [
             capacity,
-            self.vertex_slots,
-            self.fragment_slots,
+            self.vertex_slots(),
+            self.fragment_slots(),
             self.stride(),
         ];
         for (at, word) in words.into_iter().enumerate() {
@@ -315,8 +319,8 @@ impl IndirectDrawLayout {
     /// the index token and the draws alone.
     pub fn reset_command(self, slot_word: u64, reset_index_address: u64) -> Vec<u8> {
         let mut command = vec![0; self.stride() as usize];
-        let vertex = (0..self.vertex_slots).map(|slot| self.vertex_slot(slot));
-        let fragment = (0..self.fragment_slots).map(|slot| self.fragment_slot(slot));
+        let vertex = (0..self.vertex_slots()).map(|slot| self.vertex_slot(slot));
+        let fragment = (0..self.fragment_slots()).map(|slot| self.fragment_slot(slot));
         for at in vertex.chain(fragment) {
             let at = at as usize;
             command[at..at + 8].copy_from_slice(&slot_word.to_le_bytes());

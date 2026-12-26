@@ -86,12 +86,11 @@ impl Types {
 /// The indirect command buffers an encoder's functions may write, and what its functions encode of
 /// their commands that no record holds: each buffer takes all of it, whatever the order the program
 /// declared the buffers and called the functions in.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Written {
     buffers: Vec<IndirectCommandBuffer>,
-    /// Of dispatches; none before the first function that encodes any. Boxed, as an encoder moves
-    /// whole at its making.
-    dispatches: Option<Box<Encoded>>,
+    /// Of dispatches; none before the first function that encodes any.
+    dispatches: Option<Encoded>,
     draws: Types,
 }
 
@@ -109,7 +108,7 @@ impl Written {
             return Err(Error::Refused(Refusal::OtherDevice));
         }
         let by = building.uncommitted();
-        joins(by, commands, self.dispatches.as_deref(), self.draws)?;
+        joins(by, commands, self.dispatches.as_ref(), self.draws)?;
         if !self.buffers.iter().any(|written| written.is(commands)) {
             self.buffers.push(commands.clone());
         }
@@ -120,16 +119,12 @@ impl Written {
     /// write what the piece before it did.
     ///
     /// Err: as [`encode`](Self::encode).
-    pub(crate) fn again(&self, building: &mut Building) -> Result<Written, Error> {
+    pub(crate) fn again(&self, building: &mut Building) -> Result<(), Error> {
         for commands in &self.buffers {
             let by = building.uncommitted();
-            joins(by, commands, self.dispatches.as_deref(), self.draws)?;
+            joins(by, commands, self.dispatches.as_ref(), self.draws)?;
         }
-        Ok(Written {
-            buffers: self.buffers.clone(),
-            dispatches: self.dispatches.clone(),
-            draws: self.draws,
-        })
+        Ok(())
     }
 
     /// Functions the encoder that records into `building` runs encode `dispatches` and `draws`.
@@ -159,13 +154,10 @@ impl Written {
             joins(by, commands, dispatches, draws)?;
         }
         if let Some(dispatches) = dispatches {
-            let joined = match &self.dispatches {
-                Some(held) => held.joined(dispatches),
+            self.dispatches = Some(match &self.dispatches {
+                Some(own) => own.joined(dispatches),
                 None => dispatches.clone(),
-            };
-            if self.dispatches.as_deref() != Some(&joined) {
-                self.dispatches = Some(Box::new(joined));
-            }
+            });
         }
         self.draws = self.draws.joined(draws);
         Ok(())

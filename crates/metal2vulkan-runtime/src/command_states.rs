@@ -94,6 +94,13 @@ pub(crate) struct StripIndices {
 }
 
 impl StripIndices {
+    /// Those whose block is gone, which draw nothing.
+    const GONE: StripIndices = StripIndices {
+        index_type: IndexType::UInt16,
+        block: Weak::new(),
+        at: 0,
+    };
+
     /// Those of type `index_type` from byte `place` of `block`'s `VkBuffer` on, a multiple of their
     /// size; and the first index of a draw of them.
     pub(crate) fn of(index_type: IndexType, block: Weak<Block>, place: u64) -> (StripIndices, u32) {
@@ -160,6 +167,14 @@ impl Primitives {
         Primitives {
             primitive_type,
             indices: None,
+        }
+    }
+
+    /// Those of the draws of `primitive_type` functions encode, none of which is an indexed strip.
+    fn encoded(primitive_type: PrimitiveType) -> Primitives {
+        Primitives {
+            primitive_type,
+            indices: strips(primitive_type).then_some(StripIndices::GONE),
         }
     }
 
@@ -252,16 +267,30 @@ pub(crate) struct Run {
     pub(crate) state: Option<RenderPipelineState>,
     /// What their draws assemble.
     pub(crate) primitives: Primitives,
-    /// What their draws may assemble, each a type of its own, where functions may have given them
-    /// others than `primitives`: which one a command's does its record says. Empty for one type.
-    pub(crate) types: Vec<Primitives>,
-    /// The strides of a dispatch's kernel buffers, by slot; empty where every one is 0.
-    pub(crate) strides: Vec<u32>,
     /// Whether the first of them waits for what was drawn or dispatched before it.
     pub(crate) barrier: bool,
-    /// What they dispatch; none for commands that draw, whose runs move it as one word.
-    pub(crate) dispatched: Option<Box<Dispatched>>,
-    /// What functions may have encoded of the dispatches that no record holds.
+    /// What they are where they are no draws of one type: one word, none, for those that are.
+    pub(crate) other: Option<Box<Other>>,
+}
+
+/// What commands are that are no draws of one type.
+#[derive(Clone)]
+pub(crate) enum Other {
+    /// Draws that may assemble each of these, each a type of its own, as functions may have given
+    /// them others than the run's `primitives`: which one a command's does its record says.
+    Types(Vec<Primitives>),
+    /// Dispatches.
+    Dispatches(Dispatches),
+}
+
+/// What a run of dispatches runs.
+#[derive(Clone)]
+pub(crate) struct Dispatches {
+    /// What the CPU encoded of them.
+    pub(crate) dispatched: Dispatched,
+    /// The strides of their kernel buffers, by slot; empty where every one is 0.
+    pub(crate) strides: Vec<u32>,
+    /// What functions may have encoded of them that no record holds.
     pub(crate) encoded: Option<Arc<Encoded>>,
 }
 
@@ -285,6 +314,22 @@ impl Deref for Runs {
 }
 
 impl Run {
+    /// The primitive types its draws may each be of, two or more; none for draws of one.
+    pub(crate) fn types(&self) -> &[Primitives] {
+        match self.other.as_deref() {
+            Some(Other::Types(types)) => types,
+            _ => &[],
+        }
+    }
+
+    /// What its dispatches run; none for draws.
+    pub(crate) fn dispatches(&self) -> Option<&Dispatches> {
+        match self.other.as_deref() {
+            Some(Other::Dispatches(dispatches)) => Some(dispatches),
+            _ => None,
+        }
+    }
+
     /// Takes `command`, of `look`, the one after its last, where it draws as the run's do. Answers
     /// whether it did.
     fn takes(&mut self, command: u32, look: &Look<'_>) -> bool {
@@ -293,15 +338,13 @@ impl Run {
             (None, None) => true,
             _ => false,
         };
-        let dispatched = match (&self.dispatched, look.dispatched) {
-            (Some(own), Some(dispatched)) => own.alike(dispatched),
+        let dispatched = match (self.dispatches(), look.dispatched) {
+            (Some(own), Some(dispatched)) => {
+                own.dispatched.alike(dispatched) && own.strides == look.strides
+            }
             (own, _) => own.is_none(),
         };
-        let takes = state
-            && dispatched
-            && !look.barrier
-            && self.strides == look.strides
-            && self.primitives.alike(look.primitives);
+        let takes = state && dispatched && !look.barrier && self.primitives.alike(look.primitives);
         if takes {
             if self.primitives.indices.is_none() {
                 (self.primitives.indices).clone_from(&look.primitives.indices);
@@ -343,9 +386,9 @@ struct States {
     slots: usize,
     /// The buffer's commands.
     commands: usize,
-    /// The commands read, or copied over, by command buffers not yet committed, and by some
-    /// committed since the list was last swept ([`reads`](States::reads)).
-    read: Vec<(Weak<Uncommitted>, Range<u32>)>,
+    /// The commands read (`true`), or copied over, by command buffers not yet committed, and by
+    /// some committed since the list was last swept ([`reads`](States::reads)).
+    read: Vec<(Weak<Uncommitted>, Range<u32>, bool)>,
     /// The length of the list at which it is next swept.
     sweep: usize,
     /// The primitive types functions may give the draws.
@@ -404,31 +447,43 @@ impl States {
     /// as no command buffer not yet committed, other than `but`, reads or copies over one of them.
     /// Where they may, the runs gathered of them before go.
     fn change(&mut self, range: &Range<u32>, but: Option<&Arc<Uncommitted>>) -> bool {
-        self.read.retain(|(by, _)| by.strong_count() > 0);
+        self.read.retain(|(by, ..)| by.strong_count() > 0);
         let read = (self.read.iter())
-            .filter(|(by, _)| but.is_none_or(|but| by.as_ptr() != Arc::as_ptr(but)))
-            .any(|(_, read)| read.start < range.end && range.start < read.end);
+            .filter(|(by, ..)| but.is_none_or(|but| by.as_ptr() != Arc::as_ptr(but)))
+            .any(|(_, read, _)| read.start < range.end && range.start < read.end);
         if !read {
             self.gathered = None;
         }
         !read
     }
 
-    /// `by` reads commands `range`. The list is swept of the command buffers committed and of what
-    /// it holds twice each time it has doubled, so a read looks at none of the others.
+    /// `by` executes or copies commands `range`: one that does so to what it did it to last is in
+    /// this list and [`running`](States::running) already.
     fn reads(&mut self, by: &Arc<Uncommitted>, range: Range<u32>) {
         let last = self.read.last();
-        if last.is_some_and(|(read, of)| read.as_ptr() == Arc::as_ptr(by) && *of == range) {
+        if last.is_some_and(|(of, read, reads)| {
+            of.as_ptr() == Arc::as_ptr(by) && *read == range && *reads
+        }) {
             return;
         }
+        self.holds(by, range, true);
+        self.runs_with(by, false);
+    }
+
+    /// `by` reads commands `range`, or, where not `reads`, copies over them. The list is swept of
+    /// the command buffers committed and of what it holds twice each time it has doubled, so a read
+    /// looks at none of the others.
+    fn holds(&mut self, by: &Arc<Uncommitted>, range: Range<u32>, reads: bool) {
         if self.read.len() >= self.sweep {
             let list = &mut self.read;
-            list.retain(|(by, _)| by.strong_count() > 0);
-            list.sort_unstable_by_key(|(by, of)| (by.as_ptr() as usize, of.start, of.end));
-            list.dedup_by(|a, b| a.0.ptr_eq(&b.0) && a.1 == b.1);
+            list.retain(|(by, ..)| by.strong_count() > 0);
+            list.sort_unstable_by_key(|(by, of, reads)| {
+                (by.as_ptr() as usize, of.start, of.end, *reads)
+            });
+            list.dedup_by(|a, b| a.0.ptr_eq(&b.0) && (&a.1, a.2) == (&b.1, b.2));
             self.sweep = (2 * list.len()).max(SWEEP);
         }
-        self.read.push((Arc::downgrade(by), range));
+        self.read.push((Arc::downgrade(by), range, reads));
     }
 
     /// `by` executes or copies the commands, or lets something write them where `writes`. The list
@@ -492,19 +547,19 @@ impl States {
     /// that is the triangles of commands no one drew `triangles` with, and what functions may have.
     fn typed(&self, run: &mut Run, triangles: bool) {
         let own = run.primitives.primitive_type;
-        if run.dispatched.is_some() || self.types.iter().all(|of| of == own) {
+        if run.dispatches().is_some() || self.types.iter().all(|of| of == own) {
             return;
         }
         let own = (triangles || run.primitives != TRIANGLES).then(|| run.primitives.clone());
         let mut types = Vec::from_iter(own);
         for of in self.types.iter() {
             if !types.iter().any(|own| own.primitive_type == of) {
-                types.push(Primitives::new(of));
+                types.push(Primitives::encoded(of));
             }
         }
         match types.len() {
             1 => run.primitives = types.remove(0),
-            _ => run.types = types,
+            _ => run.other = Some(Box::new(Other::Types(types))),
         }
     }
 
@@ -873,18 +928,14 @@ impl CommandStates {
     /// between is the runs it was.
     fn gather(&self, by: &Arc<Uncommitted>, range: Range<u32>, all: bool) -> Runs {
         let mut states = lock(&self.states);
-        states.runs_with(by, false);
         if !self.kept() {
             states.reads(by, range.clone());
             return Runs::One(Run {
                 commands: range,
                 state: None,
                 primitives: Primitives::TRIANGLES,
-                types: Vec::new(),
-                strides: Vec::new(),
                 barrier: false,
-                dispatched: None,
-                encoded: None,
+                other: None,
             });
         }
         let gathered = (states.gathered.as_ref()).filter(|g| g.range == range && g.all == all);
@@ -924,11 +975,14 @@ impl CommandStates {
                     commands: command..command + 1,
                     state: look.state.cloned(),
                     primitives: look.primitives.clone(),
-                    types: Vec::new(),
-                    strides: look.strides.to_vec(),
                     barrier: look.barrier,
-                    dispatched: look.dispatched.cloned().map(Box::new),
-                    encoded: encoded.clone(),
+                    other: look.dispatched.map(|dispatched| {
+                        Box::new(Other::Dispatches(Dispatches {
+                            dispatched: dispatched.clone(),
+                            strides: look.strides.to_vec(),
+                            encoded: encoded.clone(),
+                        }))
+                    }),
                 });
             }
         }
@@ -1032,7 +1086,7 @@ impl CommandStates {
                 first |= !destination.kept.swap(true, Ordering::Relaxed);
             }
         }
-        lock(&destination.states).reads(by, into);
+        lock(&destination.states).holds(by, into, false);
         lock(&source.states).reads(by, range);
         Ok(first)
     }

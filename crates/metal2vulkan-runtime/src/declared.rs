@@ -6,6 +6,7 @@ use crate::alias::Placement;
 use crate::away;
 use crate::buffer::{Buffer, BufferObject};
 use crate::command::Building;
+use crate::command_functions::Written;
 use crate::counters::Metric;
 use crate::encoder::{Resource, ResourceUsage};
 use crate::error::{Error, Refusal};
@@ -36,8 +37,9 @@ pub(crate) type Declared = (
 pub(crate) struct DeclaredResources {
     /// Each resource declared, once, with the union of its declared accesses.
     pub(crate) each: Vec<Declared>,
-    /// Past [`SEARCHED`] of them, each one's place in `each` by its ids ([`key`]); else empty.
-    at: HashMap<u64, usize, BuildHasherDefault<AddressHasher>>,
+    /// What few encoders have, none until one does: one word that an encoder's making and end look
+    /// at.
+    rare: Option<Box<Rare>>,
     /// A declaration writes.
     writes: bool,
     /// A declaration is of a Managed buffer with a device copy, or of a texture over one, one in an
@@ -64,6 +66,17 @@ pub(crate) struct DeclaredResources {
     pub(crate) samples_away: bool,
     /// Whether a command looks at the declarations' heap placements.
     pub(crate) apart: Apart,
+}
+
+/// What few encoders have of declarations.
+#[derive(Clone, Default)]
+struct Rare {
+    /// Past [`SEARCHED`] declarations, each one's place in [`DeclaredResources::each`] by its ids
+    /// ([`key`]); else empty.
+    at: HashMap<u64, usize, BuildHasherDefault<AddressHasher>>,
+    /// The indirect command buffers its functions may write, and what they encode of their commands
+    /// that no record holds.
+    written: Written,
 }
 
 /// The most declarations a call looks through for its own; past them it asks a map.
@@ -157,8 +170,25 @@ impl DeclaredResources {
     pub(crate) fn again(each: Vec<Declared>, from: &DeclaredResources) -> DeclaredResources {
         DeclaredResources {
             each,
-            at: from.at.clone(),
+            rare: from.rare.clone(),
             ..*from
+        }
+    }
+
+    /// The indirect command buffers the encoder's functions may write.
+    #[cold]
+    pub(crate) fn commands_written(&mut self) -> &mut Written {
+        &mut self.rare.get_or_insert_default().written
+    }
+
+    /// These of an encoder's next piece, which records into `building`: it lets its functions write
+    /// the indirect command buffers the piece before it did.
+    ///
+    /// Err: as [`Written::again`].
+    pub(crate) fn commands_again(&self, building: &mut Building) -> Result<(), Error> {
+        match &self.rare {
+            Some(rare) => rare.written.again(building),
+            None => Ok(()),
         }
     }
 
@@ -202,7 +232,7 @@ impl DeclaredResources {
         if self.each.len() <= SEARCHED {
             return search();
         }
-        let at = self.at.get(&key(id)).copied();
+        let at = (self.rare.as_ref()).and_then(|rare| rare.at.get(&key(id)).copied());
         debug_assert_eq!(at, search(), "the place of a declared resource");
         at
     }
@@ -225,7 +255,7 @@ impl DeclaredResources {
             last => last,
         };
         let new = (self.each.iter().enumerate().skip(from)).map(|(at, (id, ..))| (key(*id), at));
-        self.at.extend(new);
+        self.rare.get_or_insert_default().at.extend(new);
     }
 
     /// `useResource:usage:` in the encoder of `building`: the command buffer keeps `resource`, and

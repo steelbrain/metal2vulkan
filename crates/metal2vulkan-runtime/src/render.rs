@@ -630,6 +630,8 @@ pub(crate) struct Draws {
     /// The primitive types of the draws its functions encode, which each draw joins to the buffers
     /// they may write (`crate::command_functions`); none where they encode none.
     pub(crate) encodes: Types,
+    /// Whether a function does either, asked once where the facts are found.
+    pub(crate) reaches_commands: bool,
     /// Whether a function may read, sample or gather a `float` colour texture through a handle
     /// (`PipelineInterface::handle_float_images`): while a 4:2:2 texture lives on the device, a
     /// draw runs the content lowered under `LoweringInputs::chroma_handles`, and while a texture
@@ -2579,6 +2581,7 @@ fn draws(
         copies_commands: (pipeline.dependencies.iter())
             .any(|dependency| dependency.fact == RuntimeFact::CommandCopies),
         encodes,
+        reaches_commands: false,
         handle_float_images: translated.handle_float_images,
         handle_float_writes: translated.handle_float_writes,
         planes: reads_second_planes(&pipeline.layout.sets),
@@ -2611,6 +2614,7 @@ fn draws(
         lasts: false,
         plain: false,
     };
+    draws.reaches_commands = draws.copies_commands || !draws.encodes.is_empty();
     draws.lasts = !(draws.patches
         || draws.first_instance_zero
         || draws.pushes_levels

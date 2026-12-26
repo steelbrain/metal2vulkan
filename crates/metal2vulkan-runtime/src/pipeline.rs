@@ -998,6 +998,8 @@ pub(crate) struct Interface {
     pub(crate) encodes: Option<Encoded>,
     /// The primitive types of the draws the kernel encodes; none of one that encodes none.
     pub(crate) draws: Types,
+    /// Whether the kernel does any of the three, asked once where a dispatch's facts are found.
+    pub(crate) reaches_commands: bool,
     /// Whether the kernel may read, sample or gather a `float` colour texture through a handle
     /// (`PipelineInterface::handle_float_images`): while a 4:2:2 texture lives on the device, a
     /// dispatch of it runs its content lowered under `LoweringInputs::chroma_handles`, and while
@@ -2460,6 +2462,7 @@ pub(crate) fn interface(
         reads_unbound: translated.reads_unbound_resources || reads_records,
         copies_commands,
         encodes: encodes.then_some(encoded),
+        reaches_commands: copies_commands || encodes || !draws.is_empty(),
         draws,
         handle_float_images: translated.handle_float_images,
         handle_float_writes: translated.handle_float_writes,

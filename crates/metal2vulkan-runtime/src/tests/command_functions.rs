@@ -81,8 +81,9 @@ fn what_two_kernels_encode_joins_by_size_and_index() {
     // The command the CPU encoded none of holds the functions' alone.
     let sizes = |run: usize, tiles| {
         let run = &runs[run];
-        let own = run.dispatched.as_ref().expect("a dispatch");
-        let held = run.encoded.as_ref().expect("what functions encode");
+        let dispatches = run.dispatches().expect("a dispatch");
+        let own = &dispatches.dispatched;
+        let held = dispatches.encoded.as_ref().expect("what functions encode");
         let runs = held.runs(own, tiles, true).expect("sizes");
         for run in &runs {
             assert_eq!(run.lengths, [(0, 64)]);
@@ -96,7 +97,7 @@ fn what_two_kernels_encode_joins_by_size_and_index() {
     assert_eq!((sizes(0, true).len(), sizes(1, true).len()), (1, 1));
 
     // A size, or a length the kernel takes, found as the function ran.
-    let own = runs[1].dispatched.as_ref().expect("a dispatch");
+    let own = &runs[1].dispatches().expect("a dispatch").dispatched;
     let read = encoded(&[RuntimeFact::EncodedDispatch {
         size: None,
         threads: false,
@@ -125,8 +126,9 @@ fn a_buffer_keeps_its_sizes_until_the_cpu_resets_it_whole() {
     let held = || {
         let runs = states.runs(&Uncommitted::of(0), 0..4);
         let run = runs.first()?;
-        let own = run.dispatched.as_ref().expect("a dispatch");
-        let encoded = run.encoded.as_ref().expect("what functions encode");
+        let dispatches = run.dispatches().expect("a dispatch");
+        let own = &dispatches.dispatched;
+        let encoded = dispatches.encoded.as_ref().expect("what functions encode");
         Some(encoded.runs(own, false, false).expect("sizes").len())
     };
     assert_eq!(held(), Some(40));

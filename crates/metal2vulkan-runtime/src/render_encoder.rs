@@ -68,8 +68,7 @@ use crate::alias;
 use crate::away::{self, Away};
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::command::{Building, CommandBuffer, LastDraw};
-use crate::command_functions::Written;
-use crate::command_states::{strips, Primitives, Run, StripIndices};
+use crate::command_states::{Primitives, Run, StripIndices};
 use crate::counters::{home_moves, Gauge, Metric};
 use crate::declared::{self, declared_through, Declared, DeclaredResources};
 use crate::depth_stencil::{BitDraws, DepthStencilState, Face, Tests, EVERY_FRAGMENT};
@@ -1518,9 +1517,6 @@ pub struct RenderCommandEncoder {
     facts: Facts,
     /// The `use_resource` declarations.
     declared: Declarations,
-    /// The indirect command buffers its functions may write, and what they encode of their draws
-    /// that no record holds.
-    written: Written,
     /// The push bytes of the last draw.
     push: Vec<u8>,
     /// The parameter blocks of the last draw's functions, where their fields spill.
@@ -1747,7 +1743,6 @@ impl CommandBuffer {
                 ..Facts::default()
             },
             declared: Declarations::default(),
-            written: Written::default(),
             push,
             blocks: Default::default(),
             push_filled: false,
@@ -5218,7 +5213,7 @@ impl RenderCommandEncoder {
         let building = recording(&mut self.building);
         if let Resource::IndirectCommandBuffer(commands) = resource {
             if usage.access().is_some_and(|access| access.writes()) {
-                self.written.declare(building, commands)?;
+                (self.declared.all.commands_written()).declare(building, commands)?;
             }
         }
         let declared = &mut self.declared;
@@ -5880,15 +5875,12 @@ impl RenderCommandEncoder {
         // draws, which answers for the state's patches.
         let kinds = match call {
             Call::Commands {
-                buffer,
-                indices,
-                counts,
-                ..
+                buffer, indices, ..
             } if !PLAIN => {
                 let stages = (self.core.indirect.as_ref())
                     .is_some_and(|indirect| indirect.limits.tessellation_stages);
                 let state = (patches, draws.control_point_index_type);
-                let kinds = executed(buffer, state, stages, (indices, counts))?;
+                let kinds = executed(buffer, state, stages, indices)?;
                 if kinds.is_empty() {
                     return Ok(());
                 }
@@ -6841,17 +6833,14 @@ impl RenderCommandEncoder {
             return Err(Error::Refused(Refusal::NoPipeline));
         };
         let draws = &state.inner.compiled.draws;
-        // Looked at by each draw of a state that copies commands, which never holds its facts.
-        if let (true, Some(indirect)) = (draws.copies_commands, &self.core.indirect) {
-            indirect.no_command_copies()?;
+        // Looked at by each draw of a state that copies commands, which never holds its facts, and
+        // once for one that encodes draws.
+        if draws.reaches_commands {
+            let building = self.building.as_deref_mut();
+            reached_commands(draws, &self.core, building, &mut self.declared.all)?;
         }
         if let Some(building) = self.building.as_deref_mut() {
             building.last_draw.vertex = None;
-            // The types its functions' draws name go to each buffer they may write, once for the
-            // state: a buffer declared later takes them as it is.
-            if !draws.encodes.is_empty() {
-                self.written.encode(building, None, draws.encodes)?;
-            }
         }
         (self.facts).find(
             draws,
@@ -7082,8 +7071,6 @@ impl RenderCommandEncoder {
             command: _,
             tables: _,
             facts: _,
-            // Found with the facts, once for the state (`find_facts`).
-            written: _,
             push: _,
             push_filled: _,
             #[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
@@ -7436,9 +7423,12 @@ impl RenderCommandEncoder {
         let sequences = range.end - range.start;
         let runs = (buffer.states()).runs(self.building().uncommitted(), range);
         self.keep_indices(&runs);
-        self.each_run(&runs, |encoder, _, run| {
-            let apart = encoder.types_of(run).is_empty() && encoder.draws_apart(buffer, run)?;
-            encoder.draw_run(buffer, run, None, apart)
+        self.each_run(&runs, |encoder, _, run| match encoder.types_of(run) {
+            [] => {
+                let apart = encoder.draws_apart(buffer, run)?;
+                encoder.draw_run(buffer, run, None, apart)
+            }
+            types => encoder.draw_types(buffer, run, types, None),
         })?;
         self.count_runs(buffer, &runs);
         self.count_execution(sequences);
@@ -7502,15 +7492,17 @@ impl RenderCommandEncoder {
     /// encoder's state where there is more than one
     /// ([`Metrics::indirect_state_runs`](crate::Metrics::indirect_state_runs)).
     fn count_runs(&mut self, buffer: &IndirectCommandBuffer, runs: &[Run]) {
+        let alone = runs.first().is_none_or(|run| run.other.is_none());
+        if buffer.states().inherits() && runs.len() <= 1 && alone {
+            return;
+        }
         // A command of several types is an execution under each.
-        let of = |run: &Run| match run.types.len() as u64 {
+        let of = |run: &Run| match run.types().len() as u64 {
             0 => 1,
             types => types * run.commands.len() as u64,
         };
-        let executions: u64 = runs.iter().map(of).sum();
-        if !buffer.states().inherits() || executions > 1 {
-            (self.building()).count_by(Metric::IndirectStateRuns, executions);
-        }
+        let executions = runs.iter().map(of).sum();
+        (self.building()).count_by(Metric::IndirectStateRuns, executions);
     }
 
     /// Counts an execution of `commands` commands
@@ -7602,8 +7594,14 @@ impl RenderCommandEncoder {
         }
         self.each_run(&runs, |encoder, at, run| {
             let (apart, place) = parts[at];
-            let held = ((range_buffer, offset), place.and_then(|at| counted[at].2));
-            encoder.draw_run(buffer, run, Some(held), apart)
+            let range = (range_buffer, offset);
+            match encoder.types_of(run) {
+                [] => {
+                    let held = (range, place.and_then(|at| counted[at].2));
+                    encoder.draw_run(buffer, run, Some(held), apart)
+                }
+                types => encoder.draw_types(buffer, run, types, Some(range)),
+            }
         })?;
         self.count_runs(buffer, &runs);
         // The range is the GPU's to read: the buffer's commands are the most it runs.
@@ -7645,20 +7643,21 @@ impl RenderCommandEncoder {
     /// The primitive types the commands of `run` may each be of under the encoder's pipeline state
     /// ([`Run::types`]); none where they are of one, as patches are.
     fn types_of<'r>(&self, run: &'r Run) -> &'r [Primitives] {
-        let patches = (self.base.as_ref()).is_some_and(|state| state.inner.compiled.draws.patches);
+        let types = run.types();
+        let patches = !types.is_empty()
+            && (self.base.as_ref()).is_some_and(|state| state.inner.compiled.draws.patches);
         match patches {
             true => &[],
-            false => &run.types,
+            false => types,
         }
     }
 
-    /// Draws the commands of `run`, of `buffer`, over the range the CPU gave or that a buffer holds
-    /// (`held`: the buffer with the range's offset, and where the count kernel wrote the parts'
-    /// counts): in one execution, or, `apart` ([`draws_apart`](Self::draws_apart)), each as a draw of
-    /// its own, before which the encoder records what it does before a direct draw that reads the
-    /// colour. The run is one execution's all the same, of one command a part, with one preprocess
-    /// region. Where its commands may be of several primitive types, each is a draw of its own
-    /// under each type, in order, those of a type of one execution.
+    /// Draws the commands of `run`, of `buffer`, each of the run's one primitive type, over the
+    /// range the CPU gave or that a buffer holds (`held`: the buffer with the range's offset, and
+    /// where the count kernel wrote the parts' counts): in one execution, or, `apart`
+    /// ([`draws_apart`](Self::draws_apart)), each as a draw of its own, before which the encoder
+    /// records what it does before a direct draw that reads the colour. The run is one execution's
+    /// all the same, of one command a part, with one preprocess region.
     ///
     /// Err: as [`execute_commands_in_buffer`](Self::execute_commands_in_buffer).
     fn draw_run(
@@ -7672,29 +7671,57 @@ impl RenderCommandEncoder {
             self.memory_barrier()?;
         }
         let Range { start, end } = run.commands;
-        let (range, counts) = (
-            held.map(|(range, _)| range),
-            (held.and_then(|(_, counts)| counts)).map_or(Counted::Whole, Counted::Range),
-        );
-        let types = self.types_of(run);
-        if !apart && types.is_empty() {
-            let whole = Call::Commands {
-                buffer,
-                first: start,
-                sequences: end - start,
-                indices: run.primitives.indices.as_ref(),
-                range,
-                counts,
-                apart: None,
-            };
-            let topology = self.executed_topology(run.primitives.primitive_type);
-            return self.draw::<false>(topology, whole, Some([1, 0]));
+        let range = held.map(|(range, _)| range);
+        let counts = (held.and_then(|(_, counts)| counts)).map_or(Counted::Whole, Counted::Range);
+        if apart {
+            let types = std::slice::from_ref(&run.primitives);
+            return self.draw_each((buffer, start..end, range), types, Some(counts));
         }
-        let several = !types.is_empty();
-        let types = match several {
-            true => types,
-            false => std::slice::from_ref(&run.primitives),
+        let whole = Call::Commands {
+            buffer,
+            first: start,
+            sequences: end - start,
+            indices: run.primitives.indices.as_ref(),
+            range,
+            counts,
+            apart: None,
         };
+        let topology = self.executed_topology(run.primitives.primitive_type);
+        self.draw::<false>(topology, whole, Some([1, 0]))
+    }
+
+    /// Draws the commands of `run`, of `buffer`, over the range the CPU gave or that a buffer holds
+    /// at an offset (`range`), each a draw of its own under each of the `types` it may be of, in
+    /// order, of which that of its own type draws: those of a type are of one execution.
+    ///
+    /// Err: as [`execute_commands_in_buffer`](Self::execute_commands_in_buffer).
+    #[inline(never)]
+    fn draw_types(
+        &mut self,
+        buffer: &IndirectCommandBuffer,
+        run: &Run,
+        types: &[Primitives],
+        range: Option<(&Buffer, u64)>,
+    ) -> Result<(), Error> {
+        if run.barrier {
+            self.memory_barrier()?;
+        }
+        self.draw_each((buffer, run.commands.clone(), range), types, None)
+    }
+
+    /// Draws each of `commands` of `buffer` as a draw of its own under each of `types`, in order,
+    /// over the CPU's range or that of a buffer: as many as `counts` says of them from the first
+    /// on, or, with none, those whose record names the type.
+    ///
+    /// Err: as [`execute_commands_in_buffer`](Self::execute_commands_in_buffer).
+    #[inline(never)]
+    fn draw_each(
+        &mut self,
+        (buffer, commands, range): (&IndirectCommandBuffer, Range<u32>, Option<(&Buffer, u64)>),
+        types: &[Primitives],
+        counts: Option<Counted>,
+    ) -> Result<(), Error> {
+        let Range { start, end } = commands;
         let executions: Vec<OnceCell<Execution>> = types.iter().map(|_| OnceCell::new()).collect();
         let drew = (start..end).try_for_each(|first| {
             let at = first - start;
@@ -7705,9 +7732,9 @@ impl RenderCommandEncoder {
                     sequences: 1,
                     indices: primitives.indices.as_ref(),
                     range,
-                    counts: match several {
-                        true => Counted::Typed(primitives.primitive_type),
-                        false => counts.past(at),
+                    counts: match counts {
+                        Some(counts) => counts.past(at),
+                        None => Counted::Typed(primitives.primitive_type),
                     },
                     apart: Some(Apart {
                         execution,
@@ -7770,8 +7797,7 @@ impl RenderCommandEncoder {
         let draws = &compiled.draws;
         let state = (draws.patches, draws.control_point_index_type);
         let stages = indirect.limits.tessellation_stages;
-        let indices = primitives.indices.as_ref();
-        let kinds = executed(buffer, state, stages, (indices, Counted::Whole))?;
+        let kinds = executed(buffer, state, stages, primitives.indices.as_ref())?;
         if kinds.is_empty() {
             return Ok(1);
         }
@@ -10103,6 +10129,30 @@ fn patch_reads<'a>(
     Ok([reads.patches, reads.control_points])
 }
 
+/// What each find of the facts of a draw asks of `draws`' functions, which copy render commands or
+/// encode draws: whether they may copy them, and that the types they name go to each buffer the
+/// encoder declares written, once for the state: a buffer declared later takes them as it is.
+///
+/// Err: as [`Indirect::no_command_copies`](crate::indirect::Indirect::no_command_copies) and
+/// [`Written::encode`](crate::command_functions::Written::encode).
+#[inline(never)]
+fn reached_commands(
+    draws: &Draws,
+    core: &Core,
+    building: Option<&mut Building>,
+    declared: &mut DeclaredResources,
+) -> Result<(), Error> {
+    if let (true, Some(indirect)) = (draws.copies_commands, &core.indirect) {
+        indirect.no_command_copies()?;
+    }
+    match building {
+        Some(building) if !draws.encodes.is_empty() => {
+            (declared.commands_written()).encode(building, None, draws.encodes)
+        }
+        _ => Ok(()),
+    }
+}
+
 /// The kinds of draw an execution of `buffer`'s commands with `state` runs over each
 /// ([`CommandDraws::executed`](crate::indirect::CommandDraws::executed)), where they are indexed
 /// strips of `indices` through the index buffer it binds: none where they draw nothing.
@@ -10112,14 +10162,12 @@ fn executed(
     buffer: &IndirectCommandBuffer,
     state: (bool, TessellationControlPointIndexType),
     tessellation_stages: bool,
-    (indices, counts): (Option<&StripIndices>, Counted),
+    indices: Option<&StripIndices>,
 ) -> Result<&'static [CommandDraw], Error> {
     let kinds = buffer.draws().executed(state, tessellation_stages)?;
-    Ok(match (indices, counts) {
-        (Some(indices), _) => of_strips(kinds, indices.block().is_some()),
-        // A function encodes no indexed strip.
-        (None, Counted::Typed(of)) if strips(of) => of_strips(kinds, false),
-        _ => kinds,
+    Ok(match indices {
+        Some(indices) => of_strips(kinds, indices.block().is_some()),
+        None => kinds,
     })
 }
 
