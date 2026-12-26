@@ -6173,6 +6173,8 @@ pub(crate) fn copy_unit(
 /// its own format, or of a converted one its sRGB twin and the reverse. It ends the process for the
 /// format of the same planes whose texels are the codes (a `YCBCR8_420_2P` texture as
 /// `RGB8_420_2P`: "not castable", an Apple M3 Max under macOS 27.0.1).
+// Never inlined: `TextureInner::surface_plane` says why.
+#[inline(never)]
 fn views_ycbcr(pf: PixelFormat, view: PixelFormat) -> bool {
     use metal2vulkan::metal::format::YCbCrReads as R;
     let converted = |pf| {
@@ -7875,11 +7877,11 @@ impl TextureInner {
     /// parent.
     fn surface_plane(&self) -> Option<&Arc<TextureInner>> {
         let root = self.root();
-        let formats = [&self.descriptor, &root.descriptor].map(|d| d.pixel_format);
-        root.planes
-            .as_ref()
-            .filter(|_| views_ycbcr(formats[1], formats[0]))
-            .map(|planes| &planes.plane)
+        // Every texture a command reaches is asked this and nearly every one ends here: what
+        // follows is a call, so that this much is part of each caller.
+        let planes = root.planes.as_ref()?;
+        views_ycbcr(root.descriptor.pixel_format, self.descriptor.pixel_format)
+            .then_some(&planes.plane)
     }
 
     /// A command that reaches the texture reaches its surface's second plane too.
