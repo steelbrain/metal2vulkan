@@ -550,7 +550,7 @@ rvc_simd_vertex_fill.ll 16c50e367ecc1a7d
 sample_count_metal20.ll ba8b29bd48b1f5a9
 sample_fill.ll 20e26693f63f7776
 sample_interpolants.ll 6a35ad4c12fd37cd
-sample_position_reads.ll 39d47a84b3f6ea8d
+sample_position_reads.ll 2aa2af92f328bb35
 sample_rate.ll 13154c746d3092af
 sampler_table.ll ed5cff76da4922a4
 sampling.ll c01eaf95300b1c3e
