@@ -15,15 +15,20 @@
 //! (`RenderCommandEncoder::unsettle`) is left out in turn, and some encoder then records other
 //! commands.
 //!
+//! A command names its bytes by their place in a Vulkan buffer that blocks of the device share, so two
+//! recordings are alike where what each makes lies in the same place. So a recording holds every block
+//! it takes to its end, and the next begins once the pool has them all back ([`Scene::given_back`]),
+//! which may be well behind the command buffer's completion.
+//!
 //! A program's own draws are held to the same by a build under `--cfg m2v_draws_checked`
 //! (`crate::render_encoder::checked`).
 
-use crate::buffer::BufferObject as _;
+use crate::buffer::{BufferObject as _, DeviceCopy};
 use crate::device::lock;
 use crate::floor::DriverBug;
 use crate::recorded_calls::{during, during_unrecorded, note, of_devices_made_in};
 use crate::render_encoder::Unsettles;
-use crate::tests::command::on_device::{each_device_in_both_forms, ran};
+use crate::tests::command::on_device::{each_device_in_both_forms, ran, within};
 use crate::tests::copy_over::on_device::copied_at;
 use crate::tests::draw::on_device::{floats, pass, state, Buffers, SIDE};
 use crate::tests::small_draws::on_device::{
@@ -42,7 +47,10 @@ use crate::{
 };
 use metal2vulkan::metal::{ColorWriteMask, CompareFunction, PrimitiveTopologyClass};
 use metal2vulkan_devtools::{engine_dir, llvm_assemble_text};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
 
 /// The calls and draws of an encoder, and the encoders.
 const STEPS: u32 = 400;
@@ -197,6 +205,11 @@ struct Scene {
     commands: Option<[IndirectCommandBuffer; 2]>,
     /// The executions of each recorded.
     executed: [AtomicU32; 2],
+    /// The blocks the steps of the recording took, and the device copies in those that a Managed
+    /// buffer holds: held to the recording's end, which waits for the pool to have them back.
+    taken: Mutex<(Vec<Block>, Vec<Arc<DeviceCopy>>)>,
+    /// Whether another thread holds the buffer a recording's steps made for a while after its end.
+    late: AtomicBool,
 }
 
 /// What a step made on the device and a later one drops.
@@ -406,6 +419,8 @@ impl Scene {
             tests,
             commands,
             executed: Default::default(),
+            taken: Mutex::default(),
+            late: AtomicBool::new(false),
             device,
         }
     }
@@ -510,7 +525,41 @@ impl Scene {
         if left.is_none() {
             ran(name, &command_buffer);
         }
+        drop(command_buffer);
+        self.given_back(name, made);
         (calls, again)
+    }
+
+    /// Drops what the steps made, and returns once the pool has back every block they took, so the
+    /// next recording's lie where this one's did. The command buffer that used them gives them up
+    /// behind its completion, on another thread, and the upload that zeroed one once it retired.
+    fn given_back(&self, name: &str, made: Made) {
+        let (blocks, copies) = std::mem::take(&mut *lock(&self.taken));
+        let ids: Vec<_> = (blocks.iter().map(|block| block.id))
+            .chain(copies.iter().map(|copy| copy.memory().id))
+            .collect();
+        let buffer = made.over.as_ref().map(|(_, buffer, _)| buffer.clone());
+        drop((made, blocks, copies));
+        // Where the recording was not committed, the fill of a Managed buffer's device copy goes with
+        // the next submission, which keeps the copy's block till then: its consumer released the
+        // block before the buffer. A command buffer with no command makes no submission.
+        let command_buffer = self.queue.command_buffer().expect("a command buffer");
+        let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+        (encoder.fill_buffer(&self.counts, 0..4, 0)).expect("a fill");
+        encoder.end_encoding();
+        ran(name, &command_buffer);
+        let pool = &self.device.core().pool;
+        if let Some(buffer) = buffer.filter(|_| self.late.load(Ordering::Relaxed)) {
+            let block = buffer.held().0.memory.id;
+            assert!(!pool.holds(block), "{name}: a block of a buffer held");
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(50));
+                drop(buffer);
+            });
+        }
+        for id in ids {
+            within("a block the steps took", || pool.holds(id));
+        }
     }
 
     fn bind(
@@ -1141,6 +1190,10 @@ impl Scene {
         let usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
         let managed = managed && !self.device.has_unified_memory();
         let (block, buffer, texture) = copied_at(name, &self.device, (usage, managed), MADE + 2);
+        let mut taken = lock(&self.taken);
+        taken.0.push(block.clone());
+        taken.1.extend(buffer.held().1.cloned());
+        drop(taken);
         (texture, buffer, block)
     }
 
@@ -1154,6 +1207,7 @@ impl Scene {
         let d = heap_texture(written);
         let len = self.device.heap_texture_size_and_align(&d)?.size;
         let block = self.device.take_block(MemoryClass::Private, len)?;
+        lock(&self.taken).0.push(block.clone());
         let first = (self.device).new_heap_texture(&d, Some(index), whole(&block, len), 0)?;
         between(&first)?;
         self.overlaid(index + 1, written, first, block)
@@ -1289,6 +1343,38 @@ fn every_device_records_a_draw_after_another_as_one_that_asks_everything() {
                 });
                 assert!(differs, "{name}: {left:?} left out, and no encoder tells");
             }
+        });
+    });
+}
+
+/// Two recordings of the same calls are alike whether the memory the first one's steps took comes
+/// back at once or while the next would have begun.
+#[test]
+fn every_device_records_alike_however_late_the_last_recording_s_memory_comes_back() {
+    of_devices_made_in(|| {
+        each_device_in_both_forms(|name, _, device| {
+            let scene = Scene::new(name, device);
+            for form in 0..2 {
+                let recorded = |late| {
+                    scene.late.store(late, Ordering::Relaxed);
+                    let (lines, _) = scene.encode(name, form << 32, (false, None), Some(AHEAD));
+                    lines
+                };
+                // The first makes what a first use makes.
+                recorded(false);
+                for late in [false, true] {
+                    let [first, second] = [recorded(late), recorded(false)];
+                    let differs =
+                        (first.iter().zip(&second)).find(|(first, second)| first != second);
+                    assert_eq!(differs, None, "{name}: form {form}, late {late}");
+                    assert_eq!(
+                        first.len(),
+                        second.len(),
+                        "{name}: form {form}, late {late}"
+                    );
+                }
+            }
+            println!("{name}: alike, the memory back at once and late");
         });
     });
 }
