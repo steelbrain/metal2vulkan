@@ -135,50 +135,150 @@ impl RenderCommandEncoder {
     /// Err: [`Error::Vulkan`] where a heap's textures need a segment the command buffer cannot
     /// begin.
     fn carry(&mut self, from: &mut RenderCommandEncoder) -> Result<(), Error> {
-        let Some(before) = from.building.as_deref_mut() else {
+        let RenderCommandEncoder {
+            building: before,
+            tables,
+            memoryless,
+            samples_away,
+            base,
+            renders_into,
+            set_failed,
+            factors,
+            factor_stride,
+            factor_scale,
+            patch_control_points,
+            tests,
+            viewports,
+            viewport_count,
+            past,
+            past_open_gl,
+            mapped,
+            scissors,
+            scissor_count,
+            cull_mode,
+            winding,
+            stencil_reference,
+            blend_color,
+            alpha_test,
+            line_width,
+            raster,
+            restart,
+            depth_bias,
+            declared,
+            object_lengths,
+            // Every other field is named, with no `..`: the runtime does not compile with a new one
+            // until it is said here whether the next piece takes it. The encoder's making gives
+            // these: its command buffer and pass, whose attachments it loads, the visibility
+            // result buffer and the offsets taken in it.
+            command_buffer: _,
+            core: _,
+            pass: _,
+            command: _,
+            discard: _,
+            secondary: _,
+            visibility: _,
+            results: _,
+            fresh_pass: _,
+            begun: _,
+            away_deferred: _,
+            leaves: _,
+            misses_unflagged: _,
+            listed: _,
+            // What the state set and what is bound ask of a draw: found by `set_base` below, and by
+            // the next draw, whose facts are not held.
+            pipeline: _,
+            words: _,
+            aliases: _,
+            chroma: _,
+            folded: _,
+            unsized_memory: _,
+            refused: _,
+            fold: _,
+            facts: _,
+            // What the last draw recorded and pushed: the next one, in a command buffer that holds
+            // none of it, records and pushes all.
+            hidden: _,
+            primitives: _,
+            dirty: _,
+            dirty_offsets: _,
+            patch_indices: _,
+            push: _,
+            blocks: _,
+            push_filled: _,
+            #[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
+                patched: _,
+            settled: _,
+            shadow_slots: _,
+            in_place: _,
+            inputs: _,
+            inputs_bound: _,
+            // What the draws so far leave owed in their rendering: this piece's end orders them
+            // before every command of the next, and moves home what they moved. A pass that holds
+            // an image moved or read through a shadow, or a plane it stores, is not cut.
+            wrote: _,
+            drew: _,
+            pass_drew: _,
+            follows: _,
+            early: _,
+            began: _,
+            took_back: _,
+            owed: _,
+            moved: _,
+            away: _,
+            shadowed: _,
+            planes_read: _,
+            planes_late: _,
+            pixel_owed: _,
+            cleared: _,
+            unflagged: _,
+            read_alone: _,
+            sampled_alone: _,
+            drawn: _,
+        } = from;
+        let Some(before) = before.as_deref_mut() else {
             return Ok(());
         };
-        for &heap in &from.declared.heaps {
+        for &heap in &declared.heaps {
             self.read_heap(heap)?;
         }
         let building = super::recording(&mut self.building);
-        self.declared = carried(&from.declared, building);
+        self.declared = carried(declared, building);
         let mut bytes = false;
-        for (table, held) in self.tables.iter_mut().zip(from.tables.iter()) {
+        for (table, held) in self.tables.iter_mut().zip(tables.iter()) {
             // SAFETY: the encoder of `building`'s command buffer holds the borrows.
             bytes |= unsafe { table.carry(held, building) };
         }
         building.carry(before, bytes);
-        self.memoryless = from.memoryless;
-        self.samples_away = from.samples_away;
-        self.factors = (from.factors.as_ref()).map(|(buffer, offset)| {
+        self.memoryless = *memoryless;
+        self.samples_away = *samples_away;
+        self.factors = (factors.as_ref()).map(|(buffer, offset)| {
             // SAFETY: as above.
             (unsafe { building.lend_buffer_object(buffer) }, *offset)
         });
-        self.factor_stride = from.factor_stride;
-        self.factor_scale = from.factor_scale;
-        self.patch_control_points = from.patch_control_points;
-        self.object_lengths = from.object_lengths.clone();
-        self.past = from.past;
-        self.past_open_gl = from.past_open_gl;
-        self.mapped = from.mapped;
-        self.tests = from.tests;
-        self.viewports = from.viewports;
-        self.viewport_count = from.viewport_count;
-        self.scissors = from.scissors;
-        self.scissor_count = from.scissor_count;
-        self.cull_mode = from.cull_mode;
-        self.winding = from.winding;
-        self.stencil_reference = from.stencil_reference;
-        self.blend_color = from.blend_color;
-        self.alpha_test = from.alpha_test;
-        self.line_width = from.line_width;
-        self.raster = from.raster;
-        self.restart = from.restart;
-        self.depth_bias = from.depth_bias;
-        if let Some(state) = &from.base {
-            self.renders_into = from.renders_into;
-            self.set_failed = from.set_failed;
+        self.factor_stride = *factor_stride;
+        self.factor_scale = *factor_scale;
+        self.patch_control_points = *patch_control_points;
+        self.past = *past;
+        self.past_open_gl = *past_open_gl;
+        self.mapped = *mapped;
+        self.tests = *tests;
+        self.viewports = *viewports;
+        self.viewport_count = *viewport_count;
+        self.scissors = *scissors;
+        self.scissor_count = *scissor_count;
+        self.cull_mode = *cull_mode;
+        self.winding = *winding;
+        self.stencil_reference = *stencil_reference;
+        self.blend_color = *blend_color;
+        self.alpha_test = *alpha_test;
+        self.line_width = *line_width;
+        self.raster = *raster;
+        self.restart = *restart;
+        self.depth_bias = *depth_bias;
+        self.object_lengths = object_lengths.clone();
+        if let Some(state) = base {
+            self.renders_into = *renders_into;
+            self.set_failed = *set_failed;
             // SAFETY: as above.
             let lent = unsafe { building.lend_render_pipeline(state) };
             (self.command_buffer).bound(state.inner.tag.load(Relaxed), true);
