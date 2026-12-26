@@ -278,6 +278,7 @@ icb_copy_encode.ll 2e17c3d396626e61
 icb_depth_indexed_encode.ll 708fa18a218fccb4
 icb_encoder_tail.ll 70ec370ce2a5afa5
 icb_encodes_read_buffers.ll b5d1fbac1b36edea
+icb_every_slot.ll e9d52b7221eb7150
 icb_imageblock_encode.ll 98b8f4fed15593d7
 icb_imageblock_template.ll f505de3dd9c3d627
 icb_indexed_extras.ll 0445fdead0e75784
@@ -310,6 +311,7 @@ icb_replay_grid_template.ll e6dff115c12c6865
 icb_replay_template.ll bb19d39edca9443d
 icb_reset_encode.ll 6470400de5c8b5a3
 icb_routed_writes.ll 0308e21f1da27edc
+icb_sized_dispatches.ll 8822a55785d010e3
 icb_stage_in_encode.ll b28c8ed4a69fa41a
 icb_stage_in_template.ll a2d698a130f24ec2
 icb_vertex_encode_indexed.ll c74c5aff1382f61a
