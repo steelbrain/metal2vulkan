@@ -6970,9 +6970,14 @@ impl RenderCommandEncoder {
     ///
     /// Err: as [`draw`](Self::draw).
     fn facts_again(&mut self) -> Result<bool, Error> {
-        if self.primitives.0 == vk::PrimitiveTopology::POINT_LIST
-            || self.tables.iter().any(|table| table.odd != 0)
-        {
+        // An odd texture at a slot that no function of the state names asks nothing.
+        let odd = self.tables.iter().any(|table| table.odd != 0)
+            && (self.base.as_ref()).is_some_and(|base| {
+                (odd_slots(&base.inner.compiled.draws, &self.tables))
+                    .next()
+                    .is_some()
+            });
+        if self.primitives.0 == vk::PrimitiveTopology::POINT_LIST || odd {
             return Ok(false);
         }
         self.bind_content(false)?;

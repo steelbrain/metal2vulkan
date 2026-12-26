@@ -8220,8 +8220,10 @@ impl TextureInner {
         usage_taken(&self.descriptor).contains(TextureUsage::SHADER_READ) || self.unasked.is_some()
     }
 
-    /// Whether it is [`plain`](Self::plain): an image of its own format, unswizzled, at an index, of
-    /// a usage that lets shaders read it. Not one a draw looks at beside its ID: one only a
+    /// Whether it is [`plain`](Self::plain): an image of its own format at an index, of a usage
+    /// that lets shaders read it. A swizzle is in the ID's element, and what else is asked of one,
+    /// that no function reads it as storage and no pass reads it in place, is asked at a slot read
+    /// as storage and of an attachment. Not one a draw looks at beside its ID: one only a
     /// function lowered for it reads (4:2:2 pairs, two planes, an extended-range format's codes),
     /// one with a storage alias, a texture buffer, one over a buffer or a surface's
     /// memory, one in a Shared heap, a `Memoryless` one, and one whose element names another layout than its home.
@@ -8233,7 +8235,6 @@ impl TextureInner {
         self.index.is_some()
             && usage_taken(&self.descriptor).contains(TextureUsage::SHADER_READ)
             && self.emulation == FormatEmulation::Direct
-            && self.reads() == TextureSwizzleChannels::DEFAULT
             && self.descriptor.storage_mode != StorageMode::Memoryless
             && self.image_of().is_some_and(|image| own(image))
             && self.alias.is_none()

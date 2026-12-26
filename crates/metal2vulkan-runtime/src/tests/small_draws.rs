@@ -440,7 +440,9 @@ pub(crate) mod on_device {
     }
 
     impl Kinds {
-        const ORDINARY: usize = 4;
+        pub(crate) const ORDINARY: usize = 5;
+        /// The last textures, the pass's own target and a view of it.
+        pub(crate) const OWN: usize = 2;
 
         /// The textures, at indices from 4096, the last the pass's own `target`, which holds
         /// opaque black where no draw reached it.
@@ -494,17 +496,17 @@ pub(crate) mod on_device {
                     .unwrap_or_else(|error| panic!("{name}: a view of a level: {error}"));
             hold("two levels", levels, of_levels);
             hold("a view of level 1", view, [[0, 0, 255, 0]; 2]);
-            assert_eq!(Kinds::ORDINARY, 4);
-
             let mut d = described(P::RGBA8Unorm, READ);
-            d.swizzle = TextureSwizzleChannels {
+            let swizzle = TextureSwizzleChannels {
                 red: TextureSwizzle::Green,
                 green: TextureSwizzle::Red,
                 blue: TextureSwizzle::Blue,
                 alpha: TextureSwizzle::Zero,
             };
+            d.swizzle = swizzle;
             let swizzled = filled(made(&d, next()), 0, &[0, 255, 0, 255]);
             hold("a swizzle", swizzled, [[255, 0, 0, 0]; 2]);
+            assert_eq!(Kinds::ORDINARY, 5);
             // Y0 Cb Y1 Cr.
             let pairs = filled(made(&described(P::GBGR422, READ), next()), 0, &[0, 255]);
             hold("4:2:2 pairs", pairs, [[255, 0, 255, 255]; 2]);
@@ -562,6 +564,11 @@ pub(crate) mod on_device {
             ran(name, &command_buffer);
             hold("a render target alone", target, [[255, 255, 0, 255]; 2]);
             let own = readable(device, P::RGBA8Unorm, 1, next());
+            let (kind, index) = (TextureType::Type2D, Some(next()));
+            let view =
+                own.new_texture_view_with_swizzle(P::RGBA8Unorm, kind, 0..1, 0..1, swizzle, index);
+            let view = view.unwrap_or_else(|error| panic!("{name}: a view of the target: {error}"));
+            hold("a swizzle of the pass's own target", view, [[0; 4]; 2]);
             hold("the pass's own target", own.clone(), [[0, 0, 0, 255]; 2]);
 
             let mut second = SamplerDescriptor::new();

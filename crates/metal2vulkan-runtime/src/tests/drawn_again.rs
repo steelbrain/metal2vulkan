@@ -141,6 +141,7 @@ fn fragments() -> Library {
 
 /// A state's place in [`Scene::states`].
 const SMALL: usize = 0;
+const BLENDED: usize = 1;
 const WRITES: usize = 2;
 const NO_FRAGMENT: usize = 3;
 const REACHES: usize = 4;
@@ -587,7 +588,7 @@ impl Scene {
                 "fragment bytes"
             }
             7 => {
-                let texture = &self.kinds.textures[random.below(4)].1;
+                let texture = &self.kinds.textures[random.below(Kinds::ORDINARY as u64)].1;
                 e.set_fragment_texture(Some(texture), turn as u32)?;
                 "a plain texture"
             }
@@ -613,8 +614,9 @@ impl Scene {
                 }
             },
             10 => {
-                // The last is the pass's own target.
-                let all = self.kinds.textures.len() as u64 - u64::from(!own);
+                // The last are the pass's own target.
+                let all = self.kinds.textures.len() - if own { 0 } else { Kinds::OWN };
+                let all = all as u64;
                 let (kind, texture, _) = &self.kinds.textures[random.below(all)];
                 e.set_fragment_texture(Some(texture), turn as u32)?;
                 if random.below(2) == 0 {
@@ -650,7 +652,8 @@ impl Scene {
                 // What a read of the pass's own colour owes, behind a draw that settles.
                 let reads = [FETCHES, FETCHES_ALONE, SAMPLES_ALONE][random.below(3)];
                 for state in [reads, NO_FRAGMENT, SMALL, reads, SMALL] {
-                    let sampled = [&self.kinds.textures[0].1, &self.color];
+                    let own = self.kinds.textures.len() - 1 - turn;
+                    let sampled = [0, own].map(|at| &self.kinds.textures[at].1);
                     let sampled = sampled[usize::from(state == SAMPLES_ALONE)];
                     e.set_fragment_texture(Some(sampled), 0)?;
                     e.set_render_pipeline_state(&self.states[form][state])?;
@@ -764,8 +767,9 @@ impl Scene {
                 "a declared buffer"
             }
             36 | 47..=49 => {
-                // The last is the pass's own target.
-                let all = self.kinds.textures.len() as u64 - u64::from(!own);
+                // The last are the pass's own target.
+                let all = self.kinds.textures.len() - if own { 0 } else { Kinds::OWN };
+                let all = all as u64;
                 // Two in three are the pass's own colour, or a render target alone.
                 let of = match random.below(3) {
                     0 if own => &self.color,
@@ -1261,6 +1265,44 @@ fn every_device_records_a_draw_after_another_as_one_that_asks_everything() {
                     asked != drawn
                 });
                 assert!(differs, "{name}: {left:?} left out, and no encoder tells");
+            }
+        });
+    });
+}
+
+/// A draw behind another asks no more where a texture with a swizzle is bound, nor where a texture
+/// that asks more of a draw is at a slot that the state does not name; at one it names, it does.
+#[test]
+fn every_device_draws_again_past_a_swizzle_and_a_texture_no_function_reads() {
+    of_devices_made_in(|| {
+        each_device_in_both_forms(|name, _, device| {
+            let scene = Scene::new(name, device);
+            let of = |kind| {
+                let mut kinds = scene.kinds.textures.iter();
+                &kinds.find(|held| held.0 == kind).expect("the kind").1
+            };
+            let ok = |done: Result<(), Error>| done.unwrap_or_else(|e| panic!("{name}: {e}"));
+            // The texture bound at a slot, with another state, and the draws it leaves short.
+            for (kind, slot, short) in [
+                ("white", 0, 2),
+                ("a swizzle", 0, 2),
+                ("a storage alias", 2, 2),
+                ("a storage alias", 0, 1),
+            ] {
+                let command_buffer = scene.queue.command_buffer().expect("a command buffer");
+                let mut e = (command_buffer.render_command_encoder(&scene.pass(1)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                ok(scene.bind(&mut e, &scene.states[1]));
+                for _ in 0..2 {
+                    ok(e.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                }
+                ok(e.set_fragment_texture(Some(of(kind)), slot));
+                ok(e.set_render_pipeline_state(&scene.states[1][BLENDED]));
+                ok(e.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                e.end_encoding();
+                let again = command_buffer.draws_again_for_test();
+                ran(name, &command_buffer);
+                assert_eq!(again, short, "{name}: {kind} at slot {slot}: short draws");
             }
         });
     });
