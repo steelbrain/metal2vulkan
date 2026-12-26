@@ -3,7 +3,7 @@
 # this file defines the words and checks the lines; `WORD ?` is one read once and not yet checked.
 feature	UnknownIntrinsic	no-oracle	The names left outside the closed set are a conversion to an 8-bit float, which Metal on an M3 Max does not compile from a float and answers from an integer with bytes that are not of the format, and a reached trap, which the language does not define (`UNDECODED`).
 feature	StaticInitializer	owed
-feature	Recursion	owed
+feature	Recursion	host	Only a render function's call stack past 192 KiB a thread is left: Metal keeps one for every thread its GPU can run at once, 4.2 GiB measured at 18 KiB a thread on an M3 Max, so about 45 GiB (worked out, not run)
 feature	DynamicCall	owed
 feature	Linking	owed
 feature	SimdWidth	lacks mesh-simd-groups

@@ -10,8 +10,14 @@
 //! - `a-recursion-of-uneven-frames`: two functions that call each other, one with an array of 64 words
 //!   across the call and one with a word, three calls deep, which the source states.
 //! - `recursions-64-calls-deep`: a function that calls itself with an array of 64 words kept across the
-//!   call, and two that call each other, one with that array, 64 activations of each deep, which the source
-//!   states: 18 KiB a thread and more.
+//!   call, and two that call each other, one with that array, 64 activations of each deep, at most what
+//!   the source states: 18 KiB a thread and more.
+//! - `recursions-of-a-draw`: the same functions called by a vertex function and by a fragment function,
+//!   four activations of each deep.
+//! - `a-recursion-of-a-draw-64-calls-deep`: a fragment function's, 18 KiB a thread. A stack much deeper has
+//!   no case: Metal keeps one for each thread the GPU can run at once, which on an M3 Max is some 4 GiB of
+//!   memory at these 18 KiB, so the 212 KiB past which our runtime refuses a render function's would take
+//!   more than the Mac has.
 //! - `samplers-of-tables-in-the-source`: a sampler of a table of them, alone or beside numbers, picked by
 //!   one index or two, through a reference, as a copy of its element, handed to a function, and from a
 //!   table the function keeps; from a library built with optimization and from one built without.
@@ -28,7 +34,7 @@
 //! # Why this family is safe
 //!
 //! One dispatch or one draw a row, of at most 64 threads or pixels. Each loop's count is in the
-//! source, no thread takes more than 8192 rounds of a few integer operations, each access lies
+//! source, no thread takes more than 102,400 rounds of a few integer operations, each access lies
 //! inside its buffer whatever the words hold, and every texture read is bound and written first.
 
 use crate::allowance::Allowance;
@@ -37,7 +43,7 @@ use crate::compute_pass::ComputeStep;
 use crate::degradation::Degradation;
 use crate::render::{
     ColorState, OverBuffer, PassColor, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
-    TargetShape, TargetSpec,
+    StageLinked, TargetShape, TargetSpec,
 };
 use crate::replay::notice_allowance;
 use crate::scene::{draw, Bench, Scene};
@@ -70,6 +76,15 @@ pub fn all() -> Vec<Box<dyn Case>> {
         "bytes-viewed-in-other-formats",
         viewed_words,
     )));
+    cases.push(Box::new(Scene::new("recursions-of-a-draw", |b| {
+        recursion(b, "df_pixel", &["df_down", "df_narrow", "df_wide"], 4)
+    })));
+    cases.push(Box::new(
+        Scene::new("a-recursion-of-a-draw-64-calls-deep", |b| {
+            recursion(b, "df_pixel_64_deep", &["df_down"], 64)
+        })
+        .announcing(&[Degradation::FunctionStorageAssumed]),
+    ));
     cases
 }
 
@@ -139,19 +154,21 @@ const PROGRAMS: [Program; 9] = [
     }),
     ("recursions-64-calls-deep", || {
         // As many activations as `maxCallStackDepth` 64 holds of each function.
-        const FRAMES: &str = "shader_programs/deep_frames";
-        let deep = |name: &str, entry: &'static [&'static str], functions| {
+        let deep = |name: &str, entry: &'static [&'static str], functions, below| {
             let linked = Linked {
                 fixture: FRAMES,
                 functions,
                 depth: 64,
             };
-            (Row::new(name, FRAMES, entry, 8).linking(linked))
-                .buffers([answer(0, 8, U32), given(1, 0..8)])
+            (Row::new(name, FRAMES, entry, 8).linking(linked)).buffers([
+                answer(0, 8, U32),
+                given(1, 0..8),
+                given(2, [below]),
+            ])
         };
         vec![
-            deep("alone", &["df_alone"], &["df_down"]),
-            deep("by-turns", &["df_by_turns"], &["df_narrow", "df_wide"]),
+            deep("alone", &["df_alone"], &["df_down"], 63),
+            deep("by-turns", &["df_by_turns"], &["df_narrow", "df_wide"], 127),
         ]
     }),
     ("samplers-of-tables-in-the-source", || {
@@ -330,6 +347,43 @@ fn viewed_words(b: &mut Bench<'_>) {
             shows_read(b, target, FINITE, view, "sf_texels")
         });
     }
+}
+
+/// The fixture whose functions call themselves and one another.
+const FRAMES: &str = "shader_programs/deep_frames";
+
+/// A triangle over 16 pixels whose vertex function's calls go four activations deep, and whose `fragment`
+/// links `functions` at a `maxFragmentCallStackDepth` of `depth`.
+fn recursion(b: &mut Bench<'_>, fragment: &str, functions: &[&str], depth: u32) {
+    const FORMAT: PixelFormat = PixelFormat::RGBA32Uint;
+    const PIXELS: [u32; 2] = [8, 2];
+    b.row("drawn", |b| {
+        let target = b.target(&TargetSpec::read(FORMAT, PIXELS))?;
+        let colors = [Some(ColorState::new(FORMAT))];
+        let vertex = StageLinked {
+            functions: &["df_down", "df_narrow", "df_wide"],
+            depth: 4,
+        };
+        let spec = RenderPipelineSpec::new("df_covers", fragment, &colors)
+            .linking(vertex, StageLinked { functions, depth });
+        let pipeline = b.pipeline(FRAMES, &spec)?;
+        // How many calls lie below the first, which the functions cap at what their source states.
+        let bytes = (depth - 1).to_le_bytes().to_vec();
+        let steps = vec![
+            RenderStep::Pipeline(pipeline),
+            RenderStep::VertexBytes {
+                bytes: bytes.clone(),
+                index: 0,
+            },
+            RenderStep::FragmentBytes { bytes, index: 0 },
+            draw(PrimitiveType::Triangle, 3),
+        ];
+        let color = PassColor::cleared(target, [0.0; 4]);
+        b.render(&[RenderWork::Pass(
+            RenderPass::clearing(vec![color]).drawing(steps),
+        )])?;
+        b.shows_texels("words", target, PIXELS, U32, 4)
+    });
 }
 
 fn textures(b: &mut Bench<'_>) {

@@ -1175,6 +1175,17 @@ pub struct RenderPipelineSpec<'a> {
     pub assigned_arrays: bool,
     /// `maxVertexAmplificationCount`: 1 is Metal's default.
     pub amplification: u32,
+    /// `vertexLinkedFunctions` with `maxVertexCallStackDepth`, and `fragmentLinkedFunctions` with
+    /// `maxFragmentCallStackDepth`; `None` leaves a stage's two at Metal's defaults.
+    pub linked: [Option<StageLinked<'a>>; 2],
+}
+
+/// The visible functions of a stage's own library that its pipeline links, and how deep the stage's
+/// calls go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StageLinked<'a> {
+    pub functions: &'a [&'a str],
+    pub depth: u32,
 }
 
 /// The private fixed-function state of `MTLRenderPipelineDescriptor` OpenGL on Metal sets: Apple
@@ -1312,6 +1323,7 @@ impl<'a> RenderPipelineSpec<'a> {
             private: PrivateState::NONE,
             assigned_arrays: false,
             amplification: 1,
+            linked: [None; 2],
         }
     }
 
@@ -1326,6 +1338,13 @@ impl<'a> RenderPipelineSpec<'a> {
     #[must_use]
     pub const fn assigning_arrays(mut self) -> Self {
         self.assigned_arrays = true;
+        self
+    }
+
+    /// The pipeline whose vertex and fragment stages link these functions.
+    #[must_use]
+    pub const fn linking(mut self, vertex: StageLinked<'a>, fragment: StageLinked<'a>) -> Self {
+        self.linked = [Some(vertex), Some(fragment)];
         self
     }
 
@@ -1484,6 +1503,15 @@ impl<'a> RenderPipelineSpec<'a> {
         if self.amplification != 1 {
             bytes.push(0xf5);
             bytes.extend(self.amplification.to_le_bytes());
+        }
+        for (marker, linked) in [0xf4, 0xf3].into_iter().zip(self.linked) {
+            let Some(linked) = linked else { continue };
+            bytes.push(marker);
+            bytes.extend(linked.depth.to_le_bytes());
+            for name in linked.functions {
+                bytes.extend(name.as_bytes());
+                bytes.push(0);
+            }
         }
         bytes
     }

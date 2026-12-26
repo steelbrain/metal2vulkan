@@ -14,7 +14,7 @@ use std::process::Command;
 
 /// How many refusals a Metal program can reach have neither a case nor a word. It only goes down: a
 /// new refusal lands with its case or its word.
-const OWED: usize = 9;
+const OWED: usize = 8;
 
 /// `held.py` run with `verb`, as its own words and its exit status.
 fn held(verb: &str) -> (bool, String) {

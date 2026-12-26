@@ -14,7 +14,7 @@ The suite reaches Metal through `objc2-metal`, whose Rust name for a binding is 
 
 Its limits, measured rather than asserted:
 
-- **3425 of 3900 call sites** in the Metal leg resolve to an item of the SDK. 118 of those resolve because only one type in `objc2-metal` binds the name at all, so no typing was needed.
+- **3431 of 3906 call sites** in the Metal leg resolve to an item of the SDK. 118 of those resolve because only one type in `objc2-metal` binds the name at all, so no typing was needed.
 - **13 call sites send a selector `objc2-metal` binds on no Metal type at all**, so they are an item of no Metal container and there is no count for them to cost: `alloc`, `class`, which are `NSObject`'s.
 - **87 call sites send a selector by hand that `objc2-metal` binds no name for**, which is why they are sent with `msg_send!` rather than called. The crate names no container for such a selector, so no receiver typing can reach one and no item here is credited: `IOSurfaceSharedEvent`, `bitCodeHash`, `commitAndHold`, `commitAndWaitUntilSubmitted`, `cpuType`, `detachBacking`, `doesAliasAllResources:count:`, `doesAliasAnyResources:count:`, `doesAliasResource:`, `enableBarrier`, `encodeSignalEventScheduled:value:`, `encodeWaitForEvent:value:timeout:`, `eventPort`, `executionEnabled`, `fillTexture:level:slice:region:bytes:length:`, `finish`, `getBackgroundGPUPriority`, `getGPUPriority`, `isCompressed`, `isDrawable`, `isPurgeable`, `layer`, `minFactor`, `newFunctionWithPluginData:bitcodeType:`, `newLibraryWithFunctionArray:error:`, `newLinearTextureWithDescriptor:offset:bytesPerRow:bytesPerImage:`, `newSharedEventWithMachPort:`, `newTextureViewWithPixelFormat:resourceIndex:`, `newTextureViewWithPixelFormat:textureType:levels:slices:resourceIndex:`, `newTextureViewWithPixelFormat:textureType:levels:slices:swizzle:resourceIndex:`, `nextDrawable`, `numFaces`, `reflectionWithOptions:`, `renderTargetArrayIndexType`, `resetUsingDescriptor:`, `returnType`, `setAdditionalCompilerArguments:`, `setAllowsNextDrawableTimeout:`, `setAlphaTestEnabled:`, `setAlphaTestFunction:`, `setAlphaTestReferenceValue:`, `setBackgroundGPUPriority:`, `setClipDistanceEnableMask:`, `setCompletionQueue:`, `setDepthClipModeSPI:`, `setDepthStencilWriteDisabled:`, `setDevice:`, `setDrawableSize:`, `setEnableBarrier:`, `setExecutionEnabled:`, `setFragmentDepthCompareClampMask:`, `setFragmentTexture:atTextureIndex:samplerState:atSamplerIndex:`, `setFramebufferOnly:`, `setGPUPriority:`, `setIsDrawable:`, `setLineWidth:`, `setLogicOperation:`, `setLogicOperationEnabled:`, `setMaximumDrawableCount:`, `setMinFactor:`, `setOpenCLModeEnabled:`, `setOpenGLModeEnabled:`, `setPointCoordLowerLeft:`, `setPointSizeOutputVS:`, `setPrimitiveRestartEnabled:`, `setPrimitiveRestartEnabled:index:`, `setProvokingVertexMode:`, `setRotation:`, `setSampleCoverage:`, `setSampleCoverageInvert:`, `setSampleMask:`, `setSkipRender:`, `setSourceLanguage:`, `setTextureWriteRoundingMode:`, `setTwoSideEnabled:`, `skipRender`, `subType`, `supportsTextureWriteRoundingMode:`, `targetDeviceArchitecture`. None of them is an implemented row of the coverage map — the generator fails rather than writing this document if one is, because that would be an item the suite exercises and nothing counts.
 - **238 call sites resolve to no item although some Metal type binds the selector**: an instance send whose receiver this could not type, a message to a class that does not bind the name sent to it, or a selector sent by hand to a receiver whose Rust type is a **supertype** of the one that binds it — which is often why it is sent by hand, since `objc2` casts between two protocol objects nowhere. Each sent its selector to exactly one receiver, so each exercised one item; which one is what the typing could not say. **Every one of their selectors is bound by at least one item some other call site credits**, so none of these sites proves an item is missing from the count. That is not a proof that the count is complete: such a site may have sent its selector to a type other than the credited one, and this cannot tell. To rule it out, spell the receiver's type at the call site — a `let` with a type, rather than a `let` with none — and this re-derives with the item credited to the case that calls it. A pattern binding is not one of the shapes that costs a site: a tuple, a `for`, a `match` arm and a closure parameter are each typed from what made them.
@@ -38,10 +38,10 @@ Its limits, measured rather than asserted:
 | share of the reachable exercised | 99% |
 | of those exercised, compared: our side answers some case of a family that reaches it | 739 |
 | of those exercised, recorded and refused by our side in every such case | 10 |
-| of those exercised, no case reaching it loosens anything | 399 |
-| of those exercised, a case reaching it loosens some site | 350 |
+| of those exercised, no case reaching it loosens anything | 392 |
+| of those exercised, a case reaching it loosens some site | 357 |
 | case modules | 430 |
-| committed recordings | 3094 |
+| committed recordings | 3097 |
 | of those, our side answers nothing of the case on any venue | 167 |
 | distinct SDK items the Metal leg reaches, of any status | 1020 |
 | of those, reached only where this cannot name the family | 3 |
@@ -278,7 +278,7 @@ Every container with an implemented item, by how much of it the suite reaches. *
 | `MTLIndirectComputeCommand` | 12 | 0 | 12 | 0 | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
 | `MTLIndirectRenderCommand` | 12 | 0 | 12 | 0 | `blit_draw_commands`, `fetch_commands`, `host_writes`, `indirect_command_depth`… |
 | `MTLLibrary` | 10 | 0 | 10 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… |
-| `MTLLinkedFunctions` | 6 | 0 | 6 | 0 | `consumers_calls`, `linked_functions`, `mesh_pipeline_descriptors`, `pipeline_descriptors`… |
+| `MTLLinkedFunctions` | 6 | 0 | 6 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `attribute_classes`… |
 | `MTLMeshRenderPipelineDescriptor` | 25 | 0 | 25 | 0 | `binary_archives`, `indirect_commands`, `mesh_barriers`, `mesh_clip_distances`… |
 | `MTLObjectPayloadBinding` | 3 | 0 | 3 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `attached_depth_reads`… |
 | `MTLPipelineBufferDescriptor` | 2 | 0 | 2 | 0 | `compute_pipeline_descriptors`, `consumers_calls`, `pipeline_descriptors`, `program_probes`… |
@@ -388,12 +388,12 @@ An implemented container no case's Metal leg touches. These are the families of 
 | | |
 |---|---|
 | case modules | 430 |
-| committed recordings | 3094 |
+| committed recordings | 3097 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
 | cases whose recording holds more than one outcome | 0 |
-| cases running a committed shader fixture | 2507 |
-| cases whose Metal answer is `metal_run` | 2980 |
+| cases running a committed shader fixture | 2510 |
+| cases whose Metal answer is `metal_run` | 2983 |
 | cases whose Metal answer is `carried` | 110 |
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 32 |
@@ -406,10 +406,10 @@ An implemented container no case's Metal leg touches. These are the families of 
 | `Side` methods the Metal leg reaches an SDK item through | 178 |
 | SDK items a case's Metal leg reaches, median | 107 |
 | the same, least and most | 0 and 358 |
-| Metal call sites in the leg | 3900 |
+| Metal call sites in the leg | 3906 |
 | distinct selectors the leg sends | 903 |
 | of those, resolved to an item of the coverage map | 815 |
-| oracles the recordings name | `apple-m3-max` ×3094 |
+| oracles the recordings name | `apple-m3-max` ×3097 |
 
 ## By family
 
@@ -417,8 +417,8 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 
 | family | cases | Metal ran | our side refuses whole | compared | items reached |
 |---|---|---|---|---|---|
-| `alpha_coverage_pairs` | 17 | 17 | 0 | 1 tolerance(s): `Degradation` | 194 |
-| `alpha_to_one_formats` | 11 | 11 | 0 | every field | 205 |
+| `alpha_coverage_pairs` | 17 | 17 | 0 | 1 tolerance(s): `Degradation` | 201 |
+| `alpha_to_one_formats` | 11 | 11 | 0 | every field | 212 |
 | `api_probes` | 15 | 15 | 0 | every field | 189 |
 | `argument_encoder_crossings` | 4 | 4 | 0 | every field | 42 |
 | `argument_encoders` | 5 | 5 | 0 | every field | 62 |
@@ -428,18 +428,18 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `asked_more` | 1 | 1 | 0 | every field | 0 |
 | `asked_once` | 6 | 6 | 0 | every field | 0 |
 | `astc_textures` | 42 | 42 | 0 | 1 tolerance(s): `Degradation` | 48 |
-| `attached_depth_reads` | 5 | 5 | 0 | every field | 216 |
+| `attached_depth_reads` | 5 | 5 | 0 | every field | 223 |
 | `attribute_choices` | 5 | 5 | 0 | every field | 0 |
-| `attribute_classes` | 8 | 8 | 0 | every field | 207 |
+| `attribute_classes` | 8 | 8 | 0 | every field | 214 |
 | `attribute_formats` | 2 | 2 | 0 | every field | 55 |
 | `attribute_strides` | 4 | 4 | 0 | every field | 124 |
 | `bicubic_formats` | 3 | 3 | 0 | 1 tolerance(s): `Degradation` | 0 |
 | `bicubic_samples` | 4 | 4 | 0 | every field | 0 |
 | `bicubic_texel_classes` | 1 | 1 | 0 | every field | 37 |
 | `binary_archives` | 6 | 6 | 6 | nothing | 94 |
-| `blend_interactions` | 4 | 4 | 0 | every field | 198 |
-| `blend_sweeps` | 12 | 12 | 0 | every field | 198 |
-| `blit_draw_commands` | 1 | 1 | 0 | every field | 216 |
+| `blend_interactions` | 4 | 4 | 0 | every field | 205 |
+| `blend_sweeps` | 12 | 12 | 0 | every field | 205 |
+| `blit_draw_commands` | 1 | 1 | 0 | every field | 223 |
 | `blit_encoder_commands` | 16 | 16 | 0 | every field | 121 |
 | `blit_indirect_commands` | 3 | 3 | 0 | every field | 138 |
 | `block_writes_only` | 1 | 1 | 0 | every field | 44 |
@@ -448,7 +448,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `buffer_blits` | 5 | 5 | 2 | every field | 91 |
 | `buffer_depth_samples` | 22 | 22 | 0 | every field | 132 |
 | `buffer_hand_overs` | 1 | 1 | 0 | every field | 0 |
-| `buffer_sibling_reads` | 4 | 4 | 0 | every field | 196 |
+| `buffer_sibling_reads` | 4 | 4 | 0 | every field | 203 |
 | `buffer_tails` | 2 | 2 | 1 | every field | 119 |
 | `buffer_target_clears` | 6 | 6 | 0 | 1 tolerance(s): `AcceptedDifference` | 135 |
 | `buffer_texture_blits` | 2 | 2 | 0 | every field | 105 |
@@ -457,9 +457,9 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `chain_probes` | 7 | 7 | 0 | every field | 151 |
 | `chroma_pairs` | 10 | 10 | 0 | every field | 135 |
 | `color_attachment_maps` | 1 | 1 | 0 | every field | 0 |
-| `color_chains` | 1 | 1 | 0 | every field | 197 |
+| `color_chains` | 1 | 1 | 0 | every field | 204 |
 | `color_hand_overs` | 8 | 8 | 0 | every field | 0 |
-| `color_write_masks` | 5 | 5 | 0 | every field | 195 |
+| `color_write_masks` | 5 | 5 | 0 | every field | 202 |
 | `command_buffer_errors` | 2 | 2 | 0 | every field | 109 |
 | `command_buffer_facts` | 1 | 1 | 0 | every field | 26 |
 | `command_frames` | 6 | 6 | 0 | every field | 0 |
@@ -477,7 +477,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `compute_heap_residency` | 1 | 1 | 0 | every field | 101 |
 | `compute_orders` | 8 | 8 | 0 | every field | 106 |
 | `compute_pipeline_descriptors` | 3 | 3 | 0 | 1 tolerance(s): `AcceptedDifference` | 25 |
-| `compute_render_chains` | 3 | 3 | 0 | every field | 225 |
+| `compute_render_chains` | 3 | 3 | 0 | every field | 232 |
 | `compute_threadgroups` | 2 | 1 | 0 | every field | 33 |
 | `consumers_calls` | 36 | 36 | 36 | nothing | 242 |
 | `copies_between_draws` | 1 | 1 | 0 | every field | 0 |
@@ -492,55 +492,55 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `depth_colour_reads` | 1 | 1 | 0 | 1 tolerance(s): `AcceptedDifference` | 63 |
 | `depth_hand_overs` | 10 | 10 | 0 | every field | 0 |
 | `depth_layers` | 1 | 1 | 0 | every field | 0 |
-| `depth_past_range` | 2 | 2 | 0 | every field | 215 |
+| `depth_past_range` | 2 | 2 | 0 | every field | 222 |
 | `depth_past_unit` | 3 | 3 | 0 | 1 tolerance(s): `Degradation` | 0 |
-| `depth_qualifiers` | 2 | 2 | 0 | every field | 214 |
-| `depth_resolve_pairs` | 2 | 2 | 0 | every field | 212 |
+| `depth_qualifiers` | 2 | 2 | 0 | every field | 221 |
+| `depth_resolve_pairs` | 2 | 2 | 0 | every field | 219 |
 | `depth_stencil_copies` | 1 | 1 | 0 | every field | 105 |
-| `depth_stencil_space` | 8 | 8 | 0 | every field | 215 |
+| `depth_stencil_space` | 8 | 8 | 0 | every field | 222 |
 | `depth_texel_reads` | 1 | 1 | 0 | every field | 54 |
-| `descriptor_array_writes` | 1 | 1 | 0 | every field | 197 |
+| `descriptor_array_writes` | 1 | 1 | 0 | every field | 204 |
 | `device_counts` | 9 | 9 | 0 | every field | 0 |
 | `device_queries` | 6 | 6 | 3 | every field | 4 |
-| `discard_hoist` | 1 | 1 | 0 | 1 tolerance(s): `Degradation` | 216 |
+| `discard_hoist` | 1 | 1 | 0 | 1 tolerance(s): `Degradation` | 223 |
 | `draw_facts` | 13 | 13 | 0 | every field | 0 |
 | `draw_offsets` | 1 | 1 | 0 | every field | 0 |
-| `draw_state_changes` | 1 | 1 | 0 | every field | 218 |
+| `draw_state_changes` | 1 | 1 | 0 | every field | 225 |
 | `drawn_mipmaps` | 6 | 6 | 0 | every field | 0 |
 | `drawn_objects` | 4 | 4 | 0 | every field | 0 |
 | `drawn_shapes` | 3 | 3 | 0 | every field | 0 |
 | `drawn_textures` | 5 | 5 | 0 | every field | 0 |
-| `drawn_words` | 4 | 4 | 0 | every field | 199 |
+| `drawn_words` | 4 | 4 | 0 | every field | 206 |
 | `dynamic_libraries` | 3 | 3 | 3 | nothing | 76 |
 | `edge_functions` | 5 | 5 | 0 | every field | 34 |
 | `empty_command_buffers` | 1 | 1 | 0 | every field | 21 |
 | `encoder_defaults` | 1 | 1 | 0 | every field | 0 |
 | `etc_textures` | 10 | 10 | 0 | every field | 48 |
 | `event_orders` | 5 | 5 | 0 | 5 tolerance(s): `AcceptedDifference` | 30 |
-| `extended_range_blends` | 35 | 35 | 0 | every field | 211 |
+| `extended_range_blends` | 35 | 35 | 0 | every field | 218 |
 | `extended_range_depths` | 2 | 2 | 1 | every field | 0 |
-| `extended_range_fetch` | 23 | 23 | 0 | every field | 197 |
-| `extended_range_gamut` | 39 | 39 | 0 | every field | 196 |
-| `extended_range_gradients` | 8 | 8 | 0 | every field | 197 |
-| `extended_range_multiply` | 5 | 5 | 0 | every field | 205 |
+| `extended_range_fetch` | 23 | 23 | 0 | every field | 204 |
+| `extended_range_gamut` | 39 | 39 | 0 | every field | 203 |
+| `extended_range_gradients` | 8 | 8 | 0 | every field | 204 |
+| `extended_range_multiply` | 5 | 5 | 0 | every field | 212 |
 | `extended_range_offsets` | 1 | 1 | 0 | every field | 0 |
-| `extended_range_plane_pair` | 1 | 1 | 0 | every field | 206 |
+| `extended_range_plane_pair` | 1 | 1 | 0 | every field | 213 |
 | `extended_range_planes` | 4 | 4 | 0 | every field | 33 |
 | `extended_range_slices` | 2 | 2 | 0 | every field | 112 |
-| `extended_range_targets` | 22 | 22 | 0 | every field | 205 |
+| `extended_range_targets` | 22 | 22 | 0 | every field | 212 |
 | `extended_range_two_planes` | 2 | 2 | 0 | every field | 37 |
 | `extended_swizzles` | 15 | 15 | 0 | every field | 63 |
 | `fence_orders` | 6 | 6 | 0 | 1 tolerance(s): `AcceptedDifference` | 31 |
-| `fetch_commands` | 1 | 1 | 0 | every field | 213 |
-| `fetch_ordered` | 6 | 6 | 0 | every field | 197 |
-| `fixture_draws` | 166 | 166 | 0 | 1 tolerance(s): `Degradation` | 256 |
+| `fetch_commands` | 1 | 1 | 0 | every field | 220 |
+| `fetch_ordered` | 6 | 6 | 0 | every field | 204 |
+| `fixture_draws` | 166 | 166 | 0 | 1 tolerance(s): `Degradation` | 263 |
 | `fixture_programs` | 99 | 99 | 0 | every field | 0 |
 | `fold_frames` | 5 | 5 | 0 | every field | 0 |
 | `format_copies` | 16 | 16 | 14 | every field | 105 |
 | `format_footprints` | 6 | 6 | 0 | 1 tolerance(s): `AcceptedDifference` | 19 |
 | `forms_some_devices_refuse` | 9 | 9 | 2 | every field | 0 |
 | `fragment_imageblock_reflection` | 1 | 1 | 0 | every field | 78 |
-| `frame_chains` | 1 | 1 | 0 | every field | 223 |
+| `frame_chains` | 1 | 1 | 0 | every field | 230 |
 | `frame_queues` | 8 | 8 | 0 | every field | 0 |
 | `frame_rounds` | 9 | 9 | 0 | every field | 0 |
 | `frame_steps` | 8 | 8 | 0 | every field | 0 |
@@ -552,8 +552,8 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `function_constants_half3` | 1 | 1 | 0 | every field | 34 |
 | `function_facts` | 17 | 17 | 0 | every field | 36 |
 | `gpu_frames` | 4 | 4 | 0 | every field | 0 |
-| `half_derivatives` | 1 | 1 | 0 | every field | 196 |
-| `half_output_blends` | 6 | 6 | 0 | every field | 198 |
+| `half_derivatives` | 1 | 1 | 0 | every field | 203 |
+| `half_output_blends` | 6 | 6 | 0 | every field | 205 |
 | `half_read_nans` | 6 | 6 | 0 | every field | 54 |
 | `half_storage_writes` | 9 | 9 | 0 | every field | 39 |
 | `half_texel_nans` | 8 | 8 | 0 | every field | 39 |
@@ -564,36 +564,36 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `heap_first_uses` | 2 | 2 | 0 | every field | 0 |
 | `heap_metal_sizes` | 7 | 7 | 4 | 1 tolerance(s): `AcceptedDifference` | 14 |
 | `heap_places` | 5 | 5 | 0 | every field | 0 |
-| `heap_plane_targets` | 1 | 1 | 0 | every field | 196 |
+| `heap_plane_targets` | 1 | 1 | 0 | every field | 203 |
 | `heap_pointers` | 2 | 2 | 0 | every field | 0 |
 | `host_detach` | 1 | 1 | 0 | every field | 20 |
-| `host_page_writes` | 4 | 4 | 2 | every field | 207 |
+| `host_page_writes` | 4 | 4 | 2 | every field | 214 |
 | `host_rings` | 4 | 4 | 0 | every field | 0 |
 | `host_texels` | 2 | 2 | 0 | every field | 0 |
-| `host_writes` | 1 | 1 | 0 | every field | 201 |
+| `host_writes` | 1 | 1 | 0 | every field | 208 |
 | `imageblock_cells` | 1 | 1 | 0 | every field | 101 |
 | `imageblock_sizes` | 1 | 1 | 0 | every field | 98 |
 | `imageblock_slice_past_grid` | 1 | 1 | 0 | every field | 103 |
 | `imageblock_slices` | 1 | 1 | 0 | every field | 0 |
 | `indirect_command_changes` | 8 | 8 | 0 | every field | 0 |
-| `indirect_command_depth` | 6 | 6 | 0 | every field | 254 |
+| `indirect_command_depth` | 6 | 6 | 0 | every field | 261 |
 | `indirect_command_states` | 3 | 3 | 0 | every field | 0 |
-| `indirect_commands` | 9 | 9 | 0 | every field | 268 |
+| `indirect_commands` | 9 | 9 | 0 | every field | 275 |
 | `indirect_private_types` | 1 | 0 | 0 | every field | 0 |
 | `indirect_ranges` | 28 | 28 | 0 | every field | 110 |
-| `int_attributes` | 1 | 1 | 0 | every field | 185 |
-| `integer_color_outputs` | 2 | 2 | 0 | every field | 196 |
+| `int_attributes` | 1 | 1 | 0 | every field | 192 |
+| `integer_color_outputs` | 2 | 2 | 0 | every field | 203 |
 | `integer_storage_writes` | 2 | 2 | 0 | every field | 37 |
 | `kernel_encoded_commands` | 17 | 17 | 4 | every field | 0 |
 | `kernel_encoded_dispatches` | 2 | 2 | 0 | every field | 0 |
 | `kernel_words` | 19 | 19 | 0 | every field | 52 |
-| `late_aspect_stores` | 1 | 1 | 0 | every field | 215 |
-| `layered_attachment_reads` | 4 | 4 | 0 | every field | 200 |
-| `layered_targets` | 8 | 8 | 0 | every field | 212 |
+| `late_aspect_stores` | 1 | 1 | 0 | every field | 222 |
+| `layered_attachment_reads` | 4 | 4 | 0 | every field | 207 |
+| `layered_targets` | 8 | 8 | 0 | every field | 219 |
 | `less_used_forms` | 5 | 5 | 0 | every field | 0 |
 | `level_sizes` | 2 | 2 | 0 | every field | 48 |
 | `library_facts` | 9 | 9 | 0 | every field | 42 |
-| `line_multisample_coverage` | 4 | 4 | 0 | every field | 197 |
+| `line_multisample_coverage` | 4 | 4 | 0 | every field | 204 |
 | `linked_frames` | 3 | 3 | 0 | every field | 0 |
 | `linked_functions` | 15 | 15 | 0 | every field | 55 |
 | `long_command_buffers` | 5 | 5 | 0 | every field | 0 |
@@ -613,7 +613,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `mesh_draws` | 6 | 6 | 0 | every field | 64 |
 | `mesh_frames` | 4 | 4 | 0 | every field | 0 |
 | `mesh_ids_and_indices` | 1 | 1 | 0 | every field | 128 |
-| `mesh_lines` | 1 | 1 | 0 | every field | 198 |
+| `mesh_lines` | 1 | 1 | 0 | every field | 205 |
 | `mesh_members` | 1 | 1 | 0 | every field | 128 |
 | `mesh_narrower_inputs` | 1 | 1 | 0 | every field | 128 |
 | `mesh_object_lengths` | 1 | 1 | 0 | every field | 65 |
@@ -623,11 +623,11 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `mesh_point_sizes` | 1 | 1 | 0 | every field | 129 |
 | `mesh_resources` | 2 | 2 | 0 | every field | 106 |
 | `mesh_simd_groups` | 1 | 1 | 0 | every field | 63 |
-| `multisample_reads` | 1 | 1 | 0 | every field | 217 |
+| `multisample_reads` | 1 | 1 | 0 | every field | 224 |
 | `nan_integer_conversions` | 1 | 1 | 0 | 1 tolerance(s): `AcceptedDifference` | 65 |
 | `nearest_positions` | 1 | 1 | 0 | every field | 54 |
 | `nil_layers` | 1 | 1 | 0 | every field | 0 |
-| `nil_texture_slots` | 1 | 1 | 0 | every field | 224 |
+| `nil_texture_slots` | 1 | 1 | 0 | every field | 231 |
 | `norm_storage_writes` | 7 | 7 | 0 | every field | 47 |
 | `objects_let_go` | 3 | 3 | 0 | every field | 0 |
 | `once_set_bindings` | 1 | 1 | 0 | every field | 0 |
@@ -641,22 +641,22 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `order_probes` | 12 | 12 | 0 | every field | 158 |
 | `own_color_types` | 1 | 1 | 0 | every field | 0 |
 | `own_target_reads` | 4 | 4 | 0 | every field | 0 |
-| `padded_blends` | 17 | 17 | 0 | every field | 197 |
-| `padded_plane_handles` | 3 | 3 | 0 | every field | 236 |
-| `pass_attachment_pairs` | 2 | 2 | 0 | every field | 197 |
-| `pass_bound_pairs` | 1 | 1 | 0 | every field | 198 |
+| `padded_blends` | 17 | 17 | 0 | every field | 204 |
+| `padded_plane_handles` | 3 | 3 | 0 | every field | 243 |
+| `pass_attachment_pairs` | 2 | 2 | 0 | every field | 204 |
+| `pass_bound_pairs` | 1 | 1 | 0 | every field | 205 |
 | `pass_bytes` | 4 | 4 | 0 | every field | 31 |
 | `pass_company` | 9 | 9 | 0 | every field | 0 |
 | `pass_nil_attachments` | 1 | 1 | 0 | every field | 0 |
-| `pass_sequence_actions` | 2 | 2 | 0 | 1 tolerance(s): `AcceptedDifference` | 213 |
-| `pass_start_reads` | 16 | 16 | 0 | 2 tolerance(s): `AcceptedDifference` | 204 |
-| `pass_unattached_between` | 1 | 1 | 0 | every field | 194 |
-| `pass_unattached_colors` | 1 | 1 | 0 | every field | 195 |
+| `pass_sequence_actions` | 2 | 2 | 0 | 1 tolerance(s): `AcceptedDifference` | 220 |
+| `pass_start_reads` | 16 | 16 | 0 | 2 tolerance(s): `AcceptedDifference` | 211 |
+| `pass_unattached_between` | 1 | 1 | 0 | every field | 201 |
+| `pass_unattached_colors` | 1 | 1 | 0 | every field | 202 |
 | `patch_frames` | 3 | 3 | 0 | every field | 0 |
 | `pipeline_descriptors` | 3 | 3 | 0 | every field | 78 |
-| `pipeline_facts` | 9 | 9 | 0 | every field | 77 |
+| `pipeline_facts` | 9 | 9 | 0 | every field | 84 |
 | `pipeline_functions` | 8 | 8 | 0 | every field | 13 |
-| `pipeline_handlers` | 24 | 24 | 0 | every field | 95 |
+| `pipeline_handlers` | 24 | 24 | 0 | every field | 102 |
 | `pipeline_limits` | 27 | 27 | 0 | every field | 31 |
 | `pipeline_option_reflection` | 3 | 3 | 0 | every field | 68 |
 | `pipeline_options` | 21 | 21 | 0 | every field | 82 |
@@ -666,16 +666,16 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `pixel_samplers` | 20 | 20 | 0 | every field | 59 |
 | `place_actions` | 5 | 5 | 1 | every field | 0 |
 | `plane_textures` | 3 | 3 | 0 | every field | 0 |
-| `primitive_places` | 2 | 2 | 0 | every field | 197 |
-| `primitive_type_crossings` | 1 | 1 | 0 | every field | 196 |
+| `primitive_places` | 2 | 2 | 0 | every field | 204 |
+| `primitive_type_crossings` | 1 | 1 | 0 | every field | 203 |
 | `private_render_state` | 13 | 13 | 0 | every field | 0 |
 | `program_probes` | 11 | 11 | 0 | every field | 193 |
 | `program_scope_answers` | 4 | 4 | 0 | every field | 0 |
 | `programs` | 139 | 139 | 0 | every field | 169 |
-| `pull_model_reads` | 2 | 2 | 0 | every field | 208 |
+| `pull_model_reads` | 2 | 2 | 0 | every field | 215 |
 | `pvrtc_cpu_order` | 6 | 6 | 6 | nothing | 105 |
 | `pvrtc_rows` | 8 | 8 | 8 | nothing | 105 |
-| `quad_helpers` | 1 | 1 | 0 | 1 tolerance(s): `Degradation` | 196 |
+| `quad_helpers` | 1 | 1 | 0 | 1 tolerance(s): `Degradation` | 203 |
 | `queue_orders` | 6 | 6 | 0 | every field | 35 |
 | `quiet_words` | 10 | 10 | 0 | every field | 0 |
 | `rate_map_decoders` | 1 | 1 | 0 | every field | 32 |
@@ -685,35 +685,35 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `ray_functions` | 5 | 5 | 0 | every field | 7 |
 | `read_through` | 13 | 13 | 0 | every field | 66 |
 | `read_write_tiers` | 7 | 7 | 0 | every field | 52 |
-| `reconvergence` | 2 | 2 | 0 | every field | 203 |
+| `reconvergence` | 2 | 2 | 0 | every field | 210 |
 | `reflection_answers` | 31 | 31 | 0 | every field | 174 |
 | `refusals` | 3 | 3 | 0 | every field | 62 |
 | `refused_constants` | 8 | 8 | 0 | every field | 0 |
-| `render_chains` | 3 | 3 | 0 | every field | 216 |
-| `render_depth_stencil_state` | 3 | 3 | 0 | every field | 216 |
-| `render_draw_forms` | 4 | 4 | 0 | every field | 203 |
+| `render_chains` | 3 | 3 | 0 | every field | 223 |
+| `render_depth_stencil_state` | 3 | 3 | 0 | every field | 223 |
+| `render_draw_forms` | 4 | 4 | 0 | every field | 210 |
 | `render_pass_descriptors` | 12 | 12 | 12 | nothing | 34 |
 | `render_passes` | 10 | 10 | 0 | every field | 0 |
-| `render_residency` | 2 | 2 | 0 | every field | 210 |
-| `render_state` | 3 | 3 | 0 | every field | 236 |
+| `render_residency` | 2 | 2 | 0 | every field | 217 |
+| `render_state` | 3 | 3 | 0 | every field | 243 |
 | `renderer_frames` | 5 | 5 | 0 | every field | 0 |
 | `renderer_passes` | 5 | 5 | 0 | every field | 0 |
 | `repeated_work` | 1 | 1 | 0 | every field | 0 |
 | `resolve_one_aspect` | 1 | 1 | 0 | every field | 138 |
-| `resolve_read_only` | 2 | 2 | 0 | every field | 204 |
-| `resolve_then_load` | 2 | 2 | 0 | every field | 208 |
+| `resolve_read_only` | 2 | 2 | 0 | every field | 211 |
+| `resolve_then_load` | 2 | 2 | 0 | every field | 215 |
 | `resource_facts` | 4 | 4 | 1 | every field | 105 |
 | `resource_probes` | 15 | 15 | 0 | every field | 128 |
 | `rgb10a2_srgb` | 8 | 8 | 0 | every field | 81 |
-| `rotated_planes` | 20 | 20 | 0 | every field | 196 |
-| `rotated_targets` | 16 | 16 | 0 | every field | 199 |
+| `rotated_planes` | 20 | 20 | 0 | every field | 203 |
+| `rotated_targets` | 16 | 16 | 0 | every field | 206 |
 | `sample_fills` | 17 | 0 | 0 | every field | 0 |
-| `sample_interpolants` | 1 | 1 | 0 | every field | 202 |
-| `sample_position_reads` | 4 | 4 | 0 | every field | 194 |
-| `sample_positions` | 22 | 16 | 0 | every field | 196 |
+| `sample_interpolants` | 1 | 1 | 0 | every field | 209 |
+| `sample_position_reads` | 4 | 4 | 0 | every field | 201 |
+| `sample_positions` | 22 | 16 | 0 | every field | 203 |
 | `sample_turns` | 4 | 4 | 0 | every field | 0 |
 | `sampled_shapes` | 6 | 6 | 0 | every field | 0 |
-| `sampler_bind_clamps` | 2 | 2 | 0 | every field | 238 |
+| `sampler_bind_clamps` | 2 | 2 | 0 | every field | 245 |
 | `sampler_crossings` | 8 | 8 | 0 | every field | 63 |
 | `sampler_filtering` | 16 | 16 | 0 | 1 tolerance(s): `AcceptedDifference` | 63 |
 | `sampler_turns` | 2 | 2 | 0 | every field | 0 |
@@ -723,7 +723,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `screen_memory` | 5 | 5 | 0 | every field | 0 |
 | `screen_sized` | 5 | 5 | 0 | every field | 0 |
 | `screen_video` | 2 | 2 | 0 | every field | 0 |
-| `seldom_forms` | 10 | 10 | 1 | every field | 0 |
+| `seldom_forms` | 13 | 13 | 1 | every field | 0 |
 | `seldom_loads` | 3 | 3 | 0 | every field | 0 |
 | `seldom_words` | 3 | 3 | 0 | every field | 0 |
 | `self_pointing_structs` | 9 | 9 | 0 | every field | 106 |
@@ -732,35 +732,35 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `shader_linked` | 4 | 4 | 0 | every field | 0 |
 | `shader_meshes` | 7 | 7 | 0 | every field | 0 |
 | `shader_patches` | 5 | 5 | 1 | every field | 0 |
-| `shader_stencil` | 3 | 3 | 0 | 1 tolerance(s): `AcceptedDifference` | 213 |
+| `shader_stencil` | 3 | 3 | 0 | 1 tolerance(s): `AcceptedDifference` | 220 |
 | `shader_words` | 10 | 10 | 0 | every field | 0 |
 | `shared_creator_formats` | 2 | 2 | 0 | every field | 24 |
 | `shared_events` | 2 | 2 | 1 | every field | 14 |
-| `shared_exponent_draws` | 5 | 5 | 0 | every field | 196 |
+| `shared_exponent_draws` | 5 | 5 | 0 | every field | 203 |
 | `shared_exponent_storage` | 5 | 5 | 0 | every field | 45 |
 | `signed_remainders` | 1 | 1 | 0 | every field | 32 |
 | `simdgroup_lockstep` | 1 | 1 | 0 | every field | 31 |
 | `slot_argument_samplers` | 1 | 1 | 0 | every field | 67 |
-| `snorm_tile_store` | 7 | 7 | 0 | 1 tolerance(s): `Degradation` | 195 |
+| `snorm_tile_store` | 7 | 7 | 0 | 1 tolerance(s): `Degradation` | 202 |
 | `sparse_heaps` | 6 | 6 | 6 | nothing | 16 |
 | `sparse_mappings` | 14 | 14 | 14 | nothing | 95 |
 | `sparse_read_through` | 1 | 1 | 0 | every field | 46 |
 | `sparse_status` | 1 | 1 | 0 | every field | 46 |
 | `sparse_tiles` | 4 | 4 | 4 | nothing | 1 |
 | `split_passes` | 1 | 1 | 0 | every field | 0 |
-| `srgb_fetch` | 2 | 2 | 0 | every field | 211 |
-| `srgb_storage_fragment_writes` | 1 | 1 | 0 | every field | 201 |
+| `srgb_fetch` | 2 | 2 | 0 | every field | 218 |
+| `srgb_storage_fragment_writes` | 1 | 1 | 0 | every field | 208 |
 | `srgb_storage_writes` | 1 | 1 | 0 | every field | 44 |
 | `stage_frames` | 5 | 5 | 0 | every field | 0 |
 | `stage_in_regions` | 4 | 4 | 0 | every field | 126 |
 | `stage_in_unread` | 1 | 1 | 0 | every field | 55 |
-| `stage_words` | 4 | 4 | 0 | every field | 200 |
+| `stage_words` | 4 | 4 | 0 | every field | 207 |
 | `stencil_beside_depth_samples` | 1 | 1 | 0 | every field | 119 |
-| `stencil_resolve_pairs` | 2 | 2 | 0 | every field | 213 |
-| `stencil_resolved_sample` | 1 | 1 | 0 | every field | 214 |
+| `stencil_resolve_pairs` | 2 | 2 | 0 | every field | 220 |
+| `stencil_resolved_sample` | 1 | 1 | 0 | every field | 221 |
 | `stencils_and_reads` | 2 | 2 | 0 | every field | 0 |
 | `stitched_functions` | 1 | 1 | 0 | every field | 80 |
-| `storage_alias_writes` | 1 | 1 | 0 | every field | 212 |
+| `storage_alias_writes` | 1 | 1 | 0 | every field | 219 |
 | `stored_fragments` | 2 | 2 | 0 | every field | 0 |
 | `streamed_textures` | 4 | 4 | 0 | every field | 0 |
 | `surface_composites` | 3 | 3 | 0 | every field | 0 |
@@ -774,9 +774,9 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `table_draws` | 5 | 5 | 0 | every field | 63 |
 | `table_frames` | 5 | 5 | 0 | every field | 0 |
 | `target_views` | 2 | 2 | 0 | every field | 0 |
-| `tessellation_crossings` | 6 | 6 | 0 | every field | 187 |
-| `tessellation_rendered` | 1 | 1 | 0 | every field | 199 |
-| `tessellation_sweeps` | 9 | 9 | 0 | every field | 190 |
+| `tessellation_crossings` | 6 | 6 | 0 | every field | 194 |
+| `tessellation_rendered` | 1 | 1 | 0 | every field | 206 |
+| `tessellation_sweeps` | 9 | 9 | 0 | every field | 197 |
 | `texel_swizzles` | 6 | 6 | 0 | every field | 48 |
 | `texel_views` | 3 | 3 | 0 | every field | 48 |
 | `texel_words` | 2 | 2 | 0 | every field | 0 |
@@ -791,7 +791,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `texture_programs` | 15 | 15 | 0 | every field | 143 |
 | `texture_regions` | 3 | 3 | 0 | every field | 0 |
 | `texture_routes` | 5 | 5 | 0 | 1 tolerance(s): `Degradation` | 68 |
-| `texture_uses` | 10 | 10 | 0 | 1 tolerance(s): `AcceptedDifference` | 245 |
+| `texture_uses` | 10 | 10 | 0 | 1 tolerance(s): `AcceptedDifference` | 252 |
 | `texture_view_casts` | 5 | 5 | 0 | every field | 152 |
 | `texture_views` | 4 | 4 | 0 | every field | 37 |
 | `textures` | 77 | 77 | 6 | every field | 10 |
@@ -801,50 +801,50 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `tile_pipeline_reflection` | 1 | 1 | 0 | every field | 83 |
 | `tile_threadgroups` | 8 | 8 | 0 | every field | 49 |
 | `tiled_textures` | 21 | 0 | 0 | every field | 0 |
-| `topology_classes` | 2 | 2 | 0 | every field | 194 |
+| `topology_classes` | 2 | 2 | 0 | every field | 201 |
 | `translated_frames` | 5 | 5 | 0 | every field | 0 |
 | `triangle_layers` | 1 | 1 | 0 | every field | 0 |
 | `two_plane_copies` | 3 | 1 | 0 | every field | 108 |
 | `two_plane_heap_blits` | 1 | 1 | 0 | every field | 105 |
 | `two_plane_samples` | 16 | 16 | 0 | every field | 56 |
-| `two_plane_usages` | 18 | 18 | 0 | every field | 204 |
-| `unmatched_varyings` | 1 | 1 | 0 | every field | 195 |
-| `usage_flags` | 6 | 6 | 0 | every field | 232 |
+| `two_plane_usages` | 18 | 18 | 0 | every field | 211 |
+| `unmatched_varyings` | 1 | 1 | 0 | every field | 202 |
+| `usage_flags` | 6 | 6 | 0 | every field | 239 |
 | `ushort_grid` | 1 | 1 | 0 | every field | 32 |
 | `vector_word_phases` | 7 | 7 | 0 | every field | 97 |
-| `vertex_attachment_reads` | 10 | 10 | 0 | 1 tolerance(s): `AcceptedDifference` | 202 |
-| `vertex_attribute_strides` | 2 | 2 | 0 | every field | 187 |
-| `vertex_constant_step` | 1 | 1 | 0 | every field | 186 |
-| `vertex_fetch_reach` | 1 | 1 | 0 | every field | 186 |
-| `vertex_formats` | 4 | 4 | 0 | every field | 185 |
-| `vertex_offset_misaligned` | 1 | 1 | 0 | every field | 185 |
-| `vertex_step_rate` | 1 | 1 | 0 | every field | 185 |
-| `vertex_stride_binds` | 15 | 15 | 0 | every field | 192 |
-| `vertex_unread_attributes` | 1 | 1 | 0 | every field | 185 |
+| `vertex_attachment_reads` | 10 | 10 | 0 | 1 tolerance(s): `AcceptedDifference` | 209 |
+| `vertex_attribute_strides` | 2 | 2 | 0 | every field | 194 |
+| `vertex_constant_step` | 1 | 1 | 0 | every field | 193 |
+| `vertex_fetch_reach` | 1 | 1 | 0 | every field | 193 |
+| `vertex_formats` | 4 | 4 | 0 | every field | 192 |
+| `vertex_offset_misaligned` | 1 | 1 | 0 | every field | 192 |
+| `vertex_step_rate` | 1 | 1 | 0 | every field | 192 |
+| `vertex_stride_binds` | 15 | 15 | 0 | every field | 199 |
+| `vertex_unread_attributes` | 1 | 1 | 0 | every field | 192 |
 | `video_frames` | 5 | 5 | 0 | every field | 0 |
 | `view_pairs` | 8 | 8 | 0 | every field | 0 |
-| `viewport_cuts` | 2 | 2 | 0 | every field | 199 |
-| `viewport_maps` | 3 | 3 | 0 | every field | 81 |
-| `visibility` | 16 | 16 | 0 | 1 tolerance(s): `AcceptedDifference` | 210 |
+| `viewport_cuts` | 2 | 2 | 0 | every field | 206 |
+| `viewport_maps` | 3 | 3 | 0 | every field | 88 |
+| `visibility` | 16 | 16 | 0 | 1 tolerance(s): `AcceptedDifference` | 217 |
 | `visibility_counts` | 5 | 5 | 0 | every field | 0 |
-| `visibility_fetches` | 1 | 1 | 0 | 1 tolerance(s): `AcceptedDifference` | 195 |
-| `visibility_targets` | 1 | 1 | 0 | every field | 209 |
+| `visibility_fetches` | 1 | 1 | 0 | 1 tolerance(s): `AcceptedDifference` | 202 |
+| `visibility_targets` | 1 | 1 | 0 | every field | 216 |
 | `visible_tables` | 28 | 28 | 0 | every field | 92 |
 | `volume_frames` | 4 | 4 | 0 | every field | 0 |
 | `whole_copy_pairs` | 1 | 1 | 0 | every field | 105 |
-| `wide_int_attributes` | 2 | 2 | 0 | every field | 185 |
-| `wide_points` | 1 | 1 | 0 | every field | 197 |
+| `wide_int_attributes` | 2 | 2 | 0 | every field | 192 |
+| `wide_points` | 1 | 1 | 0 | every field | 204 |
 | `words_and_slots` | 7 | 7 | 0 | every field | 0 |
 | `worked_words` | 4 | 4 | 0 | every field | 0 |
-| `write_after_read` | 6 | 6 | 0 | every field | 199 |
+| `write_after_read` | 6 | 6 | 0 | every field | 206 |
 | `written_buffers` | 4 | 4 | 0 | every field | 0 |
 | `xr10_surface_planes` | 3 | 3 | 0 | every field | 64 |
 | `ycbcr_bytes` | 2 | 2 | 0 | every field | 54 |
-| `ycbcr_converted_targets` | 44 | 44 | 0 | 1 tolerance(s): `AcceptedDifference` | 204 |
+| `ycbcr_converted_targets` | 44 | 44 | 0 | 1 tolerance(s): `AcceptedDifference` | 211 |
 | `ycbcr_gathers` | 4 | 4 | 0 | every field | 58 |
 | `ycbcr_minify` | 2 | 2 | 0 | every field | 58 |
 | `ycbcr_plane_samples` | 99 | 99 | 0 | 1 tolerance(s): `Degradation` | 63 |
-| `ycbcr_plane_targets` | 13 | 13 | 0 | every field | 200 |
+| `ycbcr_plane_targets` | 13 | 13 | 0 | every field | 207 |
 | `ycbcr_ten_bit_codes` | 2 | 2 | 0 | every field | 58 |
 | `ycbcr_textures` | 2 | 2 | 1 | 1 tolerance(s): `AcceptedDifference` | 47 |
 
@@ -1379,9 +1379,9 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLLinkedFunctions` | yes | 9: `consumers_calls`, `linked_functions`, `mesh_pipeline_descriptors`, `pipeline_descriptors`… | 98 |
-| `linkedFunctions` | yes | `linked_functions`, `refusals`, `stitched_functions`, `table_draws`, `visible_tables` | 52 |
-| `functions` | yes | 9: `consumers_calls`, `linked_functions`, `mesh_pipeline_descriptors`, `pipeline_descriptors`… | 98 |
+| `MTLLinkedFunctions` | yes | 119: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `attribute_classes`… | 914 |
+| `linkedFunctions` | yes | 115: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `attribute_classes`… | 868 |
+| `functions` | yes | 119: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `attribute_classes`… | 914 |
 | `binaryFunctions` | yes | `linked_functions`, `mesh_pipeline_descriptors`, `pipeline_descriptors`, `refusals`, `stitched_functions`, `tile_pipeline_descriptors` | 29 |
 | `groups` | yes | `mesh_pipeline_descriptors`, `pipeline_descriptors`, `tile_pipeline_descriptors` | 10 |
 | `privateFunctions` | yes | `mesh_pipeline_descriptors`, `pipeline_descriptors`, `tile_pipeline_descriptors`, `visible_tables` | 38 |
@@ -1730,12 +1730,12 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 | `supportIndirectCommandBuffers` | yes | 114: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `attribute_classes`… | 870 |
 | `vertexPreloadedLibraries` | yes | `pipeline_descriptors` | 3 |
 | `fragmentPreloadedLibraries` | yes | `pipeline_descriptors` | 3 |
-| `vertexLinkedFunctions` | yes | `pipeline_descriptors`, `table_draws`, `visible_tables` | 36 |
-| `fragmentLinkedFunctions` | yes | `pipeline_descriptors`, `table_draws`, `visible_tables` | 36 |
+| `vertexLinkedFunctions` | yes | 113: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `attribute_classes`… | 852 |
+| `fragmentLinkedFunctions` | yes | 113: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `attribute_classes`… | 852 |
 | `supportAddingVertexBinaryFunctions` | yes | `pipeline_descriptors`, `table_draws` | 8 |
 | `supportAddingFragmentBinaryFunctions` | yes | `pipeline_descriptors`, `table_draws` | 8 |
-| `maxVertexCallStackDepth` | yes | `pipeline_descriptors` | 3 |
-| `maxFragmentCallStackDepth` | yes | `pipeline_descriptors` | 3 |
+| `maxVertexCallStackDepth` | yes | 111: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `attribute_classes`… | 819 |
+| `maxFragmentCallStackDepth` | yes | 111: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `attribute_classes`… | 819 |
 | `reset` | yes | `pipeline_descriptors` | 3 |
 
 ### `MTLRenderPipelineFunctionsDescriptor`

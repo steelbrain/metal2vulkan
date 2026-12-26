@@ -14,7 +14,7 @@ use crate::function_facts::{ConstantAt, ConstantValue};
 use crate::render::{
     let_go, AttachmentPlace, CommitsAt, MeshPipelineSpec, NewFunctions, NewPipelines, Queued,
     Released, RenderPass, RenderPipelineSpec, RenderStep, RenderWork, ScissorBox, StageFunction,
-    StepResource, TargetSpec, ViewportRect,
+    StageLinked, StepResource, TargetSpec, ViewportRect,
 };
 use crate::transcript::{Negative, Value};
 use crate::values::{
@@ -23,6 +23,7 @@ use crate::values::{
 };
 use crate::work::Plane;
 use metal2vulkan::metal::{DataType, PrimitiveType, TriangleFillMode};
+use metal2vulkan::pipeline::LinkedFunctions;
 use metal2vulkan_runtime as rt;
 
 /// A typed error of the runtime as the failure it records.
@@ -364,13 +365,27 @@ impl RtSide<'_> {
     }
 
     /// The function `stage` names, of `library` where it names none of its own.
-    fn stage_source(&self, library: Handle, stage: &StageFunction<'_>) -> Answer<rt::StageSource> {
+    fn stage_source(
+        &self,
+        library: Handle,
+        stage: &StageFunction<'_>,
+        linked: Option<StageLinked<'_>>,
+    ) -> Answer<rt::StageSource> {
         let named = stage.library.unwrap_or(library);
         let function = (self.held_library(named)?.function(stage.entry))
             .map_err(|error| self.on.translation_failure(&error))?;
         let mut function = rt::FunctionDescriptor::new(function);
         if let Some(constants) = stage.constants {
             function.constants = crate::function_facts::constant_values(constants);
+        }
+        if let Some(linked) = linked {
+            let mut functions = LinkedFunctions::new();
+            for name in linked.functions {
+                let linked = (self.held_library(named)?.function(name))
+                    .map_err(|error| self.on.translation_failure(&error))?;
+                functions = functions.with_function(linked);
+            }
+            function = function.with_linked(functions);
         }
         Ok(rt::StageSource::Function(function))
     }
@@ -382,7 +397,7 @@ impl RtSide<'_> {
         library: Handle,
         spec: &MeshPipelineSpec<'_>,
     ) -> Answer<Handle> {
-        let stage = |stage: &StageFunction<'_>| self.stage_source(library, stage);
+        let stage = |stage: &StageFunction<'_>| self.stage_source(library, stage, None);
         let mut descriptor = rt::MeshPipelineDescriptor::new(stage(&spec.mesh)?);
         descriptor.object = spec.object.as_ref().map(stage).transpose()?;
         descriptor.fragment = spec.fragment.as_ref().map(stage).transpose()?;
@@ -420,9 +435,18 @@ impl RtSide<'_> {
         library: Handle,
         spec: &RenderPipelineSpec<'_>,
     ) -> Answer<rt::RenderPipelineDescriptor> {
-        let stage = |stage: &StageFunction<'_>| self.stage_source(library, stage);
-        let mut descriptor = rt::RenderPipelineDescriptor::new(stage(&spec.vertex)?);
-        descriptor.fragment = spec.fragment.as_ref().map(stage).transpose()?;
+        let [vertex, fragment] = spec.linked;
+        let mut descriptor =
+            rt::RenderPipelineDescriptor::new(self.stage_source(library, &spec.vertex, vertex)?);
+        descriptor.fragment = (spec.fragment.as_ref())
+            .map(|stage| self.stage_source(library, stage, fragment))
+            .transpose()?;
+        if let Some(linked) = vertex {
+            descriptor.max_vertex_call_stack_depth = linked.depth;
+        }
+        if let Some(linked) = fragment {
+            descriptor.max_fragment_call_stack_depth = linked.depth;
+        }
         let apart = super::fields::pipeline_fields(spec)?;
         descriptor.color_attachments = apart.color_attachments;
         descriptor.depth_format = apart.depth_format;

@@ -93,7 +93,7 @@ use crate::queue_slots::QueueSlots;
 use crate::render::{
     let_go, Blend, ColorState, CommitsAt, Dispatch, MeshPipelineSpec, NewFunctions, NewPipelines,
     Plane, Queued, Released, RenderPass, RenderPipelineSpec, RenderStep, RenderWork, StageFunction,
-    StepResource, TargetSpec, VertexStride,
+    StageLinked, StepResource, TargetSpec, VertexStride,
 };
 use crate::render_descriptors::{
     AttributeFacts as DescriptorAttributeFacts, ColorAway, ColorFacts, DescriptorSpec, LayoutFacts,
@@ -11043,6 +11043,7 @@ impl MetalSide {
             private,
             assigned_arrays,
             amplification,
+            linked,
         } = spec;
         let function = |stage: &StageFunction<'_>| {
             let named = stage.library.unwrap_or(library);
@@ -11053,6 +11054,24 @@ impl MetalSide {
         descriptor.setVertexFunction(Some(&*function(vertex)?));
         if let Some(fragment) = fragment {
             descriptor.setFragmentFunction(Some(&*function(fragment)?));
+        }
+        let of_library = |stage: &StageFunction<'_>, linked: &StageLinked<'_>| {
+            let named = stage.library.unwrap_or(library);
+            let functions = (linked.functions.iter())
+                .map(|name| self.function_of(named, name))
+                .collect::<Answer<Vec<_>>>()?;
+            let list = MTLLinkedFunctions::linkedFunctions();
+            list.setFunctions(Some(&NSArray::from_retained_slice(&functions)));
+            Ok(list)
+        };
+        let [of_vertex, of_fragment] = linked;
+        if let Some(linked) = of_vertex {
+            descriptor.setVertexLinkedFunctions(Some(&*of_library(vertex, linked)?));
+            descriptor.setMaxVertexCallStackDepth(linked.depth as usize);
+        }
+        if let (Some(linked), Some(fragment)) = (of_fragment, fragment) {
+            descriptor.setFragmentLinkedFunctions(Some(&*of_library(fragment, linked)?));
+            descriptor.setMaxFragmentCallStackDepth(linked.depth as usize);
         }
         // Set only where the case states one: `setLabel:nil` ends Metal's process, as the
         // compute descriptor's does.

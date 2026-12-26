@@ -1,0 +1,192 @@
+{
+  "format": 1,
+  "case": "a-recursion-of-a-draw-64-calls-deep",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "shader_programs/deep_frames.ll",
+      "entry": "df_covers",
+      "source_sha256": "2ad34b405100e2126d1050cdd9913d7cbcd0638d88af48f29c4bacff38bcbd57"
+    },
+    {
+      "fixture": "shader_programs/deep_frames.air.ll",
+      "entry": "df_covers",
+      "source_sha256": "16ebe15ba7667851720d87daddde22186a80b41d4294ddb3ccbbcf95fb094e5a"
+    },
+    {
+      "fixture": "shader_programs/deep_frames.ll",
+      "entry": "df_pixel_64_deep",
+      "source_sha256": "2ad34b405100e2126d1050cdd9913d7cbcd0638d88af48f29c4bacff38bcbd57"
+    },
+    {
+      "fixture": "shader_programs/deep_frames.air.ll",
+      "entry": "df_pixel_64_deep",
+      "source_sha256": "16ebe15ba7667851720d87daddde22186a80b41d4294ddb3ccbbcf95fb094e5a"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "drawn/0:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d4aa55e03c585b27a51e7c881b9bacdb89963b61d5ca8d0f00eaa9c2962f31ba"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:shader_programs/deep_frames",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2ad34b405100e2126d1050cdd9913d7cbcd0638d88af48f29c4bacff38bcbd57"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:shader_programs/deep_frames",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "16ebe15ba7667851720d87daddde22186a80b41d4294ddb3ccbbcf95fb094e5a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn/1:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "54bf44e90b3dd8d5f37dc1ac6ac6a9576e6d0f0347af4ff0b7a3b29573a6ed3d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn/2:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cfcc4e001691a62a20f87810b697f85fbeb5f8f06281bc24f8763240037ac87f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn/3:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e22fd435060cd5d3cf5e3ef39f79e198b35bd2c4af31974db36601b3a2f4c91"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fe89123841f5f6f099f98af14586bc832ccba077b9a5743a444830ae1e3fef1b"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "drawn",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "words",
+                      "observed": {
+                        "value": {
+                          "bytes": "IJYgAdV44xoAAAAAAQAAACCWIAGAYqxQAQAAAAEAAAAgliABKzx1hgIAAAABAAAAIJYgAdYlPrwDAAAAAQAAACCWIAGBHwfyBAAAAAEAAAAgliABLAnQJwUAAAABAAAAIJYgAdfimF0GAAAAAQAAACCWIAGCzGGTBwAAAAEAAAAgliABLcYqyQgAAAABAAAAIJYgAdiv8/4JAAAAAQAAACCWIAGDibw0CgAAAAEAAAAgliABLnOFagsAAAABAAAAIJYgAdlsTqAMAAAAAQAAACCWIAGEVhfWDQAAAAEAAAAgliABLzDgCw4AAAABAAAAIJYgAdoZqUEPAAAAAQAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 2,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

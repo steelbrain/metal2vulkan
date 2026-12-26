@@ -2262,6 +2262,9 @@ fn draws(
             // An object function's threadgroup memory arguments, whose lengths the encoder sets
             // and a draw's state specializes ([`ObjectMemory`]).
             RuntimeFact::ObjectThreadgroupArena { .. } if mesh => {}
+            // The depth a stage's call stack is made for, which the translator checks against the
+            // descriptor when it compiles, and nothing on the device reads.
+            RuntimeFact::CallStackDepth { .. } => {}
             // `RuntimeFact` is non-exhaustive: a fact this match does not name is one a draw does
             // not supply, and the refusal names it.
             fact => {

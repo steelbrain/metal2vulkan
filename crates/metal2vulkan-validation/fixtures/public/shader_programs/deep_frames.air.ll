@@ -21,10 +21,10 @@ define i32 @df_down(i32 noundef %0, i32 noundef %1) local_unnamed_addr #0 {
   %10 = add nuw nsw i32 %9, %5
   %11 = zext i32 %9 to i64
   %12 = getelementptr inbounds [64 x i32], [64 x i32]* %3, i64 0, i64 %11
-  store i32 %10, i32* %12, align 4, !tbaa !46
+  store i32 %10, i32* %12, align 4, !tbaa !49
   %13 = add nuw nsw i32 %9, 1
   %14 = icmp eq i32 %13, 64
-  br i1 %14, label %6, label %8, !llvm.loop !50
+  br i1 %14, label %6, label %8, !llvm.loop !53
 
 15:                                               ; preds = %6
   %16 = mul i32 %1, 3
@@ -49,12 +49,12 @@ define i32 @df_down(i32 noundef %0, i32 noundef %1) local_unnamed_addr #0 {
   %28 = and i32 %27, 63
   %29 = zext i32 %28 to i64
   %30 = getelementptr inbounds [64 x i32], [64 x i32]* %3, i64 0, i64 %29
-  %31 = load i32, i32* %30, align 4, !tbaa !46
+  %31 = load i32, i32* %30, align 4, !tbaa !49
   %32 = add nuw nsw i32 %24, 1
   %33 = mul i32 %31, %32
   %34 = add i32 %33, %25
   %35 = icmp eq i32 %32, 64
-  br i1 %35, label %22, label %23, !llvm.loop !52
+  br i1 %35, label %22, label %23, !llvm.loop !55
 }
 
 ; Function Attrs: argmemonly mustprogress nocallback nofree nosync nounwind willreturn
@@ -102,10 +102,10 @@ define i32 @df_wide(i32 noundef %0, i32 noundef %1) local_unnamed_addr #0 {
   %10 = add nuw nsw i32 %9, %5
   %11 = zext i32 %9 to i64
   %12 = getelementptr inbounds [64 x i32], [64 x i32]* %3, i64 0, i64 %11
-  store i32 %10, i32* %12, align 4, !tbaa !46
+  store i32 %10, i32* %12, align 4, !tbaa !49
   %13 = add nuw nsw i32 %9, 1
   %14 = icmp eq i32 %13, 64
-  br i1 %14, label %6, label %8, !llvm.loop !53
+  br i1 %14, label %6, label %8, !llvm.loop !56
 
 15:                                               ; preds = %6
   %16 = add i32 %1, 5
@@ -129,88 +129,105 @@ define i32 @df_wide(i32 noundef %0, i32 noundef %1) local_unnamed_addr #0 {
   %27 = and i32 %26, 63
   %28 = zext i32 %27 to i64
   %29 = getelementptr inbounds [64 x i32], [64 x i32]* %3, i64 0, i64 %28
-  %30 = load i32, i32* %29, align 4, !tbaa !46
+  %30 = load i32, i32* %29, align 4, !tbaa !49
   %31 = add nuw nsw i32 %23, 1
   %32 = mul i32 %30, %31
   %33 = add i32 %32, %24
   %34 = icmp eq i32 %31, 64
-  br i1 %34, label %21, label %22, !llvm.loop !54
+  br i1 %34, label %21, label %22, !llvm.loop !57
 }
 
 declare i32 @df_narrow.MTL_VISIBLE_FN_REF(i32, i32) local_unnamed_addr section "air.externally_defined"
 
 ; Function Attrs: mustprogress nounwind
-define void @df_alone(i32 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i32 noundef %2) local_unnamed_addr #0 {
-  %4 = zext i32 %2 to i64
-  %5 = getelementptr inbounds i32, i32 addrspace(1)* %1, i64 %4
-  %6 = load i32, i32 addrspace(1)* %5, align 4, !tbaa !46, !alias.scope !55, !noalias !58
-  %7 = tail call i32 @df_down.MTL_VISIBLE_FN_REF(i32 noundef 63, i32 noundef %6) #5
-  %8 = getelementptr inbounds i32, i32 addrspace(1)* %0, i64 %4
-  store i32 %7, i32 addrspace(1)* %8, align 4, !tbaa !46, !alias.scope !58, !noalias !55
+define void @df_alone(i32 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i32 addrspace(2)* nocapture noundef readonly align 4 dereferenceable(4) "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #0 {
+  %5 = load i32, i32 addrspace(2)* %2, align 4, !tbaa !49, !alias.scope !58, !noalias !61
+  %6 = tail call i32 @air.min.u.i32(i32 %5, i32 63) #6
+  %7 = zext i32 %3 to i64
+  %8 = getelementptr inbounds i32, i32 addrspace(1)* %1, i64 %7
+  %9 = load i32, i32 addrspace(1)* %8, align 4, !tbaa !49, !alias.scope !64, !noalias !65
+  %10 = tail call i32 @df_down.MTL_VISIBLE_FN_REF(i32 noundef %6, i32 noundef %9) #5
+  %11 = getelementptr inbounds i32, i32 addrspace(1)* %0, i64 %7
+  store i32 %10, i32 addrspace(1)* %11, align 4, !tbaa !49, !alias.scope !66, !noalias !67
   ret void
 }
 
 ; Function Attrs: mustprogress nounwind
-define void @df_by_turns(i32 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i32 noundef %2) local_unnamed_addr #0 {
-  %4 = zext i32 %2 to i64
-  %5 = getelementptr inbounds i32, i32 addrspace(1)* %1, i64 %4
-  %6 = load i32, i32 addrspace(1)* %5, align 4, !tbaa !46, !alias.scope !60, !noalias !63
-  %7 = tail call i32 @df_narrow.MTL_VISIBLE_FN_REF(i32 noundef 127, i32 noundef %6) #5
-  %8 = getelementptr inbounds i32, i32 addrspace(1)* %0, i64 %4
-  store i32 %7, i32 addrspace(1)* %8, align 4, !tbaa !46, !alias.scope !63, !noalias !60
+define void @df_by_turns(i32 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %0, i32 addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %1, i32 addrspace(2)* nocapture noundef readonly align 4 dereferenceable(4) "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #0 {
+  %5 = load i32, i32 addrspace(2)* %2, align 4, !tbaa !49, !alias.scope !68, !noalias !71
+  %6 = tail call i32 @air.min.u.i32(i32 %5, i32 127) #6
+  %7 = zext i32 %3 to i64
+  %8 = getelementptr inbounds i32, i32 addrspace(1)* %1, i64 %7
+  %9 = load i32, i32 addrspace(1)* %8, align 4, !tbaa !49, !alias.scope !74, !noalias !75
+  %10 = tail call i32 @df_narrow.MTL_VISIBLE_FN_REF(i32 noundef %6, i32 noundef %9) #5
+  %11 = getelementptr inbounds i32, i32 addrspace(1)* %0, i64 %7
+  store i32 %10, i32 addrspace(1)* %11, align 4, !tbaa !49, !alias.scope !76, !noalias !77
   ret void
 }
 
 ; Function Attrs: mustprogress nounwind
-define <{ <4 x float>, i32 }> @df_covers(i32 noundef %0) local_unnamed_addr #0 {
-  %2 = icmp eq i32 %0, 1
-  %3 = select fast i1 %2, float 3.000000e+00, float -1.000000e+00
-  %4 = icmp eq i32 %0, 2
-  %5 = select fast i1 %4, float 3.000000e+00, float -1.000000e+00
-  %6 = insertelement <4 x float> <float poison, float poison, float 0.000000e+00, float 1.000000e+00>, float %3, i64 0
-  %7 = insertelement <4 x float> %6, float %5, i64 1
-  %8 = tail call i32 @df_down.MTL_VISIBLE_FN_REF(i32 noundef 3, i32 noundef 5) #5
-  %9 = tail call i32 @df_narrow.MTL_VISIBLE_FN_REF(i32 noundef 7, i32 noundef 9) #5
-  %10 = xor i32 %9, %8
-  %11 = insertvalue <{ <4 x float>, i32 }> undef, <4 x float> %7, 0
-  %12 = insertvalue <{ <4 x float>, i32 }> %11, i32 %10, 1
-  ret <{ <4 x float>, i32 }> %12
+define <{ <4 x float>, i32 }> @df_covers(i32 addrspace(2)* nocapture noundef readonly align 4 dereferenceable(4) "air-buffer-no-alias" %0, i32 noundef %1) local_unnamed_addr #0 {
+  %3 = icmp eq i32 %1, 1
+  %4 = select fast i1 %3, float 3.000000e+00, float -1.000000e+00
+  %5 = icmp eq i32 %1, 2
+  %6 = select fast i1 %5, float 3.000000e+00, float -1.000000e+00
+  %7 = insertelement <4 x float> <float poison, float poison, float 0.000000e+00, float 1.000000e+00>, float %4, i64 0
+  %8 = insertelement <4 x float> %7, float %6, i64 1
+  %9 = load i32, i32 addrspace(2)* %0, align 4, !tbaa !49, !alias.scope !78
+  %10 = tail call i32 @air.min.u.i32(i32 %9, i32 3) #6
+  %11 = tail call i32 @df_down.MTL_VISIBLE_FN_REF(i32 noundef %10, i32 noundef 5) #5
+  %12 = add i32 %9, 4
+  %13 = tail call i32 @air.min.u.i32(i32 %12, i32 7) #6
+  %14 = tail call i32 @df_narrow.MTL_VISIBLE_FN_REF(i32 noundef %13, i32 noundef 9) #5
+  %15 = xor i32 %14, %11
+  %16 = insertvalue <{ <4 x float>, i32 }> undef, <4 x float> %8, 0
+  %17 = insertvalue <{ <4 x float>, i32 }> %16, i32 %15, 1
+  ret <{ <4 x float>, i32 }> %17
 }
 
 ; Function Attrs: mustprogress nounwind
-define <4 x i32> @df_pixel(<4 x float> %0, i32 %1) local_unnamed_addr #2 {
-  %3 = extractelement <4 x float> %0, i64 0
-  %4 = tail call i32 @air.convert.u.i32.f.f32(float %3) #6
-  %5 = extractelement <4 x float> %0, i64 1
-  %6 = tail call i32 @air.convert.u.i32.f.f32(float %5) #6
-  %7 = shl i32 %6, 3
-  %8 = add i32 %7, %4
-  %9 = insertelement <4 x i32> undef, i32 %1, i64 0
-  %10 = tail call i32 @df_down.MTL_VISIBLE_FN_REF(i32 noundef 3, i32 noundef %8) #5
-  %11 = insertelement <4 x i32> %9, i32 %10, i64 1
-  %12 = tail call i32 @df_narrow.MTL_VISIBLE_FN_REF(i32 noundef 7, i32 noundef %8) #5
-  %13 = insertelement <4 x i32> %11, i32 %12, i64 2
-  %14 = insertelement <4 x i32> %13, i32 %8, i64 3
-  ret <4 x i32> %14
+define <4 x i32> @df_pixel(<4 x float> %0, i32 %1, i32 addrspace(2)* nocapture noundef readonly align 4 dereferenceable(4) "air-buffer-no-alias" %2) local_unnamed_addr #2 {
+  %4 = extractelement <4 x float> %0, i64 0
+  %5 = tail call i32 @air.convert.u.i32.f.f32(float %4) #6
+  %6 = extractelement <4 x float> %0, i64 1
+  %7 = tail call i32 @air.convert.u.i32.f.f32(float %6) #6
+  %8 = shl i32 %7, 3
+  %9 = add i32 %8, %5
+  %10 = insertelement <4 x i32> undef, i32 %1, i64 0
+  %11 = load i32, i32 addrspace(2)* %2, align 4, !tbaa !49, !alias.scope !81
+  %12 = tail call i32 @air.min.u.i32(i32 %11, i32 3) #6
+  %13 = tail call i32 @df_down.MTL_VISIBLE_FN_REF(i32 noundef %12, i32 noundef %9) #5
+  %14 = insertelement <4 x i32> %10, i32 %13, i64 1
+  %15 = add i32 %11, 4
+  %16 = tail call i32 @air.min.u.i32(i32 %15, i32 7) #6
+  %17 = tail call i32 @df_narrow.MTL_VISIBLE_FN_REF(i32 noundef %16, i32 noundef %9) #5
+  %18 = insertelement <4 x i32> %14, i32 %17, i64 2
+  %19 = insertelement <4 x i32> %18, i32 %9, i64 3
+  ret <4 x i32> %19
 }
 
 ; Function Attrs: mustprogress nofree nosync nounwind readnone willreturn
 declare i32 @air.convert.u.i32.f.f32(float) local_unnamed_addr #3
 
 ; Function Attrs: mustprogress nounwind
-define <4 x i32> @df_pixel_800_deep(<4 x float> %0, i32 %1) local_unnamed_addr #2 {
-  %3 = extractelement <4 x float> %0, i64 0
-  %4 = tail call i32 @air.convert.u.i32.f.f32(float %3) #6
-  %5 = extractelement <4 x float> %0, i64 1
-  %6 = tail call i32 @air.convert.u.i32.f.f32(float %5) #6
-  %7 = shl i32 %6, 3
-  %8 = add i32 %7, %4
-  %9 = tail call i32 @df_down.MTL_VISIBLE_FN_REF(i32 noundef 799, i32 noundef %8) #5
-  %10 = insertelement <4 x i32> <i32 poison, i32 poison, i32 poison, i32 1>, i32 %1, i64 0
-  %11 = insertelement <4 x i32> %10, i32 %9, i64 1
-  %12 = insertelement <4 x i32> %11, i32 %8, i64 2
-  ret <4 x i32> %12
+define <4 x i32> @df_pixel_64_deep(<4 x float> %0, i32 %1, i32 addrspace(2)* nocapture noundef readonly align 4 dereferenceable(4) "air-buffer-no-alias" %2) local_unnamed_addr #2 {
+  %4 = extractelement <4 x float> %0, i64 0
+  %5 = tail call i32 @air.convert.u.i32.f.f32(float %4) #6
+  %6 = extractelement <4 x float> %0, i64 1
+  %7 = tail call i32 @air.convert.u.i32.f.f32(float %6) #6
+  %8 = shl i32 %7, 3
+  %9 = add i32 %8, %5
+  %10 = load i32, i32 addrspace(2)* %2, align 4, !tbaa !49, !alias.scope !84
+  %11 = tail call i32 @air.min.u.i32(i32 %10, i32 63) #6
+  %12 = tail call i32 @df_down.MTL_VISIBLE_FN_REF(i32 noundef %11, i32 noundef %9) #5
+  %13 = insertelement <4 x i32> <i32 poison, i32 poison, i32 poison, i32 1>, i32 %1, i64 0
+  %14 = insertelement <4 x i32> %13, i32 %12, i64 1
+  %15 = insertelement <4 x i32> %14, i32 %9, i64 2
+  ret <4 x i32> %15
 }
+
+; Function Attrs: mustprogress nofree nosync nounwind readnone willreturn
+declare i32 @air.min.u.i32(i32, i32) local_unnamed_addr #3
 
 attributes #0 = { mustprogress nounwind "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
 attributes #1 = { argmemonly mustprogress nocallback nofree nosync nounwind willreturn }
@@ -222,14 +239,14 @@ attributes #6 = { nounwind readnone willreturn }
 
 !llvm.module.flags = !{!0, !1, !2, !3, !4, !5, !6, !7, !8}
 !air.visible = !{!9, !15, !16}
-!air.kernel = !{!17, !23}
-!air.vertex = !{!24}
-!air.fragment = !{!30, !36}
-!air.compile_options = !{!37, !38, !39}
-!air.visible_function_references = !{!40, !41, !42}
-!llvm.ident = !{!43}
-!air.version = !{!44}
-!air.language_version = !{!45}
+!air.kernel = !{!17, !24}
+!air.vertex = !{!25}
+!air.fragment = !{!32, !39}
+!air.compile_options = !{!40, !41, !42}
+!air.visible_function_references = !{!43, !44, !45}
+!llvm.ident = !{!46}
+!air.version = !{!47}
+!air.language_version = !{!48}
 
 !0 = !{i32 2, !"SDK Version", [2 x i32] [i32 27, i32 3]}
 !1 = !{i32 1, !"wchar_size", i32 4}
@@ -248,51 +265,73 @@ attributes #6 = { nounwind readnone willreturn }
 !14 = !{i32 1, !"air.visible_input", !"air.arg_type_name", !"uint", !"air.arg_name", !"word"}
 !15 = !{i32 (i32, i32)* @df_narrow, !10, !12}
 !16 = !{i32 (i32, i32)* @df_wide, !10, !12}
-!17 = !{void (i32 addrspace(1)*, i32 addrspace(1)*, i32)* @df_alone, !18, !19}
+!17 = !{void (i32 addrspace(1)*, i32 addrspace(1)*, i32 addrspace(2)*, i32)* @df_alone, !18, !19}
 !18 = !{}
-!19 = !{!20, !21, !22}
+!19 = !{!20, !21, !22, !23}
 !20 = !{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"out"}
 !21 = !{i32 1, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"words"}
-!22 = !{i32 2, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"i"}
-!23 = !{void (i32 addrspace(1)*, i32 addrspace(1)*, i32)* @df_by_turns, !18, !19}
-!24 = !{<{ <4 x float>, i32 }> (i32)* @df_covers, !25, !28}
-!25 = !{!26, !27}
-!26 = !{!"air.position", !"air.arg_type_name", !"float4", !"air.arg_name", !"at"}
-!27 = !{!"air.vertex_output", !"generated(4wordj)", !"air.arg_type_name", !"uint", !"air.arg_name", !"word"}
-!28 = !{!29}
-!29 = !{i32 0, !"air.vertex_id", !"air.arg_type_name", !"uint", !"air.arg_name", !"id"}
-!30 = !{<4 x i32> (<4 x float>, i32)* @df_pixel, !31, !33}
-!31 = !{!32}
-!32 = !{!"air.render_target", i32 0, i32 0, !"air.arg_type_name", !"uint4"}
-!33 = !{!34, !35}
-!34 = !{i32 0, !"air.position", !"air.center", !"air.no_perspective", !"air.arg_type_name", !"float4", !"air.arg_name", !"at"}
-!35 = !{i32 1, !"air.fragment_input", !"generated(4wordj)", !"air.flat", !"air.arg_type_name", !"uint", !"air.arg_name", !"word"}
-!36 = !{<4 x i32> (<4 x float>, i32)* @df_pixel_800_deep, !31, !33}
-!37 = !{!"air.compile.denorms_disable"}
-!38 = !{!"air.compile.fast_math_enable"}
-!39 = !{!"air.compile.framebuffer_fetch_enable"}
-!40 = !{!"air.visible_function_reference", i32 (i32, i32)* @df_down.MTL_VISIBLE_FN_REF, !"df_down"}
-!41 = !{!"air.visible_function_reference", i32 (i32, i32)* @df_wide.MTL_VISIBLE_FN_REF, !"df_wide"}
-!42 = !{!"air.visible_function_reference", i32 (i32, i32)* @df_narrow.MTL_VISIBLE_FN_REF, !"df_narrow"}
-!43 = !{!"Apple metal version 32023.928 (metalfe-32023.928.1)"}
-!44 = !{i32 2, i32 9, i32 0}
-!45 = !{!"Metal", i32 4, i32 1, i32 0}
-!46 = !{!47, !47, i64 0}
-!47 = !{!"int", !48, i64 0}
-!48 = !{!"omnipotent char", !49, i64 0}
-!49 = !{!"Simple C++ TBAA"}
-!50 = distinct !{!50, !51}
-!51 = !{!"llvm.loop.mustprogress"}
-!52 = distinct !{!52, !51}
-!53 = distinct !{!53, !51}
-!54 = distinct !{!54, !51}
-!55 = !{!56}
-!56 = distinct !{!56, !57, !"air-alias-scope-arg(1)"}
-!57 = distinct !{!57, !"air-alias-scopes(df_alone)"}
+!22 = !{i32 2, !"air.buffer", !"air.buffer_size", i32 4, !"air.location_index", i32 2, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"below"}
+!23 = !{i32 3, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"i"}
+!24 = !{void (i32 addrspace(1)*, i32 addrspace(1)*, i32 addrspace(2)*, i32)* @df_by_turns, !18, !19}
+!25 = !{<{ <4 x float>, i32 }> (i32 addrspace(2)*, i32)* @df_covers, !26, !29}
+!26 = !{!27, !28}
+!27 = !{!"air.position", !"air.arg_type_name", !"float4", !"air.arg_name", !"at"}
+!28 = !{!"air.vertex_output", !"generated(4wordj)", !"air.arg_type_name", !"uint", !"air.arg_name", !"word"}
+!29 = !{!30, !31}
+!30 = !{i32 0, !"air.buffer", !"air.buffer_size", i32 4, !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"below"}
+!31 = !{i32 1, !"air.vertex_id", !"air.arg_type_name", !"uint", !"air.arg_name", !"id"}
+!32 = !{<4 x i32> (<4 x float>, i32, i32 addrspace(2)*)* @df_pixel, !33, !35}
+!33 = !{!34}
+!34 = !{!"air.render_target", i32 0, i32 0, !"air.arg_type_name", !"uint4"}
+!35 = !{!36, !37, !38}
+!36 = !{i32 0, !"air.position", !"air.center", !"air.no_perspective", !"air.arg_type_name", !"float4", !"air.arg_name", !"at"}
+!37 = !{i32 1, !"air.fragment_input", !"generated(4wordj)", !"air.flat", !"air.arg_type_name", !"uint", !"air.arg_name", !"word"}
+!38 = !{i32 2, !"air.buffer", !"air.buffer_size", i32 4, !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"below"}
+!39 = !{<4 x i32> (<4 x float>, i32, i32 addrspace(2)*)* @df_pixel_64_deep, !33, !35}
+!40 = !{!"air.compile.denorms_disable"}
+!41 = !{!"air.compile.fast_math_enable"}
+!42 = !{!"air.compile.framebuffer_fetch_enable"}
+!43 = !{!"air.visible_function_reference", i32 (i32, i32)* @df_down.MTL_VISIBLE_FN_REF, !"df_down"}
+!44 = !{!"air.visible_function_reference", i32 (i32, i32)* @df_wide.MTL_VISIBLE_FN_REF, !"df_wide"}
+!45 = !{!"air.visible_function_reference", i32 (i32, i32)* @df_narrow.MTL_VISIBLE_FN_REF, !"df_narrow"}
+!46 = !{!"Apple metal version 32023.928 (metalfe-32023.928.1)"}
+!47 = !{i32 2, i32 9, i32 0}
+!48 = !{!"Metal", i32 4, i32 1, i32 0}
+!49 = !{!50, !50, i64 0}
+!50 = !{!"int", !51, i64 0}
+!51 = !{!"omnipotent char", !52, i64 0}
+!52 = !{!"Simple C++ TBAA"}
+!53 = distinct !{!53, !54}
+!54 = !{!"llvm.loop.mustprogress"}
+!55 = distinct !{!55, !54}
+!56 = distinct !{!56, !54}
+!57 = distinct !{!57, !54}
 !58 = !{!59}
-!59 = distinct !{!59, !57, !"air-alias-scope-arg(0)"}
-!60 = !{!61}
-!61 = distinct !{!61, !62, !"air-alias-scope-arg(1)"}
-!62 = distinct !{!62, !"air-alias-scopes(df_by_turns)"}
-!63 = !{!64}
-!64 = distinct !{!64, !62, !"air-alias-scope-arg(0)"}
+!59 = distinct !{!59, !60, !"air-alias-scope-arg(2)"}
+!60 = distinct !{!60, !"air-alias-scopes(df_alone)"}
+!61 = !{!62, !63}
+!62 = distinct !{!62, !60, !"air-alias-scope-arg(0)"}
+!63 = distinct !{!63, !60, !"air-alias-scope-arg(1)"}
+!64 = !{!63}
+!65 = !{!62, !59}
+!66 = !{!62}
+!67 = !{!63, !59}
+!68 = !{!69}
+!69 = distinct !{!69, !70, !"air-alias-scope-arg(2)"}
+!70 = distinct !{!70, !"air-alias-scopes(df_by_turns)"}
+!71 = !{!72, !73}
+!72 = distinct !{!72, !70, !"air-alias-scope-arg(0)"}
+!73 = distinct !{!73, !70, !"air-alias-scope-arg(1)"}
+!74 = !{!73}
+!75 = !{!72, !69}
+!76 = !{!72}
+!77 = !{!73, !69}
+!78 = !{!79}
+!79 = distinct !{!79, !80, !"air-alias-scope-arg(0)"}
+!80 = distinct !{!80, !"air-alias-scopes(df_covers)"}
+!81 = !{!82}
+!82 = distinct !{!82, !83, !"air-alias-scope-arg(2)"}
+!83 = distinct !{!83, !"air-alias-scopes(df_pixel)"}
+!84 = !{!85}
+!85 = distinct !{!85, !86, !"air-alias-scope-arg(2)"}
+!86 = distinct !{!86, !"air-alias-scopes(df_pixel_64_deep)"}

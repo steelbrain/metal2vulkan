@@ -8357,6 +8357,11 @@ cache is answered compile-required on both.
 
 ### Known gaps of render pipeline states
 
+- A render function whose recursive linked functions need more than 192 KiB of call stack a thread is
+  refused (the translator's `Unsupported{Recursion}`). Metal makes such a state, but no test machine
+  draws with one: Metal keeps a call stack for every thread its GPU can run at once, and at 18 KiB a
+  thread (`a-recursion-of-a-draw-64-calls-deep`) the process on an Apple M3 Max was measured to hold
+  4.2 GiB. In proportion, which is worked out and not run, 192 KiB a thread is about 45 GiB.
 - The runtime makes four render pipeline states an Apple M3 Max (macOS 27.0.1) answers nil for: one
   whose fragment function returns `uint4` into a signed integer attachment or `int4` into an unsigned
   one, whose bits it stores; one whose function writes a depth the descriptor names no format for,

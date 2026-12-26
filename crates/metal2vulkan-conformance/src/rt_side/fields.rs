@@ -55,6 +55,7 @@ pub(crate) fn pipeline_fields(spec: &RenderPipelineSpec<'_>) -> Answer<PipelineF
         // The caller's: the stages take the device.
         vertex: _,
         fragment: _,
+        linked: _,
         colors,
         depth_format,
         stencil_format,
