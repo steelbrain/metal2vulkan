@@ -36,6 +36,9 @@
 //!   array of three, by a word.
 //! - `generic-pointers-made-integers`: how far apart two generic pointers that a thread keeps in an
 //!   array are, and which comes first, each two into one buffer or one threadgroup's memory.
+//! - `threadgroup-pointers-that-may-be-null`: a search that finds nothing, one of several arrays or
+//!   none, a list through threadgroup memory, an optional argument, and structs of two such pointers,
+//!   each compared with null and with another, optimized and not. None is read where it is null.
 //!
 //! # Why this family is safe
 //!
@@ -67,6 +70,8 @@ pub fn all() -> Vec<Scene> {
         Scene::new("structs-of-pointers-returned-or-chosen", structs),
         Scene::new("generic-pointers-made-integers", integers)
             .announcing(&[Degradation::ThreadPointerBits]),
+        Scene::new("threadgroup-pointers-that-may-be-null", nulls)
+            .announcing(&[Degradation::ThreadPointerBits]),
     ]
 }
 
@@ -96,9 +101,21 @@ fn words(
     buffers: &[Handle],
     element: Element,
 ) -> Result<(), Abort> {
+    words_beside(b, (pipeline, each), buffers, &[], element)
+}
+
+/// [`words`], after `given`'s steps.
+fn words_beside(
+    b: &mut Bench<'_>,
+    (pipeline, each): (Handle, u32),
+    buffers: &[Handle],
+    given: &[ComputeStep],
+    element: Element,
+) -> Result<(), Abort> {
     let length = (4 * each * THREADS) as usize;
     let out = b.zeroed(length)?;
     let mut steps = vec![ComputeStep::Pipeline(pipeline)];
+    steps.extend(given.iter().cloned());
     for (index, &buffer) in (0..).zip(std::iter::once(&out).chain(buffers)) {
         steps.push(ComputeStep::Buffer {
             buffer,
@@ -114,6 +131,49 @@ fn words(
     let read = b.read(out, length)?;
     b.shows("told", read, element, each.max(2));
     Ok(())
+}
+
+/// The kernels of `threadgroup_nulls`, and the bytes the encoder gives each `[[threadgroup(n)]]`
+/// argument.
+const NULLS: [(&str, &[u32]); 16] = [
+    ("found", &[32]),
+    ("found_own", &[]),
+    ("arrays", &[16, 16]),
+    ("held", &[16]),
+    ("passed", &[16]),
+    ("halved", &[32]),
+    ("best", &[32]),
+    ("list", &[]),
+    ("list_given", &[80]),
+    ("list_head", &[]),
+    ("returned", &[16]),
+    ("emptied", &[16]),
+    ("never", &[16]),
+    ("whole", &[]),
+    ("counted", &[16]),
+    ("rounds", &[16]),
+];
+
+fn nulls(b: &mut Bench<'_>) {
+    for (library, fixture) in [
+        ("optimized", "shader_programs/threadgroup_nulls"),
+        (
+            "unoptimized",
+            "shader_programs/threadgroup_nulls_unoptimized",
+        ),
+    ] {
+        for (entry, lengths) in NULLS {
+            b.row(&format!("{library}-{entry}"), |b| {
+                let word = b.words(&[3])?;
+                let pipeline = b.kernel(fixture, &format!("tn_{entry}"))?;
+                let given = (0..).zip(lengths);
+                let given = given
+                    .map(|(index, &length)| ComputeStep::ThreadgroupMemory { length, index })
+                    .collect::<Vec<_>>();
+                words_beside(b, (pipeline, 1), &[word], &given, Element::U32)
+            });
+        }
+    }
 }
 
 /// The function constants of `values`, from index 0 on.

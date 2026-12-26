@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use crate::budget::{Budget, Meter, LEDGER_BYTES, SPIRV_WORDS, WORK_UNITS};
 use crate::device::requirements::VkLimit;
-use crate::error::{AccessCause, Capability, Cause, Error, Feature, Limit, Needs, Unsupported};
+use crate::error::{Capability, Error, Feature, Limit, Needs, Unsupported};
 use crate::library::FunctionConstantValues;
 use crate::lower::select::{LowerInputs, Plan};
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
@@ -983,12 +983,15 @@ join:
     }
 }
 
-/// A constant expression on one incoming edge has no planned global offset of its own.
+/// A constant expression on one incoming edge is the place it names: the `phi` keeps its displacement.
 #[test]
 fn a_threadgroup_phi_does_not_drop_a_constant_displacement() {
     let globals = "@g1 = internal addrspace(3) global [16 x i32] undef, align 4\n\
                    @g2 = internal addrspace(3) global [16 x i32] undef, align 4";
     let body = "  %odd = trunc i32 %t to i1
+  store i32 7, ptr addrspace(3) @g1, align 4
+  store i32 8, ptr addrspace(3) @g2, align 4
+  store i32 9, ptr addrspace(3) getelementptr (i32, ptr addrspace(3) @g2, i32 1), align 4
   br i1 %odd, label %left, label %right
 left:
   br label %join
@@ -1000,17 +1003,13 @@ join:
   %v1 = add i32 %t, 1";
     let name = "tg_displaced";
     let bc = assemble(&two_word_kernel(name, globals, body));
+    let want: Vec<u32> = (0..16u32).flat_map(|t| [9 - 2 * (t % 2), t + 1]).collect();
     for stem in PROFILES {
-        match compile(&bc, name, &profile(stem).expect("profile")) {
-            Err(Error::Unsupported(u)) => {
-                assert_eq!(
-                    u.cause,
-                    Some(Cause::Access(AccessCause::ConstantOperand)),
-                    "{stem}"
-                );
-            }
-            other => panic!("{stem}: expected a refusal, got {other:?}"),
-        }
+        let prof = profile(stem).expect("profile");
+        check_l3(&bc, name, &prof, stem);
+        let (plan, m) = typed_module(&bc, name, &prof).expect("module");
+        let res = resources(&plan, 0, 32, 16, &[]);
+        assert_eq!(run_both(&m, &res).expect("run"), want, "{stem}");
     }
 }
 

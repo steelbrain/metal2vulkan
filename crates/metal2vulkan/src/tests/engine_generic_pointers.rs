@@ -274,8 +274,7 @@ met:
 "#;
 
 /// A mixed pointer whose threadgroup part comes from the kernel's argument compiles on every
-/// profile: the side without one names the argument, since a `phi` holds no null threadgroup
-/// pointer.
+/// profile: the side without one names the argument.
 #[test]
 fn a_mixed_pointer_into_a_threadgroup_argument_compiles() {
     let bc = llvm_assemble_text(OF_AN_ARGUMENT);

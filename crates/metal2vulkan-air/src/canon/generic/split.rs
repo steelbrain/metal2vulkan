@@ -286,8 +286,8 @@ impl Words {
 }
 
 /// A threadgroup pointer the whole body can name, a global's address or an argument: what a side
-/// with no threadgroup part gives where no constant enters a mixed pointer, since threadgroup
-/// memory has no null address a `phi` can hold.
+/// with no threadgroup part gives where no constant enters a mixed pointer, so that no pointer of
+/// it may be null and each one's value is its offset (`memory::plan`'s `null_below`).
 fn threadgroup(cx: &Cx<'_>, m: &mut Meter) -> Result<Option<Value>, Error> {
     let mut found = None;
     for inst in cx.body.insts.values() {

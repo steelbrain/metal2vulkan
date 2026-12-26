@@ -126,6 +126,8 @@ pub enum Arena {
 pub struct TgShape {
     /// The end of the last static threadgroup object (the plan's `static_size`).
     pub static_size: u64,
+    /// How far a pointer's value lies above its offset (the plan's `ArenaLayout::bias`).
+    pub bias: u32,
     /// The `[[threadgroup(n)]]` regions in arena order: `(parameter, n)`.
     pub regions: Vec<(u32, u32)>,
     /// The cell bytes of the kernel's explicit imageblock, after the regions, once an imageblock
@@ -148,6 +150,7 @@ impl TgShape {
     pub fn of(layout: &ArenaLayout) -> TgShape {
         TgShape {
             static_size: layout.static_size,
+            bias: layout.bias(),
             regions: layout.dynamic.iter().map(|r| (r.param, r.index)).collect(),
             imageblock: None,
             words: TgWords::Unseen,
@@ -777,6 +780,7 @@ mod tests {
         };
         let shape = |static_size, regions: &[(u32, u32)]| TgShape {
             static_size,
+            bias: 0,
             regions: regions.to_vec(),
             imageblock: None,
             words: TgWords::Unseen,

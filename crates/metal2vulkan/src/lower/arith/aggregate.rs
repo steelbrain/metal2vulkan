@@ -94,6 +94,7 @@ use crate::lower::arith::{ArithPlan, ArithStrategy};
 use crate::lower::emit::EmitCx;
 use crate::lower::raytracing;
 use crate::lower::select::SelectCx;
+use crate::memory::arena::Arena;
 use crate::memory::handles;
 use crate::memory::provenance::{HandleClass, Repr};
 use crate::spirv::builder::FunctionBuilder;
@@ -788,16 +789,16 @@ fn null_constant(cx: &SelectCx<'_>, v: Value, ty: TypeId) -> bool {
     }
 }
 
-/// Whether the null pointer of AIR pointer type `ty` has a representation: a device or constant
-/// pointer's null root. A threadgroup or private pointer has none (its arena offsets have no null
-/// value).
+/// Whether the null pointer of AIR pointer type `ty` has a representation, of zeros: a device or
+/// constant pointer's null root, and a thread or threadgroup pointer's 0 where some pointer into
+/// its arena may be null (`local::arena_null`).
 fn null_pointer(cx: &SelectCx<'_>, ty: TypeId) -> bool {
-    matches!(
-        cx.entry.module.types().get(ty),
-        Some(Type::Ptr {
-            space: AddrSpace::Device | AddrSpace::Constant
-        })
-    )
+    match cx.entry.module.types().ptr_space(ty) {
+        Some(AddrSpace::Device | AddrSpace::Constant) => true,
+        Some(AddrSpace::Thread) => local::arena_null(cx, Arena::Private),
+        Some(AddrSpace::Threadgroup) => local::arena_null(cx, Arena::Threadgroup),
+        _ => false,
+    }
 }
 
 /// The values the assembly of member-wise phi `phi`'s value on the edge from `from` reads, when

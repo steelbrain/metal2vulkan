@@ -58,7 +58,8 @@
 use std::borrow::Cow;
 
 use crate::air::ir::{
-    Align, BinOp as AirBin, CastOp, Inst, InstId, InstKind, IntPredicate, Type, Value, ValueId,
+    AddrSpace, Align, BinOp as AirBin, CastOp, Inst, InstId, InstKind, IntPredicate, Type, Value,
+    ValueId,
 };
 use crate::budget::Meter;
 use crate::error::{AccessCause, Error, Feature, Unsupported};
@@ -214,7 +215,7 @@ impl PointerValue {
 
 /// Whether `v` is a device or constant pointer constant that is the null root: `null`, `undef`,
 /// or `poison`. A threadgroup or private null is not: the arena families hold those pointers as
-/// offsets with no null value, so such a constant operand stays refused there.
+/// offsets, whose null is a 0 of their own (`local::arena_null`).
 pub(super) fn null_constant(cx: &SelectCx<'_>, v: Value) -> bool {
     null_or_undef(cx.entry, v) && buffer_space(cx, v)
 }
@@ -860,13 +861,17 @@ pub(super) fn phi_ty(cx: &EmitCx<'_>, phi: ValueId) -> Option<DemoteTy> {
         .map(|(_, t)| t.clone())
 }
 
-/// A threadgroup global's planned offset or the private arena's reserved null word
+/// A threadgroup global's planned pointer value, or a thread or threadgroup null's 0
 /// (`access::local::lowered_pointer`).
 fn arena_constant(cx: &EmitCx<'_>, v: ValueId) -> Option<u32> {
     let v @ Value::Const(c) = cx.plan.values.value(v)? else {
         return None;
     };
-    if null_or_undef(cx.entry, v) && pointer_space(cx, v) == Some(crate::air::ir::AddrSpace::Thread)
+    if null_or_undef(cx.entry, v)
+        && matches!(
+            pointer_space(cx, v),
+            Some(AddrSpace::Thread | AddrSpace::Threadgroup)
+        )
     {
         return Some(0);
     }

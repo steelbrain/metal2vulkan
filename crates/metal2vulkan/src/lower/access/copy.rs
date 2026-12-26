@@ -461,7 +461,7 @@ pub fn note_displaced(
     Ok(())
 }
 
-/// The offset of arena pointer `v` in `arena` when it is known at translation time: the place of the
+/// The value of arena pointer `v` into `arena` when it is known at translation time: the place of the
 /// one object it points into, and the memory plan's exact displacement from it, in the wrapping `u32`
 /// arithmetic of a GEP.
 fn const_arena_offset(cx: &SelectCx<'_>, v: Value, arena: Arena) -> Option<u32> {
@@ -475,7 +475,11 @@ fn const_arena_offset(cx: &SelectCx<'_>, v: Value, arena: Arena) -> Option<u32> 
     };
     let displacement = cx.memory.offset(v)?.exact()?;
     let at = u32::try_from(object?.offset).ok()?;
-    Some(at.wrapping_add(displacement as u32))
+    let bias = match arena {
+        Arena::Threadgroup => cx.memory.tg_arena.bias(),
+        Arena::Private | Arena::Payload => 0,
+    };
+    Some(at.wrapping_add(displacement as u32).wrapping_add(bias))
 }
 
 /// Select the strategy of `inst`, or `None` when it is no memory intrinsic.
@@ -750,7 +754,7 @@ pub fn base<'a>(
         }
         Endpoint::Arena(a) => Base::Arena {
             a,
-            off: local::ptr_value(cx, fb, a.ptr)?,
+            off: local::arena_offset(cx, fb, a.arena, a.ptr)?,
         },
         Endpoint::Blob { ptr } => Base::Blob {
             off: local::ptr_value(cx, fb, *ptr)?,

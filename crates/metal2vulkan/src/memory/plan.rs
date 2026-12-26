@@ -153,6 +153,10 @@ pub struct ArenaLayout {
     /// bytes hold. The private arena keeps it when some pointer into it may be null
     /// (`lower::access::local`).
     pub null_word: bool,
+    /// Some pointer into the threadgroup arena may be null: a pointer's value is its offset plus
+    /// [`NULL_BELOW`], so null is 0 there too, and an access takes the bias off again. No byte is
+    /// kept for it, as a kernel may fill the whole of the device's threadgroup memory.
+    pub null_below: bool,
     /// The private arena lives in device memory the runtime owns, one slot a thread
     /// (`RuntimeFact::PrivateArena`), not in the driver's scratch: a kernel's private memory past
     /// the floor ([`Planner::private_memory`]).
@@ -160,6 +164,15 @@ pub struct ArenaLayout {
 }
 
 impl ArenaLayout {
+    /// How far a pointer's value lies above its offset.
+    pub fn bias(&self) -> u32 {
+        if self.null_below {
+            NULL_BELOW
+        } else {
+            0
+        }
+    }
+
     /// Place `object` of `size` bytes at the next offset aligned to `align`. The private arena
     /// places its objects in object order (instruction order), each strictly after the last
     /// placed, so [`ArenaLayout::entry`] is a search; placing one at or before the last is an
@@ -235,6 +248,10 @@ impl ArenaLayout {
 
 /// The bytes an arena keeps for the null pointer ([`ArenaLayout::null_word`]): one word.
 pub const NULL_WORD: u64 = 4;
+
+/// How far a pointer's value lies above its offset in a threadgroup arena some pointer into which
+/// may be null ([`ArenaLayout::null_below`]): past null's 0, and a multiple of every alignment.
+pub const NULL_BELOW: u32 = 256;
 
 /// The least alignment of Metal's static threadgroup objects: a `uchar[3]` after a `ushort[5]`
 /// at 0 lies at 12 (measured on an M3 Max and an M4).
@@ -906,7 +923,8 @@ impl Planner<'_> {
         let (priv_arena, typed_allocas, fragment_values, private_bytes) =
             self.private_memory(&mut room, const_bytes, m)?;
         let tg_metal_static = tg_arena.static_size;
-        let (tg_arena, typed_shared) = self.typed_threadgroup(tg_arena, &mut room, m)?;
+        let (mut tg_arena, typed_shared) = self.typed_threadgroup(tg_arena, &mut room, m)?;
+        tg_arena.null_below = self.threadgroup_may_be_null(m)?;
         room.release(m);
         let Reprs {
             repr,
@@ -2460,6 +2478,37 @@ impl Planner<'_> {
             }
         }
         Ok(false)
+    }
+
+    /// Whether some pointer into the threadgroup arena may be null: a root set holds the null
+    /// root and a threadgroup object or `[[threadgroup(n)]]` region. Such an object is merged, so
+    /// it is never typed. One work unit per interned set and per root of one that holds null.
+    fn threadgroup_may_be_null(&self, m: &mut Meter) -> Result<bool, Error> {
+        for roots in self.prov.sets.iter() {
+            m.tick(1)?;
+            if roots.first() != Some(&Root::Null) {
+                continue;
+            }
+            for r in roots {
+                m.tick(1)?;
+                if self.in_threadgroup_memory(*r) {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    /// Whether `root` is a threadgroup object or a `[[threadgroup(n)]]` region.
+    fn in_threadgroup_memory(&self, root: Root) -> bool {
+        match root {
+            Root::Global(g) => {
+                self.e.module.global(g).map(|x| x.space) == Some(AddrSpace::Threadgroup)
+            }
+            Root::Param(p) => (self.e.ep.params.iter())
+                .any(|b| b.param == p && matches!(b.role, ParamRole::Threadgroup(_))),
+            _ => false,
+        }
     }
 
     /// The wide roots, of a function where a buffer pointer has a dynamic root (`dynamic`): the

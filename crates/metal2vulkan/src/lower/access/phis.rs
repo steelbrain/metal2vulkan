@@ -38,6 +38,8 @@ pub(super) struct Incoming {
     /// Every constant names a place with a known offset, a global of the threadgroup arena or a
     /// constant of the blob, whose offset the incoming edge's copy stores.
     pub(super) placed_only: bool,
+    /// Every constant names such a place or is the null pointer (or an undefined one).
+    pub(super) placed_or_null: bool,
     /// Some incoming value is a constant other than the null pointer (or an undefined one),
     /// whatever its space.
     pub(super) not_null: bool,
@@ -93,6 +95,7 @@ fn fill(cx: &mut SelectCx<'_>, facts: &mut PhiFacts, m: &mut Meter) -> Result<()
         m.tick(1)?;
         let mut constant = false;
         let mut placed_only = true;
+        let mut placed_or_null = true;
         let mut not_null = false;
         let mut fat = None;
         let mut not_wide = false;
@@ -106,6 +109,7 @@ fn fill(cx: &mut SelectCx<'_>, facts: &mut PhiFacts, m: &mut Meter) -> Result<()
             if let Value::Const(c) = *x {
                 placed = local::plan_phi_offset(cx, c, m)?;
                 placed_only &= placed;
+                placed_or_null &= placed || null_or_undef(cx.entry, *x);
             }
             constant |= is_const;
             not_null |= is_const && !null_or_undef(cx.entry, *x);
@@ -130,6 +134,7 @@ fn fill(cx: &mut SelectCx<'_>, facts: &mut PhiFacts, m: &mut Meter) -> Result<()
             Incoming {
                 constant,
                 placed_only,
+                placed_or_null,
                 not_null,
                 fat: fat.unwrap_or(Fat::Plain),
                 not_wide,

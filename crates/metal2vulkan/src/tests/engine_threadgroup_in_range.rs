@@ -5,6 +5,11 @@
 //!   `short` and add atomically past a `[[threadgroup(0)]]` region at a run-time index. Each runs
 //!   in the interpreter at 32 lanes without a trap and keeps every word of the region; what it
 //!   loads past the end is unspecified.
+//! - **Null.** A pointer that is null in half of the threads: what they load through it is
+//!   unspecified, and what they store there leaves the region's words. The kernels of
+//!   `shader_programs/threadgroup_nulls`, whose answers are Metal's by the conformance case
+//!   `threadgroup-pointers-that-may-be-null`, are made on each profile, optimized and not, the one
+//!   whose arrays fill the device's threadgroup memory too.
 //! - **Metal's words.** The five-argument kernel of a recording on Metal (an Apple
 //!   M3 Max, macOS 27.0.1, build 26A434) reads back the words Metal wrote there: the arguments in
 //!   order in one arena, a write past argument 2 landing in arguments 3 and 4 and in the arena's
@@ -29,8 +34,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::pipeline::sym::SpecKey;
-use crate::pipeline::testing::{compile, link_and_validate, typed_module};
+use crate::pipeline::testing::{
+    compile, compile_kept, engine_dir, link_and_validate, llvm_assemble, typed_module,
+};
 use crate::spirv::interp::{run, Config, Order, SubgroupSize};
+use crate::spirv::testing::committed_profiles;
 
 use super::engine_threadgroup_floats::{
     assemble, queried, resources_of, OUT_MD, PROFILES, TAIL, TID_MD,
@@ -131,6 +139,31 @@ const WORDS_PAST: &str = r#"  %v = add i32 %t, 100
   %t192 = add i32 %t, 192
   %o3 = getelementptr inbounds i32, ptr addrspace(1) %out, i32 %t192
   store i32 %old, ptr addrspace(1) %o3, align 4
+  ret void
+"#;
+
+/// Over a region of 64 `int` words, 64 threads: thread `t` stores `t + 100` at word `t`; after a
+/// barrier an odd one loads and stores its word again through a pointer that is null in the even
+/// ones, which store another word through it; after a second barrier `out[t]` is word `t` and
+/// `out[64 + t]` what was loaded.
+const THROUGH_NULL: &str = r#"  %v = add i32 %t, 100
+  %p = getelementptr inbounds i32, ptr addrspace(3) %a, i32 %t
+  store i32 %v, ptr addrspace(3) %p, align 4
+  tail call void @air.wg.barrier(i32 2, i32 1)
+  %odd = and i32 %t, 1
+  %null = icmp eq i32 %odd, 0
+  %q = select i1 %null, ptr addrspace(3) null, ptr addrspace(3) %p
+  %x = load i32, ptr addrspace(3) %q, align 4
+  %isnull = icmp eq ptr addrspace(3) %q, null
+  %w = select i1 %isnull, i32 7, i32 %v
+  store i32 %w, ptr addrspace(3) %q, align 4
+  tail call void @air.wg.barrier(i32 2, i32 1)
+  %r = load i32, ptr addrspace(3) %p, align 4
+  %o = getelementptr inbounds i32, ptr addrspace(1) %out, i32 %t
+  store i32 %r, ptr addrspace(1) %o, align 4
+  %t64 = add i32 %t, 64
+  %o1 = getelementptr inbounds i32, ptr addrspace(1) %out, i32 %t64
+  store i32 %x, ptr addrspace(1) %o1, align 4
   ret void
 "#;
 
@@ -308,14 +341,17 @@ fn words_of(bc: &[u8], entry: &str, stem: &str) -> Vec<u32> {
     a.module.words.to_vec()
 }
 
-/// [`FLOATS_PAST`] and [`WORDS_PAST`], with the words each answers: every word of the region
-/// kept, and any value (`None`) for each load past it and for the atomic's result.
+/// [`FLOATS_PAST`], [`WORDS_PAST`] and [`THROUGH_NULL`], with the words each answers: every word of
+/// the region kept, and any value (`None`) for each load past it or through null and for the
+/// atomic's result.
 fn past_kernels() -> Vec<(&'static str, String, Vec<Option<u32>>)> {
     let kept = |first: u32, past: usize| -> Vec<Option<u32>> {
         let region = (first..first + 64).map(Some);
         region.chain(std::iter::repeat_n(None, past)).collect()
     };
     let (floats, words) = (kept(0, 128), kept(100, 192));
+    let mut null = kept(100, 0);
+    null.extend((0..64u32).map(|t| (t & 1 == 1).then_some(t + 100)));
     vec![
         (
             "tg_floats_past",
@@ -327,7 +363,50 @@ fn past_kernels() -> Vec<(&'static str, String, Vec<Option<u32>>)> {
             one_region("tg_words_past", "int", WORDS_PAST, ATOMIC_DECL),
             words,
         ),
+        (
+            "tg_through_null",
+            one_region("tg_through_null", "int", THROUGH_NULL, ""),
+            null,
+        ),
     ]
+}
+
+/// The kernels of `threadgroup_nulls` are made on every committed profile whose threadgroup memory
+/// holds them, as Apple's compiler optimizes them and without optimization.
+#[test]
+fn a_threadgroup_pointer_may_be_null() {
+    for library in ["threadgroup_nulls", "threadgroup_nulls_unoptimized"] {
+        let bc = llvm_assemble(&engine_dir().join(format!("../shader_programs/{library}.ll")));
+        for (stem, p) in committed_profiles().expect("profiles") {
+            for name in [
+                "found",
+                "found_own",
+                "arrays",
+                "held",
+                "passed",
+                "halved",
+                "best",
+                "list",
+                "list_given",
+                "list_head",
+                "returned",
+                "emptied",
+                "never",
+                "whole",
+                "counted",
+                "rounds",
+            ] {
+                // `tn_whole`'s array takes all that Metal has.
+                if name == "whole" && p.fields().limits.max_compute_shared_memory_size < 32768 {
+                    continue;
+                }
+                let what = format!("{stem} {library} tn_{name}");
+                let (a, _, _) = compile_kept(&bc, &format!("tn_{name}"), &p)
+                    .unwrap_or_else(|e| panic!("{what}: {e}"));
+                link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            }
+        }
+    }
 }
 
 /// Stores, loads, a read-modify-write, a `float4` and a `short` store, and an atomic past a

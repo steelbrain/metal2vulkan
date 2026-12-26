@@ -9,6 +9,10 @@
 //! - a null (or undefined) private pointer is offset 0: where a pointer into the private arena may
 //!   be null, the arena keeps its first word for it (`memory::plan::ArenaLayout::null_word`), so
 //!   no object lies there and a pointer cell's zero bytes read back as null;
+//! - a null threadgroup pointer is 0 too: where a pointer into the threadgroup arena may be null,
+//!   every pointer's value into it is its offset plus `memory::plan::NULL_BELOW`
+//!   (`memory::plan::ArenaLayout::null_below`), which an access takes off again
+//!   ([`arena_offset`]); no byte is kept, as a kernel may fill the device's threadgroup memory;
 //! - an alloca placed in the private arena is its plan offset; a typed alloca's, a constant
 //!   global's and a typed threadgroup object's address are 0; a static threadgroup global's
 //!   address is its plan offset (a
@@ -27,10 +31,10 @@
 //! - `icmp` of two pointers into one arena or one typed object compares their offsets, which are
 //!   exact within an object and order an arena's objects by the plan's layout (an order MSL
 //!   leaves unspecified); a pointer whose roots are objects only (no null, no `Dynamic`) is
-//!   never null, so its unsigned or equality compare with the null constant is a constant; a
-//!   private pointer that may be null compares its offset with 0, below every object as Metal's
+//!   never null, so its unsigned or equality compare with the null constant is a constant; one
+//!   into an arena that may be null compares its value with 0, below every object as Metal's
 //!   null is below every address;
-//! - a `phi` takes a threadgroup global's planned offset, or 0 for a private null;
+//! - a `phi` takes a threadgroup global's planned value, or 0 for a null;
 //! - a non-atomic load or store of a scalar or 2–4-lane vector is one word-composed leaf
 //!   (`memory::leaf`) in the arena's word memory (`memory::arena::ArenaMem`), or, in a typed
 //!   object, an `OpLoad`/`OpStore` of the held form through an access chain whose dynamic indices
@@ -108,8 +112,8 @@
 //!
 //! Not lowered here (`Unsupported{Lowering(Access), NotImplemented}`): pointers into these homes
 //! stored anywhere else, threadgroup pointers converted to or from integers, a compare of pointers into different homes or
-//! of a threadgroup or typed pointer that may be null, a signed compare with null, a phi with a
-//! constant pointer operand other than a private pointer's null or a threadgroup arena global,
+//! of a typed pointer that may be null, a signed compare with null, a phi with a constant pointer
+//! operand other than an arena pointer's null or a place in a threadgroup arena global,
 //! a `select` on a constant condition, and aggregate accesses.
 //!
 //! **An integer threadgroup address** (`inttoptr` of an integer literal) names a byte of Metal's
@@ -1067,7 +1071,9 @@ pub(super) fn access_ptr(
     if !inside || !cx.memory.tg_arena.metal_layout || cx.entry.function_constants {
         return Err(Unsupported::not_representable(Feature::DereferenceLoadedPointer).into());
     }
-    offset32(k).map(LocalPtr::Offset)
+    Ok(LocalPtr::Offset(
+        offset32(k)?.wrapping_add(cx.memory.tg_arena.bias()),
+    ))
 }
 
 /// The refusal of a constant threadgroup pointer that addresses no global where `access_ptr`
@@ -1127,10 +1133,12 @@ pub(super) fn local_ptr(cx: &SelectCx<'_>, v: Value, home: Home) -> Result<Local
                 .ok_or_else(|| cx.invariant("a threadgroup global outside the arena"))?;
             // Modulo 2³², like a GEP's constant (the truncation is the wrap).
             Ok(LocalPtr::Offset(
-                offset32(e.offset)?.wrapping_add(displacement as u32),
+                offset32(e.offset)?
+                    .wrapping_add(displacement as u32)
+                    .wrapping_add(cx.memory.tg_arena.bias()),
             ))
         }
-        // The null pointer (or an undefined one) of an arena that keeps its first word for it.
+        // The null pointer (or an undefined one) of an arena that no object's pointer is 0 in.
         (Const::Null | Const::Undef | Const::Poison, Home::Arena(arena))
             if arena_null(cx, arena) =>
         {
@@ -1175,15 +1183,20 @@ fn displacement(cx: &SelectCx<'_>, v: Value) -> Result<i64, Error> {
         .ok_or_else(|| refuse(AccessCause::DynamicOffset))
 }
 
-/// Whether `arena` keeps its first word for the null pointer, so a pointer into it that may be
-/// null is null at offset 0 (`memory::plan::ArenaLayout::null_word`): the private arena, where
-/// some pointer into it may be null.
-fn arena_null(cx: &SelectCx<'_>, arena: Arena) -> bool {
-    arena == Arena::Private && cx.memory.priv_arena.null_word
+/// Whether a pointer into `arena` that may be null is null at 0, the value of no object's: the
+/// private arena keeps its first word for it (`memory::plan::ArenaLayout::null_word`), and a
+/// threadgroup pointer's value lies above its offset (`memory::plan::ArenaLayout::null_below`),
+/// each where some pointer into the arena may be null.
+pub(crate) fn arena_null(cx: &SelectCx<'_>, arena: Arena) -> bool {
+    match arena {
+        Arena::Private => cx.memory.priv_arena.null_word,
+        Arena::Threadgroup => cx.memory.tg_arena.null_below,
+        Arena::Payload => false,
+    }
 }
 
-/// Whether a pointer phi's incoming constant names a global in the threadgroup arena or a place in
-/// the constant blob. Keep each such place's offset for the incoming edge's copy, which runs after
+/// Whether a pointer phi's incoming constant names a place in the threadgroup arena or one in the
+/// constant blob. Keep each such place's value for the incoming edge's copy, which runs after
 /// selection.
 pub(super) fn plan_phi_offset(
     cx: &mut SelectCx<'_>,
@@ -1193,14 +1206,18 @@ pub(super) fn plan_phi_offset(
     if cx.families.access.local.phi_offsets.contains_key(&c) {
         return Ok(true);
     }
-    let shared = match cx.entry.module.consts().get(c).map(|k| &k.value) {
-        Some(Const::GlobalAddr(g)) => cx.memory.tg_arena.entry(ArenaObject::Global(*g)),
-        _ => None,
+    let shared = addressed_global(cx, c)
+        .is_some_and(|g| cx.memory.tg_arena.entry(ArenaObject::Global(g)).is_some());
+    let offset = if shared {
+        match local_ptr(cx, Value::Const(c), Home::Arena(Arena::Threadgroup))? {
+            LocalPtr::Offset(at) => Some(at),
+            LocalPtr::Value(_) => return Err(cx.invariant("a constant pointer with a value")),
+        }
+    } else {
+        super::blob::constant_offset(cx, c)
     };
-    let offset = match (shared, super::blob::constant_offset(cx, c)) {
-        (Some(e), _) => offset32(e.offset)?,
-        (None, Some(offset)) => offset,
-        (None, None) => return Ok(false),
+    let Some(offset) = offset else {
+        return Ok(false);
     };
     m.charge(tree_bytes(1, std::mem::size_of::<(ConstId, u32)>()))?;
     cx.families.access.local.phi_offsets.insert(c, offset);
@@ -1209,13 +1226,16 @@ pub(super) fn plan_phi_offset(
 
 /// The lowered representation of an arena or typed-object pointer `v`
 /// (`DemoteTy::ArenaOffset`), `None` for any other pointer. Constant incoming pointers must have
-/// a planned threadgroup global offset or the reserved private null offset.
+/// a planned threadgroup global's value or be a null the arena takes ([`arena_null`]).
 pub fn lowered_pointer(cx: &SelectCx<'_>, v: Value) -> Result<Option<DemoteTy>, Error> {
     let Some(home) = home_of(cx, v) else {
         return Ok(None);
     };
     if let Some(i) = super::phis::incoming(cx, v)? {
         let accepted = match home {
+            Home::Arena(Arena::Threadgroup) if arena_null(cx, Arena::Threadgroup) => {
+                i.placed_or_null
+            }
             Home::Arena(Arena::Threadgroup) => i.placed_only,
             Home::Arena(arena) => arena_null(cx, arena) && !i.not_null,
             _ => false,
@@ -1266,7 +1286,24 @@ pub fn param_value(
         .and_then(|t| t.regions.iter().find(|(p, _)| *p == b.param))
         .map(|(_, c)| *c);
     match (off, &b.role) {
-        (Some(c), ParamRole::Threadgroup(_)) => fb.module().const_value(c),
+        (Some(c), ParamRole::Threadgroup(_)) => {
+            let at = fb.module().const_value(c)?;
+            match cx
+                .plan
+                .families
+                .access
+                .local
+                .tg
+                .as_ref()
+                .map_or(0, |t| t.bias)
+            {
+                0 => Ok(at),
+                bias => {
+                    let bias = fb.u32_value(bias)?;
+                    fb.binary(BinOp::IAdd, at, bias)
+                }
+            }
+        }
         _ => Err(cx.fail(format!("parameter {} has no threadgroup region", b.param))),
     }
 }
@@ -2108,6 +2145,39 @@ pub(super) fn ptr_value(
     }
 }
 
+/// The byte offset of threadgroup arena pointer `p`, whose value lies above it where some pointer
+/// into the arena may be null (`memory::plan::ArenaLayout::null_below`); null's own is past the
+/// arena's end.
+fn threadgroup_offset(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    p: LocalPtr,
+) -> BResult<SValue> {
+    let bias = (cx.plan.families.access.local.tg.as_ref()).map_or(0, |t| t.bias);
+    match p {
+        LocalPtr::Offset(o) => fb.u32_value(o.wrapping_sub(bias)),
+        LocalPtr::Value(v) if bias == 0 => cx.operand(fb, v),
+        LocalPtr::Value(v) => {
+            let v = cx.operand(fb, v)?;
+            let bias = fb.u32_value(bias)?;
+            fb.binary(BinOp::ISub, v, bias)
+        }
+    }
+}
+
+/// The byte offset of `arena` pointer `p` in that arena.
+pub(super) fn arena_offset(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    arena: Arena,
+    p: LocalPtr,
+) -> BResult<SValue> {
+    match arena {
+        Arena::Threadgroup => threadgroup_offset(cx, fb, p),
+        Arena::Private | Arena::Payload => ptr_value(cx, fb, p),
+    }
+}
+
 /// Load or store (`stored`) `a`, contained.
 pub(crate) fn emit_access(
     cx: &mut EmitCx<'_>,
@@ -2115,7 +2185,7 @@ pub(crate) fn emit_access(
     a: &LocalAccess,
     stored: Option<SValue>,
 ) -> BResult<Option<SValue>> {
-    let off = ptr_value(cx, fb, a.ptr)?;
+    let off = arena_offset(cx, fb, a.arena, a.ptr)?;
     let most = match a.arena {
         Arena::Threadgroup => extent::pointer(cx, fb.module(), a.ptr)?,
         Arena::Private | Arena::Payload => None,

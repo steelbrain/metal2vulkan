@@ -865,6 +865,7 @@ fn a_small_specialized_threadgroup_arena_is_floored_at_eight_words() {
         let m = workgroup_words_kernel(min_words, |mb| {
             let shape = TgShape {
                 static_size,
+                bias: 0,
                 regions: vec![(0, 0)],
                 imageblock: None,
                 words: Default::default(),
@@ -893,6 +894,7 @@ fn a_small_specialized_threadgroup_arena_is_floored_at_eight_words() {
     let m = workgroup_words_kernel(25, |mb| {
         let shape = TgShape {
             static_size: 0,
+            bias: 0,
             regions: vec![(0, 0)],
             imageblock: None,
             words: Default::default(),

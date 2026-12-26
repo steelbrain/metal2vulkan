@@ -12,7 +12,6 @@ use std::collections::BTreeMap;
 
 use crate::budget::SPIRV_WORDS;
 use crate::device::profile::DeviceProfile;
-use crate::error::Error;
 use crate::library::FunctionConstantValues;
 use crate::lower::access::pointer::{Addr, PointerValue};
 use crate::lower::access::AccessStrategy;
@@ -1079,11 +1078,10 @@ fn no_part_of_a_constant_pointer_is_extracted() {
     }
 }
 
-/// The null root is a device or constant pointer's. A threadgroup or private pointer merged with
-/// its `null` (the arena family's, which has no null offset) stays a typed refusal or lowers; it is
-/// never an internal error.
+/// A threadgroup or private pointer merged with its `null` is one of the arena family's, whose null
+/// is 0: a `select` of the two is made.
 #[test]
-fn a_null_threadgroup_or_private_select_side_is_no_internal_error() {
+fn a_threadgroup_or_private_select_takes_a_null_side() {
     let tg = "@tg = internal addrspace(3) global [8 x i32] undef, align 4";
     let bodies = [
         (
@@ -1130,9 +1128,8 @@ fn a_null_threadgroup_or_private_select_side_is_no_internal_error() {
     for (name, globals, body) in bodies {
         let bc = assemble(&kernel(name, 1, body, globals));
         for stem in ["moltenvk-m3", "lavapipe"] {
-            match compile(&bc, name, &profile(stem).expect("profile")) {
-                Ok(_) | Err(Error::Unsupported(_)) => {}
-                Err(e) => panic!("{name} on {stem}: {e:?}"),
+            if let Err(e) = compile(&bc, name, &profile(stem).expect("profile")) {
+                panic!("{name} on {stem}: {e:?}");
             }
         }
     }

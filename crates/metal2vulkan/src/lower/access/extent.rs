@@ -205,7 +205,9 @@ fn int_bits(cx: &EmitCx<'_>, ty: TypeId) -> Option<u32> {
     }
 }
 
-/// The bound of the byte offset pointer `p` holds into the arena or typed object it points into.
+/// The bound of the byte offset pointer `p` has in the threadgroup arena, which its value lies above
+/// where some pointer into the arena may be null (`local::arena_offset`): one that may be null
+/// itself has none.
 pub(crate) fn pointer(
     cx: &mut EmitCx<'_>,
     mb: &mut ModuleBuilder,
@@ -221,7 +223,12 @@ fn pointer_at(
     depth: u32,
 ) -> BResult<Option<Extent>> {
     let id = match p {
-        LocalPtr::Offset(o) => return Ok(Extent::plain(u64::from(o))),
+        LocalPtr::Offset(o) => {
+            let bias = (cx.plan.families.access.local.tg.as_ref()).map_or(0, |t| t.bias);
+            return Ok(o
+                .checked_sub(bias)
+                .and_then(|o| Extent::plain(u64::from(o))));
+        }
         LocalPtr::Value(id) => id,
     };
     let i = match cx.plan.values.value(id) {
