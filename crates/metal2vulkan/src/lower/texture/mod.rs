@@ -1524,8 +1524,10 @@ pub(crate) fn heap_groups<'s>(
     m: &mut Meter,
 ) -> Result<&'s HeapGroups, Error> {
     if cx.families.texture.heap_groups.is_none() {
+        let quads =
+            (cx.profile.fields().subgroup).quad_instructions(crate::pipeline::sym::Stage::Fragment);
         let mut alike = |v: Value, m: &mut Meter| cx.alike(v, m);
-        let groups = HeapGroups::analyze(cx.entry, cx.body, cx.memory, &mut alike, m)?;
+        let groups = HeapGroups::analyze(cx.entry, cx.body, cx.memory, quads, &mut alike, m)?;
         cx.families.texture.heap_groups = Some(groups);
     }
     (cx.families.texture.heap_groups.as_ref())
@@ -1587,14 +1589,14 @@ pub(crate) fn chosen_texture(
 /// `inputs`, which name what is bound at a function's texture slots and what its handles may
 /// reach, with the handles' half said of each slot whose texture a handle may hold (a merge with an
 /// argument buffer's texture, or a texture a sampling chooses among slots:
-/// `HeapGroups::every_slot`), as such an operation reaches the slot's texture as a handle's.
+/// `HeapGroups::every_slot`; `quads` is whether a fragment has quad operations), as such an operation reaches the slot's texture as a handle's.
 pub(crate) fn handle_inputs<'i>(
     (e, body, mp): (
         &crate::air::Entry,
         &crate::air::ir::Body,
         &crate::memory::plan::MemoryPlan,
     ),
-    stage: crate::pipeline::sym::Stage,
+    (stage, quads): (crate::pipeline::sym::Stage, bool),
     inputs: &'i crate::pipeline::LoweringInputs,
     m: &mut Meter,
 ) -> Result<std::borrow::Cow<'i, crate::pipeline::LoweringInputs>, Error> {
@@ -1622,7 +1624,7 @@ pub(crate) fn handle_inputs<'i>(
         };
         Ok(known.insert(among).is_uniform_value(e, v))
     };
-    let groups = HeapGroups::analyze(e, body, mp, &mut alike, m);
+    let groups = HeapGroups::analyze(e, body, mp, quads, &mut alike, m);
     m.release(known.as_ref().map_or(0, Uniformity::ledger_bytes));
     let slots = match groups {
         Ok(groups) => groups.every_slot(),

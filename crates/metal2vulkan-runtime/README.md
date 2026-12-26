@@ -7704,8 +7704,9 @@ cache is answered compile-required on both.
 - A sample or gather of a texture the function picks at run time among its bound slots
   (`array<texture2d<T>, N>`, or any choice between texture arguments) reads the chosen texture's
   element of set 1 where it may be one of 8 slots or more (`memory::handles::CHOSEN_SLOTS`) and is
-  the same in the four pixels of a quad, or in a kernel's threadgroup, and so does a level query
-  over 8 slots or more. Any other choice is a
+  the same in the four pixels of a quad, or in a kernel's threadgroup. A level query over any
+  number of slots reads the element too, one query for each pixel of the quad where they may choose
+  different textures. Any other choice is a
   switch with one sample a slot, whose cost grows with the slots, and whose derivatives are taken
   before it, so its level is computed from them (`PrecisionNote::GradFromBias` where it has a bias):
   a choice among fewer than 8 slots, a texture that differs inside a quad, a read, a write or an
@@ -7718,6 +7719,11 @@ cache is answered compile-required on both.
   5,807. An index a primitive loses on the Iris Xe with 2, 3, 5 and 6 slots, and gains on all three
   from 7. An index a pixel costs the Iris Xe 11% more by the element with 8 slots and ten times as
   much with 31, so a texture that differs inside a quad stays a switch, though the other two gain.
+- An argument buffer's texture or sampler that may differ between the pixels of a quad: Vulkan leaves
+  an implicit level undefined there where a device does not state `quadDivergentImplicitLod`, so such
+  a sample takes the coordinate's own derivatives as gradients (`PrecisionNote::GradFromBias` where it
+  has a bias), on every device. A texture proven the same over the quad, picked by a uniform, a flat
+  input or an instance, keeps the implicit sample.
 - A narrow integer's high bits (an 8- or 16-bit value held in a 32-bit word) are cleared by
   `OpBitwiseAnd` by the width's mask on every device. NVIDIA's driver 615.71.09 on Ampere GA10x
   dropped that mask after a signed clamp to exactly the narrow range, so such a kernel answered the

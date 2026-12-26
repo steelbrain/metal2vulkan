@@ -1175,7 +1175,8 @@ pub fn select(
         .ok_or_else(|| invariant("the entry function has no body"))?;
     let storage_note = function_storage(e, mp, p)?;
     let stage = stage_of(e);
-    let inputs = texture::handle_inputs((e, body, mp), stage, inputs, m)?;
+    let quads = p.fields().subgroup.quad_instructions(Stage::Fragment);
+    let inputs = texture::handle_inputs((e, body, mp), (stage, quads), inputs, m)?;
     let inputs = &*inputs;
     let observed = observed_results(body, m)?;
     let observed_bytes = observed.len();

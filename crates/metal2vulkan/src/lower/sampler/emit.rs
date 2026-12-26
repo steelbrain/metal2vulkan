@@ -19,8 +19,8 @@ use crate::metal::sampler::{SamplerUse, SamplerWord};
 use crate::pipeline::sym::{CombinedSampler, SamplerRef};
 
 use super::{
-    BiasReach, CombinedImage, CubeFootprint, Hoist, Lod, MinLevel, Offset, Pixel, PixelPosition,
-    SampleOp, Sampling, Source,
+    BiasReach, CombinedImage, CubeFootprint, Hoist, Lod, MinLevel, Mixed, Offset, Pixel,
+    PixelPosition, SampleOp, Sampling, Source,
 };
 
 /// The lowest exponent [`bias_gradients`] scales by: `2^-150` rounds to zero (or the smallest
@@ -719,7 +719,7 @@ fn identity_element(
 }
 
 /// The value of sampling strategy `s` in the open block; `grads` are the gradients of a rule-2
-/// sample (`Lod::Hoisted`), computed by its switch-at-use. A heap element's sample is zero for the
+/// sample (`Lod::Hoisted`), computed by its switch-at-use where it is an arm of one. A heap element's sample is zero for the
 /// null element.
 pub fn sampling_value(
     cx: &mut EmitCx<'_>,
@@ -728,7 +728,8 @@ pub fn sampling_value(
     grads: Option<(SValue, SValue)>,
 ) -> BResult<SValue> {
     let value = match (s.mixed, s.source.heap_element()) {
-        (true, Some((_, handle))) => quad_query(cx, fb, s, handle)?,
+        (Mixed::Levels, Some((_, handle))) => quad_query(cx, fb, s, handle)?,
+        (Mixed::Slopes(hoist), _) => sloped_sample(cx, fb, s, &hoist)?,
         _ => sampled_value(cx, fb, s, grads)?,
     };
     // A sampler handle outside a constexpr sampler array: zero, as the switch's null arm.
@@ -740,6 +741,23 @@ pub fn sampling_value(
         return fb.select(named, value, zero);
     }
     Ok(value)
+}
+
+/// The implicit-level sample `s` where the pixels of a quad may name different textures or samplers
+/// ([`Mixed::Slopes`]): the derivatives of the coordinate of `hoist`, taken in the open block and
+/// scaled by its bias, as gradients.
+fn sloped_sample(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    s: &Sampling,
+    hoist: &Hoist,
+) -> BResult<SValue> {
+    let grads = hoisted_gradients(cx, fb, hoist)?;
+    let mut own = s.clone();
+    if let SampleOp::Sample { lod, .. } = &mut own.op {
+        *lod = Lod::Hoisted;
+    }
+    sampled_value(cx, fb, &own, Some(grads))
 }
 
 /// The LOD query `s` where the pixels of a quad may name different textures by `handle`: the query

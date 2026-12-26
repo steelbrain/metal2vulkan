@@ -24,6 +24,7 @@ use super::{
     BiasReach, BindingKey, CubeFootprint, HeapKey, HeapSamplerKey, Lod, MinLevel, Offset, Pixel,
     PixelPosition, SampleOp, Sampling, SlotSamplerKey, Source,
 };
+use super::{Hoist, Mixed};
 
 fn refuse() -> Error {
     Unsupported::not_implemented(Feature::Lowering(LowerFamily::Sampler)).into()
@@ -61,7 +62,8 @@ pub(super) fn konst<'a>(cx: &'a SelectCx<'_>, v: Value) -> Option<&'a Const> {
 
 /// How nonzero fragment bias `v`, sampled through `sampler` on a texture of `plane` coordinate
 /// components, reaches the level. Through a sampler without a bias of its own, the `Bias` operand
-/// as given, the device's sampler's reading of it. Else (a constexpr sampler with a bias of its
+/// as given, the device's sampler's reading of it, but for a constant whose `B` alone is past the
+/// device's limit, which the derivatives take. Else (a constexpr sampler with a bias of its
 /// own) by Metal's `B` of the bias: through an anisotropic sampler of a 2D plane, the axis
 /// gradients; otherwise a constant `B` decides at compile time, by its `f32` sum with the
 /// sampler's own bias as the device forms it, and a dynamic bias per invocation. A NaN constant
@@ -72,10 +74,16 @@ fn bias_reach(
     sampler: SamplerArg,
     plane: u8,
 ) -> Result<BiasReach, Error> {
-    if bias_to_metal(sampler)? {
-        return Ok(BiasReach::Metal);
-    }
     let max_bias_bits = cx.profile.fields().limits.max_sampler_lod_bias_bits;
+    if bias_to_metal(sampler)? {
+        let past = matches!(konst(cx, v), Some(Const::Float(bits))
+            if super::emit::metal_bias_of(f32::from_bits(*bits as u32)).abs()
+                > f32::from_bits(max_bias_bits));
+        return Ok(match past {
+            true => BiasReach::Beyond,
+            false => BiasReach::Metal,
+        });
+    }
     let own = own_bias(sampler)?;
     // A sampler with a bias of its own is a constexpr one, whose state states its anisotropy.
     let Some(state) = sampler.state()? else {
@@ -124,9 +132,9 @@ fn bias_to_metal(sampler: SamplerArg) -> Result<bool, Error> {
 /// them; through the runtime on MoltenVK the translation gives Metal's words on every quad.
 fn hoist_is_metals(
     cx: &SelectCx<'_>,
-    h: &super::Hoist,
+    h: &Hoist,
     ops: &Operands<'_>,
-    samplers: &[Candidate],
+    samplers: impl IntoIterator<Item = Result<SamplerArg, Error>>,
 ) -> Result<bool, Error> {
     let shape = ops.t.image;
     let plain_2d = shape.dim == ImageDim::D2 && !shape.array && !shape.depth && !shape.ms;
@@ -141,8 +149,8 @@ fn hoist_is_metals(
     if h.bias.is_some() || !plain_2d || !unshifted || clamp_value(cx, ops)?.is_some() {
         return Ok(false);
     }
-    for &c in samplers {
-        if c != Candidate::Absent && !bias_to_metal(sampler_of(cx, c)?)? {
+    for s in samplers {
+        if !bias_to_metal(s?)? {
             return Ok(false);
         }
     }
@@ -314,15 +322,18 @@ pub fn select_sampling(
         let tex = ops
             .get(TexRole::Texture)
             .ok_or_else(|| cx.invariant("a sampling call without a texture"))?;
+        let quads = (cx.profile.fields().subgroup).quad_instructions(Stage::Fragment);
         let mut alike = |v: Value, m: &mut Meter| cx.alike(v, m);
-        if chosen_by_element(&t.op, (tex, cands), &mut alike, m)? && !any_bicubic(cx, &bound)? {
+        if chosen_by_element(&t.op, (tex, cands), quads, &mut alike, m)?
+            && !any_bicubic(cx, &bound)?
+        {
             let (group, handle) = chosen_texture(cx, (tex, t.image), cands, m)?;
-            let mixed = mixed(cx, t, tex, m)?;
+            let mixed = mixed(cx, call, tex, m)?;
             return select_heap_through(cx, call, (group, handle), mixed, m);
         }
     }
     if let Some(handle) = argument {
-        return select_slot_sampler(cx, call, texture, handle);
+        return select_slot_sampler(cx, call, texture, (smp, handle), m);
     }
     let sampler = bound;
     // A sampling through the absent sampler is the absent read too.
@@ -437,7 +448,7 @@ fn any_bicubic(cx: &SelectCx<'_>, target: &HandleTarget) -> Result<bool, Error> 
     Ok(false)
 }
 
-/// Select sampling call `call` of texture slot `texture` through the sampler of heap handle
+/// Select sampling call `call` of texture slot `texture` through sampler `smp`, of heap handle
 /// `sampler`, an argument buffer's. Several candidate slots that are not one element
 /// ([`chosen_by_element`]) are a switch-at-use over them, planned as [`select_sampling`] plans one:
 /// such a sampler has no bias of its own, as a runtime sampler slot's has none.
@@ -445,14 +456,21 @@ fn select_slot_sampler(
     cx: &mut SelectCx<'_>,
     call: Call<'_>,
     texture: HandleTarget,
-    sampler: ValueId,
+    (smp, sampler): (Value, ValueId),
+    m: &mut Meter,
 ) -> Result<TextureStrategy, Error> {
-    let Call { at, inst, .. } = call;
+    let Call { at, inst, t, args } = call;
     let sampler = SamplerArg::Heap(sampler);
     let (handle, textures) = match texture {
         HandleTarget::Null => return null_texture(cx, at, inst),
         HandleTarget::One(Candidate::Texture(index)) => {
-            return select_slot(cx, call, index, sampler, None)
+            let one = select_slot(cx, call, index, sampler, None)?;
+            // One texture, and the pixels of a quad may name different samplers.
+            let mixed = match tangled(cx, &Operands { t, args })? {
+                (Some(hoist), _) if !cx.alike(smp, m)? => Mixed::Slopes(hoist),
+                _ => Mixed::No,
+            };
+            return sloped(cx, call, one, (sampler, mixed));
         }
         HandleTarget::One(_) => return Err(cx.invariant("a texture operand of a sampler")),
         HandleTarget::Switch { handle, cands } => (handle, cands),
@@ -474,7 +492,7 @@ fn select_slot_sampler(
 
 /// How sampling call `ops` sits in a switch-at-use: the gradients a fragment's implicit-LOD sample
 /// hoists before the switch, and whether a fragment's LOD query runs every arm's query before it.
-fn tangled(cx: &SelectCx<'_>, ops: &Operands<'_>) -> Result<(Option<super::Hoist>, bool), Error> {
+fn tangled(cx: &SelectCx<'_>, ops: &Operands<'_>) -> Result<(Option<Hoist>, bool), Error> {
     let t = ops.t;
     let fragment = cx.stage == Stage::Fragment;
     match t.op {
@@ -492,7 +510,7 @@ fn tangled(cx: &SelectCx<'_>, ops: &Operands<'_>) -> Result<(Option<super::Hoist
                 Some(v) if !is_zero_float(cx, v) => Some(id(cx, v)?),
                 _ => None,
             };
-            let hoist = super::Hoist {
+            let hoist = Hoist {
                 coord: id(cx, coord)?,
                 lanes: plane(t.image.dim),
                 bias,
@@ -507,7 +525,7 @@ fn tangled(cx: &SelectCx<'_>, ops: &Operands<'_>) -> Result<(Option<super::Hoist
 /// planned as [`tangled`] answered.
 fn prelude(
     cx: &mut SelectCx<'_>,
-    (hoist, queries): (Option<super::Hoist>, bool),
+    (hoist, queries): (Option<Hoist>, bool),
     arms: &[(Vec<u32>, TextureStrategy)],
     ops: &Operands<'_>,
     samplers: &[Candidate],
@@ -530,17 +548,31 @@ fn prelude(
     // The hoisted derivatives are the whole bias's, but the device's own sample where the sample
     // takes no bias, as Metal's sampler takes it. An arm the shader filters states its own notes.
     if let Some(h) = hoist.as_ref().filter(|_| device) {
-        if hoist_is_metals(cx, h, ops, samplers)? {
-            cx.families.sampler.device_sampling = true;
-        } else {
-            cx.precision.insert(PrecisionNote::GradFromBias);
-        }
+        let stated = (samplers.iter()).filter(|c| **c != Candidate::Absent);
+        let samplers: Vec<_> = stated.map(|c| sampler_of(cx, *c)).collect();
+        note_hoist(cx, h, ops, samplers)?;
     }
     Ok(match hoist {
         Some(h) => Prelude::Gradients(h),
         None if queries => Prelude::Arms,
         None => Prelude::Nothing,
     })
+}
+
+/// State what the hoisted derivatives `h` of the sample of `ops` through `samplers` give: Metal's
+/// own sample ([`hoist_is_metals`]), the device's, or `PrecisionNote::GradFromBias`.
+fn note_hoist(
+    cx: &mut SelectCx<'_>,
+    h: &Hoist,
+    ops: &Operands<'_>,
+    samplers: impl IntoIterator<Item = Result<SamplerArg, Error>>,
+) -> Result<(), Error> {
+    if hoist_is_metals(cx, h, ops, samplers)? {
+        cx.families.sampler.device_sampling = true;
+    } else {
+        cx.precision.insert(PrecisionNote::GradFromBias);
+    }
+    Ok(())
 }
 
 /// Select sampling call `inst` (sample, gather, or LOD query) decoded as `t` on element `handle`
@@ -561,30 +593,80 @@ pub fn select_heap_sampling(
     m: &mut Meter,
 ) -> Result<TextureStrategy, Error> {
     let call = Call { at, inst, t, args };
-    select_heap_through(cx, call, (group, handle), false, m)
+    let tex = (Operands { t, args })
+        .get(TexRole::Texture)
+        .ok_or_else(|| cx.invariant("a sampling call without a texture"))?;
+    // Without quad operations a query stays the device's own.
+    let quads = (cx.profile.fields().subgroup).quad_instructions(Stage::Fragment);
+    let mixed = match mixed(cx, call, tex, m)? {
+        Mixed::Levels if !quads => Mixed::No,
+        mixed => mixed,
+    };
+    select_heap_through(cx, call, (group, handle), mixed, m)
 }
 
-/// Whether `t` is a fragment's LOD query of a texture, `tex`, that may differ between the pixels of
-/// a quad. Vulkan leaves the level of detail of one image instruction undefined there
-/// (`quadDivergentImplicitLod`), where Metal answers each pixel of its own texture.
-fn mixed(cx: &SelectCx<'_>, t: &Texture, tex: Value, m: &mut Meter) -> Result<bool, Error> {
-    Ok(matches!(t.op, TexOp::CalculateLod { .. })
-        && cx.stage == Stage::Fragment
-        && !cx.alike(tex, m)?)
+/// How the sampling `call` of a texture, `tex`, takes its level where the pixels of a quad may name
+/// different ones, or different samplers ([`Mixed`]). A level query's sampler is read for none: its
+/// answer is the device's own.
+fn mixed(cx: &SelectCx<'_>, call: Call<'_>, tex: Value, m: &mut Meter) -> Result<Mixed, Error> {
+    let ops = Operands {
+        t: call.t,
+        args: call.args,
+    };
+    let (hoist, queries) = tangled(cx, &ops)?;
+    if hoist.is_none() && !queries {
+        return Ok(Mixed::No);
+    }
+    let texture = !cx.alike(tex, m)?;
+    let sampler = match (hoist, ops.get(TexRole::Sampler)) {
+        (Some(_), Some(s)) => !cx.alike(s, m)?,
+        _ => false,
+    };
+    Ok(match hoist {
+        Some(hoist) if texture || sampler => Mixed::Slopes(hoist),
+        None if texture => Mixed::Levels,
+        _ => Mixed::No,
+    })
 }
 
-/// [`select_heap_sampling`] of `call`, on element `handle` of heap group `group`: a `mixed` LOD
-/// query is one for each pixel of the quad ([`super::Sampling::mixed`]).
+/// Strategy `s` of the sampling `call` through `sampler`, its implicit level taken as `mixed` says
+/// ([`Mixed::Slopes`]).
+fn sloped(
+    cx: &mut SelectCx<'_>,
+    call: Call<'_>,
+    mut s: TextureStrategy,
+    (sampler, mixed): (SamplerArg, Mixed),
+) -> Result<TextureStrategy, Error> {
+    let (TextureStrategy::Sampling(x), Mixed::Slopes(hoist)) = (&mut s, mixed) else {
+        return Ok(s);
+    };
+    let implicit = |op: &SampleOp| {
+        let lod = |lod: &Lod| matches!(lod, Lod::Implicit { .. });
+        matches!(op, SampleOp::Sample { lod: l, .. } if lod(l))
+    };
+    if implicit(&x.op) {
+        let ops = Operands {
+            t: call.t,
+            args: call.args,
+        };
+        note_hoist(cx, &hoist, &ops, [Ok(sampler)])?;
+        x.mixed = mixed;
+    }
+    Ok(s)
+}
+
+/// [`select_heap_sampling`] of `call`, on element `handle` of heap group `group`, its level taken as
+/// `mixed` says.
 fn select_heap_through(
     cx: &mut SelectCx<'_>,
     call: Call<'_>,
     (group, handle): (u32, ValueId),
-    mixed: bool,
+    mixed: Mixed,
     m: &mut Meter,
 ) -> Result<TextureStrategy, Error> {
     let Call { at, inst, t, args } = call;
     let ops = Operands { t, args };
-    if mixed {
+    if mixed == Mixed::Levels {
         reads_quads(cx)?;
     }
     let smp = ops
@@ -611,10 +693,10 @@ fn select_heap_through(
         }
     };
     let one = select_heap_arm(cx, call, (group, handle), s, None)?;
-    Ok(queried(one, mixed))
+    sloped(cx, call, queried(one, mixed), (s, mixed))
 }
 
-/// Plan the quad broadcasts of a fragment's `mixed` LOD query ([`super::Sampling::mixed`]), which
+/// Plan the quad broadcasts of a fragment's LOD query of [`Mixed::Levels`], which
 /// need subgroups of the quad class in the fragment stage.
 fn reads_quads(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     if !(cx.profile.fields().subgroup).quad_instructions(Stage::Fragment) {
@@ -631,12 +713,13 @@ fn reads_quads(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     Ok(())
 }
 
-/// Strategy `s` with its LOD queries made for each pixel of the quad where `mixed`
-/// ([`super::Sampling::mixed`]).
-fn queried(mut s: TextureStrategy, mixed: bool) -> TextureStrategy {
+/// Strategy `s` with its LOD queries made for each pixel of the quad where `mixed` says so.
+fn queried(mut s: TextureStrategy, mixed: Mixed) -> TextureStrategy {
     let of = |s: &mut TextureStrategy| {
         if let TextureStrategy::Sampling(x) = s {
-            x.mixed = mixed && matches!(x.op, SampleOp::Lod { .. });
+            if mixed == Mixed::Levels && matches!(x.op, SampleOp::Lod { .. }) {
+                x.mixed = mixed;
+            }
         }
     };
     match &mut s {
@@ -1680,6 +1763,7 @@ fn select_one(
                             // device.
                             if reach == BiasReach::Metal {
                                 cx.families.sampler.device_sampling = true;
+                                cx.note_when(PrecisionNote::CappedLodBias, konst(cx, v).is_none());
                             }
                             (Some(id(cx, v)?), reach)
                         }
@@ -2138,7 +2222,7 @@ fn select_one(
         position,
         cube,
         clamp_reference,
-        mixed: false,
+        mixed: Mixed::No,
     };
     Ok(sampling)
 }

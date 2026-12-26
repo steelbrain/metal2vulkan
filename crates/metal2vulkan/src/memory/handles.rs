@@ -19,7 +19,7 @@
 //!
 //! **Uses**. An operation whose texture or sampler has one candidate reads that slot's binding
 //! directly. A sample or gather of a texture of [`CHOSEN_SLOTS`] slots or more that the invocations
-//! beside it choose alike ([`Alike`]), and a level query of one, reads
+//! beside it choose alike ([`Alike`]), and a level query of a texture of several, reads
 //! one set-1 element, its handle made of the pushed resource ID of the slot the handle index names
 //! ([`HeapGroups`], `access::handle::plan_chosen`): the null handle and a texture a function
 //! constant removed are element 0. Any other operation with several candidates dispatches on the
@@ -1244,8 +1244,8 @@ fn strided_member<'s>(
     None
 }
 
-/// The fewest texture slots a handle chooses among that a sample, gather or level query reads as one
-/// set-1 element; below it, the operation is a switch over the slots.
+/// The fewest texture slots a handle chooses among that a sample or gather reads as one set-1
+/// element; below it, the operation is a switch over the slots.
 pub const CHOSEN_SLOTS: usize = 8;
 
 /// Whether the texture handle `v` is one and the same in the invocations that run beside each
@@ -1256,18 +1256,28 @@ pub type Alike<'a> = dyn FnMut(Value, &mut Meter) -> Result<bool, Error> + 'a;
 /// element. The switch's cost grows with the slots and the element's does not, but an element that
 /// differs between the invocations of a quad costs a device that reads its descriptor for one
 /// invocation after another more than the switch does, and takes the coordinate's derivatives with
-/// it; a level query has no such form beside a switch's cost of a query a slot, which grows past
-/// what a function may hold.
+/// it.
+///
+/// A level query reads the element of any choice. Its other form asks every slot's level ahead of a
+/// switch that takes one, and a compiler may move a query into the arm that takes it, where the
+/// pixels of a quad that chose otherwise no longer give it their coordinates: a GeForce RTX 2080
+/// answers level 0 for 2 there. The element's query needs quad operations (`quads`) where the
+/// pixels of a quad may choose otherwise; without them few slots keep the switch.
 pub fn chosen_by_element(
     op: &crate::air::intrinsics::TexOp,
     (tex, cands): (Value, &[Candidate]),
+    quads: bool,
     alike: &mut Alike<'_>,
     m: &mut Meter,
 ) -> Result<bool, Error> {
     use crate::air::intrinsics::TexOp;
     let slots = (cands.iter()).filter(|c| matches!(c, Candidate::Texture(_)));
-    Ok(slots.count() >= CHOSEN_SLOTS
-        && (matches!(op, TexOp::CalculateLod { .. }) || alike(tex, m)?))
+    let slots = slots.count();
+    let many = slots >= CHOSEN_SLOTS;
+    Ok(match op {
+        TexOp::CalculateLod { .. } => many || (slots > 1 && (quads || alike(tex, m)?)),
+        _ => many && alike(tex, m)?,
+    })
 }
 
 /// The heap texture handles of a function, grouped by what `phi`, `select`, `freeze`, and casts
@@ -1340,16 +1350,17 @@ impl HeapGroups {
     /// handle is loaded from thread memory held as data, per such load for each store of a slot's
     /// texture; the working
     /// tables are charged to the ledger and returned, and the groups, which the plan keeps, stay
-    /// charged. `alike` is asked of the handles [`chosen_by_element`] turns on.
+    /// charged. `quads` and `alike` are [`chosen_by_element`]'s.
     pub fn analyze(
         e: &Entry,
         body: &Body,
         mp: &MemoryPlan,
+        quads: bool,
         alike: &mut Alike<'_>,
         m: &mut Meter,
     ) -> Result<HeapGroups, Error> {
         let mut work = Working::default();
-        let groups = work.group(e, body, mp, alike, m);
+        let groups = work.group(e, body, mp, (quads, alike), m);
         m.release(work.charged.saturating_add(work.uf.charged()));
         groups
     }
@@ -1440,7 +1451,7 @@ impl Working {
         e: &Entry,
         body: &Body,
         mp: &MemoryPlan,
-        alike: &mut Alike<'_>,
+        (quads, alike): (bool, &mut Alike<'_>),
         m: &mut Meter,
     ) -> Result<HeapGroups, Error> {
         for (id, _) in body.insts.iter() {
@@ -1451,7 +1462,7 @@ impl Working {
         }
         for (_, inst) in body.insts.iter() {
             m.tick(1)?;
-            self.choose(e, mp, inst, alike, m)?;
+            self.choose(e, mp, inst, (quads, alike), m)?;
         }
         if self.index.is_empty() {
             return Ok(HeapGroups::default());
@@ -1655,7 +1666,7 @@ impl Working {
         e: &Entry,
         mp: &MemoryPlan,
         inst: &crate::air::ir::Inst,
-        alike: &mut Alike<'_>,
+        (quads, alike): (bool, &mut Alike<'_>),
         m: &mut Meter,
     ) -> Result<(), Error> {
         use crate::air::intrinsics::{AirIntrinsic, TexOp, TexRole};
@@ -1690,7 +1701,8 @@ impl Working {
             Err(Error::Unsupported(_)) => return Ok(()),
             cands => cands?,
         };
-        if cands.len() > 1 && chosen_by_element(&t.op, (Value::Inst(id), &cands), alike, m)? {
+        if cands.len() > 1 && chosen_by_element(&t.op, (Value::Inst(id), &cands), quads, alike, m)?
+        {
             self.enter(id, m)?;
             self.charge(
                 crate::budget::tree_bytes(1, std::mem::size_of::<InstId>()),

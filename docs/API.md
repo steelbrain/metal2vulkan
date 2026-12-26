@@ -2262,8 +2262,12 @@ category, and says what makes an operation carry the note and what may differ. E
   the sampler reads (a positive bias) or level 0 (a negative one) reads another level than Metal's,
   which adds the whole bias and then clamps the level into the texture's levels; what Metal samples
   for a NaN bias is not measured. The translator states the same difference as the sampler state's
-  static note, `PrecisionNote::CappedLodBias` (`DeviceLodBias::note`), which no pipeline stage
-  records.
+  static note, `PrecisionNote::CappedLodBias` (`DeviceLodBias::note`). A pipeline stage records the
+  note for a fragment's sample with a `bias` the run states, through a sampler without a bias of its
+  own: the device stops that bias at `maxSamplerLodBias` too (at least 2 by Vulkan, 16 on a Radeon
+  780M), and Metal does not (that card minifies where an Apple M3 Max magnifies, with a bias
+  of -17.5, -100 or -1000 at a level of 17). A bias the shader states as a constant past the limit
+  scales the derivatives instead (`PrecisionNote::GradFromBias`).
 - `metal2vulkan-degrade-device-reconvergence` (precision). `DeviceReconvergence`: A stage holds a
   tangled instruction (a simdgroup or quad operation, or a barrier whose lanes depend on
   reconvergence) on a device without maximal reconvergence (`shaderMaximalReconvergence`): after
@@ -2355,8 +2359,9 @@ category, and says what makes an operation carry the note and what may differ. E
   Widened half fma rounds twice.
 - `metal2vulkan-degrade-grad-from-bias` (precision). `PrecisionNote::GradFromBias`: Bias sampling
   emulated with gradients may pick another level and another anisotropic footprint than Metal's:
-  derivatives hoisted out of a per-fragment texture choice, which scale by `2^B` through every
-  sampler, and, on every device, a bias whose sum with
+  derivatives hoisted out of a per-fragment texture choice (among bound textures, or of an argument
+  buffer's textures where the pixels of a quad may choose otherwise), which scale by `2^B` through
+  every sampler, and, on every device, a bias whose sum with
   the sampler's own may lie beyond the device's `maxSamplerLodBias`, which Vulkan clamps, or that an
   anisotropic sampler applies to its footprint's minor axis alone. On a device without
   `maintenance8`, a fragment's implicit-level sample lowered to a switch over its dynamic texel

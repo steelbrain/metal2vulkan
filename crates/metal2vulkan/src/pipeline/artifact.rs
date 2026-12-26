@@ -717,7 +717,9 @@ pub enum PrecisionNote {
     /// ([`DeviceLodBias`](crate::metal::sampler::DeviceLodBias)): past the device's
     /// `maxSamplerLodBias` they add that limit, and a NaN or, where the portability subset
     /// withholds the bias, any bias they add as none. A sample may read another level than Metal's.
-    /// The sampler state carries it.
+    /// The sampler state carries it. A stage carries it for a fragment's sample with a `bias` the
+    /// run states through a sampler without a bias of its own: the device stops that one at its
+    /// limit too, where Metal adds the whole of it.
     CappedLodBias,
     /// A simdgroup or quad operation, or a barrier whose lanes depend on reconvergence, on a device
     /// without maximal reconvergence. After divergent control flow the device decides which lanes

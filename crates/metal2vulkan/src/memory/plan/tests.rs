@@ -1993,9 +1993,15 @@ fn heap_groups_of(n: usize) -> (crate::memory::handles::HeapGroups, Value, u64, 
         .and_then(|f| f.body.as_ref())
         .expect("body");
     let mut m = meter();
-    let groups =
-        crate::memory::handles::HeapGroups::analyze(&e, body, &plan, &mut |_, _| Ok(true), &mut m)
-            .expect("groups");
+    let groups = crate::memory::handles::HeapGroups::analyze(
+        &e,
+        body,
+        &plan,
+        true,
+        &mut |_, _| Ok(true),
+        &mut m,
+    )
+    .expect("groups");
     (groups, end, m.work(), m.ledger())
 }
 
@@ -2060,6 +2066,7 @@ fn a_heap_handle_the_groups_cannot_follow_is_a_handle_definition() {
             e,
             body,
             plan,
+            true,
             &mut |_, _| Ok(true),
             &mut meter(),
         )

@@ -228,10 +228,11 @@ impl Shape {
     }
 }
 
-/// Through a sampler without a bias of its own every fragment bias is the `Bias` operand alone, the
+/// Through a sampler without a bias of its own a fragment's bias is the `Bias` operand alone, the
 /// device's sampler's, which clamps it into `±maxSamplerLodBias` (`VkProperty::DeviceSampling`). A
-/// dynamic bias and a constant past the limit alike take no derivatives and no branch, record no
-/// `PrecisionNote::GradFromBias`, and require the property.
+/// bias the run states takes no derivatives and no branch, whatever it is, and records the clamp
+/// (`PrecisionNote::CappedLodBias`); a constant past the limit is
+/// `engine_handles::a_bias_past_the_devices_limit_scales_the_derivatives`.
 #[test]
 fn a_bias_without_the_samplers_own_is_the_bias_operand() {
     use crate::device::requirements::VkProperty;
@@ -239,8 +240,8 @@ fn a_bias_without_the_samplers_own_is_the_bias_operand() {
     let bc = assemble_file("a2_fragment_bias_clamp.ll");
     fixtures.push(("dynamic", bc, "a2_fragment_bias_clamp"));
     for (what, bias) in [
-        ("constant past", "-2.000000e+01"),
-        ("constant, huge", "1.000000e+03"),
+        ("constant", "-2.000000e+00"),
+        ("constant, small", "5.000000e-01"),
     ] {
         let bc = assemble(&biased_fragment(bias, 0));
         fixtures.push((what, bc, "k"));
@@ -270,6 +271,8 @@ fn a_bias_without_the_samplers_own_is_the_bias_operand() {
                 !a.precision.contains(&PrecisionNote::GradFromBias),
                 "{what}"
             );
+            let capped = a.precision.contains(&PrecisionNote::CappedLodBias);
+            assert_eq!(capped, what.ends_with("dynamic"), "{what}");
             assert!(a.requirements.properties.contains(&property), "{what}");
         }
     }

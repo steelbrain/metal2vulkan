@@ -11,10 +11,11 @@
 //!   through a selected texture takes its gradients before the switch (`DPdx`/`DPdy`) and samples
 //!   with explicit gradients inside it; an LOD query, which has no gradient form, queries every
 //!   candidate before the switch, which selects one.
-//! - A texture chosen among `CHOSEN_SLOTS` slots or more is sampled, gathered from and asked for its
-//!   LOD as one element of its class's set-1 array, whose index is the chosen slot's pushed resource
-//!   ID. Where the pixels of a quad may choose different textures, a sample stays a switch and the
-//!   LOD query is one a lane.
+//! - A texture chosen among `CHOSEN_SLOTS` slots or more is sampled and gathered from as one element
+//!   of its class's set-1 array, whose index is the chosen slot's pushed resource ID, and one of
+//!   several slots is asked for its LOD so. Where the pixels of a quad may choose different textures,
+//!   a sample stays a switch and the LOD query is one a lane; an argument buffer's texture is
+//!   sampled with the coordinate's own derivatives there.
 //! - A handle loaded from an argument buffer is a heap handle: a handle-table lookup and a
 //!   non-uniform element of the set-1 array of its class where the profile has descriptor indexing,
 //!   a typed `ArgumentBufferTextures` refusal naming the features elsewhere. A heap texture is
@@ -251,18 +252,25 @@ fn tangled_samples_hoist_their_gradients_out_of_the_switch() {
     assert_no_tangled_in_a_switch(&a);
 }
 
-/// An LOD query through a selected texture, which has no gradient form, runs every candidate's
-/// query before the switch, at the call's own position with the call's coordinate, and the switch
-/// only selects one: two `OpImageQueryLod` outside the one switch-at-use, on every committed
-/// profile.
+/// An LOD query through a selected texture, which has no gradient form, is a query of each of the
+/// quad's lanes' textures. Without quad operations every candidate's query runs before the switch,
+/// at the call's own position with the call's coordinate, and the switch only selects one.
 #[test]
-fn a_selected_lod_query_queries_every_candidate_before_its_switch() {
+fn a_selected_lod_query_is_made_outside_a_switch() {
     let bc = fixture();
     for (stem, p) in committed_profiles().expect("profiles") {
         let a = compiled(&bc, "fragment_select_lod", &p);
-        assert_eq!(uses(&a, "sampler.query_lod.switch"), 1, "{stem}");
-        assert_eq!(count(&a, OP_IMAGE_QUERY_LOD), 2, "{stem}");
-        assert_eq!(count(&a, OP_SWITCH), 1, "{stem}");
+        let (queries, switches) = match fragment_quads(&p) {
+            true => (4, 0),
+            false => (2, 1),
+        };
+        assert_eq!(
+            uses(&a, "sampler.query_lod.switch"),
+            u32::from(!fragment_quads(&p)),
+            "{stem}"
+        );
+        assert_eq!(count(&a, OP_IMAGE_QUERY_LOD), queries, "{stem}");
+        assert_eq!(count(&a, OP_SWITCH), switches, "{stem}");
         assert_no_tangled_in_a_switch(&a);
     }
 }
@@ -518,6 +526,31 @@ fn a_texture_one_quad_shares_is_sampled_at_the_devices_level() {
     }
 }
 
+/// Vulkan stops a sample's `Bias` operand at `maxSamplerLodBias`, where Metal applies the whole
+/// bias: one the shader states past the limit scales the coordinate's derivatives, and one the run
+/// states stays the device's, with `PrecisionNote::CappedLodBias`.
+#[test]
+fn a_bias_past_the_devices_limit_scales_the_derivatives() {
+    for (bias, past) in [
+        ("-2.000000e+01", true),
+        ("1.000000e+03", true),
+        ("5.000000e-01", false),
+        ("%x", false),
+    ] {
+        let bc = sampled_of(8, By::Primitive, (bias, "zeroinitializer", "0.000000e+00"));
+        for (stem, p) in committed_profiles().expect("profiles") {
+            let a = compiled(&bc, "chosen_sample", &p);
+            let what = format!("{stem}: {bias}");
+            let samples = [OP_IMAGE_SAMPLE_IMPLICIT_LOD, OP_IMAGE_SAMPLE_EXPLICIT_LOD];
+            let taken = samples.map(|op| count(&a, op));
+            assert_eq!(taken, if past { [0, 1] } else { [1, 0] }, "{what}");
+            let note = |n| a.precision.contains(&n);
+            assert_eq!(note(PrecisionNote::GradFromBias), past, "{what}");
+            assert_eq!(note(PrecisionNote::CappedLodBias), bias == "%x", "{what}");
+        }
+    }
+}
+
 /// Profile `p` has quad operations in the fragment stage, which every measured device has and the
 /// runtime's floor does not ask for.
 fn fragment_quads(p: &DeviceProfile) -> bool {
@@ -576,30 +609,83 @@ declare float @air.calculate_clamped_lod_texture_2d(ptr addrspace(1), ptr addrsp
     ))
 }
 
-/// An LOD query takes any number of textures the run chooses among: past the few a switch holds, a
-/// query a lane of the quad for each sampler, of the texture that lane chose.
+/// An LOD query takes any number of textures the run chooses among: a query a lane of the quad for
+/// each sampler, of the texture that lane chose. Without quad operations few slots take a switch
+/// over the pairs, every one's query before it.
 #[test]
 fn an_lod_query_takes_any_number_of_textures() {
-    for (textures, samplers) in [(8, 1), (128, 1), (65, 2), (31, 16)] {
+    for (textures, samplers) in [(2, 1), (3, 2), (8, 1), (128, 1), (65, 2), (31, 16)] {
         let bc = lod_query_array(textures, samplers);
         for (stem, p) in committed_profiles().expect("profiles") {
+            let what = format!("{stem}: {textures} textures, {samplers} samplers");
+            if textures < 8 && !fragment_quads(&p) {
+                let a = compiled(&bc, "lod_query_array", &p);
+                let pairs = (textures * samplers) as usize;
+                assert_eq!(count(&a, OP_IMAGE_QUERY_LOD), pairs, "{what}");
+                assert_eq!(count(&a, OP_QUAD_BROADCAST), 0, "{what}");
+                assert_no_tangled_in_a_switch(&a);
+                continue;
+            }
             let Some(a) = quad_query(&bc, "lod_query_array", (stem.as_str(), &p)) else {
                 continue;
             };
-            let what = format!("{stem}: {textures} textures, {samplers} samplers");
             let queries = 4 * samplers as usize;
             assert_eq!(count(&a, OP_IMAGE_QUERY_LOD), queries, "{what}");
             assert!(count(&a, OP_QUAD_BROADCAST) >= 4, "{what}");
             assert_no_tangled_in_a_switch(&a);
         }
     }
-    // A switch over the pairs: every one's query before it.
-    let bc = lod_query_array(3, 2);
+}
+
+/// Where each pixel of a quad may name its own texture of an argument buffer, or its own sampler,
+/// Vulkan leaves the level of one implicit sample undefined (`quadDivergentImplicitLod`): the sample
+/// takes the coordinate's own derivatives as gradients, taken in the call's own place. The note says
+/// so where they are not known to give the device's own sample: with a bias, which scales them, with a
+/// least level, and of anything but a 2D colour texture. A query is one a lane, of a bound texture
+/// too.
+#[test]
+fn an_argument_buffers_texture_that_differs_in_a_quad_takes_its_own_level() {
+    let bc = engine_fixture("fragment_quad_handles");
     for (stem, p) in committed_profiles().expect("profiles") {
-        let a = compiled(&bc, "lod_query_array", &p);
-        assert_eq!(count(&a, OP_IMAGE_QUERY_LOD), 6, "{stem}");
-        assert_eq!(count(&a, OP_QUAD_BROADCAST), 0, "{stem}");
-        assert_no_tangled_in_a_switch(&a);
+        if !has_sampled_heap(&p) {
+            continue;
+        }
+        for (entry, samples, noted) in [
+            ("fqh_held", 1, false),
+            ("fqh_held_discard", 1, false),
+            ("fqh_held_sampler", 1, false),
+            ("fqh_held_both", 1, false),
+            ("fqh_held_bias", 2, true),
+            ("fqh_held_least", 1, true),
+            ("fqh_held_cube", 1, true),
+            ("fqh_held_long", 1, false),
+            ("fqh_held_compared", 4, true),
+        ] {
+            if entry == "fqh_held_least" && !p.fields().images.min_lod {
+                continue;
+            }
+            let sample = match entry {
+                "fqh_held_compared" => OP_IMAGE_SAMPLE_DREF_EXPLICIT_LOD,
+                _ => OP_IMAGE_SAMPLE_EXPLICIT_LOD,
+            };
+            let a = compiled(&bc, entry, &p);
+            for (op, times) in [
+                (OP_IMAGE_SAMPLE_IMPLICIT_LOD, 0),
+                (sample, samples),
+                (OP_DPDX, samples),
+                (OP_DPDY, samples),
+            ] {
+                assert_eq!(count(&a, op), times, "{stem}: {entry}: {op}");
+            }
+            let notes = a.precision.contains(&PrecisionNote::GradFromBias);
+            assert_eq!(notes, noted, "{stem}: {entry}");
+        }
+        let lanes = if fragment_quads(&p) { 4 } else { 1 };
+        let a = compiled(&bc, "fqh_held_level", &p);
+        assert_eq!(count(&a, OP_IMAGE_QUERY_LOD), 2 * lanes, "{stem}");
+        let a = compiled(&bc, "fqh_bound_level", &p);
+        let switches = if fragment_quads(&p) { 0 } else { 2 };
+        assert_eq!(count(&a, OP_SWITCH), switches, "{stem}");
     }
 }
 

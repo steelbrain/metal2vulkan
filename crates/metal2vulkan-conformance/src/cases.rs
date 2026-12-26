@@ -302,6 +302,7 @@ pub mod pull_model_reads;
 pub mod pvrtc_cpu_order;
 pub mod pvrtc_rows;
 pub mod pyramid_steps;
+pub mod quad_handles;
 pub mod quad_helpers;
 pub mod queue_orders;
 pub mod quiet_words;
@@ -945,6 +946,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(extended_range_offsets::all()),
         boxed(own_color_types::all()),
         boxed(refused_constants::all()),
+        boxed(quad_handles::all()),
         boxed(once_set_bindings::all()),
         boxed(forms_some_devices_refuse::all()),
         viewport_cuts::all(),
