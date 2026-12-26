@@ -1,0 +1,546 @@
+{
+  "format": 1,
+  "case": "pointers-stepped-turned-and-kept",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "shader_programs/pointer_slots.ll",
+      "entry": "ps_stepped",
+      "source_sha256": "c06170f0e7951836ecd62f3ba0fe69bd84516ff51850e353b26c9b8b5227870d"
+    },
+    {
+      "fixture": "shader_programs/pointer_slots.air.ll",
+      "entry": "ps_stepped",
+      "source_sha256": "84f5b59182c42de20e3a468ed2ac5f7cb000bd304e232aa4c142c66a24f52b39"
+    },
+    {
+      "fixture": "shader_programs/pointer_slots.ll",
+      "entry": "ps_turned",
+      "source_sha256": "c06170f0e7951836ecd62f3ba0fe69bd84516ff51850e353b26c9b8b5227870d"
+    },
+    {
+      "fixture": "shader_programs/pointer_slots.air.ll",
+      "entry": "ps_turned",
+      "source_sha256": "84f5b59182c42de20e3a468ed2ac5f7cb000bd304e232aa4c142c66a24f52b39"
+    },
+    {
+      "fixture": "shader_programs/pointer_slots.ll",
+      "entry": "ps_volatile",
+      "source_sha256": "c06170f0e7951836ecd62f3ba0fe69bd84516ff51850e353b26c9b8b5227870d"
+    },
+    {
+      "fixture": "shader_programs/pointer_slots.air.ll",
+      "entry": "ps_volatile",
+      "source_sha256": "84f5b59182c42de20e3a468ed2ac5f7cb000bd304e232aa4c142c66a24f52b39"
+    },
+    {
+      "fixture": "shader_programs/pointer_slots.ll",
+      "entry": "ps_volatile_rows",
+      "source_sha256": "c06170f0e7951836ecd62f3ba0fe69bd84516ff51850e353b26c9b8b5227870d"
+    },
+    {
+      "fixture": "shader_programs/pointer_slots.air.ll",
+      "entry": "ps_volatile_rows",
+      "source_sha256": "84f5b59182c42de20e3a468ed2ac5f7cb000bd304e232aa4c142c66a24f52b39"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "an-address-stepped-as-a-number/0:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "34819f75ed7b029ce33517f976a03f67d74fac07003ef23ab361aaf7ef214b68"
+                        }
+                      }
+                    },
+                    {
+                      "name": "an-address-stepped-as-a-number/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "042b319132cceb1ba9e8ffd47c242535cdd27f2af2d0510adf8030083cb42bf1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "an-address-stepped-as-a-number/2:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6e90dc6d51834ec1667a3460f5dc3c556cb39db6f387bf1ec855bf3a0ad660b1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "an-address-stepped-as-a-number/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b08e4bff9a9b7a47489e2403568e3f37c8bda5d8735149543a361e4f9c6e58a0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "an-address-stepped-as-a-number/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9d4ac218fb54041e3a70a8e14db1ea1af9f570f4842b4702ef9323f1ad8f0ec4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:shader_programs/pointer_slots",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c06170f0e7951836ecd62f3ba0fe69bd84516ff51850e353b26c9b8b5227870d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:shader_programs/pointer_slots",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "84f5b59182c42de20e3a468ed2ac5f7cb000bd304e232aa4c142c66a24f52b39"
+                        }
+                      }
+                    },
+                    {
+                      "name": "an-address-stepped-as-a-number/5:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a618aca5a72a0a9780fc87fc678feb6ce7f1a31162a9f51b4919a9d008ae26b8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "an-address-stepped-as-a-number/6:compute-pass",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fc584fac177408aff8d248b0f23ad1365dda74d64aca317197da7e2738ae597c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-struct-turned-round/0:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "20f799c49cf88120218ff5ed39ba06e261dc6b4c97894c41f161ed0912664c7b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-struct-turned-round/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c7e6214c030b7c918536915f60ec424ccad01432f8ef5375e2b35ed97fe01f70"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-struct-turned-round/2:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9d4ac218fb54041e3a70a8e14db1ea1af9f570f4842b4702ef9323f1ad8f0ec4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-struct-turned-round/3:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7dbc423af37d90065e75883855bde79fdb3d4ae81ea68749a5e3094f08693454"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-struct-turned-round/4:compute-pass",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0a97a6a4b91f4d386adbc5f92d9e4fca7a9f6e7299ed1cab50f8a007587126cc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "volatile-pointers-of-a-thread-s-table/0:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "afc4ffd3747fa5211a4f7f6aacc6d1df7abc11180eccb24afe73f1be68a2f19b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "volatile-pointers-of-a-thread-s-table/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "48205eccd17d1e8c332829796fcb9302af405622d3073e457f4beeb3c2213b3c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "volatile-pointers-of-a-thread-s-table/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "54b83f9e1116b9c22ee88d6133854621487ac538723c53ca85adb524cc373a2c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "volatile-pointers-of-a-thread-s-table/3:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f9d3eb3fe043c8ebc27a38cc315344e1b32e643c39f5234ea8ce2a663d1c3fb7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "volatile-pointers-of-a-thread-s-table/4:compute-pass",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0a97a6a4b91f4d386adbc5f92d9e4fca7a9f6e7299ed1cab50f8a007587126cc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "volatile-pointers-of-a-table-in-memory/0:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "20f799c49cf88120218ff5ed39ba06e261dc6b4c97894c41f161ed0912664c7b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "volatile-pointers-of-a-table-in-memory/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c7e6214c030b7c918536915f60ec424ccad01432f8ef5375e2b35ed97fe01f70"
+                        }
+                      }
+                    },
+                    {
+                      "name": "volatile-pointers-of-a-table-in-memory/2:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6e90dc6d51834ec1667a3460f5dc3c556cb39db6f387bf1ec855bf3a0ad660b1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "volatile-pointers-of-a-table-in-memory/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "54b83f9e1116b9c22ee88d6133854621487ac538723c53ca85adb524cc373a2c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "volatile-pointers-of-a-table-in-memory/4:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bf9a223810f9cc5fd39fe8888f07673f7007168297b5ba7fbbcbf03cb887341e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "volatile-pointers-of-a-table-in-memory/5:compute-pass",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f56e22de240d2e3d2fde0b64d350b714c71d4c032109f455d904da1a824d1630"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "an-address-stepped-as-a-number",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAPcBAABoAAAA9wEAAGgAAAD7AQAAagAAAPsBAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a-struct-turned-round",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "bytes": "6iICAAG/BAD8NwUAE9QHAA5NCAAl6QoAIGILADf+DQA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "volatile-pointers-of-a-thread-s-table",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "first",
+                      "observed": {
+                        "value": {
+                          "bytes": "CgAAABQAAAAVAAAADQAAAA4AAAAPAAAAGQAAABoAAAASAAAAEwAAABQAAAAVAAAAFgAAABcAAAAYAAAAGQAAAB0AAAAeAAAAHwAAACAAAAAhAAAAIgAAACMAAAAkAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 96
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 3,
+                            "image_pitch": 96,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "second",
+                      "observed": {
+                        "value": {
+                          "bytes": "MQAAACkAAAAqAAAANAAAADUAAAA2AAAALgAAAC8AAAAwAAAAMQAAADIAAAAzAAAANAAAADUAAAA2AAAANwAAADgAAAA5AAAAOgAAADsAAAA8AAAAPQAAAD4AAAA/AAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 96
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 3,
+                            "image_pitch": 96,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "volatile-pointers-of-a-table-in-memory",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "first",
+                      "observed": {
+                        "value": {
+                          "bytes": "CgAAAAwAAAANAAAADQAAAA4AAAAPAAAAEQAAABIAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "second",
+                      "observed": {
+                        "value": {
+                          "bytes": "KQAAACkAAAAqAAAALAAAAC0AAAAuAAAALgAAAC8AAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

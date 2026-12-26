@@ -9,6 +9,8 @@
 //! - `bicubic-samples-mirrored-and-held`: a 1D texture through a mirroring sampler, a sample with a
 //!   texel offset on a mirrored axis, a gather through one, and a texture an argument buffer holds,
 //!   each a kernel of `bicubic_asked`.
+//! - `bicubic-samples-of-chroma-pairs`: a 4:2:2 texture through constexpr samplers that hold
+//!   the edge and that repeat.
 //!
 //! `bicubic-texel-classes` compares the filter's own arithmetic over many points and formats. Here
 //! every texel is an integer below 4, and every point lies at a texel's center, half a texel from it
@@ -18,6 +20,7 @@
 
 use crate::case::{Abort, ArgumentSlot, Case, Handle};
 use crate::cases::half_storage_writes::half_toward_zero;
+use crate::compute_pass::ComputeStep;
 use crate::degradation::Degradation;
 use crate::render::{
     ColorState, Dispatch, PassColor, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
@@ -45,6 +48,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         Box::new(Scene::new("bicubic-samples-by-form", by_form).announcing(NOTICE)),
         Box::new(Scene::new("bicubic-samples-in-a-draw", in_a_draw).announcing(DRAWN)),
         Box::new(Scene::new("bicubic-samples-mirrored-and-held", asked).announcing(ASKED)),
+        Box::new(Scene::new("bicubic-samples-of-chroma-pairs", pairs).announcing(NOTICE)),
     ]
 }
 
@@ -265,4 +269,51 @@ fn in_a_draw(b: &mut Bench<'_>) {
         }
         Ok(())
     });
+}
+
+// ---- Chroma pairs --------------------------------------------------------------------------------
+
+/// Every byte is 0 or 255, so that each sum is one a `half` holds whatever codes it is made of.
+fn pairs(b: &mut Bench<'_>) {
+    for format in [PixelFormat::GBGR422, PixelFormat::BGRG422] {
+        b.row(&format!("{format:?}"), |b| {
+            let row_pitch = 2 * SIZE[0];
+            let bytes: Vec<u8> = (0..row_pitch * SIZE[1])
+                .map(|at| match (at * at + at / 5) % 3 {
+                    0 => 255,
+                    _ => 0,
+                })
+                .collect();
+            let uploads = [Upload::level_0(SIZE, row_pitch, SIZE[1], &bytes)];
+            let plane = b.texture(&TextureRequest {
+                uploads: &uploads,
+                ..TextureRequest::read_2d(format.as_raw(), SIZE[0], SIZE[1])
+            })?;
+            let points = coordinates(b)?;
+            let length = 32 * POINTS.len();
+            let into = b.zeroed(length)?;
+            let mut steps = vec![
+                ComputeStep::Pipeline(b.kernel("shader_programs/bicubic_pairs", "bp_sampled")?),
+                ComputeStep::Texture {
+                    texture: plane,
+                    index: 0,
+                },
+            ];
+            for (index, buffer) in (0..).zip([points, into]) {
+                steps.push(ComputeStep::Buffer {
+                    buffer,
+                    offset: 0,
+                    index,
+                });
+            }
+            steps.push(ComputeStep::DispatchThreads {
+                grid: [POINTS.len() as u32, 1, 1],
+                threads: [1, 1, 1],
+            });
+            b.compute(&steps)?;
+            let bytes = b.read(into, length)?;
+            b.shows("samples", bytes, Element::F32, 4);
+            Ok(())
+        });
+    }
 }

@@ -445,6 +445,7 @@ pub mod volume_frames;
 pub mod whole_copy_pairs;
 pub mod wide_int_attributes;
 pub mod wide_points;
+pub mod words_and_slots;
 pub mod worked_words;
 pub mod write_after_read;
 pub mod written_buffers;
@@ -896,6 +897,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(seldom_words::all()),
         boxed(stencils_and_reads::all()),
         boxed(extended_range_depths::all()),
+        boxed(words_and_slots::all()),
         boxed(worked_words::all()),
         boxed(view_pairs::all()),
         boxed(counted_limits::all()),
