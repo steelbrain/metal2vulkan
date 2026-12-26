@@ -32,6 +32,20 @@ pub fn selected(names: &[String]) -> Result<Vec<Box<dyn Case>>, String> {
         .collect()
 }
 
+/// Which part of how many `text` names, as `K/N`, the first being 1.
+pub fn part_named(text: &str) -> Result<(usize, usize), String> {
+    (text.split_once('/'))
+        .and_then(|(part, of)| Some((part.parse().ok()?, of.parse().ok()?)))
+        .filter(|&(part, of)| 1 <= part && part <= of)
+        .ok_or_else(|| format!("--part {text}: not K/N with K from 1 to N"))
+}
+
+/// The `part`-th of `of` parts of `cases`, the first being 1: every `of`-th case from that one on, so
+/// each case is in one part, and neighbours, often one family and as long as each other, are apart.
+pub fn part_of<T>(cases: Vec<T>, (part, of): (usize, usize)) -> Vec<T> {
+    cases.into_iter().skip(part - 1).step_by(of).collect()
+}
+
 /// Replay `cases` on the runtime (`metal2vulkan-runtime`), on the device `venues` names, as a report,
 /// and say whether the same selection read the same thing in each of `runs` passes
 /// ([`crate::stability`]).

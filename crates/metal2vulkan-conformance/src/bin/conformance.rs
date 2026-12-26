@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! conformance record [case ...]
-//! conformance replay [--cpu] [--runs N | --alone] [--built DIR] [case ...]
+//! conformance replay [--cpu] [--part K/N] [--runs N | --alone] [--built DIR] [case ...]
 //! conformance repeat [--cpu] [case ...]
 //! conformance cases
 //! ```
@@ -33,6 +33,9 @@
 //! the exit status: a reading that moves run to run is not a difference from Metal, and a one-shot
 //! gate reads it as a regression because that is the only reading it has.
 //!
+//! `replay --part K/N` replays the K-th of N parts of the selection ([`run::part_of`]), so N processes
+//! replay it at once, as `scripts/lavapipe-image/lavapipe-image replay` does.
+//!
 //! `replay --alone` runs the runtime's side of each case once and prints its answers beside no
 //! recording ([`run::alone`]): the way a case runs on lavapipe before a Mac records it.
 //!
@@ -53,7 +56,7 @@ use metal2vulkan_conformance::{fixture, run};
 /// running the whole set against the GPU for anyone who typed the command to find out what it took.
 const USAGE: &str = "\
 conformance record [case ...]
-conformance replay [--cpu] [--runs N | --alone] [--built DIR] [case ...]
+conformance replay [--cpu] [--part K/N] [--runs N | --alone] [--built DIR] [case ...]
 conformance repeat [--cpu] [case ...]
 conformance cases
 
@@ -90,6 +93,7 @@ fn command() -> Result<bool, String> {
     let mut passes = 1;
     let mut alone = false;
     let mut built = false;
+    let mut part = None;
     let mut words = words.peekable();
     while let Some(word) = words.next() {
         match word.as_str() {
@@ -100,6 +104,9 @@ fn command() -> Result<bool, String> {
                 let dir = words.next().ok_or("--built wants a directory")?;
                 fixture::take_builds_from(std::path::Path::new(&dir))?;
                 built = true;
+            }
+            "--part" => {
+                part = Some(run::part_named(&words.next().ok_or("--part wants K/N")?)?);
             }
             "--runs" => {
                 let value = words.next().ok_or("--runs wants a number")?;
@@ -124,6 +131,9 @@ fn command() -> Result<bool, String> {
         });
         println!("{} case(s) have a build there", cases.len());
     }
+    if let Some(part) = part {
+        cases = run::part_of(cases, part);
+    }
     match verb.as_str() {
         "cases" => {
             for case in &cases {
@@ -144,7 +154,8 @@ fn command() -> Result<bool, String> {
                     fixture::builds_taken()
                 );
             }
-            // Of the whole suite alone: a selection's count is no other run's to compare with.
+            // Of the whole suite alone, whose parts' counts add up to its: a selection's count is no
+            // other run's to compare with.
             if names.is_empty() && !built {
                 print!("{}", report.lacking_records());
             }

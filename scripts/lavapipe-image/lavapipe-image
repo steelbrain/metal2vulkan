@@ -22,7 +22,10 @@
 #       terminates at its slow-timeout prints every thread's stack, with its output, first.
 #   lavapipe-image replay [--env NAME=VALUE]... CONFORMANCE
 #       Run the conformance suite's replay leg (CONFORMANCE replay --cpu) in the image, with
-#       LP_NUM_THREADS=1 and each --env as for `run`.
+#       LP_NUM_THREADS=1 and each --env as for `run`: four processes at once, each with a part of
+#       the cases (--part). A process grows with the cases it has replayed, so the parts are 16.
+#       Each names its cases as they start; the reports follow the last part. Fail where a part
+#       fails.
 #   lavapipe-image budgets ARCHIVE [ARG]...
 #       Run the instruction-budget gate (../instruction-budgets) over the nextest archive
 #       ARCHIVE, a release build of the runtime's tests under `--cfg m2v_cpu_icd`, in the image,
@@ -393,7 +396,33 @@ replay)
             [[ " $(echo $skipped) " == *" $name "* ]] || cases+=("$name")
         done < <("$conformance" cases)
     fi
-    run --env LP_NUM_THREADS=1 ${options[@]+"${options[@]}"} -- "$conformance" replay --cpu "${cases[@]}"
+    # In the container. The count of the cases the device lacks a feature for is the parts' sum.
+    run --env LP_NUM_THREADS=1 ${options[@]+"${options[@]}"} -- bash -c '
+        conformance=$1 parts=16 at_once=4 status=0 lacking= pids=()
+        shift
+        out=$(mktemp -d)
+        for ((first = 1; first <= at_once; first++)); do
+            (
+                status=0
+                for ((k = first; k <= parts; k += at_once)); do
+                    "$conformance" replay --cpu --part "$k/$parts" "$@" >"$out/$k" || status=$?
+                done
+                exit "$status"
+            ) &
+            pids+=($!)
+        done
+        for pid in "${pids[@]}"; do
+            wait "$pid" || status=$?
+        done
+        for ((k = 1; k <= parts; k++)); do
+            echo "lavapipe-image: replay, part $k of $parts:"
+            sed "/^M2V-MATRIX metric conformance.lacks_feature /d" "$out/$k"
+            count=$(sed -n "s/^M2V-MATRIX metric conformance.lacks_feature //p" "$out/$k")
+            [ -z "$count" ] || lacking=$((lacking + count))
+        done
+        [ -z "$lacking" ] || echo "M2V-MATRIX metric conformance/lacks_feature $lacking"
+        exit "$status"
+    ' bash "$conformance" "${cases[@]}"
     ;;
 budgets)
     shift

@@ -3175,6 +3175,23 @@ fn the_report_counts_the_verdicts_and_lays_out_the_matrix() {
 /// A venue that lacks a feature passes its row, so the count of such rows is a record of its own:
 /// the matrix fails a card whose count rose over its base's, and names the cases that joined.
 #[test]
+fn the_parts_of_a_selection_hold_each_case_once() {
+    use crate::run::{part_named, part_of};
+    for of in 1..=5 {
+        let mut all: Vec<u32> = (1..=of)
+            .flat_map(|part| part_of((0..11).collect(), (part, of)))
+            .collect();
+        all.sort_unstable();
+        assert_eq!(all, (0..11).collect::<Vec<_>>(), "{of} parts");
+    }
+    assert_eq!(part_of(vec!['a', 'b', 'c'], (2, 2)), ['b']);
+    assert_eq!(part_named("2/4"), Ok((2, 4)));
+    for wrong in ["0/4", "5/4", "4", "", "/", "1/0", "a/b", "-1/2"] {
+        assert!(part_named(wrong).is_err(), "{wrong}");
+    }
+}
+
+#[test]
 fn a_replay_records_how_many_cases_the_venue_lacks_a_feature_for() {
     let case = WordsCase::new("words", 2);
     let bytes = words(&[1, 2]);

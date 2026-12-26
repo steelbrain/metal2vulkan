@@ -76,6 +76,9 @@ A replay names each case on the standard error stream before it starts (`replayi
 case hangs the device or ends the process, the last such line names it. The report itself is
 printed when the last case has ended.
 
+`--part K/N` replays every N-th case from the K-th on, so N processes replay the suite at once and
+each reports its part: `scripts/lavapipe-image/lavapipe-image replay` runs four.
+
 ## Does it answer the same thing twice?
 
 ```sh
