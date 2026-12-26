@@ -95,11 +95,12 @@
 //! **Creation.** Metal refuses a pipeline whose reserved stack, `k L`, passes [`CALL_STACK_BYTES`]
 //! ("Compute pipeline exceeds available stack space"): the refusal is
 //! `LimitExceeded(CallStackBytes)`, also for linked functions that do not recurse. The stacks are
-//! the thread's Function storage, allocas like its others: selection holds the entry's private
-//! memory to what the device holds correctly (`ProfileFields::function_storage`, or for a vertex or
-//! fragment function Metal's 192 KiB, noted), and refuses a recursion past it as
-//! `Unsupported{Recursion}` needing more, since past it a driver can answer wrongly or hang with no
-//! error.
+//! allocas of the thread, like its others: past the 16 KiB of Function storage every device holds, a
+//! kernel's are in the runtime's memory (`memory::plan`, in the translator). Selection holds the
+//! Function storage of any other function to what the device holds correctly
+//! (`ProfileFields::function_storage`, or for a vertex or fragment function Metal's 192 KiB, noted),
+//! and refuses a recursion past it as `Unsupported{Recursion}` needing more, since past it a driver
+//! can answer wrongly or hang with no error.
 //!
 //! # Shared functions
 //!

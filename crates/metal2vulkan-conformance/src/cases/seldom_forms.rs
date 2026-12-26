@@ -9,6 +9,9 @@
 //!   memory, as the thread's place picks, that threads leave one another in threadgroup memory.
 //! - `a-recursion-of-uneven-frames`: two functions that call each other, one with an array of 64 words
 //!   across the call and one with a word, three calls deep, which the source states.
+//! - `recursions-64-calls-deep`: a function that calls itself with an array of 64 words kept across the
+//!   call, and two that call each other, one with that array, 64 activations of each deep, which the source
+//!   states: 18 KiB a thread and more.
 //! - `samplers-of-tables-in-the-source`: a sampler of a table of them, alone or beside numbers, picked by
 //!   one index or two, through a reference, as a copy of its element, handed to a function, and from a
 //!   table the function keeps; from a library built with optimization and from one built without.
@@ -25,7 +28,7 @@
 //! # Why this family is safe
 //!
 //! One dispatch or one draw a row, of at most 64 threads or pixels. Each loop's count is in the
-//! source, no thread takes more than 3072 rounds of a few integer operations, each access lies
+//! source, no thread takes more than 8192 rounds of a few integer operations, each access lies
 //! inside its buffer whatever the words hold, and every texture read is bound and written first.
 
 use crate::allowance::Allowance;
@@ -86,7 +89,7 @@ fn kept_samplers() -> Vec<Allowance> {
 /// A case's name and its rows.
 type Program = (&'static str, fn() -> Vec<Row>);
 
-const PROGRAMS: [Program; 8] = [
+const PROGRAMS: [Program; 9] = [
     ("functions-kept-in-an-array", || {
         let kept = calling("kept", CALLEES, &["rk_kept"], &["rk_twice", "rk_square"]);
         vec![kept.buffers([given(0, [0, 1, 1, 0, 2, 0, 3, 1]), answer(1, 8, U32)])]
@@ -133,6 +136,23 @@ const PROGRAMS: [Program; 8] = [
             depth: 4,
         });
         vec![deep.buffers([answer(0, 8, U32), given(1, 0..8)])]
+    }),
+    ("recursions-64-calls-deep", || {
+        // As many activations as `maxCallStackDepth` 64 holds of each function.
+        const FRAMES: &str = "shader_programs/deep_frames";
+        let deep = |name: &str, entry: &'static [&'static str], functions| {
+            let linked = Linked {
+                fixture: FRAMES,
+                functions,
+                depth: 64,
+            };
+            (Row::new(name, FRAMES, entry, 8).linking(linked))
+                .buffers([answer(0, 8, U32), given(1, 0..8)])
+        };
+        vec![
+            deep("alone", &["df_alone"], &["df_down"]),
+            deep("by-turns", &["df_by_turns"], &["df_narrow", "df_wide"]),
+        ]
     }),
     ("samplers-of-tables-in-the-source", || {
         const ENTRIES: [&[&str]; 6] = [

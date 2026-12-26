@@ -17,12 +17,12 @@
 //!   the expected values model.
 
 use super::engine_recursion::{buffer, compile_linked, depth};
-use crate::device::VkLimit;
-use crate::error::{Capability, Error, Feature, Limit, Unsupported};
+use crate::error::{Error, Limit};
 use crate::library::FunctionConstantValues;
 use crate::pipeline::compile::LinkedSource;
+use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::testing::{
-    buffer_slot, engine_dir, llvm_assemble, profile, typed_module_linked_with,
+    buffer_slot, engine_dir, link_and_validate, llvm_assemble, profile, typed_module_linked_with,
 };
 use crate::spirv::interp::{run, Config, Resources};
 use crate::spirv::ir::TypedModule;
@@ -86,23 +86,31 @@ fn fpc_frames_compile_to_their_bounds_and_are_refused_past_them() {
 
 /// Each function of a pair has a stack of its own frames: `frames_t`'s word and 64-word array, two
 /// machines of them (one for each function the kernel may call), fit the 16 KiB a thread every device
-/// holds up to `k` 12, and one deeper is refused `Unsupported{Recursion}`, where Metal runs it.
+/// holds up to `k` 12. One deeper keeps them in the runtime's memory, and so does every depth Metal
+/// accepts, 255 KiB of its own frames at the deepest.
 #[test]
-fn a_pair_s_own_frames_fit_16_kib_until_one_more_does_not() {
+fn a_pair_s_own_frames_pass_16_kib_into_the_runtime_s_memory() {
     let bitcode = fixture();
     let p = profile("nvidia-rtx5080-laptop").expect("profile");
-    let refused = Err(Error::Unsupported(Unsupported::needs_any_of(
-        Feature::Recursion,
-        vec![vec![Capability::Limit {
-            limit: VkLimit::FunctionStorageBytesPerThread,
-            required: 2 * (234 * 8 + 26 * 264),
-            available: 16 * 1024,
-        }]],
-    )));
-    let r = compile_linked(&bitcode, "frames_t", T, 12, &p).map(|_| ());
-    assert_eq!(r, Ok(()));
-    let r = compile_linked(&bitcode, "frames_t", T, 13, &p).map(|_| ());
-    assert_eq!(r, refused);
+    // The two machines' stacks at depth `k`: `ceil(k 544 / 32)` words' frames and `k` arrays'
+    // twice over.
+    let arena = |k: u32| {
+        let a = compile_linked(&bitcode, "frames_t", T, k, &p)
+            .unwrap_or_else(|e| panic!("frames_t at {k}: {e}"));
+        link_and_validate(&a, &p).unwrap_or_else(|e| panic!("frames_t at {k}: L3: {e}"));
+        let slot = a.facts.iter().find_map(|f| match f {
+            RuntimeFact::PrivateArena { slot_bytes } => Some(*slot_bytes),
+            _ => None,
+        });
+        (a.interface.private_bytes, slot)
+    };
+    let (held, slot) = arena(12);
+    assert!((1..=16 * 1024).contains(&held) && slot.is_none(), "{held}");
+    for (k, least) in [(13, 16 * 1024), (64, 64 * 1024), (908, 908 * 1024)] {
+        let (held, slot) = arena(k);
+        assert_eq!(held, 0, "frames_t at {k}");
+        assert!(slot.is_some_and(|s| s > least), "frames_t at {k}: {slot:?}");
+    }
 }
 
 /// A function of the fixture, as its MSL computes it.

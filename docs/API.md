@@ -358,9 +358,10 @@ the runtime's, the command line's, the compile worker's and every validation too
   0 for an index at or past the render pass's length the consumer pushes
   (`PushField::RenderTargetArrayLength`, `renderTargetArrayLength` at least 1), and one that writes
   `[[viewport_array_index]]` stores `ViewportIndex` 0 for an index at or past the draw's viewport
-  count the consumer pushes (`PushField::ViewportCount`). A kernel without a
-  call stack whose private bytes pass the 16 KiB floor every device holds keeps its private memory
-  in the consumer's device memory: every alloca it indexes at run time is in its private arena,
+  count the consumer pushes (`PushField::ViewportCount`). A kernel whose
+  private bytes pass the 16 KiB floor every device holds keeps its private memory in the
+  consumer's device memory: every alloca it indexes at run time, the frames of its call stack
+  among them, is in its private arena,
   whose words for an invocation are the slot of `RuntimeFact::PrivateArena { slot_bytes }` (the
   arena's bytes rounded up to 16) at the address the consumer pushes
   (`PushField::PrivateArenaAddress`, a `u64`, a multiple of 16) plus `i * slot_bytes`, `i` the
@@ -2864,8 +2865,8 @@ category, and says what makes an operation carry the note and what may differ. E
   holds it can answer wrongly or hang the GPU with no error.
 Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   192 KiB (Xid 109), and the Iris Xe answered wrongly at 48 KiB and the Radeon 780M at 128 KiB. A
-  kernel's past the floor lies in the runtime's memory instead; its call stack past the floor, and
-  a tile function's memory past it, are refused.
+  kernel's past the floor, its call stack's frames among it, lies in the runtime's memory instead; a
+  tile function's memory past it is refused.
 - `metal2vulkan-degrade-quads-counted-before-discard` (precision).
   `PrecisionNote::QuadsCountedBeforeDiscard`: A fragment function runs a non-quad simdgroup
   operation (a reduction, scan, ballot, broadcast, shuffle, vote, or simdgroup matrix) before a

@@ -960,9 +960,10 @@ impl Planner<'_> {
     /// The private arena, the typed allocas, the `<64 x T>` instructions that are fragments
     /// ([`Planner::allocas`]) and the private bytes ([`Planner::private_bytes`]). Under the
     /// identity domains, whose consumer supplies the memory (`PushField::PrivateArenaAddress`), a
-    /// kernel without a call stack whose private bytes pass the floor every device holds
+    /// kernel whose private bytes pass the floor every device holds
     /// (`device::function_storage::FLOOR`) keeps its private memory in device memory instead: every
-    /// alloca an access indexes at run time goes in the arena, which lives in the runtime's memory
+    /// alloca an access indexes at run time, a recursion's call stacks among them, goes in the
+    /// arena, which lives in the runtime's memory
     /// ([`ArenaLayout::device`]) and leaves the private bytes. The kernel's own bytes decide, never
     /// a device fact; the bytes left are held to the floor as before.
     fn private_memory(
@@ -976,7 +977,7 @@ impl Planner<'_> {
         let bytes = self.private_bytes(&arena, &typed, const_bytes, m)?;
         let kernel = stage_of(self.e) == Stage::Kernel;
         let floor = crate::device::function_storage::FLOOR;
-        if !kernel || self.e.call_stack.is_some() || bytes <= floor {
+        if !kernel || bytes <= floor {
             start.release(m);
             return Ok((arena, typed, values, bytes));
         }

@@ -13,14 +13,14 @@
 //! pipeline (vertex, fragment, object or mesh) runs up to [`METAL`], 192 KiB a thread, the most a Metal device was measured to hold, and
 //! records `PrecisionNote::FunctionStorageAssumed`: past the floor it rests on no measurement, and
 //! a driver that holds less can answer wrongly or hang the GPU, as the RTX 5080 at 48 KiB and the
-//! RTX 3090 at 192 KiB hung when probed. A kernel without a call stack past the floor keeps the
-//! private memory a run-time index reaches in device memory the runtime owns, one slot a thread
+//! RTX 3090 at 192 KiB hung when probed. A kernel past the floor keeps the private
+//! memory a run-time index reaches, a call stack's frames among it, in device memory the runtime
+//! owns, one slot a thread
 //! (`memory::plan::ArenaLayout::device`, `RuntimeFact::PrivateArena`), and what is left is held to
 //! the floor. A function's constants of 4 KiB or more together (`memory::blob::PIPELINE_BYTES`) are
 //! the pipeline's data in every stage, read at a pushed address
-//! (`memory::plan::ConstantBlob::device`), and no private memory. A kernel with a call stack past
-//! the floor is refused, as are a tile function past it, and a function of a render pipeline past
-//! [`METAL`]: typed (`Unsupported{PrivateMemory}`, or
+//! (`memory::plan::ConstantBlob::device`), and no private memory. A tile function past the
+//! floor is refused, and a function of a render pipeline past [`METAL`]: typed (`Unsupported{PrivateMemory}`, or
 //! `Unsupported{Recursion}` for a stage with a call stack, needing
 //! `VkLimit::FunctionStorageBytesPerThread`).
 //!

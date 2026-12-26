@@ -5982,7 +5982,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   (`set_buffer`, `set_buffer_offset`, `set_bytes`) binds a stride of 0 and clears an earlier
   one: Metal documents no answer for it, and an Apple M3 Max on macOS 27.0.1 read 0.
 - A kernel whose private memory passes the translator's 16 KiB floor (its arrays a thread
-  indexes at run time: Metal holds such a kernel's thread memory itself) keeps it in the runtime's
+  indexes at run time and the frames of its call stack: Metal holds such a kernel's thread memory
+  itself) keeps it in the runtime's
   device memory, the private arena (`RuntimeFact::PrivateArena`): one slot of the kernel's bytes,
   rounded up to 16, for each invocation of the dispatch, at the address the dispatch pushes
   (`PushField::PrivateArenaAddress`), its invocation's slot at its index in the Vulkan dispatch.
