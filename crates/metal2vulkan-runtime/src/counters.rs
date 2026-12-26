@@ -3160,8 +3160,9 @@ counted! {
     /// attachment feedback loop: a fragment function's colour read (`[[color(n)]]`) or a texture
     /// argument read only at the fragment's own pixel, of a colour the pass renders as its own
     /// input attachment, through that input attachment (`crate::render_pass`), with nothing copied.
-    /// A count, no bytes. A read of such a draw after an earlier draw of the pass that Metal orders
-    /// before it, or after the clear its rendering began with, waits on an in-pass barrier
+    /// A count, no bytes. A colour read of such a draw after an earlier draw of the pass that wrote
+    /// the colour, any read of it after a memory barrier that follows a draw, and one after the
+    /// clear its rendering began with, waits on an in-pass barrier
     /// ([`in_pass_barriers`](Self::in_pass_barriers)). Metal records no barrier for such a draw.
     attachment_in_place_reads: u64 = AttachmentInPlaceReads,
     /// Draws that read a colour attachment of their own pass at their fragments' own pixels, by a
@@ -3177,7 +3178,8 @@ counted! {
     /// Of [`other_barriers`](Self::other_barriers), those recorded inside a pass's rendering
     /// before a draw that reads a colour attachment at its fragments' own pixels after earlier
     /// draws of the pass that Metal orders before it (a memory barrier between them, or a colour
-    /// read), or, in place, after the clear of a colour the rendering began with: one by-region
+    /// read, in place one of a colour such a draw wrote), or, in place, after the clear of a
+    /// colour the rendering began with: one by-region
     /// barrier from the colour writes to the reads; and before a draw that writes a colour an
     /// earlier draw which wrote none read so
     /// ([`colorless_attachment_reads`](Self::colorless_attachment_reads)): one from the fragment

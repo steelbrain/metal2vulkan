@@ -134,7 +134,7 @@ impl RenderCommandEncoder {
             ],
             colors: [
                 self.cleared,
-                self.unflagged,
+                self.unordered,
                 self.read_alone,
                 self.sampled_alone,
             ],

@@ -2333,12 +2333,13 @@ impl Core {
             && !self.heap_ids.any_linked()
     }
 
-    /// Whether a read in place that the reading pipeline orders (`floor::Capabilities::raster_order`)
-    /// misses the colour a draw before it wrote through a pipeline without the order's flag, one
-    /// that reads no input attachment: the driver-bug row `floor::DriverBug::RasterOrderWrites`.
-    /// Such a read waits on a by-region barrier (`crate::render_encoder`). Asked as a pass begins.
-    pub(crate) fn misses_unflagged(&self) -> bool {
-        self.capabilities.raster_order && self.has_bug(DriverBug::RasterOrderWrites)
+    /// Whether a read in place through an input attachment waits on a by-region barrier for a
+    /// colour a draw before it wrote (`crate::render_encoder`): where the device does not order
+    /// such reads (`floor::Capabilities::raster_order`), and where its driver misses the colour
+    /// written through a pipeline without the order's flag, one that reads no input attachment
+    /// (the driver-bug row `floor::DriverBug::RasterOrderWrites`). Asked as a pass begins.
+    pub(crate) fn unordered_writes(&self) -> bool {
+        !self.capabilities.raster_order || self.has_bug(DriverBug::RasterOrderWrites)
     }
 
     /// Whether the content of a state made now holds the map of extended-range textures

@@ -1484,22 +1484,26 @@ pub struct RenderCommandEncoder {
     /// ([`AttachmentReads`]'s `in_place`).
     in_place: InPlace,
     /// Draws since the pass's last barrier that Metal orders before a later draw's read (a memory
-    /// barrier after them, or a colour read): the next draw that reads in place, or through the
-    /// feedback loop at its fragments' own pixels, records one by-region barrier inside the
-    /// rendering first ([`pixel_ordered`](Self::pixel_ordered)).
+    /// barrier after them, or, but in a pass of the own inputs form, a colour read): the next draw
+    /// that reads in place, or through the feedback loop at its fragments' own pixels, records one
+    /// by-region barrier inside the rendering first ([`pixel_ordered`](Self::pixel_ordered)). In a
+    /// pass of the own inputs form a colour read waits on the draws that wrote its colour alone
+    /// ([`unordered`](Self::unordered)).
     pixel_owed: bool,
     /// Bit `c` for each Metal colour `c` the rendering's begin cleared in a pass of the own inputs
     /// form, with no barrier since, by region or around the rendering's end: the next draw that reads one of
     /// them in place records that barrier first too.
     cleared: u8,
-    /// The pass is of the own inputs form on a driver whose ordered reads miss what a pipeline
-    /// without the rasterization-order blend flag wrote (`Core::misses_unflagged`):
-    /// [`unflagged`](Self::unflagged) is kept, 0 in every other pass.
-    misses_unflagged: bool,
-    /// Bit `c` for each Metal colour `c` a draw wrote through such a pipeline in this rendering,
-    /// with no by-region barrier since: the next draw that reads one of them in place, where Metal
-    /// orders it after that draw, records that barrier first.
-    unflagged: u8,
+    /// The pass is of the own inputs form on a device where a read in place waits on a barrier for
+    /// what a draw before it wrote (`Core::unordered_writes`): [`unordered`](Self::unordered) is
+    /// kept, 0 in every other pass.
+    keeps_unordered: bool,
+    /// Bit `c` for each Metal colour `c` a draw wrote in this rendering, with no barrier since, by
+    /// region or around the rendering's end, but, where the device orders reads in place
+    /// (`floor::Capabilities::raster_order`), a draw through a pipeline that takes the order's
+    /// flag: the next draw that reads one of them in place, where Metal orders it after that draw,
+    /// records that barrier first. One that reads another colour records none, and leaves each bit.
+    unordered: u8,
     /// Bit `c` for each Metal colour `c` that a draw which wrote no colour read at its fragments'
     /// own pixels and that Metal orders before a later draw's write of it, with no barrier since: the
     /// next draw that writes one of them records one by-region barrier inside the rendering first
@@ -1642,7 +1646,7 @@ impl CommandBuffer {
             Source::Continued(from) => (false, from.results.continued()),
         };
         let [width, height] = pass.area;
-        let misses_unflagged = core.misses_unflagged()
+        let keeps_unordered = core.unordered_writes()
             && (pass.objects.as_ref()).is_some_and(|objects| objects.inputs());
         let raster = Raster {
             positions: pass.positions.is_some(),
@@ -1730,8 +1734,8 @@ impl CommandBuffer {
             in_place: InPlace::default(),
             pixel_owed: state.pixel_owed,
             cleared: state.cleared,
-            misses_unflagged,
-            unflagged: state.unflagged,
+            keeps_unordered,
+            unordered: state.unordered,
             read_alone: state.read_alone,
             sampled_alone: 0,
             inputs: state.inputs,
@@ -4537,7 +4541,7 @@ impl RenderCommandEncoder {
         )?;
         self.pixel_owed = false;
         self.cleared = 0;
-        self.unflagged = 0;
+        self.unordered = 0;
         Ok(())
     }
 
@@ -6018,11 +6022,12 @@ impl RenderCommandEncoder {
         // Metal orders a colour attachment's read (`[[color(n)]]`) after every earlier fragment of
         // the pass, with no barrier from the program: after a draw of the pass, a draw that reads
         // one pays a barrier, by region where the pass's regions order that read
-        // (`fetch_regions`), in place or through the feedback loop, else, through the loop, the
+        // (`fetch_regions`), through the feedback loop, else, through the loop, the
         // global one a memory barrier owes; without the loop it copies again what it reads of
-        // what the earlier draws left out of date in the shadow.
+        // what the earlier draws left out of date in the shadow. In place, through an input
+        // attachment, it pays one where a draw wrote a colour it reads (`unordered`, below).
         if (!draws.fetched.is_empty() || !draws.in_place_colors.is_empty()) && self.drew {
-            self.pixel_owed = true;
+            self.pixel_owed |= !self.own_inputs();
             self.owed |= !self.fetch_regions();
             if !self.shadowed.is_empty() {
                 for shadowed in &mut self.shadowed {
@@ -6305,31 +6310,37 @@ impl RenderCommandEncoder {
             }
         }
         self.rendering();
-        // A read in place through input attachments pays the barrier owed inside the rendering,
-        // which the pass's first draw began here: a colour its load cleared owes one too. Where
-        // the device orders such reads (`floor::Capabilities::raster_order`), the reading pipeline's blend flag is
+        // A read in place through input attachments pays its barrier inside the rendering, which
+        // the pass's first draw began here, where something wrote what it reads with no barrier
+        // since: a colour the load cleared, or a colour attachment's read (`[[color(n)]]`, or the
+        // shader's own blend) of a colour a draw wrote (`unordered`). A colour nothing wrote holds
+        // what the pass loaded, which is ordered before the pass. A texture's read Metal orders
+        // after a memory barrier alone, so it pays what that barrier owes, whatever the draws
+        // before it wrote. Where the device orders such reads
+        // (`floor::Capabilities::raster_order`), the reading pipeline's blend flag is
         // itself the dependency on the draws before it, its first scope the colour writes "by all
         // previous fragments (as defined by primitive order)" at the pixel (vkspec 1.4.366,
         // `VkPipelineColorBlendStateCreateFlagBits`), so the clear alone, which is no fragment's,
         // owes one; and, on a driver that misses the writes of a pipeline without the flag, a
-        // colour such a draw wrote (`unflagged`). A read that needs none leaves what is owed owed.
+        // colour such a draw wrote. A read that needs none leaves what is owed owed.
         // A tile-image read is coherent, in rasterization order after the colour writes of every
         // earlier fragment, and through the attachment itself, which the load goes before, so none
         // goes before it.
         if self.in_place.reads() && !self.core.capabilities.tile_image_color_read {
-            let clear = self.in_place.reads_any(self.cleared);
-            if clear
-                || !self.core.capabilities.raster_order
-                || self.misses_unflagged && self.in_place.reads_any(self.unflagged)
-            {
-                self.pixel_owed |= clear;
+            let wrote =
+                self.in_place.reads_any(self.cleared) || self.in_place.colors & self.unordered != 0;
+            let every = !self.core.capabilities.raster_order;
+            if wrote || every || self.in_place.reads_any(self.unordered) {
+                self.pixel_owed |= wrote;
                 self.pixel_ordered(vk::AccessFlags2::INPUT_ATTACHMENT_READ)?;
             }
         }
-        // Only a pipeline that reads input attachments takes the flag, and an execution's commands
-        // may each set a pipeline of their own.
-        if self.misses_unflagged && (!inputs || commands) {
-            self.unflagged |= written;
+        // Where the device orders reads in place, only a pipeline that reads input attachments
+        // takes the flag, and an execution's commands may each set a pipeline of their own. Where
+        // it does not, no pipeline takes it.
+        let flagged = self.core.capabilities.raster_order && inputs && !commands;
+        if self.keeps_unordered && !flagged {
+            self.unordered |= written;
         }
         // The draw writes the pass's attachments, where it rasterizes: an execution's commands
         // may each set a pipeline of their own.
@@ -6995,6 +7006,12 @@ impl RenderCommandEncoder {
         let own_inputs = (self.pass.objects.as_ref()).is_some_and(|pass| {
             pass.inputs() && (!pass.deferred_inputs || compiled.needs_inputs())
         });
+        // The colours a draw of this content writes, which the full draw before it did not note.
+        // The draws that follow write no other: between two of them comes no barrier inside the
+        // rendering, which a draw that asks everything records.
+        if self.keeps_unordered {
+            self.unordered |= compiled.written_colors();
+        }
         let taken = (self.primitives.0, false, own_inputs);
         let raster = (self.raster.drawn(false), false);
         let pipeline = taken_pipeline(&mut building.last_draw, compiled, taken, raster)?;
@@ -7116,8 +7133,8 @@ impl RenderCommandEncoder {
             in_place: _,
             pixel_owed: _,
             cleared: _,
-            misses_unflagged,
-            unflagged: _,
+            keeps_unordered: _,
+            unordered: _,
             read_alone: _,
             sampled_alone: _,
             inputs: _,
@@ -7134,11 +7151,7 @@ impl RenderCommandEncoder {
             unsized_memory: _,
             blocks: _,
         } = self;
-        !chroma.any()
-            && shadowed.is_empty()
-            && !pass.boxes_draws
-            // Each draw of such a driver's pass notes the colours it wrote.
-            && !*misses_unflagged
+        !chroma.any() && shadowed.is_empty() && !pass.boxes_draws
     }
 
     /// Takes the offsets moved and the buffers replaced since the last draw into the push bytes and
@@ -8950,7 +8963,7 @@ impl RenderCommandEncoder {
     /// `record` orders every earlier command before every later one, their writes visible to
     /// them. So where it answers Ok nothing the pass owed between two draws is owed any longer:
     /// the barrier a read of an attachment or a write after a read waits on, and the one a clear
-    /// or an unflagged write owes a read in place. That draws came (`drew`) is the callers' to
+    /// or a draw's write owes a read in place. That draws came (`drew`) is the callers' to
     /// strike off, as what the shadows hold is out of date all the same.
     ///
     /// Err: [`Error::Vulkan`] where the ring takes no page for the query's count, where `record`
@@ -9037,7 +9050,7 @@ impl RenderCommandEncoder {
         if recorded.is_ok() {
             (self.owed, self.pixel_owed, self.wrote) = (false, false, false);
             (self.read_alone, self.sampled_alone) = (0, 0);
-            (self.cleared, self.unflagged) = (0, 0);
+            (self.cleared, self.unordered) = (0, 0);
             self.follows = false;
         }
         split.and(recorded)
@@ -9638,7 +9651,7 @@ impl RenderCommandEncoder {
             // As after a memory barrier ([`memory_barrier`](Self::memory_barrier)).
             pixel_owed: self.pixel_owed || self.drew,
             cleared: self.cleared,
-            unflagged: self.unflagged,
+            unordered: self.unordered,
             read_alone: self.read_alone | self.sampled_alone,
             early: self.early,
             began: self.began.take(),

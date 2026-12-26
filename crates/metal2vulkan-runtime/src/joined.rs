@@ -331,7 +331,7 @@ pub(crate) struct PassState {
     pub(crate) took_back: bool,
     pub(crate) pixel_owed: bool,
     pub(crate) cleared: u8,
-    pub(crate) unflagged: u8,
+    pub(crate) unordered: u8,
     pub(crate) read_alone: u8,
     pub(crate) early: Option<Early>,
     pub(crate) began: Option<Lent<RenderPipelineState>>,

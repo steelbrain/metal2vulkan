@@ -9212,11 +9212,16 @@ cache is answered compile-required on both.
   wider each way, as above. Metal orders the read after every
   earlier fragment of the pass at the pixel, with no barrier from the program, so a fetching draw
   after a draw of the pass records a barrier first: through the loop in a pass of
-  one sample, and in place through an input attachment, one by-region barrier inside the
-  rendering (`memory_barrier`, below); through the loop in a multisampled pass, the
+  one sample, one by-region barrier inside the
+  rendering (`memory_barrier`, below), and in place through an input attachment the same one,
+  where a draw of the pass wrote a colour it reads with no barrier since; through the loop in a
+  multisampled pass, the
   rendering ends, one global barrier is recorded and it begins again; and through a copy it copies
-  what it reads into the shadow again: a pass of N fetching draws records N - 1 such barriers, or
-  N - 1 copies, and in place one barrier more where the pass clears it, before the first. Metal
+  what it reads into the shadow again: a pass of N draws that each fetch and write one colour
+  records N - 1 such barriers, or
+  N - 1 copies, and in place one barrier more where the pass clears it, before the first. In place,
+  a draw that fetches a colour no draw of the pass wrote records none after draws of the others,
+  whose writes the next read of their own colours still waits on. Metal
   orders the read before every later fragment of the pass at the pixel too. A fetching draw that
   writes a colour, any colour, needs no barrier for it: its fragment's shader runs before the
   fragment's own colour writes, which Vulkan's rasterization order puts before a later draw's.
@@ -9332,7 +9337,8 @@ cache is answered compile-required on both.
   colours it renders as their own inputs, taken from its command buffer's runs of the device's
   shared pools of 256 sets and given back as it retires (`Gauges::input_set_pools`, at most 16
   pools kept free). What Metal orders before such a read, draws of the pass before a memory
-  barrier or before a colour read, and the clear the rendering began with of a colour it reads, one
+  barrier, draws that wrote a colour before that colour's read (`[[color(n)]]`), and the clear the
+  rendering began with of a colour it reads, one
   barrier inside the subpass orders, by region, before the draw: the subpass's dependency on
   itself, from colour attachment writes to input attachment reads (`Metrics::in_pass_barriers`, of
   `Metrics::other_barriers`); the rendering does not end. The subpass's other dependency on itself
@@ -9513,7 +9519,8 @@ cache is answered compile-required on both.
   all; the creates' own time, summed, grew from 2.65 and 2.64 s to 3.31 and 3.40 s, two creates of
   a make running at once. That form of the make has run only there, on no real device without the
   loop (the UHD 630 has not run it). A draw that
-  reads a colour attachment in place after draws of the pass Metal orders before it, or after its
+  reads a colour attachment in place after draws of the pass that wrote the colour, after a memory
+  barrier that follows a draw, or after the colour's
   clear the rendering began with, records one by-region barrier inside the subpass
   (`Metrics::in_pass_barriers`), and each fragment read that
   may go in place tests the word its draw pushed; a pass whose draws read in place writes one
