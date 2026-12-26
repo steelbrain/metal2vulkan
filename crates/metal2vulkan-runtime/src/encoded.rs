@@ -258,16 +258,17 @@ impl Pending {
         let written = (&**block, *start, last + run.len() as u64);
         let held = [Held::Block(Arc::clone(block))];
         let (records, base) = block.memory.range(0);
-        core.work.write(core, written, held, |device, upload| {
-            for (start, run) in &runs {
-                for (n, bytes) in run.chunks(UPDATE_BYTES).enumerate() {
-                    let at = base + start + (n * UPDATE_BYTES) as u64;
-                    // SAFETY: the upload is recording and keeps the block, which holds the
-                    // buffer's records and so every run of them, each of whole 4-byte words.
-                    unsafe { device.cmd_update_buffer(upload, records, at, bytes) };
+        core.work
+            .write(core, None, written, held, |device, upload| {
+                for (start, run) in &runs {
+                    for (n, bytes) in run.chunks(UPDATE_BYTES).enumerate() {
+                        let at = base + start + (n * UPDATE_BYTES) as u64;
+                        // SAFETY: the upload is recording and keeps the block, which holds the
+                        // buffer's records and so every run of them, each of whole 4-byte words.
+                        unsafe { device.cmd_update_buffer(upload, records, at, bytes) };
+                    }
                 }
-            }
-        })
+            })
     }
 }
 

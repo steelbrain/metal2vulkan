@@ -268,6 +268,12 @@ const WRITES: &[(&str, &str, Ordered)] = &[
     ("submit.rs", "restore", Ordered::Caller),
     ("texture.rs", "copy", Ordered::Caller),
     ("texture.rs", "record", Ordered::Caller),
+    // The CPU's accesses of a surface's plane in the copy form: `replace_region`'s bytes go into the
+    // block in the uploads' command buffer (`Work::write`), ahead of the next submission's command
+    // buffers, and the last upload of a submission ends with that barrier; `read`'s copy goes out to
+    // staging in the same command buffer, ends with the host's barrier, and the call waits for it.
+    ("texture.rs", "replace_region", Ordered::Caller),
+    ("texture.rs", "read", Ordered::Caller),
     ("contents.rs", "export_samples", Ordered::Caller),
     ("contents.rs", "import_samples", Ordered::Caller),
     ("contents.rs", "record_contents", Ordered::Caller),

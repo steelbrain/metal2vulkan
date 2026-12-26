@@ -2273,24 +2273,26 @@ fn command_buffer(
         Held::Block(Arc::clone(template.block())),
     ];
     let written = (&**buffer.block(), offset, end);
-    core.work.write(core, written, held, |device, upload| {
-        // SAFETY: the upload is recording; the header and every region lie in their blocks,
-        // which it keeps. The barrier orders the template's own write, in this upload or an
-        // earlier one, before the copies read it.
-        unsafe {
-            device.cmd_update_buffer(upload, destination, base, &header);
-            record::barrier(device, upload, Reach::Commands);
-            core.counters.count(Metric::UploadBarriers);
-            // A buffer of no command is its header alone.
-            if !regions.is_empty() {
-                device.cmd_copy_buffer(upload, source, destination, &regions);
+    core.work
+        .write(core, None, written, held, |device, upload| {
+            // SAFETY: the upload is recording; the header and every region lie in their blocks,
+            // which it keeps. The barrier orders the template's own write, in this upload or an
+            // earlier one, before the copies read it.
+            unsafe {
+                device.cmd_update_buffer(upload, destination, base, &header);
+                record::barrier(device, upload, Reach::Commands);
+                core.counters.count(Metric::UploadBarriers);
+                // A buffer of no command is its header alone.
+                if !regions.is_empty() {
+                    device.cmd_copy_buffer(upload, source, destination, &regions);
+                }
+                // No draw is of a strip, which an execution of commands of several types reads of
+                // each.
+                let bytes = layout.bytes(capacity) - strips;
+                if bytes != 0 {
+                    device.cmd_fill_buffer(upload, destination, base + strips, bytes, 0);
+                }
             }
-            // No draw is of a strip, which an execution of commands of several types reads of each.
-            let bytes = layout.bytes(capacity) - strips;
-            if bytes != 0 {
-                device.cmd_fill_buffer(upload, destination, base + strips, bytes, 0);
-            }
-        }
-    })?;
+        })?;
     Ok(buffer)
 }

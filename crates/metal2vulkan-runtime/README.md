@@ -2102,7 +2102,10 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
 - An exported surface takes the copy form, its planes copied into their images after each change
   of the block's bytes and back after each write of a plane, in six cases the build found. A
   copy form's planes are textures over a buffer in the exported block, which is Private, so the
-  CPU's `replace_region` and `get_bytes` on them are refused (`Refusal::TextureBytesPrivate`):
+  CPU's `replace_region` of one goes through the staging regions into the block's bytes, one GPU
+  copy of the region's rows that Metal's write of the surface's memory does not make
+  (`Metrics::bytes_copied`), before the plane's own copy in; `get_bytes` copies them out of the
+  block and waits for that copy, as of a plane in place:
   - A dma-buf surface on a device without `VK_EXT_image_drm_format_modifier`, or whose
     `DRM_FORMAT_MOD_LINEAR` entry lacks a plane's format or one of its four usages
     (`SurfaceCopy::NoModifier`, `SurfaceCopy::Tiling`): the device offers no in-place form for it.
@@ -4620,7 +4623,9 @@ same colour with the larger mantissas.
   never committed leaves the texture's entry with the buffer until the buffer is released.
 - A `replace_region` on a Managed texture made after a commit and before the GPU reaches that
   command buffer's upload is seen by it; Metal on a two-copy GPU sees it only until the command
-  buffer is scheduled.
+  buffer is scheduled. One of a plane of an exported surface in the copy form is seen by a command
+  buffer committed before it only where one submission carries both; Metal's CPU writes the
+  surface's memory itself, and every command buffer the GPU has not reached reads it.
 - Texture views that change what the replay streams' views keep are not built
   (`Gap::TextureView`, naming the kind): another pixel format the texture's image does not list,
   another texture type than the casts built above, and a

@@ -23,6 +23,8 @@
 //! surface, and whether the device's buffers import a dma-buf are printed. A luma plane of
 //! `PixelFormatView` usage takes a swizzled `R8Uint` view, through which rt's writes read back
 //! exactly through the plane's own texture.
+//! A CPU write of a plane in the copy form lands in the surface's block between the commits
+//! around it.
 //! A luma plane of `ShaderWrite` and `PixelFormatView` usage takes an `R8Uint` view that a
 //! kernel writes, and a blit of the plane reads each texel it wrote. A dma-buf surface takes the
 //! copy form for the missing modifier extension
@@ -76,7 +78,7 @@ pub(crate) mod on_device {
         BufferLayout, ClearColor, CommandBuffer, CommandBufferStatus, CommandQueue,
         ComputePipelineDescriptor, ComputePipelineState, Device, DeviceOptions, DispatchType,
         Error, Export, ExportHandle, FunctionDescriptor, Gap, IndexClass, Instance, Library,
-        LoadAction, MemoryClass, PixelFormat, PlaneLayout, PlaneSpec, RenderPassDescriptor,
+        LoadAction, MemoryClass, PixelFormat, PlaneLayout, PlaneSpec, Region, RenderPassDescriptor,
         StageSource, Surface, SurfaceCopy, SurfaceExport, SurfaceForm, SurfaceSpec,
         TextureDescriptor, TexturePlace, TextureSwizzle, TextureSwizzleChannels, TextureType,
         TextureUsage, TextureViewKind,
@@ -1214,6 +1216,110 @@ pub(crate) mod on_device {
             drop(queue);
             drop(other);
             drop(surface);
+        });
+    }
+
+    /// A CPU write of a plane of a surface in the copy form (`Texture::replace_region`), whose
+    /// block is Private, and a CPU read (`Texture::get_bytes`), on the copy-form row. Each plane
+    /// takes picture 1 whole, and is read back as it; a command buffer reads it so too. Then the CPU
+    /// writes picture 1 again and picture 2 over it, and a second command buffer reads picture 2:
+    /// every write goes ahead of the commits after it, in the writes' order. Last a region inside
+    /// each plane changes, and the texels
+    /// beside it stay. The staged bytes are the regions' own, once each way.
+    #[test]
+    fn every_device_takes_the_cpu_s_writes_of_a_copy_form_plane_in_their_order() {
+        each_device(|name, _, device| {
+            let row = &ROWS[2];
+            if !exports(&device, row.handle) {
+                skipped(name, format_args!("{} not exported", row.name));
+                return;
+            }
+            let label = format!("{name}: {}", row.name);
+            let planes = &PICTURES[0].1;
+            let specs = row.planes(planes, TextureUsage::SHADER_READ);
+            let (surface, export) = (device.new_exported_surface(&row.spec(&specs)))
+                .unwrap_or_else(|error| panic!("{label}: {error}"));
+            if !matches!(export.form, SurfaceForm::Copy(_)) {
+                skipped(
+                    &label,
+                    format_args!("form {:?}, not the copy form", export.form),
+                );
+                return;
+            }
+            let (offsets, pitches, len) = packed(planes);
+            let layout = [0, 1].map(|i| PlaneLayout {
+                offset: offsets[i],
+                row_pitch: pitches[i],
+            });
+            let pictures = [1, 2].map(|seed| {
+                let mut bytes = vec![0u8; len as usize];
+                lay_picture(seed, planes, &layout, &mut bytes);
+                bytes
+            });
+            let whole = |i: usize| Region {
+                origin: [0; 3],
+                size: [planes[i].width, planes[i].height, 1],
+            };
+            let of = |i: usize| {
+                let start = offsets[i] as usize;
+                start..start + (pitches[i] * u64::from(planes[i].height)) as usize
+            };
+            let write = |i: usize, region: Region, bytes: &[u8], pitch: u64| {
+                (surface.planes()[i].replace_region(region, 0, 0, bytes.into(), pitch, 0))
+                    .unwrap_or_else(|error| panic!("{label}: plane {i}'s write: {error}"));
+            };
+            let read = |i: usize| {
+                let mut bytes = vec![0xee; of(i).len()];
+                (surface.planes()[i].get_bytes(&mut bytes, pitches[i], 0, whole(i), 0, 0))
+                    .unwrap_or_else(|error| panic!("{label}: plane {i}'s read: {error}"));
+                bytes
+            };
+            let staged = || device.counters().metrics().bytes_copied;
+            let before = staged();
+            for i in 0..2 {
+                write(i, whole(i), &pictures[0][of(i)], pitches[i]);
+                assert!(
+                    read(i) == pictures[0][of(i)],
+                    "{label}: plane {i} reads back"
+                );
+            }
+            assert_eq!(staged() - before, 2 * len, "{label}: staged once each way");
+            let (_first_block, first) = shared(&device, len);
+            let (_second_block, second) = shared(&device, len);
+            let queue = device.new_command_queue(64).expect("a queue");
+            let reader = |out: &crate::Buffer| {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                encode_read(&label, &command_buffer, &surface, planes, out);
+                command_buffer.commit().expect("a commit");
+                finished(&label, &command_buffer);
+                assert_eq!(command_buffer.error(), None, "{label}");
+            };
+            reader(&first);
+            // Two writes of the same bytes ahead of one commit, which reads the later one's.
+            for picture in [&pictures[0], &pictures[1]] {
+                for i in 0..2 {
+                    write(i, whole(i), &picture[of(i)], pitches[i]);
+                }
+            }
+            reader(&second);
+            for (what, out, seed) in [("before", &first, 1), ("behind", &second, 2)] {
+                let wrong = wrong(seed, planes, (offsets, pitches), bytes_of(out));
+                assert_eq!(wrong, None, "{label}: the reader {what} the second write");
+            }
+            for i in 0..2 {
+                let region = Region {
+                    origin: [8, 4, 0],
+                    size: [16, 10, 1],
+                };
+                let wide = 16 * planes[i].texel as usize;
+                write(i, region, &vec![0x5a; wide * 10], wide as u64);
+                let mut want = pictures[1][of(i)].to_vec();
+                for y in 4..14 {
+                    let at = y * pitches[i] as usize + 8 * planes[i].texel as usize;
+                    want[at..at + wide].fill(0x5a);
+                }
+                assert!(read(i) == want, "{label}: a region inside plane {i}");
+            }
         });
     }
 

@@ -1192,6 +1192,10 @@ struct Named {
     /// from the buffer, as it does from its make and again from each announcement until a
     /// submission takes the fill (`crate::tiled`). `None` for any other.
     owed: Option<Arc<AtomicBool>>,
+    /// A plane of an exported surface in the copy form (`crate::surface`), which the CPU reaches as
+    /// Metal's does a surface's, though its block is Private: through the staging regions
+    /// ([`TextureInner::plane_rows`]).
+    surface: bool,
 }
 
 impl Named {
@@ -1202,6 +1206,7 @@ impl Named {
             place: self.place,
             form: self.form,
             owed: self.owed.clone(),
+            surface: self.surface,
         }
     }
 
@@ -3651,7 +3656,7 @@ impl Device {
                         }
                         Form::Tiled
                     }
-                    Unplaced::Copy | Unplaced::Refuse => {
+                    Unplaced::Copy | Unplaced::Plane | Unplaced::Refuse => {
                         let (ground, rows) = (Ground::of(core, buffer), (*offset, *bytes_per_row));
                         let checked = check_over(core, &d, &shape, &mut plan, &ground, rows)?;
                         if let (Err(cause), Unplaced::Refuse) = (checked, unplaced) {
@@ -3674,6 +3679,7 @@ impl Device {
                     },
                     form,
                     owed: (form == Form::Tiled).then(|| Arc::new(AtomicBool::new(true))),
+                    surface: matches!(unplaced, Unplaced::Plane),
                 };
                 (Some(named), vk::ImageLayout::UNDEFINED, plan.home())
             }
@@ -7509,6 +7515,8 @@ enum Unplaced {
     /// It makes the counted copy, an image of its own ([`Form::Copied`]):
     /// [`Buffer::new_texture`].
     Copy,
+    /// As [`Copy`](Self::Copy), of a plane of an exported surface: [`Buffer::new_plane_texture`].
+    Plane,
     /// It refuses ([`Refusal::TextureNotInPlace`]): [`Buffer::new_texture_in_place`].
     Refuse,
     /// It makes none in place: a tiled texture is an image of its own whatever the linear image
@@ -8114,6 +8122,55 @@ struct Transfer {
     bytes_per_image: u64,
 }
 
+/// The rows of a band of a copy in the block of an exported surface in the copy form
+/// ([`TextureInner::plane_rows`]).
+struct PlaneRows<'a> {
+    block: &'a Arc<Block>,
+    /// The block's `VkBuffer`.
+    buffer: vk::Buffer,
+    /// The bytes of the block from the first row's first to the last row's last.
+    start: u64,
+    end: u64,
+    /// From the band packed in a staging region into the block, one a row, or one for all where
+    /// they lie packed there too.
+    copies: Vec<vk::BufferCopy>,
+}
+
+impl PlaneRows<'_> {
+    /// Records their copy into the span of `stage`, a staging region's buffer: after every
+    /// earlier command's writes, and visible to the host.
+    ///
+    /// # Safety
+    ///
+    /// `command` is recording under the work lock, and the upload holds the block and the span.
+    unsafe fn read(&self, device: &ash::Device, command: vk::CommandBuffer, stage: vk::Buffer) {
+        use vk::AccessFlags2 as Access;
+        use vk::PipelineStageFlags2 as Stage;
+        let ahead = [vk::MemoryBarrier2::default()
+            .src_stage_mask(Stage::ALL_COMMANDS)
+            .src_access_mask(Access::MEMORY_WRITE)
+            .dst_stage_mask(Stage::COPY)
+            .dst_access_mask(Access::TRANSFER_READ)];
+        let behind = [contents::to_host()];
+        let out: Vec<vk::BufferCopy> = (self.copies.iter())
+            .map(|copy| {
+                vk::BufferCopy::default()
+                    .src_offset(copy.dst_offset)
+                    .dst_offset(copy.src_offset)
+                    .size(copy.size)
+            })
+            .collect();
+        // SAFETY: the caller's contract.
+        unsafe {
+            let ahead = vk::DependencyInfo::default().memory_barriers(&ahead);
+            device.cmd_pipeline_barrier2(command, &ahead);
+            device.cmd_copy_buffer(command, self.buffer, stage, &out);
+            let behind = vk::DependencyInfo::default().memory_barriers(&behind);
+            device.cmd_pipeline_barrier2(command, &behind);
+        }
+    }
+}
+
 impl Transfer {
     /// The staged bytes: the region's rows, packed.
     fn len(&self) -> u64 {
@@ -8287,7 +8344,8 @@ impl TextureInner {
         if matches!(
             d.storage_mode,
             StorageMode::Private | StorageMode::Memoryless
-        ) {
+        ) && !self.named.as_ref().is_some_and(|named| named.surface)
+        {
             return Err(Error::Refused(Refusal::TextureBytesPrivate));
         }
         let unit = self.unit.ok_or(Error::Unsupported(Gap::TextureBytes {
@@ -8470,13 +8528,14 @@ impl TextureInner {
 
     /// Where the host reaches `copy`'s region in the buffer a texture over a buffer lies over
     /// ([`Buffer::new_texture`]): the region's first element, and the buffer with the texture's
-    /// place in it. `None` for a texture over no buffer, and for a level of a tiled texture past
+    /// place in it. `None` for a texture over no buffer, for a surface's plane
+    /// ([`plane_rows`](Self::plane_rows)), and for a level of a tiled texture past
     /// its first, which lies in its image alone ([`Buffer::new_tiled_texture`]).
     ///
     /// Err: [`Refusal::TextureBytesPrivate`] for a buffer the host does not reach: the texture
     /// takes the buffer's storage mode, so the copy's check refuses it first.
     fn named_host(&self, copy: &Transfer) -> Result<Option<(*mut u8, &Named)>, Error> {
-        let Some(named) = &self.named else {
+        let Some(named) = self.named.as_ref().filter(|named| !named.surface) else {
             return Ok(None);
         };
         // A tiled texture's levels past the first lie in its image alone, made from the first.
@@ -8494,6 +8553,39 @@ impl TextureInner {
         // SAFETY: the texture's creation checked that its texels lie in the buffer at its place,
         // and `copy` that the region lies in its level.
         Ok(Some((unsafe { host.as_ptr().add(start as usize) }, named)))
+    }
+
+    /// Of a plane of an exported surface in the copy form: where the rows of `copy`, a band of a
+    /// call's, lie in the surface's block, and the copies between them and the band packed at
+    /// `stage` of a staging region. `None` for any other texture.
+    fn plane_rows(&self, copy: &Transfer, stage: u64) -> Option<PlaneRows<'_>> {
+        let named = self.named.as_ref().filter(|named| named.surface)?;
+        let place = named.place;
+        let (block, offset) = named.buffer.reached();
+        let (buffer, base) = block.memory.range(0);
+        let [x, y, _] = copy.placed.origin.map(u64::from);
+        let [bw, bh] = copy.unit.block.map(u64::from);
+        let start = offset
+            + place.offset
+            + y / bh * place.bytes_per_row
+            + x / bw * u64::from(copy.unit.bytes);
+        let (rows, size) = match place.bytes_per_row == copy.row {
+            true => (1, copy.len()),
+            false => (copy.rows, copy.row),
+        };
+        let staged = |row| {
+            vk::BufferCopy::default()
+                .src_offset(stage + row * copy.row)
+                .dst_offset(base + start + row * place.bytes_per_row)
+                .size(size)
+        };
+        Some(PlaneRows {
+            block,
+            buffer,
+            start,
+            end: start + (copy.rows - 1) * place.bytes_per_row + copy.row,
+            copies: (0..rows).map(staged).collect(),
+        })
     }
 
     /// Records `copy` between `region` of `buffer` and the image, a replace's where `write`
@@ -10388,7 +10480,9 @@ impl Texture {
     /// A texture over a buffer ([`Buffer::new_texture`]) takes them in the buffer, which is its
     /// image's memory; nothing is staged, copied or counted. A tiled texture
     /// ([`Buffer::new_tiled_texture`]) takes them in its buffer too, and the first use committed
-    /// after the call takes the whole buffer again, as after [`Texture::did_modify_data`]. Into a 32-bit float depth it carries
+    /// after the call takes the whole buffer again, as after [`Texture::did_modify_data`]. A plane of
+    /// an exported surface in the copy form ([`SurfaceForm::Copy`](crate::SurfaceForm::Copy)) takes
+    /// them in the surface's block, from the staging regions. Into a 32-bit float depth it carries
     /// [`Texture::FLOAT_DEPTH_UPLOAD_NOTE`].
     ///
     /// Of a multisample texture a row is the samples of each of its texels, one after another, as a
@@ -10469,6 +10563,22 @@ impl Texture {
                 coherence.flush(core, Point::Staging, written.as_slice());
             }
             core.counters.count_by(Metric::BytesStaged, band.len());
+            // Into the surface's block, whose other bytes stay; the plane's image takes them again
+            // at its next use, as after any change of the block (`crate::over::PrivateOvers`).
+            if let Some(rows) = inner.plane_rows(&band, stage.offset) {
+                let written = (&**rows.block, rows.start, rows.end);
+                let held = [Held::Block(Arc::clone(rows.block))];
+                core.work
+                    .write(core, Some(&stage), written, held, |device, command| {
+                        // SAFETY: recording under the work lock, the upload holding the block and the
+                        // stage; `copy` checked the region, whose rows lie in the block at the
+                        // plane's place, apart from one another, and packed in the stage's span.
+                        unsafe {
+                            device.cmd_copy_buffer(command, stage.buffer, rows.buffer, &rows.copies)
+                        }
+                    })?;
+                continue;
+            }
             // The first band's barrier discards the subresource where the call writes it whole.
             let write = match index {
                 0 => &copy.placed,
@@ -10638,12 +10748,20 @@ impl Texture {
         let core = &inner.core;
         for (start, band) in copy.bands() {
             let stage = core.work.stage(core, band.len(), true)?;
+            let rows = inner.plane_rows(&band, stage.offset);
+            let held = match &rows {
+                Some(rows) => Held::Block(Arc::clone(rows.block)),
+                None => Held::Texture(Arc::clone(inner.imaged())),
+            };
             core.work.upload(
                 core,
                 Some(&stage),
-                [Held::Texture(Arc::clone(inner.imaged()))],
+                [held],
                 // SAFETY: as in `replace_region`.
                 |device, command| unsafe {
+                    if let Some(rows) = &rows {
+                        return rows.read(device, command, stage.buffer);
+                    }
                     // An unmoved heap texture moves from undefined before the copy
                     // (`crate::alias`).
                     if let Some(place) = inner.placement() {
@@ -13566,7 +13684,7 @@ impl Buffer {
             descriptor,
             reach,
             (offset, bytes_per_row),
-            Unplaced::Copy,
+            Unplaced::Plane,
             None,
         )
     }
@@ -14033,6 +14151,7 @@ impl Device {
             },
             form: Form::InPlace,
             owed: None,
+            surface: false,
         };
         let clear_converted = formats::clear_converted(d.pixel_format);
         let inner = TextureInner {
