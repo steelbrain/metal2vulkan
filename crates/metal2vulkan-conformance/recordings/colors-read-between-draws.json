@@ -1,0 +1,1013 @@
+{
+  "format": 1,
+  "case": "colors-read-between-draws",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/chained_reads.ll",
+      "entry": "chain_whole+chain_set_zero+chain_set_one+chain_step_zero+chain_step_one+chain_cross+chain_both",
+      "source_sha256": "eec0515c7f43705d0ef344c123da1a922566e6daf98663ba43ddb92469bce287"
+    },
+    {
+      "fixture": "forms/chained_reads.air.ll",
+      "entry": "chain_whole+chain_set_zero+chain_set_one+chain_step_zero+chain_step_one+chain_cross+chain_both",
+      "source_sha256": "826d2be352c56271115bca0b210535ca6d5b957e65727b19d5739948435a350e"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eec0515c7f43705d0ef344c123da1a922566e6daf98663ba43ddb92469bce287"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "826d2be352c56271115bca0b210535ca6d5b957e65727b19d5739948435a350e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "82d5c360c5b0b934b8e4cd12e1e33293662fc88229737142a8f481c6ac8256bd"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipeline:chain_set_zero",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fbb99795447ea902b765edef8cd58b15d996aa65e63b7c4a6fc3f69bfaa663a1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipeline:chain_set_one",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "42877fa437fa3fb6834e244ef9ea0865eef9041e9a5b36f308c632d0a2061e19"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipeline:chain_step_zero",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "44ba627858f15b6e9821eb8430b51b0454f1aad29fdf1c2f1fc3dee55e468dae"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipeline:chain_step_one",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d109690c0f5858bee90aa1738e9c6d00964147def0d3fd4db7b0f8fc8ba4c996"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipeline:chain_cross",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bea67e82cebf16e18d2b1032fa655364cf289061976dffc57082c82419dd87e2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipeline:chain_both",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ba88c43926fa0fc3a14d0cf583f018da562dacbde6c0655a5aa6769e20651c36"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:other-color",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "679c577e95283f49ea1a870a7b86866763032382ad96aff679190263ac0444d6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:apart-then-over",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7170d2aa564edba4f94d2f38e4a0638411703ce1b05ad20e390b616da9049552"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:both-colors",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dba65168950f7030d35791e97112c34c638ac7618cec892e8c67f4429c089072"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:long-chain",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1b3a507897e87e6f2b6dcda6c24e65a0225a6018019d6e6d511bb9f5453eeab9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:loaded",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "98e03b227bfd4846521e38e4da4514a2e7732a82afbe19391c0330074630cbb0"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline/chain_set_zero",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline/chain_set_one",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline/chain_step_zero",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline/chain_step_one",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline/chain_cross",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline/chain_both",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "target/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "target/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/other-color/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/other-color/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/apart-then-over/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/apart-then-over/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/both-colors/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/both-colors/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/long-chain/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/long-chain/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/loaded/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/loaded/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "render",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/other-color/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "other-color-color-0",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "KAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAMkAAADJAAAAyQAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  32,
+                                  32,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 32,
+                            "image_pitch": 4096,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "read-back/other-color/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "other-color-color-1",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "eAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAeAEAAHgBAAB4AQAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  32,
+                                  32,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 32,
+                            "image_pitch": 4096,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "read-back/apart-then-over/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "apart-then-over-color-0",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "JAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAALgAAAC4AAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAuAAAALgAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAAC4AAAAuAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAALgAAAC4AAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAuAAAALgAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAAC4AAAAuAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAALgAAAC4AAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAuAAAALgAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAzgAAAM4AAADOAAAAzgAAAM4AAADOAAAAzgAAAC4AAAAuAAAAGQEAABkBAAAZAQAAGQEAABkBAAAZAQAAGQEAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAADOAAAAzgAAAM4AAADOAAAAzgAAAM4AAADOAAAALgAAAC4AAAAZAQAAGQEAABkBAAAZAQAAGQEAABkBAAAZAQAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAAM4AAADOAAAAzgAAAM4AAADOAAAAzgAAAM4AAAAuAAAALgAAABkBAAAZAQAAGQEAABkBAAAZAQAAGQEAABkBAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAzgAAAM4AAADOAAAAzgAAAM4AAADOAAAAzgAAAC4AAAAuAAAAGQEAABkBAAAZAQAAGQEAABkBAAAZAQAAGQEAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAADOAAAAzgAAAM4AAADOAAAAzgAAAM4AAADOAAAALgAAAC4AAAAZAQAAGQEAABkBAAAZAQAAGQEAABkBAAAZAQAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAAM4AAADOAAAAzgAAAM4AAADOAAAAzgAAAM4AAAAuAAAALgAAABkBAAAZAQAAGQEAABkBAAAZAQAAGQEAABkBAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAzgAAAM4AAADOAAAAzgAAAM4AAADOAAAAzgAAAC4AAAAuAAAAGQEAABkBAAAZAQAAGQEAABkBAAAZAQAAGQEAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAADOAAAAzgAAAM4AAADOAAAAzgAAAM4AAADOAAAALgAAAC4AAAAZAQAAGQEAABkBAAAZAQAAGQEAABkBAAAZAQAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAAM4AAADOAAAAzgAAAM4AAADOAAAAzgAAAM4AAAAuAAAALgAAABkBAAAZAQAAGQEAABkBAAAZAQAAGQEAABkBAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAzgAAAM4AAADOAAAAzgAAAM4AAADOAAAAzgAAAC4AAAAuAAAAGQEAABkBAAAZAQAAGQEAABkBAAAZAQAAGQEAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAADOAAAAzgAAAM4AAADOAAAAzgAAAM4AAADOAAAALgAAAC4AAAAZAQAAGQEAABkBAAAZAQAAGQEAABkBAAAZAQAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAAM4AAADOAAAAzgAAAM4AAADOAAAAzgAAAM4AAAAuAAAALgAAABkBAAAZAQAAGQEAABkBAAAZAQAAGQEAABkBAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAzgAAAM4AAADOAAAAzgAAAM4AAADOAAAAzgAAAC4AAAAuAAAAGQEAABkBAAAZAQAAGQEAABkBAAAZAQAAGQEAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAADOAAAAzgAAAM4AAADOAAAAzgAAAM4AAADOAAAALgAAAC4AAAAZAQAAGQEAABkBAAAZAQAAGQEAABkBAAAZAQAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAAM4AAADOAAAAzgAAAM4AAADOAAAAzgAAAM4AAAAuAAAALgAAABkBAAAZAQAAGQEAABkBAAAZAQAAGQEAABkBAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAzgAAAM4AAADOAAAAzgAAAM4AAADOAAAAzgAAAC4AAAAuAAAAGQEAABkBAAAZAQAAGQEAABkBAAAZAQAAGQEAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAALgAAAC4AAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAuAAAALgAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAAC4AAAAuAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAALgAAAC4AAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAuAAAALgAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAAC4AAAAuAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAALgAAAC4AAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAuAAAALgAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAADMAAAAzAAAAMwAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  32,
+                                  32,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 32,
+                            "image_pitch": 4096,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "read-back/apart-then-over/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "apart-then-over-color-1",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "DAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAAXAAAABIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAABcAAAAEgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAFwAAAASAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAAXAAAABIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAABcAAAAEgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAFwAAAASAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAAXAAAABIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAABcAAAAEgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAAFgAAABYAAAAWAAAAFgAAABYAAAAWAAAAFgAAAI4AAAAcAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAWAAAAFgAAABYAAAAWAAAAFgAAABYAAAAWAAAAjgAAABwAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAABYAAAAWAAAAFgAAABYAAAAWAAAAFgAAABYAAACOAAAAHAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAAFgAAABYAAAAWAAAAFgAAABYAAAAWAAAAFgAAAI4AAAAcAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAWAAAAFgAAABYAAAAWAAAAFgAAABYAAAAWAAAAjgAAABwAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAABYAAAAWAAAAFgAAABYAAAAWAAAAFgAAABYAAACOAAAAHAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAAFgAAABYAAAAWAAAAFgAAABYAAAAWAAAAFgAAAI4AAAAcAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAWAAAAFgAAABYAAAAWAAAAFgAAABYAAAAWAAAAjgAAABwAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAABYAAAAWAAAAFgAAABYAAAAWAAAAFgAAABYAAACOAAAAHAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAAFgAAABYAAAAWAAAAFgAAABYAAAAWAAAAFgAAAI4AAAAcAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAWAAAAFgAAABYAAAAWAAAAFgAAABYAAAAWAAAAjgAAABwAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAABYAAAAWAAAAFgAAABYAAAAWAAAAFgAAABYAAACOAAAAHAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAAFgAAABYAAAAWAAAAFgAAABYAAAAWAAAAFgAAAI4AAAAcAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAWAAAAFgAAABYAAAAWAAAAFgAAABYAAAAWAAAAjgAAABwAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAABYAAAAWAAAAFgAAABYAAAAWAAAAFgAAABYAAACOAAAAHAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAAFgAAABYAAAAWAAAAFgAAABYAAAAWAAAAFgAAAI4AAAAcAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAAXAAAABIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAABcAAAAEgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAFwAAAASAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAAXAAAABIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAABcAAAAEgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAFwAAAASAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAAXAAAABIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAABcAAAAEgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  32,
+                                  32,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 32,
+                            "image_pitch": 4096,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "read-back/both-colors/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "both-colors-color-0",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "SgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAAMQIAALUAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAAAxAgAAtQAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAADECAAC1AAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAAMQIAALUAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAAAxAgAAtQAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAADECAAC1AAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAAMQIAALUAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAAAxAgAAtQAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAArgMAAK4DAACuAwAArgMAAK4DAACuAwAArgMAAI4YAADWEQAArAIAAKwCAACsAgAArAIAAKwCAACsAgAArAIAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAACuAwAArgMAAK4DAACuAwAArgMAAK4DAACuAwAAjhgAANYRAACsAgAArAIAAKwCAACsAgAArAIAAKwCAACsAgAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAK4DAACuAwAArgMAAK4DAACuAwAArgMAAK4DAACOGAAA1hEAAKwCAACsAgAArAIAAKwCAACsAgAArAIAAKwCAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAArgMAAK4DAACuAwAArgMAAK4DAACuAwAArgMAAI4YAADWEQAArAIAAKwCAACsAgAArAIAAKwCAACsAgAArAIAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAACuAwAArgMAAK4DAACuAwAArgMAAK4DAACuAwAAjhgAANYRAACsAgAArAIAAKwCAACsAgAArAIAAKwCAACsAgAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAK4DAACuAwAArgMAAK4DAACuAwAArgMAAK4DAACOGAAA1hEAAKwCAACsAgAArAIAAKwCAACsAgAArAIAAKwCAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAArgMAAK4DAACuAwAArgMAAK4DAACuAwAArgMAAI4YAADWEQAArAIAAKwCAACsAgAArAIAAKwCAACsAgAArAIAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAACuAwAArgMAAK4DAACuAwAArgMAAK4DAACuAwAAjhgAANYRAACsAgAArAIAAKwCAACsAgAArAIAAKwCAACsAgAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAK4DAACuAwAArgMAAK4DAACuAwAArgMAAK4DAACOGAAA1hEAAKwCAACsAgAArAIAAKwCAACsAgAArAIAAKwCAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAArgMAAK4DAACuAwAArgMAAK4DAACuAwAArgMAAI4YAADWEQAArAIAAKwCAACsAgAArAIAAKwCAACsAgAArAIAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAACuAwAArgMAAK4DAACuAwAArgMAAK4DAACuAwAAjhgAANYRAACsAgAArAIAAKwCAACsAgAArAIAAKwCAACsAgAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAK4DAACuAwAArgMAAK4DAACuAwAArgMAAK4DAACOGAAA1hEAAKwCAACsAgAArAIAAKwCAACsAgAArAIAAKwCAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAArgMAAK4DAACuAwAArgMAAK4DAACuAwAArgMAAI4YAADWEQAArAIAAKwCAACsAgAArAIAAKwCAACsAgAArAIAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAACuAwAArgMAAK4DAACuAwAArgMAAK4DAACuAwAAjhgAANYRAACsAgAArAIAAKwCAACsAgAArAIAAKwCAACsAgAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAK4DAACuAwAArgMAAK4DAACuAwAArgMAAK4DAACOGAAA1hEAAKwCAACsAgAArAIAAKwCAACsAgAArAIAAKwCAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAArgMAAK4DAACuAwAArgMAAK4DAACuAwAArgMAAI4YAADWEQAArAIAAKwCAACsAgAArAIAAKwCAACsAgAArAIAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAAMQIAALUAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAAAxAgAAtQAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAADECAAC1AAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAAMQIAALUAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAAAxAgAAtQAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAADECAAC1AAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAAMQIAALUAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAABKAAAASgAAAEoAAAAxAgAAtQAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  32,
+                                  32,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 32,
+                            "image_pitch": 4096,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "read-back/both-colors/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "both-colors-color-1",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "tAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAANgUAAJYDAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAA2BQAAlgMAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAADYFAACWAwAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAANgUAAJYDAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAA2BQAAlgMAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAADYFAACWAwAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAANgUAAJYDAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAA2BQAAlgMAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAHQYAAB0GAAAdBgAAHQYAAB0GAAAdBgAAHQYAAHkuAAC1IQAAbwQAAG8EAABvBAAAbwQAAG8EAABvBAAAbwQAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAAdBgAAHQYAAB0GAAAdBgAAHQYAAB0GAAAdBgAAeS4AALUhAABvBAAAbwQAAG8EAABvBAAAbwQAAG8EAABvBAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAAB0GAAAdBgAAHQYAAB0GAAAdBgAAHQYAAB0GAAB5LgAAtSEAAG8EAABvBAAAbwQAAG8EAABvBAAAbwQAAG8EAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAHQYAAB0GAAAdBgAAHQYAAB0GAAAdBgAAHQYAAHkuAAC1IQAAbwQAAG8EAABvBAAAbwQAAG8EAABvBAAAbwQAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAAdBgAAHQYAAB0GAAAdBgAAHQYAAB0GAAAdBgAAeS4AALUhAABvBAAAbwQAAG8EAABvBAAAbwQAAG8EAABvBAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAAB0GAAAdBgAAHQYAAB0GAAAdBgAAHQYAAB0GAAB5LgAAtSEAAG8EAABvBAAAbwQAAG8EAABvBAAAbwQAAG8EAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAHQYAAB0GAAAdBgAAHQYAAB0GAAAdBgAAHQYAAHkuAAC1IQAAbwQAAG8EAABvBAAAbwQAAG8EAABvBAAAbwQAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAAdBgAAHQYAAB0GAAAdBgAAHQYAAB0GAAAdBgAAeS4AALUhAABvBAAAbwQAAG8EAABvBAAAbwQAAG8EAABvBAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAAB0GAAAdBgAAHQYAAB0GAAAdBgAAHQYAAB0GAAB5LgAAtSEAAG8EAABvBAAAbwQAAG8EAABvBAAAbwQAAG8EAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAHQYAAB0GAAAdBgAAHQYAAB0GAAAdBgAAHQYAAHkuAAC1IQAAbwQAAG8EAABvBAAAbwQAAG8EAABvBAAAbwQAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAAdBgAAHQYAAB0GAAAdBgAAHQYAAB0GAAAdBgAAeS4AALUhAABvBAAAbwQAAG8EAABvBAAAbwQAAG8EAABvBAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAAB0GAAAdBgAAHQYAAB0GAAAdBgAAHQYAAB0GAAB5LgAAtSEAAG8EAABvBAAAbwQAAG8EAABvBAAAbwQAAG8EAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAHQYAAB0GAAAdBgAAHQYAAB0GAAAdBgAAHQYAAHkuAAC1IQAAbwQAAG8EAABvBAAAbwQAAG8EAABvBAAAbwQAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAAdBgAAHQYAAB0GAAAdBgAAHQYAAB0GAAAdBgAAeS4AALUhAABvBAAAbwQAAG8EAABvBAAAbwQAAG8EAABvBAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAAB0GAAAdBgAAHQYAAB0GAAAdBgAAHQYAAB0GAAB5LgAAtSEAAG8EAABvBAAAbwQAAG8EAABvBAAAbwQAAG8EAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAHQYAAB0GAAAdBgAAHQYAAB0GAAAdBgAAHQYAAHkuAAC1IQAAbwQAAG8EAABvBAAAbwQAAG8EAABvBAAAbwQAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAANgUAAJYDAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAA2BQAAlgMAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAADYFAACWAwAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAANgUAAJYDAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAA2BQAAlgMAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAADYFAACWAwAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAANgUAAJYDAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAC0AAAAtAAAALQAAAA2BQAAlgMAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAIIAAACCAAAAggAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  32,
+                                  32,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 32,
+                            "image_pitch": 4096,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "read-back/long-chain/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "long-chain-color-0",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  32,
+                                  32,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 32,
+                            "image_pitch": 4096,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "read-back/long-chain/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "long-chain-color-1",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  32,
+                                  32,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 32,
+                            "image_pitch": 4096,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "read-back/loaded/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "loaded-color-0",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  32,
+                                  32,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 32,
+                            "image_pitch": 4096,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "read-back/loaded/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "loaded-color-1",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  32,
+                                  32,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 32,
+                            "image_pitch": 4096,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

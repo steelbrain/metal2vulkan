@@ -72,6 +72,7 @@ pub mod buffer_textures;
 pub mod chain_probes;
 pub mod chroma_pairs;
 pub mod color_attachment_maps;
+pub mod color_chains;
 pub mod color_hand_overs;
 pub mod color_write_masks;
 pub mod command_buffer_errors;
@@ -760,6 +761,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         sample_position_reads::all(),
         boxed(fetch_ordered::all()),
         boxed([fetch_commands::FetchCommands]),
+        boxed([color_chains::ColorChains]),
         boxed(srgb_fetch::all()),
         boxed(shader_handles::all()),
         boxed(shader_words::all()),

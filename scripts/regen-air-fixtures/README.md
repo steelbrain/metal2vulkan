@@ -13,7 +13,7 @@ runtime's device tests draw over and over, `layer_reads/` the draws into one lay
 read another, `mesh_memory/` the mesh function whose outputs fill the device's output memory,
 `rows/` the textures that may be rows
 of their buffers and the uses that keep a texture its image, `forms/` the forms of shader text only
-the conformance suite runs, and `debug_info/` one source compiled
+the conformance suite and the runtime's device tests run, and `debug_info/` one source compiled
 with and without full debug info, which the translator's fixture sweeps do not read.
 
 | Output | Produced by | Committed |

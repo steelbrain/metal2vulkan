@@ -18,7 +18,9 @@ mod on_device {
     use crate::floor::DriverBug;
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::ran;
-    use crate::tests::command::on_device::{each_device, each_device_and_without, Without};
+    use crate::tests::command::on_device::{
+        each_device, each_device_and_without, each_device_with, Without,
+    };
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, put, read, readable, state, texels_of, two_slices,
         Buffers, BLUE, SIDE,
@@ -26,10 +28,10 @@ mod on_device {
     use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
-        ClearColor, ColorAttachmentDescriptor, Device, Error, FunctionDescriptor, IndexClass,
-        LoadAction, MemoryClass, PixelFormat, PrimitiveType, Region, RenderPassDescriptor,
-        RenderPipelineDescriptor, StageSource, StorageMode, StoreAction, TextureDescriptor,
-        TextureType, TextureUsage,
+        ClearColor, ColorAttachmentDescriptor, Device, DeviceOptions, Error, FunctionDescriptor,
+        IndexClass, LoadAction, MemoryClass, PassCut, PixelFormat, PrimitiveType, Region,
+        RenderPassDescriptor, RenderPipelineDescriptor, StageSource, StorageMode, StoreAction,
+        TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan::metal::{BlendFactor, ColorWriteMask};
     use metal2vulkan_devtools::fixtures_dir;
@@ -1048,5 +1050,235 @@ mod on_device {
                 assert_eq!(read(&right, 4), [0, 0, 255, 255].repeat(n), "{name}");
             }
         });
+    }
+    /// A draw of [`every_device_waits_for_the_draws_that_wrote_the_colour_it_reads`]: a function of
+    /// the owned fixture `forms/chained_reads` with its word, or what stands between two draws.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Chain {
+        /// Colour 0, or 1, set to the word.
+        Set(usize),
+        /// Colour 0, or 1, from itself.
+        Step(usize),
+        /// Colour 0 from colour 1, or, its write mask none, colour 1 read and nothing written.
+        Cross,
+        CrossMasked,
+        /// Both from both.
+        Both,
+        /// Colour 1 from colour 0's texture, at the fragment's own pixel.
+        Texture,
+        Barrier,
+        /// The pass goes on in a second command buffer (`RenderCommandEncoder::continue_in`).
+        Cut,
+        /// The encoder ends, and one over the same colours, loaded, goes on in its rendering
+        /// (`crate::joined`).
+        Join,
+    }
+
+    /// A read in place waits on a barrier where a draw before it wrote a colour it reads, and
+    /// nowhere else. Each pass draws over the whole of two `R32Uint` colours, loaded, through
+    /// functions whose words tell what they read, on each device as it is, without the feedback
+    /// loop, without the loop and the order Vulkan can give such reads
+    /// (`floor::Capabilities::raster_order`), and without the loop under the driver-bug row whose
+    /// ordered reads miss what a pipeline without the order's flag wrote
+    /// (`floor::DriverBug::RasterOrderWrites`). On the last two a read of a colour no draw wrote
+    /// records none, and leaves what the draws wrote waiting: the read of that colour that follows
+    /// records one, for every colour. Under the row, a draw that reads in place owes none for what
+    /// it wrote. The barrier a write after a read waits on orders no read; a memory barrier owes
+    /// every read one, whatever was written, where the device orders none; and a draw that takes
+    /// the encoder's short path through another state (`draw_again`) counts among the draws that
+    /// wrote. A pass cut in two owes nothing behind the cut, whose rendering loads what the first
+    /// piece stored, and one that goes on in the rendering before it owes what that one did. The
+    /// barriers of the last two forms are counted; every form's words are those of the draws in
+    /// order.
+    #[test]
+    fn every_device_waits_for_the_draws_that_wrote_the_colour_it_reads() {
+        use Chain::{Barrier, Both, Cross, CrossMasked, Cut, Join, Set, Step, Texture};
+        const LOOP: &std::ffi::CStr = ash::ext::attachment_feedback_loop_layout::NAME;
+        const ORDER: &std::ffi::CStr = ash::ext::rasterization_order_attachment_access::NAME;
+        // The draws, and the barriers inside the rendering where a read waits on one: with no order
+        // given, and under the driver-bug row.
+        const PASSES: [(&[Chain], [u64; 2]); 19] = [
+            // Another colour's writes, and the same colour's.
+            (&[Set(0), Step(1)], [0, 0]),
+            (&[Set(0), Step(0)], [1, 1]),
+            (&[Set(1), Step(1)], [1, 1]),
+            (&[Set(1), Cross], [1, 1]),
+            // A read that waits on nothing leaves what the draw before it wrote waiting.
+            (&[Set(0), Step(1), Step(0)], [1, 1]),
+            (&[Set(0), Step(1), Step(1), Step(0)], [1, 1]),
+            // One barrier orders both colours, and nothing after it.
+            (&[Set(0), Set(1), Step(0), Step(1)], [1, 1]),
+            (&[Set(0), Step(0), Step(0)], [2, 1]),
+            (&[Set(0), Both, Both], [2, 1]),
+            (&[Set(1), Cross, Step(1), Both], [2, 1]),
+            // The barrier before a write of a colour an earlier draw read orders no later read.
+            (&[Set(0), CrossMasked, Set(1), Step(0)], [2, 2]),
+            // A memory barrier owes a colour's read one, and a texture's read waits on it alone.
+            (&[Set(0), Barrier, Step(1)], [1, 0]),
+            (&[Set(0), Barrier, Texture, Step(1)], [2, 1]),
+            // The third draw and the fourth take the short path, the fourth with another state.
+            (&[Set(0), Set(0), Set(0), Set(1), Step(1)], [1, 1]),
+            // Behind a cut nothing is owed but what the draws there wrote.
+            (&[Set(0), Cut, Step(0)], [0, 0]),
+            (&[Set(0), Cut, Set(1), Step(0), Step(1)], [1, 1]),
+            // An encoder that goes on in a rendering owes what its draws wrote, and reads as after a
+            // memory barrier.
+            (&[Set(0), Join, Step(0)], [1, 1]),
+            (&[Set(0), Join, Step(1)], [1, 0]),
+            (&[Set(0), Step(1), Join, Step(1), Step(0)], [1, 1]),
+        ];
+        let fixture = crate::tests::draw::on_device::library(
+            &fixtures_dir().join("forms").join("chained_reads.ll"),
+        );
+        let made = |fragment: &str, masked: bool| {
+            let function = |name: &str| {
+                StageSource::Function(FunctionDescriptor::new(
+                    fixture.function(name).expect("the function"),
+                ))
+            };
+            let mut d = RenderPipelineDescriptor::new(function("chain_whole"));
+            d.fragment = Some(function(fragment));
+            for color in d.color_attachments.iter_mut().take(2) {
+                let mut c = ColorAttachmentDescriptor::new(PixelFormat::R32Uint);
+                if masked {
+                    c.write_mask = ColorWriteMask::NONE;
+                }
+                *color = Some(c);
+            }
+            d
+        };
+        let views: [fn() -> DeviceOptions; 4] = [
+            DeviceOptions::default,
+            || DeviceOptions {
+                without: &[LOOP],
+                ..DeviceOptions::default()
+            },
+            || DeviceOptions {
+                without: &[LOOP, ORDER],
+                ..DeviceOptions::default()
+            },
+            || DeviceOptions {
+                without: &[LOOP],
+                driver_bugs: &[DriverBug::RasterOrderWrites],
+                ..DeviceOptions::default()
+            },
+        ];
+        for view in views {
+            each_device_with(view, |name, _, device| {
+                (device.grant_indices(IndexClass::Texture, 4096, 2))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let of = |fragment, masked| state(name, &device, &made(fragment, masked));
+                let sets = ["chain_set_zero", "chain_set_one"].map(|name| of(name, false));
+                let steps = ["chain_step_zero", "chain_step_one"].map(|name| of(name, false));
+                let [cross, masked] = [false, true].map(|masked| of("chain_cross", masked));
+                let [both, texture] = ["chain_both", "chain_texture"].map(|name| of(name, false));
+                let colors = [4096, 4097].map(|i| readable(&device, PixelFormat::R32Uint, 1, i));
+                let queue = device.new_command_queue(4).expect("a queue");
+                let has = &device.core().capabilities;
+                let row = device.core().has_bug(DriverBug::RasterOrderWrites);
+                let waits = !has.feedback_loop
+                    && (!has.raster_order || row)
+                    && colors.iter().all(|color| color.takes_input());
+                let switch = u64::from(device.core().has_bug(DriverBug::InputAttachmentReads));
+                let filled = |word: u32| word.to_le_bytes().repeat((SIDE * SIDE) as usize);
+                for (draws, barriers) in PASSES {
+                    let mut held = [1, 2];
+                    for (color, word) in colors.iter().zip(held) {
+                        put(color, 0, 0, &filled(word));
+                    }
+                    let before = device.counters().metrics();
+                    let mut command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut d = RenderPassDescriptor::default();
+                    for (c, color) in d.color_attachments.iter_mut().zip(&colors) {
+                        c.texture = Some(color.clone());
+                        c.load_action = LoadAction::Load;
+                        c.store_action = StoreAction::Store;
+                    }
+                    let mut encoder = (command_buffer.render_command_encoder(&d))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                    let ok = |result: Result<(), Error>| {
+                        result.unwrap_or_else(|e| panic!("{name}: {draws:?}: {e}"));
+                    };
+                    // A texture of the pass that is bound takes each draw off the short path.
+                    if draws.contains(&Texture) {
+                        ok(encoder.set_fragment_texture(Some(&colors[0]), 0));
+                    }
+                    for (draw, word) in draws.iter().zip(11_u32..) {
+                        let [zero, one] = held;
+                        let step = |under: u32, by: u32| under * by + word;
+                        let drawn = match *draw {
+                            Set(color) => {
+                                held[color] = word;
+                                &sets[color]
+                            }
+                            Step(color) => {
+                                held[color] = step(held[color], 5);
+                                &steps[color]
+                            }
+                            Cross => {
+                                held[0] = step(one, 3);
+                                &cross
+                            }
+                            CrossMasked => &masked,
+                            Both => {
+                                held = [step(zero, 5) + one, one * 7 + zero];
+                                &both
+                            }
+                            Texture => {
+                                held[1] = step(zero, 9);
+                                &texture
+                            }
+                            Barrier => {
+                                ok(encoder.memory_barrier());
+                                continue;
+                            }
+                            Cut => {
+                                let next = queue.command_buffer().expect("a command buffer");
+                                let cut = matches!(encoder.continue_in(&next), Ok(PassCut::Cut));
+                                assert!(cut, "{name}: {draws:?}: not cut");
+                                ok(std::mem::replace(&mut command_buffer, next).commit());
+                                continue;
+                            }
+                            Join => {
+                                encoder.end_encoding();
+                                encoder = (command_buffer.render_command_encoder(&d))
+                                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                                continue;
+                            }
+                        };
+                        ok(encoder.set_render_pipeline_state(drawn));
+                        ok(encoder.set_fragment_bytes(&word.to_le_bytes(), 0));
+                        ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                    }
+                    encoder.end_encoding();
+                    ran(name, &command_buffer);
+                    let after = device.counters().metrics();
+                    for (color, word) in colors.iter().zip(held) {
+                        assert_eq!(read(color, 4), filled(word), "{name}: {draws:?}");
+                    }
+                    if waits {
+                        // Where the first read switches the pass's form, a global barrier around
+                        // the rendering's end takes the place of its own.
+                        let ends = after.rendering_interrupts - before.rendering_interrupts;
+                        let within = after.in_pass_barriers - before.in_pass_barriers;
+                        let barriers = barriers[usize::from(has.raster_order)];
+                        assert!(
+                            ends <= 2 * switch,
+                            "{name}: {draws:?}: {ends} renderings ended"
+                        );
+                        assert!(
+                            within <= barriers && within + ends >= barriers,
+                            "{name}: {draws:?}: {within} barriers inside the rendering, not \
+                             {barriers}"
+                        );
+                    }
+                }
+                println!(
+                    "in_place_reads_by_colour: {name}: loop {}, ordered {}, row {row}, barriers counted \
+                     {waits}",
+                    has.feedback_loop, has.raster_order
+                );
+            });
+        }
     }
 }
