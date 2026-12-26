@@ -425,6 +425,7 @@ pub mod vertex_step_rate;
 pub mod vertex_stride_binds;
 pub mod vertex_unread_attributes;
 pub mod video_frames;
+pub mod view_pairs;
 pub mod viewport_cuts;
 pub mod viewport_maps;
 pub mod visibility;
@@ -878,6 +879,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(one_pass_limits::all()),
         boxed(attribute_choices::all()),
         boxed(heap_pointers::all()),
+        boxed(view_pairs::all()),
         boxed(counted_limits::all()),
         boxed(device_counts::all()),
         boxed(nil_layers::all()),
