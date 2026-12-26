@@ -13,6 +13,46 @@ def site(name: str, *children: dict, value: str = "absent") -> dict:
     return {"name": name, "observed": {"value": value}, "children": list(children)}
 
 
+class SharedRuns(unittest.TestCase):
+    """What a case module calls of the side through a type of the suite's own."""
+
+    TEXT = """
+        impl Bench<'_> {
+            pub fn words(&mut self) -> Handle { self.buffer() }
+            pub fn buffer(&mut self) -> Handle { self.make(|side| side.buffer()) }
+            pub fn heap(&mut self) -> Handle { self.make(|side| side.heap()) }
+            pub fn image(&mut self, image: Image) -> Handle {
+                match image {
+                    Image::Flat => side.texture(),
+                    Image::View => side.texture_view(),
+                }
+            }
+            fn run(&mut self) {
+                if let Some(loaded) = self.loaded { side.library_loading(loaded); }
+                match (&row.linked, 1) {
+                    (Some(linked), _) => side.pipeline_linking(linked),
+                    (None, _) => side.pipeline(),
+                }
+            }
+        }
+    """
+    SIDE = ["buffer", "heap", "texture", "texture_view", "library_loading", "pipeline_linking", "pipeline"]
+
+    def run_of(self, by_name: bool) -> coverage.SharedRun:
+        return coverage.SharedRun(self.TEXT, self.SIDE, {"Image"}, r"\bscene::[^;]*\bBench\b", by_name)
+
+    def test_a_module_calls_what_the_methods_it_names_call(self):
+        run = self.run_of(True)
+        module = "use crate::scene::{Bench, Scene}; fn a(b: &mut Bench) { b.words(); b.image(x); }"
+        self.assertEqual(run.asked(module, {"Image::View"}), {"buffer", "texture_view"})
+        self.assertEqual(run.asked("use crate::other::Bench; b.words();", set()), set())
+
+    def test_a_run_the_module_never_calls_counts_whole_but_for_what_a_row_may_leave_out(self):
+        run = self.run_of(False)
+        module = "use crate::scene::Bench;"
+        self.assertEqual(run.asked(module, {"Image::Flat"}), {"buffer", "heap", "texture", "pipeline"})
+
+
 INPUTS = site("inputs", site("side", value="uint"))
 
 

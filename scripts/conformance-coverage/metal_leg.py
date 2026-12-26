@@ -626,6 +626,10 @@ class Typing:
         self.bindings: dict[str, list[tuple[int, str, str]]] = {}
         #: Parameters, which hold for the whole body.
         self.names: dict[str, str] = {}
+        #: Each parameter whose declared type is a tuple, to that tuple's parts.
+        self.tuples: dict[str, list[str]] = {}
+        #: Each generic function of the leg that answers what its first argument holds.
+        self.passes: set[str] = set()
         #: Where the expression being typed sits, so a binding after it does not answer it.
         self.at = 0
         #: The closures being typed, so one that calls itself answers nothing rather than looping.
@@ -697,6 +701,10 @@ class Typing:
             name, decl = part.split(":", 1)
             name = name.strip().removeprefix("mut ").strip()
             if IDENT.fullmatch(name):
+                parts = _tuple_parts(decl) if decl.strip().lstrip("&").startswith("(") else []
+                if parts:
+                    self.tuples[name] = parts
+                    continue
                 ty = metal_type(decl)
                 if ty:
                     self.names[name] = ty
@@ -738,6 +746,8 @@ class Typing:
                     # `Ok(..)` and `Some(..)` answer what they hold, as the adapters that unwrap
                     # them answer what they held.
                     return self.expression(expr[open_at + 1 : -1])
+                if head.split("::")[-1].strip() in self.passes:
+                    return self.expression(_split(expr[open_at + 1 : -1])[0])
                 if head.strip() in self.locals:
                     return self.locals[head.strip()]
                 return self.closure_answer(head.strip())
@@ -895,8 +905,11 @@ class Typing:
             self.inside.discard(name)
 
     def tuple_answer(self, expr: str) -> list[str]:
-        """The parts of the tuple a call of one of the leg's own functions answers, or `[]`."""
+        """The parts of the tuple `expr` is, a parameter or a call of one of the leg's own
+        functions, or `[]`."""
         expr = _unsafe_as_parens(" ".join(expr.split())).strip("&*").strip().rstrip("?;").strip()
+        if expr in self.tuples:
+            return self.tuples[expr]
         if not expr.endswith(")"):
             return []
         open_at = _matching(expr)
@@ -1211,9 +1224,9 @@ def aliases_expanded(text: str) -> str:
     """`text` with each type alias it declares written out where the alias is used.
 
     A signature that answers `OpenPass` names a command buffer and an encoder no less than one that
-    spells the two.
+    spells the two. An array's `;` inside its brackets is not the end of the declaration.
     """
-    for match in list(re.finditer(r"\btype\s+(\w+)(?:<[^=]*>)?\s*=\s*([^;]+);", text)):
+    for match in list(re.finditer(r"\btype\s+(\w+)(?:<[^=]*>)?\s*=\s*((?:\[[^\]]*\]|[^;\[])+);", text)):
         text = re.sub(rf"(?<!type )\b{match.group(1)}\b", lambda _, to=match.group(2): to, text)
     return text
 
@@ -1230,6 +1243,7 @@ def read_leg(api: Api, src: Path, files: list[str], enums: set[str]) -> Leg:
     variants: dict[str, str] = {}
     returns: dict[str, list[str]] = {}
     closures: dict[str, str] = {}
+    passes: set[str] = set()
     #: Every function the leg declares, by name: what a bare path handed to a combinator has to be
     #: one of before it is read as an edge ([`HIGHER_ORDER`]).
     declared: set[str] = set()
@@ -1242,6 +1256,11 @@ def read_leg(api: Api, src: Path, files: list[str], enums: set[str]) -> Leg:
         for fn in functions(text, name):
             declared.add(fn.name)
             arrow = fn.signature.rfind("->")
+            # `fn some<T>(made: Option<T>, call: &str) -> Answer<T>`: an adapter of the leg's own.
+            if held := re.match(r"\s*<\s*([A-Z])\b[^(]*\(([^,)]*)", fn.signature[:arrow]):
+                of = re.compile(rf"\b{held.group(1)}\b")
+                if of.search(held.group(2)) and of.search(fn.signature[arrow:]):
+                    passes.add(fn.name)
             if arrow >= 0:
                 ty = metal_type(fn.signature[arrow + 2 :])
                 if ty:
@@ -1260,6 +1279,7 @@ def read_leg(api: Api, src: Path, files: list[str], enums: set[str]) -> Leg:
             typing = Typing(api, fields, answers, variants, returns)
             typing.closures = closures
             typing.structs = structs
+            typing.passes = passes
             typing.floor = fn.start
             typing.param_types(fn.signature)
             # Every binding of the body, so a use of a name is typed by the one nearest before it.
@@ -1391,6 +1411,16 @@ def read_leg(api: Api, src: Path, files: list[str], enums: set[str]) -> Leg:
                 if qualifier and qualifier[-1][:1].isupper() and qualifier[-1] != "Self":
                     continue
                 here = tuple(v for lo, hi, v in gates if lo <= at < hi)
+                leg.calls_function.setdefault(fn.name, set()).add(rust)
+                leg.function_gates.setdefault((fn.name, rust), set()).add(here)
+            # A literal of one of Metal's plain structs, which is all the header's inline maker of it
+            # is (`MTLClearColorMake`), and what `objc2-metal` has in its place.
+            for match in re.finditer(r"\b(MTL[A-Za-z0-9]+)\s*\{", text[fn.start : fn.end]):
+                at = fn.start + match.start()
+                if text[:at].rstrip().endswith("->"):
+                    continue
+                here = tuple(v for lo, hi, v in gates if lo <= at < hi)
+                rust = f"{match.group(1)}Make"
                 leg.calls_function.setdefault(fn.name, set()).add(rust)
                 leg.function_gates.setdefault((fn.name, rust), set()).add(here)
             # A function of the leg handed to a combinator as a **value**, which is an edge of the

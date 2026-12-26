@@ -119,7 +119,8 @@ def free_functions(rows) -> dict[str, tuple[str, str]]:
     These no container declares, so `objc2-metal` binds them as Rust functions rather than as
     selectors and the receiver typing never sees one. The leg calls such a function by its own C
     name, which the resolver records as a plain call — an edge of the reachability graph — so the
-    walk reads them there instead.
+    walk reads them there instead. An inline maker of a plain struct (`MTLClearColorMake`) has no
+    Rust binding: the leg writes the struct's literal, which the resolver records as that call.
     """
     return {
         row["name"]: (row["container"], row["name"])
@@ -163,9 +164,9 @@ def sdk_item(index, api: metal_leg.Api, ty: str, selector: str):
     if selector.endswith(":") and selector.count(":") == 1 and selector.startswith("set"):
         bare = selector[3:-1]
         names.append(bare[0].lower() + bare[1:])
-    # A `BOOL` property's getter is spelled `isFoo`; the header declares the property `foo`.
-    if ":" not in selector and re.fullmatch(r"is[A-Z][A-Za-z0-9]*", selector):
-        names.append(selector[2].lower() + selector[3:])
+    # A `BOOL` property's getter is spelled `isFoo` or `areFoos`; the header declares `foo`.
+    if ":" not in selector and (getter := re.fullmatch(r"(?:is|are)([A-Z])([A-Za-z0-9]*)", selector)):
+        names.append(getter.group(1).lower() + getter.group(2))
     for owner in api.chain(ty):
         for name in names:
             if (owner, name) in index:
@@ -271,6 +272,84 @@ def variant_constructors(enums: set[str]) -> dict[str, set[str]]:
     return out
 
 
+# The suite's shared runs: a type a case module names, whose methods call the side for it, and
+# whether the module calls those methods by name. A scene's function is the module's own and does;
+# the kernels of a `ShaderPrograms` and of a bench of authored programs run by the type's one `run`.
+SHARED_RUNS = (
+    ("scene.rs", "Bench", True),
+    ("shader_programs.rs", "ShaderPrograms", False),
+    ("cases/programs.rs", "Bench", False),
+)
+
+
+class SharedRun:
+    """What one shared run asks of the side, for a module that names its type."""
+
+    def __init__(self, text: str, side: list[str], enums: set[str], named: str, by_name: bool):
+        self.named, self.by_name = re.compile(named), by_name
+        self.calls: dict[str, set[str]] = defaultdict(set)
+        self.gates: dict[tuple[str, str], set[frozenset]] = defaultdict(set)
+        self.below: dict[str, set[str]] = defaultdict(set)
+        found = metal_leg.functions(text, "")
+        names = {fn.name for fn in found}
+        for fn in found:
+            arms = metal_leg.arms_of(text, fn.start, fn.end, enums)
+            maybe = optional_spans(text, fn.start, fn.end)
+            for call in re.finditer(r"\b(side|self)\s*\.\s*([a-z_][a-z0-9_]*)\s*\(", text[fn.start : fn.end]):
+                at = fn.start + call.start()
+                if any(start <= at < end for start, end in maybe):
+                    continue
+                if call.group(1) == "side" and call.group(2) in side:
+                    self.calls[fn.name].add(call.group(2))
+                    named = {name for start, end, name in arms if start <= at < end}
+                    self.gates[fn.name, call.group(2)].add(frozenset(named))
+                elif call.group(1) == "self" and call.group(2) in names:
+                    self.below[fn.name].add(call.group(2))
+
+    def asked(self, text: str, variants: set[str]) -> set[str]:
+        """The side's methods the module of this text calls through the shared run."""
+        if not self.named.search(text):
+            return set()
+        if self.by_name:
+            todo = {m for m in re.findall(r"\.\s*([a-z_][a-z0-9_]*)\s*\(", text)}
+        else:
+            todo = set(self.calls)
+        out: set[str] = set()
+        seen: set[str] = set()
+        while todo:
+            fn = todo.pop()
+            if fn in seen:
+                continue
+            seen.add(fn)
+            todo |= self.below.get(fn, set())
+            for call in self.calls.get(fn, ()):
+                if any(not arms or arms & variants for arms in self.gates[fn, call]):
+                    out.add(call)
+        return out
+
+
+def optional_spans(text: str, start: int, end: int) -> list[tuple[int, int]]:
+    """The spans of `text[start:end]` that run only where an `Option` holds something: the arm of a
+    `match` whose pattern says `Some(`, and the block of an `if let Some(`. Whether a row of the
+    module gives it is no property of the text, so a call there is credited to none."""
+    out = []
+    for match in re.finditer(r"\bif\s+let\s+Some\b", text[start:end]):
+        out.append(metal_leg.block(text, start + match.end()))
+    for match in re.finditer(r"\bSome\([^=;{}]*=>", text[start:end]):
+        at = start + match.end()
+        out.append((at, metal_leg._arm_end(text, at, end)))
+    return out
+
+
+def shared_runs(side: list[str], enums: set[str]) -> list[SharedRun]:
+    out = []
+    for file, ty, by_name in SHARED_RUNS:
+        named = rf"\b{Path(file).stem}::[^;]*\b{ty}\b"
+        text = metal_leg.blanked((SRC / file).read_text())
+        out.append(SharedRun(text, side, enums, named, by_name))
+    return out
+
+
 def sdk_keyed(leg: metal_leg.Leg, index, api: metal_leg.Api):
     """Each call's SDK item, and the calls whose item the coverage map does not list.
 
@@ -364,9 +443,10 @@ def case_families(side: list[str], enums: set[str], constructors) -> dict[str, d
     """Each case module, with the vocabulary its cases use and what it loosens.
 
     A module's cases share one `run`, so the module is the unit a call site can be attributed to
-    without running anything: which `Side` methods its text calls, and which variants of the
-    vocabulary its text builds.
+    without running anything: which `Side` methods its text calls, itself or through a shared run it
+    names ([`SHARED_RUNS`]), and which variants of the vocabulary its text builds.
     """
+    shared = shared_runs(side, enums)
     out: dict[str, dict] = {}
     for path in sorted((SRC / "cases").glob("*.rs")):
         source = path.read_text()
@@ -383,6 +463,8 @@ def case_families(side: list[str], enums: set[str], constructors) -> dict[str, d
             if match.group(1) not in enums:
                 continue
             variants.update(constructors.get(name, {name}))
+        for run in shared:
+            calls |= run.asked(text, variants)
         out[path.stem] = {
             "calls": calls,
             "variants": variants,
@@ -1207,7 +1289,8 @@ def write(data) -> str:
         f"- **{len(frees)} are the header's free functions**, which no container declares. "
         "`objc2-metal` binds these as Rust functions, so the receiver typing never sees one; the "
         "leg calls such a function by its own C name and the walk reads it as an edge of the call "
-        "graph."
+        "graph. An inline maker of a plain struct (`MTLClearColorMake`) it does not bind: the leg "
+        "writes the struct's literal, which is all the maker does, and that is read as the call."
     )
     unreach = data["unbound"]
     w(

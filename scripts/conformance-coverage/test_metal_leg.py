@@ -389,6 +389,27 @@ class Patterns(unittest.TestCase):
             [("MTLThing", "setLabel:"), ("MTLOther", "setLabel:")],
         )
 
+    def test_a_tuple_pattern_takes_the_slots_of_a_tuple_parameter(self):
+        """`let (one, two) = held`, where `held` is a parameter whose type an alias spells, an array
+        of a length among its parts."""
+        self.assertEqual(
+            self.items(
+                """
+                type Pair = (
+                    Retained<MTLThing>,
+                    Retained<MTLOther>,
+                    [u32; 2],
+                );
+                fn send(held: &Pair) {
+                    let (one, two, rest) = held;
+                    one.setLabel(1);
+                    two.setLabel(2);
+                }
+                """
+            ),
+            [("MTLThing", "setLabel:"), ("MTLOther", "setLabel:")],
+        )
+
     def test_a_tuple_pattern_of_another_length_binds_nothing(self):
         """A slot this cannot name is left unbound, never bound to the whole."""
         leg = leg_of(
@@ -634,6 +655,44 @@ class Expressions(unittest.TestCase):
             ),
             [("MTLThing", "setLabel:")],
         )
+
+    def test_the_legs_own_adapter_answers_what_its_first_argument_holds(self):
+        """`some(maker(), "call")?`, where `some<T>` takes an `Option<T>` and answers a `T`; one
+        that takes the `T` second, or answers something else, says nothing."""
+        self.assertEqual(
+            self.items(
+                """
+                fn some<T>(made: Option<T>, call: &'static str) -> Answer<T> {
+                    todo!()
+                }
+                fn known<T>(made: Option<T>) -> bool {
+                    todo!()
+                }
+                fn send(thing: Option<Retained<MTLThing>>) {
+                    let held = some(thing, "call")?;
+                    held.setLabel(1);
+                    let not = known(thing);
+                    not.setLabel(1);
+                }
+                """
+            ),
+            [("MTLThing", "setLabel:"), None],
+        )
+
+    def test_a_plain_structs_literal_is_its_inline_maker(self):
+        """`MTLColor { .. }` in a body is the header's `MTLColorMake`; a return type is not."""
+        leg = leg_of(
+            """
+            fn made() -> MTLColor {
+                MTLColor { red: 0.0 }
+            }
+            fn passed(red: f64) -> MTLColor {
+                color_of(red)
+            }
+            """
+        )
+        self.assertEqual(leg.calls_function.get("made"), {"MTLColorMake"})
+        self.assertEqual(leg.calls_function.get("passed"), {"color_of"})
 
     def test_a_closure_called_as_a_value_answers_what_its_tail_answers(self):
         """`let make = || ..; make()?` is how the leg makes a second queue."""
