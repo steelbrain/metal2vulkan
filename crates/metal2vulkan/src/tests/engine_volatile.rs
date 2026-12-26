@@ -3,12 +3,12 @@
 //! A volatile access is the plain access whose every word load and store carries SPIR-V's
 //! `Volatile` memory operand: through buffer slots (word and sub-word leaves), the threadgroup
 //! arena, a typed threadgroup object, a typed alloca, the private arena, volatile `memcpy`, `memmove`, and `memset` (buffer
-//! and arena endpoints), a heap texture handle's resource id, and next to a coherent access under
+//! and arena endpoints), and next to a coherent access under
 //! the Vulkan memory model. Each kernel passes L3 on every profile, keeps the function's memory
 //! model (`GLSL450` unless a coherent access selects Vulkan), emits exactly the loads and stores
 //! of its non-volatile twin, the volatile ones counted per storage class, and runs exactly on the
-//! CPU interpreter in both scheduling orders. A handle-array or buffer-table element load, which
-//! reads no memory at the access, is refused volatile against its plain twin.
+//! CPU interpreter in both scheduling orders. A handle's load and a buffer-table
+//! element's are refused volatile against their plain twins.
 
 use std::collections::BTreeMap;
 
@@ -879,14 +879,11 @@ const DEVICE_ARGUMENT_METADATA: (&str, &str) = (
     "!\"air.read_write\", !\"air.address_space\", i32 1, !\"air.struct_type_info\", !39",
 );
 
-/// A volatile load of a heap texture handle (an argument-buffer member) is its plain lookup with
-/// the resource id's words volatile: where the plain kernel compiles, the volatile one compiles
-/// with the same loads and passes L3; where the plain kernel is refused (no descriptor indexing),
-/// the volatile one is refused alike. The id carries `Volatile` in a `device` argument buffer and
-/// a `constant` one alike: its two words through the buffer's storage view where the kernel binds
-/// its buffers, else its one load at the buffer's device address.
+/// A volatile load of a heap texture handle (an argument-buffer member), which no MSL writes (a
+/// texture has no copy from a volatile place), is refused in a `constant` and a `device` argument
+/// buffer alike; the plain load compiles and passes L3 where the device indexes descriptors.
 #[test]
-fn a_volatile_heap_texture_handle_load_is_its_lookup() {
+fn a_volatile_heap_texture_handle_load_is_refused() {
     let entry = "argument_buffer_read";
     let mut compiled = 0;
     for (space, edits, first_argument, line) in [
@@ -907,7 +904,6 @@ fn a_volatile_heap_texture_handle_load_is_its_lookup() {
         for stem in PROFILES {
             let what = format!("{stem} {space}");
             let prof = p(stem);
-            let want = Volatiles::of(&[buffer_units(&prof, 2, 1)], &[]);
             let twin = match compile(&plain, entry, &prof) {
                 Ok(twin) => twin,
                 Err(e) => {
@@ -918,20 +914,11 @@ fn a_volatile_heap_texture_handle_load_is_its_lookup() {
                     continue;
                 }
             };
-            let a = compile(&bc, entry, &prof).unwrap_or_else(|e| panic!("{what}: {e}"));
-            link_and_validate(&a, &prof).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
-            let (plan, m) = typed_module(&bc, entry, &prof).expect("module");
-            let (_, base) = typed_module(&plain, entry, &prof).expect("twin");
-            let (got, base) = (accesses(&m), accesses(&base));
-            assert_eq!((got.loads, got.stores), (base.loads, base.stores), "{what}");
-            assert_eq!(base.volatile, Volatiles::none(), "{what}");
-            assert_eq!(count(&plan, "access.handle.lookup"), 1, "{what}");
-            assert_eq!(got.volatile, want, "{what}");
-            assert_eq!(
-                a.module == twin.module,
-                want == Volatiles::none(),
-                "{what}: the module is the twin's exactly when no word is volatile"
-            );
+            link_and_validate(&twin, &prof).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            match compile(&bc, entry, &prof) {
+                Err(e) => assert!(not_implemented_access(&e), "{what}: {e:?}"),
+                Ok(_) => panic!("{what}: a volatile handle load compiled"),
+            }
             compiled += 1;
         }
     }

@@ -4,7 +4,7 @@
 //! vector alike, and the tests' machine does it here.
 
 use crate::ir::{BinOp, CastOp, IntPredicate};
-use std::ops::{Add, BitAnd, BitOr, BitXor, Div, Mul, Neg, Not, Rem, Shl, Shr, Sub};
+use std::ops::{Add, BitAnd, BitOr, BitXor, Div, Mul, Neg, Rem, Shl, Shr, Sub};
 
 pub(super) trait Machine {
     type Word: Copy;
@@ -270,10 +270,3 @@ macro_rules! logic {
     )+};
 }
 logic!(BitAnd bitand And, BitOr bitor Or, BitXor bitxor Xor);
-
-impl<'m, M: Machine> Not for Whole<'m, M> {
-    type Output = Whole<'m, M>;
-    fn not(self) -> Whole<'m, M> {
-        self ^ u32::MAX
-    }
-}

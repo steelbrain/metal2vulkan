@@ -87,8 +87,8 @@
 //! `volatile` and then takes its volatile form (`volatile_form`): every word load and store it
 //! composes carries SPIR-V's `Volatile` (performed, once, never combined), in the function's memory
 //! model, whose coherence it keeps. Loads of read-only memories (the constant blob, typed constant
-//! objects) stay plain, and a handle-array or buffer-table element load, which reads
-//! no memory at the access, is refused volatile.
+//! objects) stay plain, and a handle's load (MSL copies no texture or sampler from a volatile place)
+//! and a buffer-table element's, which reads no memory at the access, are refused volatile.
 //!
 //! Not lowered yet (`Unsupported{Lowering(Access), NotImplemented}`): coherent accesses of
 //! threadgroup memory, 64-bit threadgroup atomics, compares involving the constant blob or a
@@ -2186,9 +2186,6 @@ fn note_ordered(cx: &mut SelectCx<'_>, s: &AccessStrategy) {
     let ordered = |a: &Access| a.volatile || a.coherence.is_some();
     let accesses: Vec<&Access> = match s {
         AccessStrategy::Load(a) | AccessStrategy::Store(a) => vec![a],
-        AccessStrategy::Handle(handle::HandleStrategy::Lookup(_, a)) => {
-            a.static_access().into_iter().collect()
-        }
         AccessStrategy::Memory(m) => {
             let mut v = Vec::new();
             if let copy::Endpoint::Buffer(a) = &m.dst {
@@ -2238,10 +2235,10 @@ fn non_volatile(inst: &Inst) -> Option<Inst> {
 }
 
 /// The volatile form of strategy `s`, selected for a volatile load or store as if it were plain:
-/// the same accesses, every word of which carries `Volatile` (a heap texture handle's resource-id
-/// words included). A load of read-only memory (the constant blob, a typed constant object) is the
-/// plain load: its words cannot change while the dispatch runs. Any other strategy (a handle-array
-/// element or buffer-table element load, which reads no memory at the access) is refused.
+/// the same accesses, every word of which carries `Volatile`. A load of read-only memory (the
+/// constant blob, a typed constant object) is the plain load: its words cannot change while the
+/// dispatch runs. Any other strategy is refused: a handle's load, whose type MSL copies from no
+/// volatile place, and a buffer-table element's, which reads no memory at the access.
 fn volatile_form(s: AccessStrategy) -> Result<AccessStrategy, Error> {
     Ok(match s {
         AccessStrategy::Load(a) => AccessStrategy::Load(Access {
@@ -2257,9 +2254,6 @@ fn volatile_form(s: AccessStrategy) -> Result<AccessStrategy, Error> {
         AccessStrategy::Cell(c) => AccessStrategy::Cell(c.volatile()),
         AccessStrategy::Value(p) => AccessStrategy::Value(p.volatile()?),
         AccessStrategy::Blob(b @ blob::BlobStrategy::Load(_)) => AccessStrategy::Blob(b),
-        AccessStrategy::Handle(handle::HandleStrategy::Lookup(class, a)) => AccessStrategy::Handle(
-            handle::HandleStrategy::Lookup(class, Box::new(a.volatile())),
-        ),
         _ => return Err(refuse(AccessCause::Volatile)),
     })
 }

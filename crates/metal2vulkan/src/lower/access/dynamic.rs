@@ -168,14 +168,6 @@ impl Source {
         }
     }
 
-    /// The static-root access, whose slots a volatile one orders (`access::note_ordered`).
-    pub(super) fn static_access(&self) -> Option<&Access> {
-        match self {
-            Source::Static(a) => Some(a),
-            Source::Wide(_) | Source::Arena(_) => None,
-        }
-    }
-
     /// The same access, volatile.
     pub(super) fn volatile(self) -> Source {
         match self {
