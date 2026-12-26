@@ -31,10 +31,10 @@ pub(crate) const QUIET_SPARE: usize = 32;
 
 /// The window of the watch over the warm recorders ([`Recorders::due`]), in nanoseconds of
 /// [`host_time`](crate::host_time): 10 seconds. One that no take reached through a window releases
-/// its pools' memory, so 10 to 20 seconds after its last use. The price is its next use's, where the
-/// driver allocates that memory again, for each command buffer: once in a window at most, and never
-/// for a program that pauses for less. The runtime's README (Memory blocks and buffers) has the
-/// measurement.
+/// its pools' memory, so 10 to 20 seconds after its last use, but for what a first command buffer
+/// takes to begin. The price is its next use's, where the driver allocates the rest of that memory
+/// again, for each command buffer: once in a window at most, and never for a program that pauses for
+/// less. The runtime's README (Memory blocks and buffers) has the measurement.
 pub(crate) const WATCH_NANOS: u64 = 10_000_000_000;
 
 /// A command pool and the command buffers of it, one level's. The first `used` are recording,
@@ -111,6 +111,32 @@ impl Buffers {
         self.used = 0;
         // SAFETY: the caller's.
         unsafe { device.reset_command_pool(self.pool, flags) }
+    }
+
+    /// Begins and ends the pool's first command buffer, and resets the pool with what memory that
+    /// took kept. A driver allocates the memory commands are recorded into at the first begin of a
+    /// pool that has none, and NVIDIA's (620.85.02) holds one lock for that and for every
+    /// `vkAllocateMemory` and `vkFreeMemory` of the process: a recording that begins such a pool
+    /// waits for the whole of another thread's call. After a begin of its own the pool holds the
+    /// least the driver gives one, and its next begin waits for nothing.
+    ///
+    /// # Safety
+    ///
+    /// As [`reset`](Self::reset), and the pool was reset and nothing recorded from it since.
+    unsafe fn ready(&mut self, core: &Core) -> Result<(), Error> {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        (core.pool).meet(|at| matches!(at, crate::memory::GateAt::Ready));
+        let begin = vk::CommandBufferBeginInfo::default()
+            .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
+        let first = self.start(core, vk::CommandBufferLevel::PRIMARY, &begin)?;
+        // SAFETY: recording, and this thread alone has it.
+        unsafe { core.device.end_command_buffer(first) }
+            .map_err(Error::vulkan("vkEndCommandBuffer"))?;
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        (core.recorders.readied).fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        // SAFETY: the caller's.
+        unsafe { self.reset(&core.device, vk::CommandPoolResetFlags::empty()) }
+            .map_err(Error::vulkan("vkResetCommandPool"))
     }
 
     /// Frees the command buffers past the first `keep`. The memory behind them stays with the
@@ -495,6 +521,9 @@ pub(crate) struct Recorders {
     /// For the device tests: the recorders taken, idle or made ([`taken`](Self::taken)).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     taken: std::sync::atomic::AtomicU64,
+    /// For the device tests: the released pools begun once ([`readied`](Self::readied)).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    readied: std::sync::atomic::AtomicU64,
     /// For the device tests: the command buffers allocated from a pool that had none freed since
     /// its last trim ([`anew`](Self::anew)).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -564,6 +593,8 @@ impl Recorders {
             taken: std::sync::atomic::AtomicU64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             anew: std::sync::atomic::AtomicU64::new(0),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            readied: std::sync::atomic::AtomicU64::new(0),
         }
     }
 
@@ -739,6 +770,10 @@ impl Recorders {
     /// KosmicKrisp (26.3.2, by its source) keeps the memory that commands are encoded into with the
     /// pool, at the most it ever needed, and lets it go at this reset or with the pool. The driver's
     /// calls run as [`cut_idle`](Self::cut_idle)'s do.
+    ///
+    /// The first command buffer of its primaries is then begun and ended once ([`Buffers::ready`]), so
+    /// the recorder's next use begins without the driver's allocator. A take meanwhile has another
+    /// idle recorder, or makes one.
     pub(crate) fn release_idle(&self, core: &Core) {
         let mut recorder = {
             let mut idle = lock(&self.idle);
@@ -761,12 +796,14 @@ impl Recorders {
             reset = unsafe { secondaries.reset(&core.device, release) };
         }
         recorder.hazards = Hazards::default();
-        match reset {
-            Ok(()) => {
+        // SAFETY: as above.
+        let ready = reset.is_ok() && unsafe { recorder.primaries.ready(core) }.is_ok();
+        match ready {
+            true => {
                 core.counters.count(Metric::RecorderReleases);
                 self.put(core, recorder, false, None);
             }
-            Err(_) => retire(core, recorder),
+            false => retire(core, recorder),
         }
     }
 
@@ -800,6 +837,13 @@ impl Recorders {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn anew(&self) -> u64 {
         (self.anew).load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// For the device tests: how many pools were begun once behind the release of their memory
+    /// ([`Buffers::ready`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn readied(&self) -> u64 {
+        (self.readied).load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// For the device tests: the idle recorders whose pools kept their memory at the reset that

@@ -15,15 +15,18 @@
 pub(crate) mod on_device {
     use crate::device::Core;
     use crate::hazard::Access;
-    use crate::memory::QUIET_NANOS;
+    use crate::memory::{GateAt, QUIET_NANOS};
     use crate::record::{self, Recorder, IDLE_MAX, QUIET_SPARE, WARM, WATCH_NANOS};
     use crate::tests::command::on_device::{
         each_device, fill, finished, pass_events, within, word, Arena,
     };
     use crate::{
-        Buffer, CommandBuffer, CommandQueue, Device, IndexClass, PixelFormat, Region, StorageMode,
-        TextureDescriptor, TextureType,
+        Buffer, CommandBuffer, CommandQueue, Device, Gauges, IndexClass, PixelFormat, Region,
+        StorageMode, TextureDescriptor, TextureType,
     };
+    use std::sync::mpsc;
+    use std::thread;
+    use std::time::Duration;
 
     /// A resource id each recorder marks, so its hazard table holds 4,096 marks.
     const ID: u32 = 4095;
@@ -212,7 +215,9 @@ pub(crate) mod on_device {
     /// within a window ([`WATCH_NANOS`]) does. A device in use takes 3 recorders at once each half
     /// second, and 20 every tenth time: none is released in four windows. Then never more than 3:
     /// two windows later the other 17 are released, each once. Then nothing: a quiet second releases
-    /// none, and two windows the 3. A burst of 20 again makes no command buffer anew.
+    /// none, and two windows the 3. Each released pool was begun once there and then, so its next
+    /// begin needs none of the driver's memory. A burst of 20 again makes no command buffer anew and
+    /// no recorder.
     #[test]
     fn recorders_nothing_takes_release_their_memory() {
         const MOST: usize = 20;
@@ -259,14 +264,78 @@ pub(crate) mod on_device {
                 ([(0, 0), (MOST, 0)], MOST as u64),
                 "{name}: quiet through two windows"
             );
-            let anew = core.recorders.anew();
+            // Each begun once behind its release, off every recording thread, so that the burst below
+            // begins 20 pools that hold what a begin asks of the driver's allocator.
+            assert_eq!(
+                core.recorders.readied(),
+                releases(),
+                "{name}: pools begun behind their release"
+            );
+            let (anew, made) = (core.recorders.anew(), core.recorders.made());
             give_back(core, recorded(core, MOST));
             assert_eq!(core.recorders.idle(), [(MOST, MOST), (0, 0)], "{name}");
-            assert_eq!(core.recorders.anew(), anew, "{name}: made anew");
+            assert_eq!(
+                (
+                    core.recorders.anew(),
+                    core.recorders.made(),
+                    core.recorders.readied()
+                ),
+                (anew, made, releases()),
+                "{name}: command buffers and recorders made anew, and pools begun once more"
+            );
             println!(
                 "recorders released: {name}: of {MOST}, none in four windows of use, {left} in two \
                  of less, 3 in two of none"
             );
+        });
+    }
+
+    /// Two takes beside the begin of a released pool, held at the test's gate (`GateAt::Ready`) with
+    /// its recorder out of the idle ones: the first has the other idle recorder, the second makes
+    /// one, and neither waits for the block-maker thread. Then the device drops with such a begin
+    /// under way, and every gauge reads 0.
+    #[test]
+    fn a_take_beside_a_released_pool_s_begin_waits_for_nothing() {
+        each_device(|name, _, device| {
+            let counters = device.counters();
+            let core = device.core();
+            core.pool.await_internals();
+            let clock = core.pool.hold_idle_clock();
+            give_back(core, recorded(core, 2));
+            let held = || {
+                let (arrived, at_gate) = mpsc::channel();
+                let (go, gate) = mpsc::channel::<()>();
+                core.pool.gate(GateAt::Ready, (arrived, gate));
+                within("a released pool's begin", || {
+                    clock.move_on(WATCH_NANOS);
+                    at_gate.recv_timeout(Duration::from_millis(5)).is_ok()
+                });
+                go
+            };
+            let go = held();
+            let made = core.recorders.made();
+            let taken = recorded(core, 2);
+            assert_eq!(
+                (core.recorders.made() - made, core.recorders.readied()),
+                (1, 0),
+                "{name}: recorders made by two takes beside the begin, and pools begun by then"
+            );
+            drop(go);
+            within("the begin", || core.recorders.readied() == 1);
+            give_back(core, taken);
+            let go = held();
+            drop(clock);
+            let teardown = thread::spawn(move || drop(device));
+            // Whether the teardown waits for the begin already or comes to it later.
+            thread::sleep(Duration::from_millis(5));
+            drop(go);
+            teardown.join().expect("the device's drop");
+            assert_eq!(
+                counters.gauges(),
+                Gauges::default(),
+                "{name}: gauges after teardown"
+            );
+            println!("recorders readied: {name}: two takes beside a begin, one recorder made");
         });
     }
 

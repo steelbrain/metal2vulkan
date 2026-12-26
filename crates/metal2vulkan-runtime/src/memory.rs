@@ -1330,6 +1330,9 @@ pub(crate) enum GateAt {
     /// pools' memory ([`crate::record::Recorders::release_idle`]), the recorder out of the idle
     /// ones, before the driver's calls.
     Cut,
+    /// An idle recorder's pool that released its memory, before its first command buffer is begun
+    /// once ([`crate::record::Recorders::release_idle`]), the recorder out of the idle ones.
+    Ready,
     /// The host thread ([`crate::complete::run_standby`]) that found the completion thread waiting on
     /// the GPU, before its round reads the completion side's state.
     HostRound,
@@ -1380,6 +1383,12 @@ impl IdleClockHold<'_> {
     pub(crate) fn advance(&self, nanos: u64) {
         self.0.held_clock.fetch_add(nanos, Ordering::SeqCst);
         self.0.await_pass();
+    }
+
+    /// Moves the held clock on by `nanos` and wakes the block-maker thread, waiting for no pass.
+    pub(crate) fn move_on(&self, nanos: u64) {
+        self.0.held_clock.fetch_add(nanos, Ordering::SeqCst);
+        self.0.nudge();
     }
 }
 
