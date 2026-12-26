@@ -56,6 +56,7 @@ mod form_probes;
 mod functions;
 mod handler_probes;
 mod heap_sizes;
+mod libraries;
 mod linked_runs;
 mod managed_naming;
 mod memory_probes;
@@ -2290,6 +2291,13 @@ impl Side for RtSide<'_> {
         constants: &[crate::function_facts::ConstantValue],
     ) -> Answer<crate::function_facts::FunctionFacts> {
         self.function_facts_of(library, entry, constants)
+    }
+
+    fn archives(
+        &mut self,
+        program: &crate::archives::Program<'_>,
+    ) -> Answer<Vec<crate::archives::Observation>> {
+        libraries::run(program)
     }
 
     fn library_facts(&mut self, library: Handle) -> Answer<crate::library_facts::LibraryFacts> {

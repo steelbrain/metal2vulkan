@@ -35,13 +35,13 @@ Its limits, measured rather than asserted:
 | of the reachable, exercised by the suite's Metal leg | 757 |
 | of the reachable, not exercised | 0 |
 | share of the reachable exercised | 100% |
-| of those exercised, compared: our side answers some case of a family that reaches it | 744 |
-| of those exercised, recorded and refused by our side in every such case | 13 |
+| of those exercised, compared: our side answers some case of a family that reaches it | 748 |
+| of those exercised, recorded and refused by our side in every such case | 9 |
 | of those exercised, no case reaching it loosens anything | 376 |
 | of those exercised, a case reaching it loosens some site | 381 |
 | case modules | 439 |
 | committed recordings | 3551 |
-| of those, our side answers nothing of the case on any venue | 170 |
+| of those, our side answers nothing of the case on any venue | 167 |
 | distinct SDK items the Metal leg reaches, of any status | 1062 |
 | of those, reached only where this cannot name the family | 0 |
 
@@ -59,8 +59,7 @@ The items every case that reaches them records and our side answers nothing of. 
 |---|---|---|
 | the header's free functions | `MTLCopyAllDevices`, `MTLCreateSystemDefaultDevice` | `consumers_calls` |
 | `MTLDepthStencilState` | `MTLDepthStencilState` | `consumers_calls` |
-| `MTLDevice` | `hasUnifiedMemory`, `newDynamicLibrary:error:`, `newLibraryWithData:error:`, `programmableSamplePositionsSupported` | `consumers_calls`, `dynamic_libraries` |
-| `MTLDynamicLibrary` | `MTLDynamicLibrary`, `installName` | `consumers_calls`, `dynamic_libraries` |
+| `MTLDevice` | `hasUnifiedMemory`, `programmableSamplePositionsSupported` | `consumers_calls` |
 | `MTLFence` | `MTLFence` | `consumers_calls` |
 | `MTLRenderPassColorAttachmentDescriptorArray` | `setObject:atIndexedSubscript:` | `render_pass_descriptors` |
 | `MTLRenderPassDescriptor` | `getSamplePositions:count:` | `render_pass_descriptors` |
@@ -511,7 +510,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `drawn_shapes` | 3 | 3 | 0 | every field | 223 |
 | `drawn_textures` | 5 | 5 | 0 | every field | 257 |
 | `drawn_words` | 4 | 4 | 0 | every field | 208 |
-| `dynamic_libraries` | 3 | 3 | 3 | nothing | 76 |
+| `dynamic_libraries` | 3 | 3 | 0 | every field | 76 |
 | `edge_functions` | 5 | 5 | 0 | every field | 34 |
 | `empty_command_buffers` | 1 | 1 | 0 | every field | 21 |
 | `encoded_command_forms` | 3 | 3 | 1 | every field | 268 |

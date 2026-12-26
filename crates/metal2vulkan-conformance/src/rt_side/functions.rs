@@ -22,7 +22,7 @@ use metal2vulkan_runtime as rt;
 use std::collections::BTreeMap;
 
 /// `device`: neither the runtime's library nor a function of it keeps a device.
-fn device() -> Field<bool> {
+pub(super) fn device() -> Field<bool> {
     Err(Failure::unavailable("device"))
 }
 
@@ -31,22 +31,26 @@ fn options() -> Field<FunctionOptions> {
     Err(Failure::unavailable("options"))
 }
 
+/// What `library` answers of itself.
+pub(super) fn facts_of(library: &rt::Library) -> LibraryFacts {
+    LibraryFacts {
+        function_names: (library.functions())
+            .filter(|info| info.stage != FunctionStage::Extern)
+            .map(|info| info.name.to_owned())
+            .collect(),
+        library_type: library.library_type(),
+        install_name: library.install_name().map(str::to_owned),
+        device_is_the_cases: device(),
+    }
+}
+
 impl RtSide<'_> {
     /// [`crate::case::Side::library_facts`]: the library's functions a program makes by name (a
     /// Core Image kernel library's extern functions, which the translator lists with their own
     /// stage, are not among them, as Metal's `functionNames` leaves them out), its type and its
     /// install name.
     pub(super) fn library_facts_of(&self, library: Handle) -> Answer<LibraryFacts> {
-        let held: &rt::Library = self.held_library(library)?;
-        Ok(LibraryFacts {
-            function_names: (held.functions())
-                .filter(|info| info.stage != FunctionStage::Extern)
-                .map(|info| info.name.to_owned())
-                .collect(),
-            library_type: held.library_type(),
-            install_name: held.install_name().map(str::to_owned),
-            device_is_the_cases: device(),
-        })
+        Ok(facts_of(self.held_library(library)?))
     }
 
     /// [`crate::case::Side::function_facts`]: the library's `entry`, made with `constants` where

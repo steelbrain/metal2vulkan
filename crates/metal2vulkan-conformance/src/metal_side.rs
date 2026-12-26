@@ -15645,16 +15645,18 @@ fn metal_step(
             if let Some(label) = set {
                 archive.setLabel(Some(&NSString::from_str(label)));
             }
-            Ok(Observation::Label(
-                archive.label().map(|label| label.to_string()),
-            ))
+            Ok(Observation::Label(Ok(archive
+                .label()
+                .map(|label| label.to_string()))))
         }
         Step::ArchiveDevice { archive } => {
             let Some(Some(archive)) = held.archives.get(archive) else {
                 return Ok(Observation::refused_for(step));
             };
             let archive: &Retained<ProtocolObject<dyn MTLBinaryArchive>> = archive;
-            Ok(Observation::Flag(archive.device().registryID() == registry))
+            Ok(Observation::Flag(Ok(
+                archive.device().registryID() == registry
+            )))
         }
         Step::Add { archive, what } => {
             let Some(Some(archive)) = held.archives.get(archive).cloned() else {
@@ -15856,16 +15858,18 @@ fn metal_step(
             if let Some(label) = set {
                 dynamic.setLabel(Some(&NSString::from_str(label)));
             }
-            Ok(Observation::Label(
-                dynamic.label().map(|label| label.to_string()),
-            ))
+            Ok(Observation::Label(Ok(dynamic
+                .label()
+                .map(|label| label.to_string()))))
         }
         Step::DynamicDevice { dynamic } => {
             let Some(Some(dynamic)) = held.dynamics.get(dynamic) else {
                 return Ok(Observation::refused_for(step));
             };
             let dynamic: &Retained<ProtocolObject<dyn MTLDynamicLibrary>> = dynamic;
-            Ok(Observation::Flag(dynamic.device().registryID() == registry))
+            Ok(Observation::Flag(Ok(
+                dynamic.device().registryID() == registry
+            )))
         }
         Step::SerializeDynamic { dynamic, to } => {
             let Some(Some(dynamic)) = held.dynamics.get(dynamic) else {

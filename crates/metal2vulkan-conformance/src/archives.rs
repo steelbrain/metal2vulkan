@@ -56,7 +56,7 @@
 //! [`Source`], which can. The divergence it would have measured — our side answers
 //! `BinaryArchive(Write)` there — is reported rather than cased.
 
-use crate::case::ShaderSource;
+use crate::case::{field, Field, ShaderSource};
 use crate::library_facts::LibraryFacts;
 use crate::transcript::{Node, NodeName, Observed, Value};
 use metal2vulkan_devtools::scratch;
@@ -484,10 +484,11 @@ pub enum Observation {
     /// A bool and not the error, for the reason the module's own documentation measures: Metal
     /// answers an archive miss from the driver's error domain.
     Made { refused: bool },
-    /// A `label`: the string, or none for Metal's nil.
-    Label(Option<String>),
-    /// A bool a step asks outright, which is whether an object's `device` is the case's.
-    Flag(bool),
+    /// A `label`: the string, or none for Metal's nil; refused by a side that keeps none.
+    Label(Field<Option<String>>),
+    /// A bool a step asks outright, which is whether an object's `device` is the case's; refused by
+    /// a side whose object keeps no device.
+    Flag(Field<bool>),
     /// A file: whether it is there, and whether it holds bytes.
     FileState { exists: bool, nonempty: bool },
     /// A library a `newLibraryWithData:error:` step made: whether it was refused, and where it was
@@ -518,8 +519,8 @@ impl Observation {
             | Step::Create { .. }
             | Step::Write { .. }
             | Step::SerializeDynamic { .. } => Observation::Made { refused: true },
-            Step::ArchiveLabel { .. } | Step::DynamicLabel { .. } => Observation::Label(None),
-            Step::ArchiveDevice { .. } | Step::DynamicDevice { .. } => Observation::Flag(false),
+            Step::ArchiveLabel { .. } | Step::DynamicLabel { .. } => Observation::Label(Ok(None)),
+            Step::ArchiveDevice { .. } | Step::DynamicDevice { .. } => Observation::Flag(Ok(false)),
             Step::FileState { .. } => Observation::FileState {
                 exists: false,
                 nonempty: false,
@@ -544,10 +545,10 @@ impl Observation {
             )),
             Observation::Label(label) => Node::branch(name, Vec::new()).with(Node::leaf(
                 "label",
-                Observed::value(optional(label.as_deref())),
+                field(label, |label| optional(label.as_deref())),
             )),
             Observation::Flag(flag) => Node::branch(name, Vec::new())
-                .with(Node::leaf("device", Observed::value(Value::Bool(*flag)))),
+                .with(Node::leaf("device", field(flag, |flag| Value::Bool(*flag)))),
             Observation::FileState { exists, nonempty } => Node::branch(name, Vec::new())
                 .with(Node::leaf("exists", Observed::value(Value::Bool(*exists))))
                 .with(Node::leaf(
