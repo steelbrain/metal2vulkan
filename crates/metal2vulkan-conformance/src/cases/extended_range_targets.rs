@@ -1436,10 +1436,10 @@ mod documented_padding {
     };
     use crate::degradation::Degradation;
     use crate::render::{RenderPipelineSpec, RenderWork, TargetSpec};
-    use crate::transcript::{Sites, Value};
+    use crate::transcript::{Node, Sites, Value};
     use metal2vulkan::metal::PixelFormat;
 
-    /// A side that makes every object it is asked for and reads back zeros.
+    /// A side that makes every object it is asked for, completes every pass and reads back zeros.
     #[derive(Default)]
     struct Answering {
         made: u32,
@@ -1565,7 +1565,7 @@ mod documented_padding {
         fn render(&mut self, work: &[RenderWork]) -> Answer<PassOutcome> {
             Ok(PassOutcome {
                 refused: vec![None; work.len()],
-                status: Value::Absent,
+                status: Value::unit_variant("Completed"),
                 error: None,
             })
         }
@@ -1579,15 +1579,18 @@ mod documented_padding {
         })
     }
 
-    /// Whether `case`, walked by [`Answering`], records `texels` and `padding` apart.
+    /// Whether `case`, walked by [`Answering`], records `texels` and `padding` apart, of its own or
+    /// in a row of it.
     fn records_apart(case: &dyn Case) -> bool {
         let mut sites = Sites::new();
         if let Err(abort) = case.run(&mut Answering::default(), &mut sites) {
             panic!("{}: the walk stopped at {}", case.name(), abort.at);
         }
-        let root = sites.finish().root;
-        let recorded = |name: &str| root.children.iter().any(|node| node.name == name);
-        recorded("texels") && recorded("padding")
+        fn apart(node: &Node) -> bool {
+            let recorded = |name: &str| node.children.iter().any(|child| child.name == name);
+            (recorded("texels") && recorded("padding")) || node.children.iter().any(apart)
+        }
+        apart(&sites.finish().root)
     }
 
     /// Every case whose pipeline may announce `extended-range-documented-padding` records its

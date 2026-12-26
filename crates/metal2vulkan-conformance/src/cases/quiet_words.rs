@@ -13,6 +13,11 @@
 //! - `texels-of-lines-and-samples`: signed 16-bit texels stored to a texture buffer, one sample of
 //!   four that a word names, a texel stored and read back by atomics, and levels a word names of a
 //!   texture and of one over a buffer's rows.
+//! - `blends-of-channels-held-apart`: sixteen blends, of every operation and of the factors that
+//!   read a blend color, a second output, a destination or a saturated alpha, into targets whose
+//!   channels or codes no Vulkan image holds as Metal does: `A8Unorm`, `ARGB8Unorm`, `BGR10_XR` and
+//!   `BGRA10_XR`. Each blend's colors are 64ths whose answers lie well apart from a tie between two
+//!   codes of any of the four.
 //! - `words-stages-hand-on`: signed integers from a vertex and from a mesh function and of a target
 //!   read back, a clip distance, a depth and a buffer write beside a discard, and the sample mask
 //!   of each run of a function run once a sample.
@@ -37,15 +42,18 @@ use crate::compute_pass::ComputeStep;
 use crate::degradation::Degradation;
 use crate::function_facts::{ConstantAt, ConstantValue};
 use crate::render::{
-    ColorState, MeshPipelineSpec, OverBuffer, PassColor, PassDepth, RenderPass, RenderPipelineSpec,
-    RenderStep, RenderWork, StageFunction, TargetSpec,
+    Blend, BlendColorChannels, ColorState, MeshPipelineSpec, OverBuffer, PassColor, PassDepth,
+    RenderPass, RenderPipelineSpec, RenderStep, RenderWork, StageFunction, TargetSpec,
 };
 use crate::scene::{draw, Bench, Scene};
 use crate::shader_programs::{answer, f32s, given, u32s, Buffer, Row, ShaderPrograms, Word};
 use crate::texture::{TextureRequest, Upload};
-use crate::transcript::Element::{self, F16, F32, I16, I32, U32};
+use crate::transcript::Element::{self, F16, F32, I16, I32, U16, U32, U8};
 use metal2vulkan::metal::state::DepthStencilDescriptor;
-use metal2vulkan::metal::{CompareFunction, DataType, PixelFormat, PrimitiveType, TextureUsage};
+use metal2vulkan::metal::{
+    BlendFactor, BlendOperation, CompareFunction, DataType, PixelFormat, PrimitiveType,
+    TextureUsage,
+};
 
 /// A case's name and its rows.
 type Program = (&'static str, fn() -> Vec<Row>);
@@ -68,6 +76,16 @@ pub fn all() -> Vec<Box<dyn Case>> {
         }));
     }
     cases.push(Box::new(Scene::new("texels-of-lines-and-samples", texels)));
+    const BLENDS: &[Degradation] = &[
+        Degradation::RotatedBlendRounding,
+        Degradation::ExtendedRangeBlend,
+        Degradation::ExtendedRangeBlendWindow,
+        Degradation::ExtendedRangeDocumentedPadding,
+        Degradation::ExtendedRangeFetch,
+        Degradation::UnorderedFetchWithinDraw,
+    ];
+    let blends = Scene::new("blends-of-channels-held-apart", blends);
+    cases.push(Box::new(blends.announcing(BLENDS)));
     const STAGES: &[Degradation] = &[
         Degradation::ClippedCoverageSplit,
         Degradation::LoopedSampleOutputs,
@@ -432,6 +450,178 @@ fn texels(b: &mut Bench<'_>) {
         let target = b.target(&TargetSpec::read(F::RGBA32Float, SIZE).over_buffer(over))?;
         runs(b, ("qt_sizes", "rows"), target, &[0; 16], (16, 256))
     });
+}
+
+/// A blend's source and destination factors and its operation, for the color and the alpha alike,
+/// then the source's and the destination's channels in 64ths.
+type Mixing = (BlendFactor, BlendFactor, BlendOperation, [u8; 4], [u8; 4]);
+
+const MIXINGS: [Mixing; 16] = {
+    use BlendFactor as F;
+    use BlendOperation as O;
+    [
+        (
+            F::BlendColor,
+            F::Zero,
+            O::Add,
+            [13, 36, 41, 18],
+            [46, 46, 23, 6],
+        ),
+        (
+            F::OneMinusBlendColor,
+            F::One,
+            O::Add,
+            [51, 21, 25, 38],
+            [59, 26, 51, 47],
+        ),
+        (
+            F::SourceAlphaSaturated,
+            F::One,
+            O::Add,
+            [47, 22, 36, 32],
+            [59, 30, 43, 48],
+        ),
+        (
+            F::DestinationAlpha,
+            F::Zero,
+            O::Add,
+            [34, 30, 60, 19],
+            [22, 12, 21, 16],
+        ),
+        (
+            F::One,
+            F::OneMinusDestinationAlpha,
+            O::Add,
+            [35, 29, 28, 34],
+            [56, 42, 33, 30],
+        ),
+        (
+            F::DestinationColor,
+            F::Zero,
+            O::Add,
+            [56, 14, 8, 10],
+            [12, 16, 28, 45],
+        ),
+        (
+            F::BlendAlpha,
+            F::OneMinusBlendAlpha,
+            O::Add,
+            [51, 14, 31, 53],
+            [34, 52, 38, 15],
+        ),
+        (
+            F::Source1Color,
+            F::OneMinusSource1Color,
+            O::Add,
+            [56, 18, 24, 56],
+            [16, 49, 59, 14],
+        ),
+        (
+            F::Source1Alpha,
+            F::OneMinusSource1Alpha,
+            O::Add,
+            [30, 10, 14, 56],
+            [8, 38, 42, 14],
+        ),
+        (
+            F::SourceAlpha,
+            F::OneMinusSourceAlpha,
+            O::Add,
+            [16, 40, 33, 4],
+            [32, 20, 57, 44],
+        ),
+        (
+            F::One,
+            F::One,
+            O::Subtract,
+            [31, 34, 29, 36],
+            [43, 45, 52, 54],
+        ),
+        (
+            F::One,
+            F::One,
+            O::ReverseSubtract,
+            [29, 29, 33, 20],
+            [23, 4, 25, 16],
+        ),
+        (F::One, F::One, O::Min, [54, 49, 58, 31], [43, 22, 10, 9]),
+        (F::One, F::One, O::Max, [35, 27, 14, 50], [39, 36, 41, 55]),
+        (
+            F::SourceColor,
+            F::OneMinusSourceColor,
+            O::Subtract,
+            [24, 46, 5, 5],
+            [55, 56, 11, 30],
+        ),
+        (
+            F::SourceAlpha,
+            F::OneMinusDestinationAlpha,
+            O::ReverseSubtract,
+            [44, 4, 40, 48],
+            [35, 60, 10, 28],
+        ),
+    ]
+};
+
+/// `setBlendColor:`'s channels and the second output's, in 64ths.
+const BLEND_COLOR: [u8; 4] = [21, 25, 29, 33];
+const SECOND: [u8; 4] = [37, 41, 45, 49];
+
+fn blends(b: &mut Bench<'_>) {
+    let parts = |channels: [u8; 4]| channels.map(|channel| f32::from(channel) / 64.0);
+    for (format, element, lanes) in [
+        (PixelFormat::A8Unorm, U8, 1),
+        (PixelFormat::ARGB8Unorm, U8, 4),
+        (PixelFormat::BGR10XR, U32, 1),
+        (PixelFormat::BGRA10XR, U16, 4),
+    ] {
+        for (source, destination, operation, color, under) in MIXINGS {
+            let name = format!("{format:?}/{source:?}-{destination:?}-{operation:?}");
+            b.row(&name, |b| {
+                let second = [source, destination].iter().any(|factor| {
+                    use BlendFactor as F;
+                    matches!(
+                        factor,
+                        F::Source1Color
+                            | F::OneMinusSource1Color
+                            | F::Source1Alpha
+                            | F::OneMinusSource1Alpha
+                    )
+                });
+                let term = (source, destination, operation);
+                let colors = [Some(
+                    ColorState::new(format).blended(Blend::separate(term, term)),
+                )];
+                let entry = if second { "qt_two" } else { "qt_one" };
+                let pipeline = b.pipeline(
+                    FIXTURE,
+                    &RenderPipelineSpec::new("qt_covers", entry, &colors),
+                )?;
+                let drawn = b.floats(&[parts(color), parts(SECOND)].concat())?;
+                let target = b.target(&TargetSpec::plain(format, SIZE))?;
+                let steps = vec![
+                    RenderStep::Pipeline(pipeline),
+                    RenderStep::BlendColor(BlendColorChannels::new(parts(BLEND_COLOR))),
+                    RenderStep::fragment_buffer(drawn, 0),
+                    draw(PrimitiveType::Triangle, 3),
+                ];
+                let cleared = parts(under).map(f64::from);
+                b.render(&[RenderWork::Pass(
+                    RenderPass::clearing(vec![PassColor::cleared(target, cleared)]).drawing(steps),
+                )])?;
+                // The two top bits of a `BGR10_XR` word are apart from its codes: Metal's store
+                // writes ones there, which the runtime leaves zeros.
+                if format == PixelFormat::BGR10XR {
+                    let words = b.texels(target, SIZE, element, lanes)?;
+                    let (codes, padding) = super::extended_range_targets::codes_and_padding(&words);
+                    b.shows("texels", codes, element, lanes * SIZE[0]);
+                    b.shows("padding", padding, U8, SIZE[0]);
+                    return Ok(());
+                }
+                b.shows_texels("texels", target, SIZE, element, lanes)
+            });
+        }
+    }
 }
 
 const STAGES: &str = "shader_programs/handed_on";
