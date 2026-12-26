@@ -11314,7 +11314,7 @@ pub(crate) trait TextureObject {
     /// The unit its copies move, of its own image's texels; `None` where no copy is built. A
     /// texture of a format with a second plane of its own moves its colour words alone, as Metal's
     /// copies do, over a surface too, and a two-plane YCbCr one its luma plane, as Metal's copies
-    /// between one and bytes do ([`chroma_place`](Self::chroma_place) for those between two).
+    /// between one and bytes do ([`Texture::chroma_place`] for those between two).
     fn unit(&self) -> Option<CopyUnit> {
         self.object().unit
     }
