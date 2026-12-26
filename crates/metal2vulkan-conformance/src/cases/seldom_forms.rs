@@ -7,6 +7,8 @@
 //! - `generic-pointers-kept-in-an-array`: generic pointers, of a buffer and of threadgroup memory.
 //! - `generic-pointers-of-two-spaces-left-for-another`: generic pointers of a buffer or of threadgroup
 //!   memory, as the thread's place picks, that threads leave one another in threadgroup memory.
+//! - `a-recursion-of-uneven-frames`: two functions that call each other, one with an array of 64 words
+//!   across the call and one with a word, three calls deep, which the source states.
 //! - `samplers-of-tables-in-the-source`: a sampler of a table of them, alone or beside numbers, picked by
 //!   one index or two, through a reference, as a copy of its element, handed to a function, and from a
 //!   table the function keeps; from a library built with optimization and from one built without.
@@ -84,7 +86,7 @@ fn kept_samplers() -> Vec<Allowance> {
 /// A case's name and its rows.
 type Program = (&'static str, fn() -> Vec<Row>);
 
-const PROGRAMS: [Program; 7] = [
+const PROGRAMS: [Program; 8] = [
     ("functions-kept-in-an-array", || {
         let kept = calling("kept", CALLEES, &["rk_kept"], &["rk_twice", "rk_square"]);
         vec![kept.buffers([given(0, [0, 1, 1, 0, 2, 0, 3, 1]), answer(1, 8, U32)])]
@@ -116,6 +118,21 @@ const PROGRAMS: [Program; 7] = [
             given(1, [0, 1, 1, 0, 1, 0, 0, 1]),
             answer(2, 8, U32),
         ])]
+    }),
+    ("a-recursion-of-uneven-frames", || {
+        // Four activations, as many as `maxCallStackDepth` 4 holds of either function.
+        let frames = Row::new(
+            "frames",
+            "shader_programs/uneven_frames",
+            &["uf_three_deep"],
+            8,
+        );
+        let deep = frames.linking(Linked {
+            fixture: "shader_programs/uneven_frames",
+            functions: &["uf_narrow", "uf_wide"],
+            depth: 4,
+        });
+        vec![deep.buffers([answer(0, 8, U32), given(1, 0..8)])]
     }),
     ("samplers-of-tables-in-the-source", || {
         const ENTRIES: [&[&str]; 6] = [

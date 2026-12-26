@@ -823,6 +823,52 @@ fn recursion_through_an_argument_buffer_s_table_reads_the_words_at_its_id() {
     }
 }
 
+/// What `rec_big` answers at depth `n` with `frames` activations on its stack: the weighted sum of
+/// its 64 words `64 n + i` and what the call it makes answers, zero past the stack.
+fn big(n: u32, frames: u32) -> u32 {
+    let inner = if n == 0 || frames == 1 {
+        0
+    } else {
+        big(n - 1, frames - 1)
+    };
+    (0..64u32).fold(inner, |s, j| {
+        s.wrapping_add((n * 64 + (j * 7 + n) % 64).wrapping_mul(j + 1))
+    })
+}
+
+/// Two functions of unequal frames that a table holds, `rec_big`'s 272 bytes and `rec_sum`'s 16,
+/// each on a stack of its own: at depth `k`, `2k` and `18k` activations. The word the table's first
+/// entry holds, which every activation calls, picks the stack the kernel's call and each of its own
+/// goes on; past its last frame a call yields zero.
+#[test]
+fn functions_of_a_table_recurse_on_stacks_of_their_own_frames() {
+    let bitcode = module();
+    let p = profile("moltenvk-m3").expect("profile");
+    let none = FunctionConstantValues::defaults();
+    let names = ["rec_big", "rec_sum"];
+    for k in [1, 2] {
+        let linked = sources(&bitcode, &names, &none);
+        let m = typed_module_linked_with(&bitcode, BIG, &p, &linked, &depth(k))
+            .unwrap_or_else(|e| panic!("depth {k}: {e}"))
+            .1;
+        let lib = Library::from_air(&bitcode).expect("library");
+        let linked = names.iter().fold(LinkedFunctions::new(), |l, name| {
+            l.with_function(lib.function(name).expect("function"))
+        });
+        let answers: [(&str, u32, fn(u32, u32) -> u32); 2] =
+            [("rec_big", 2 * k, big), ("rec_sum", 18 * k, sum)];
+        for (name, frames, answer) in answers {
+            let function = LinkedFunction::new(lib.function(name).expect("function"));
+            let mut table = FunctionTableWords::new(1);
+            assert!(table.set(0, linked.function_handle(&function)));
+            let ds = depths(frames);
+            let want: Vec<u32> = ds.iter().map(|&d| answer(d, frames)).collect();
+            let got = dispatch(&m, &ds, 1, Some((T, &table)));
+            assert_eq!(got, want, "{name} at depth {k}: {ds:?}");
+        }
+    }
+}
+
 /// A table loaded from an argument buffer and passed by value, on by each activation unchanged,
 /// answers as one read again in each activation does; a function pointer looked up in it and passed
 /// beside it is the function its entry holds in the function called. The null table's calls yield

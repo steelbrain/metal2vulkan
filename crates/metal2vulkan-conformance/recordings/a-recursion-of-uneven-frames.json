@@ -1,0 +1,239 @@
+{
+  "format": 1,
+  "case": "a-recursion-of-uneven-frames",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "shader_programs/uneven_frames.ll",
+      "entry": "uf_three_deep",
+      "source_sha256": "a4742a389a9b461843eb83d858e2c9c6aa5f1876262e979b933b42aa6e238111"
+    },
+    {
+      "fixture": "shader_programs/uneven_frames.air.ll",
+      "entry": "uf_three_deep",
+      "source_sha256": "9c8dc5fa19f89910ec53514a6d7813e9133752f3a0139223b8cb105f5c30de21"
+    },
+    {
+      "fixture": "shader_programs/uneven_frames.ll",
+      "entry": "uf_narrow",
+      "source_sha256": "a4742a389a9b461843eb83d858e2c9c6aa5f1876262e979b933b42aa6e238111"
+    },
+    {
+      "fixture": "shader_programs/uneven_frames.air.ll",
+      "entry": "uf_narrow",
+      "source_sha256": "9c8dc5fa19f89910ec53514a6d7813e9133752f3a0139223b8cb105f5c30de21"
+    },
+    {
+      "fixture": "shader_programs/uneven_frames.ll",
+      "entry": "uf_wide",
+      "source_sha256": "a4742a389a9b461843eb83d858e2c9c6aa5f1876262e979b933b42aa6e238111"
+    },
+    {
+      "fixture": "shader_programs/uneven_frames.air.ll",
+      "entry": "uf_wide",
+      "source_sha256": "9c8dc5fa19f89910ec53514a6d7813e9133752f3a0139223b8cb105f5c30de21"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "row:frames",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "64524f6f040db2db6ca18d4520db0bfcefde1d42ae4bd3ed70053a07951506dc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler:Repeat",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ec8dd83adeba70bc4f7a692e25b17f82dc993c6411d35769d06f8f5b805ca11c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler:Clamp",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1fe49d153be76f3ad0f109b0e495a7b49d0623845e19205b2a23566bb876a677"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library/shader_programs/uneven_frames",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "frames/pipeline/uf_three_deep",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "frames/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "frames/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "frames/pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "frames/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "frames",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "2UoSACBkFgDneBoALokeAPWUIgA8nCYAA58qAEqtLgA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

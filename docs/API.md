@@ -927,8 +927,8 @@ through buffer arguments it reads at any index.
   intersection function table compiles in a stage that links no intersection function, where its
   entries are empty or Metal's opaque triangle function; an intersection through one in a stage
   that links an intersection function is refused, `IntersectionFunctionTable`. Recursion through
-  visible functions runs on a stack of frames sized by `max_call_stack_depth`. A call that finds
-  the stack full returns zero. A table or a function pointer passed as an argument is, in the
+  visible functions runs on a stack of frames sized by `max_call_stack_depth`, a stack for each
+  function of it where that takes fewer bytes. A call that finds the stack full returns zero. A table or a function pointer passed as an argument is, in the
   function called, the caller's; in a recursion only where every activation passes on the one it was
   given, and a call through one that changes between activations is refused (`DynamicCall`), as is a
   function pointer stored to a buffer.
