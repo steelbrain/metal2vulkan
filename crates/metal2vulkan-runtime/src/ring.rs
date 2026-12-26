@@ -42,7 +42,12 @@
 //! replay of a captured block needs its address ([`Ring::clear`]), and so is a block that holds a
 //! chunk kept for it (below). So the blocks a burst made go once the takes fall back, down to what
 //! the takes since need and a block's chunks ahead of them; a ring in steady use frees no block it
-//! would make again. Once the device is quiet (`crate::memory::QUIET_NANOS`) every idle block past
+//! would make again. A block the ring's own type had no room for lies in the Shared type
+//! ([`OwnBuffer::make`]), behind every block that does not, so a take takes a chunk of it only where
+//! none of theirs is free. Past the first, it goes once every chunk of it has been free for
+//! [`SPILLED_NANOS`] too, whatever the ring keeps free without it: the next take then asks for a
+//! block of the ring's own type again. Once the device is quiet
+//! (`crate::memory::QUIET_NANOS`) every idle block past
 //! the first goes, and the ring keeps its first block alone until its next take asks for the next.
 //!
 //! One chunk, taken at the first ask and kept for the device's life, is the nil buffer
@@ -86,6 +91,10 @@ pub(crate) const BLOCK: u64 = 32 * CHUNK;
 /// The chunks of a block: a take that leaves fewer free asks the block-maker thread for the
 /// next block.
 pub(crate) const SPARE: usize = (BLOCK / CHUNK) as usize;
+/// How long a block in the Shared type is idle before it goes ([`Ring::due`]), beside the idle rule's
+/// own bounds: ten seconds. While the ring's own type stays full, the make that follows fails in it
+/// again and frees the pool's idle memory before it spills, so it is made once in that time at most.
+pub(crate) const SPILLED_NANOS: u64 = 10 * memory::QUIET_NANOS;
 /// The least alignment of every write: a parameter block's, and Metal's for `setBytes` data.
 const ALIGN: u64 = 16;
 
@@ -127,7 +136,9 @@ pub(crate) struct Ring {
 }
 
 struct State {
-    /// The blocks in the order they were made: a take takes a chunk of the first with one free.
+    /// The blocks in the ring's own memory type and then those that spilled
+    /// ([`OwnBuffer::spilled`]), each in the order they were made: a take takes a chunk of the first
+    /// with one free.
     blocks: Vec<RingBlock>,
     /// The free chunks of every block.
     free: usize,
@@ -439,8 +450,8 @@ impl Ring {
     /// On the idle rule's pass `pass` (the module docs): the last block past the first whose
     /// chunks have all been free since a time the pass finds due ([`memory::idle_due`]), whatever
     /// that time for a call short of memory, where the ring at its fewest free chunks since kept
-    /// more than a block's chunks free without it, taken out of the ring to free; once the device
-    /// is quiet, the last idle block past the first, however few chunks the ring kept free. Else
+    /// more than a block's chunks free without it, taken out of the ring to free; so is one that
+    /// spilled, idle for [`SPILLED_NANOS`] too, whatever the ring kept free; once the device is quiet, the last idle block past the first, however few chunks the ring kept free. Else
     /// when one such block will be due where nothing changes (`Err`). `None` where no block past
     /// the first meets it, or a block is being made. A block that does not meet the fewest free
     /// chunks now meets it in this idle time no more: the ring's fewest free chunks since only
@@ -456,10 +467,18 @@ impl Ring {
             let Some(idle) = block.idle else {
                 continue;
             };
-            if pass != Pass::Quiet && idle.low <= block.chunks + SPARE {
+            let spilled = block.own.spilled;
+            if pass != Pass::Quiet && !spilled && idle.low <= block.chunks + SPARE {
                 continue;
             }
             let due = match pass {
+                Pass::At(now)
+                    if spilled && now.at < idle.since.at.saturating_add(SPILLED_NANOS) =>
+                {
+                    Due::At(idle.since.at.saturating_add(SPILLED_NANOS))
+                }
+                // For a call short of memory, by the rule of the ring's own blocks.
+                Pass::Short if idle.low <= block.chunks + SPARE => continue,
                 Pass::At(now) => memory::idle_due(idle.since, now),
                 Pass::Short | Pass::Quiet => Due::Now,
             };
@@ -512,6 +531,15 @@ impl Ring {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn chunks(&self) -> Option<(usize, usize)> {
         (self.state.try_lock().ok()).map(|state| (state.blocks.len(), state.free))
+    }
+
+    /// For the device tests: of each block, in the order takes try them, whether it spilled.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn spilled(&self) -> Vec<bool> {
+        let state = lock(&self.state);
+        (state.blocks.iter())
+            .map(|block| block.own.spilled)
+            .collect()
     }
 
     /// For the device tests: whether the ring's next block waits on an ask of the block-maker
@@ -581,12 +609,19 @@ impl State {
         };
         let free: Vec<Chunk> = (1..chunks).rev().map(chunk).collect();
         self.free += free.len();
-        self.blocks.push(RingBlock {
+        // Ahead of the blocks that spilled, where it did not.
+        let spilled = (self.blocks.iter()).position(|block| block.own.spilled);
+        let at = match own.spilled {
+            true => None,
+            false => spilled,
+        };
+        let block = RingBlock {
             own,
             free,
             chunks: chunks as usize,
             idle: None,
-        });
+        };
+        self.blocks.insert(at.unwrap_or(self.blocks.len()), block);
         chunk(0)
     }
 

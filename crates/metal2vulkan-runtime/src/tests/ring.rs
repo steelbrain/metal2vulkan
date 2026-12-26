@@ -8,8 +8,9 @@
 //! ask made once the ring has the block-maker thread's answer to the last, before the thread is
 //! done with it, is answered too. Every wait of these tests is bounded: a lost step fails with
 //! its message. A burst's blocks go once the ring is idle, back to its first and the one ahead
-//! of it, and a ring in steady use makes and frees no block. And with no device: a block whose device address Vulkan
-//! places off the ring's alignment starts every chunk on it.
+//! of it, and a ring in steady use makes and frees no block. A block the ring's own memory type has
+//! no room for lies in the Shared type, behind the others, and goes back. And with no device: a
+//! block whose device address Vulkan places off the ring's alignment starts every chunk on it.
 
 use crate::ring::{chunk_starts, BLOCK, CHUNK, SPARE};
 
@@ -57,11 +58,13 @@ mod on_device {
     use crate::device::{lock, Core};
     use crate::memory::MakerTest;
     use crate::memory::{IDLE_AGE_NANOS, IDLE_EVENTS, QUIET_NANOS};
-    use crate::ring::{Writes, CHUNK, SPARE};
+    use crate::own_buffer::OwnKind;
+    use crate::ring::{Writes, CHUNK, SPARE, SPILLED_NANOS};
     use crate::tests::command::on_device::{
         each_device, each_device_with, pass_events, stocked, within, Release, PATIENCE,
     };
-    use crate::DeviceOptions;
+    use crate::{DeviceOptions, MemoryClass};
+    use std::sync::atomic::Ordering;
     use std::sync::{mpsc, Arc, Barrier};
     use std::thread;
     use std::time::Duration;
@@ -381,6 +384,70 @@ mod on_device {
                 "ring idle free: {name}: {peak} blocks after the burst, 2 once passed over, 1 once \
                  quiet; the next take made none"
             );
+        });
+    }
+
+    /// The ring's memory type is out of device memory as its first two blocks are made: a take is
+    /// served all the same, from the Shared type, and counted. Once that type has room, the next
+    /// block lies in it, ahead of the two, so the takes after take its chunks. A block that
+    /// spilled and lies idle goes, though a ring's own block would stay as the one ahead, but not
+    /// before its ten seconds: the ring is not left in the slower memory by one full moment. A
+    /// device whose ring's type is its Shared type has no other: the write fails, as it does where
+    /// the Shared type fails too.
+    #[test]
+    fn a_ring_block_with_no_room_in_its_type_lies_in_shared_memory_for_a_while() {
+        each_device_with(making_none, |name, _, device| {
+            let core = device.core();
+            let ring = &core.ring;
+            let fails = &core.stands.fail_own[OwnKind::RingBlock.place()];
+            let spills = || device.counters().metrics().ring_spills;
+            let stocked = stocked(core);
+            let full = |left: u32| fails.store(left, Ordering::Relaxed);
+            let bytes = [7u8; 16];
+            full(2);
+            assert!(
+                Writes::default().write(core, &bytes).is_err(),
+                "{name}: a write with no room in either type"
+            );
+            let other = core.memory_types.ring != core.memory_type(MemoryClass::Shared);
+            full(if other { 1 } else { 2 });
+            let mut first = Writes::default();
+            let served = first.write(core, &bytes).is_ok();
+            full(0);
+            assert_eq!(served, other, "{name}: a write with room in Shared");
+            println!(
+                "ring spill: {name}: the ring's type is the Shared type: {}",
+                !other
+            );
+            if !other {
+                return;
+            }
+            assert_eq!((ring.spilled(), spills()), (vec![true], 1), "{name}");
+            let burst = taken(core, SPARE - 1);
+            full(1);
+            let second = taken(core, 1);
+            full(0);
+            assert_eq!((ring.spilled(), spills()), (vec![true; 2], 2), "{name}");
+            // Room again: the block past the two lies in the ring's own type.
+            let rest = taken(core, SPARE - 1);
+            let past = taken(core, 1);
+            let order = vec![false, true, true];
+            assert_eq!((ring.spilled(), spills()), (order.clone(), 2), "{name}");
+            for writes in [first, burst, second, rest, past] {
+                writes.give_back(core);
+            }
+            // The device in use, half a second of its clock at a time.
+            let pass = |nanos: u64| {
+                for _ in 0..nanos.div_ceil(QUIET_NANOS / 2) {
+                    stocked.clock.advance(QUIET_NANOS / 2);
+                    pass_events(&device, IDLE_EVENTS);
+                }
+                core.pool.await_pass();
+            };
+            pass(SPILLED_NANOS - QUIET_NANOS);
+            assert_eq!(ring.spilled(), order, "{name}: before their ten seconds");
+            pass(2 * QUIET_NANOS);
+            within("the blocks that spilled gone", || ring.spilled() == [false]);
         });
     }
 

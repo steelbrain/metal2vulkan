@@ -3314,6 +3314,7 @@ macro-member	metal2vulkan-runtime::Metrics::restoring_make_wait_submissions	rest
 macro-member	metal2vulkan-runtime::Metrics::restoring_makes	restoring_makes: u64 = RestoringMakes,
 macro-member	metal2vulkan-runtime::Metrics::restoring_makes_shared	restoring_makes_shared: u64 = RestoringMakesShared,
 macro-member	metal2vulkan-runtime::Metrics::ring_block_allocations	ring_block_allocations: SiteAllocations,
+macro-member	metal2vulkan-runtime::Metrics::ring_spills	ring_spills: u64 = RingSpills,
 macro-member	metal2vulkan-runtime::Metrics::ring_writes	ring_writes: u64 = RingWrites,
 macro-member	metal2vulkan-runtime::Metrics::rows_content_max_nanos	rows_content_max_nanos: u64 = RowsContentMaxNanos,
 macro-member	metal2vulkan-runtime::Metrics::rows_content_nanos	rows_content_nanos: u64 = RowsContentNanos,

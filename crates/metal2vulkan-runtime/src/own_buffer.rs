@@ -2,7 +2,9 @@
 //! ring or a long write's own (`crate::ring`), a staging region (`crate::staging`), a preprocess
 //! region (`crate::indirect`) and the zero source (`crate::fill`). One maker, whose allocation is
 //! made again after a free of the pool's idle memory where it fails for want of some, as the
-//! pool's own are ([`memory::allocate_retried`]), and one free.
+//! pool's own are ([`memory::allocate_retried`]), and one free. A kind in the ring's memory type
+//! goes to the Shared type where its own is out of device memory all the same: with resizable BAR
+//! off that type is a heap of 246 MiB, which every program on the machine shares.
 
 use crate::counters::{Gauge, Metric, Site};
 use crate::device::Core;
@@ -83,6 +85,8 @@ pub(crate) struct OwnBuffer {
     pub(crate) bytes: u64,
     /// Its device address, of a kind reached by one ([`OwnKind`]); else 0.
     pub(crate) address: u64,
+    /// Whether the ring's memory type was out of device memory and it lies in the Shared type.
+    pub(crate) spilled: bool,
     /// Where the allocation is mapped, whole, until it is freed.
     host: Option<Mapping>,
 }
@@ -96,6 +100,12 @@ impl OwnBuffer {
     /// idle preprocess regions' and the parameter ring's. Where the consumer's
     /// [`BlockMappings::unmap`](crate::BlockMappings::unmap) panics in that free, the panic goes
     /// on out of this call.
+    ///
+    /// Where the ring's memory type is out of device memory after that, a kind that lies in it is
+    /// made in the Shared type, which the GPU reads across the host's link
+    /// ([`Metrics::ring_spills`](crate::Metrics::ring_spills)): on that call's own error, never a
+    /// budget poll. Not where the Shared type is not host-coherent, as the ring's writes are made
+    /// with no flush.
     ///
     /// Err: what [`memory::allocate`] returns; [`Error::Vulkan`] where the buffer cannot be made,
     /// bound or mapped, or no memory type serves it.
@@ -134,16 +144,20 @@ impl OwnBuffer {
                 allowed => memory::local_first(allowed, core.device_local),
             },
         };
+        let shared = core.memory_type(MemoryClass::Shared);
+        let spill = (matches!(kind, OwnKind::RingBlock | OwnKind::ZeroSource)
+            && shared != memory_type
+            && core.coherence.is_none()
+            && requirements.memory_type_bits & (1 << shared) != 0)
+            .then_some(shared);
         let bytes = requirements.size.max(len);
         let mut flags =
             vk::MemoryAllocateFlagsInfo::default().flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS);
-        let mut allocate = vk::MemoryAllocateInfo::default()
-            .allocation_size(bytes)
-            .memory_type_index(memory_type);
+        let mut allocate = vk::MemoryAllocateInfo::default().allocation_size(bytes);
         if kind.range().is_some() {
             allocate = allocate.push_next(&mut flags);
         }
-        let call = || {
+        let call = |memory_type: u32| {
             // The device tests' full device fails the call before the driver is called.
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             if core.fails_own(kind) {
@@ -154,9 +168,18 @@ impl OwnBuffer {
             // SAFETY: the floor chose the ring's and the Shared type for buffers of every usage,
             // so for one of fewer too, and a preprocess region's is one its buffer allows;
             // `bufferDeviceAddress` is enabled.
-            unsafe { memory::allocate(device, &core.counters, max, &allocate, kind.site()) }
+            let info = allocate.memory_type_index(memory_type);
+            unsafe { memory::allocate(device, &core.counters, max, &info, kind.site()) }
         };
-        let memory = memory::allocate_retried(core, kind.class(), call)?;
+        let own = memory::allocate_retried(core, kind.class(), || call(memory_type));
+        let (memory, memory_type, spilled) = match (own, spill) {
+            (Err(error), Some(shared)) if error.is_out_of_device_memory() => {
+                let spilled = memory::allocate_retried(core, kind.class(), || call(shared))?;
+                core.counters.count(Metric::RingSpills);
+                (spilled, shared, true)
+            }
+            (own, _) => (own?, memory_type, false),
+        };
         if let OwnKind::RingBlock | OwnKind::ZeroSource = kind {
             core.counters.count(Metric::BlocksMade);
         }
@@ -167,6 +190,7 @@ impl OwnBuffer {
             len,
             bytes,
             address: 0,
+            spilled,
             host: None,
         };
         // SAFETY: just allocated, for `kind` and `info`.

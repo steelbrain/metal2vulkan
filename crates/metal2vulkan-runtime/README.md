@@ -373,7 +373,8 @@ in its memory.
   free, so the newest blocks fall idle first. A ring block past the first goes on the block-maker
   thread once every chunk of it has been free for the idle rule's 250 ms and 1,024 events (below),
   where the ring, at its fewest free chunks since, kept more than a block's chunks free without it,
-  so no take would have asked for a block; the first block stays, and so does a block that holds the
+  so no take would have asked for a block, or once it has been free for 10 seconds where it
+  spilled; the first block stays, and so does a block that holds the
   nil buffer, the zero range or the whole execution range. So a burst's blocks go once the device's
   parameter writes fall back, down to what the writes since need and a block's chunks ahead of them,
   and a ring in steady use frees no block it would make again. Once the device is quiet (below),
@@ -439,7 +440,8 @@ in its memory.
   the pool's ended after the first call began (its own pass's, one in flight as it failed, or one
   that ended between), the call is made once more in the same type (`Metrics::allocation_retries`,
   and `allocation_retries_made` for those that went); only where that fails too does a Private
-  allocation out of device memory spill (below), and any other fail with the call's error. Where
+  allocation, a parameter ring block or the zero source, out of device memory, spill (below), and
+  any other fail with the call's error. Where
   none did, no second call is made. The consumer's call so spends its own thread on those frees,
   each idle allocation's `BlockMappings::unmap` and `vkFreeMemory`, each free after the submits it
   waits out as the block-maker thread's do (Known gaps of memory blocks), and only where its
@@ -455,6 +457,15 @@ in its memory.
   same way where the image allows another type. A Managed buffer's device copy that the consumer
   places in a spilled block is still its second copy, so `did_modify_range` and a GPU write keep
   Metal's two-copy rule.
+- The parameter ring's blocks (2 MiB, and a longer one for `set_bytes` data past 64 KiB) and the
+  zero source lie in the first memory type that is device-local, host-visible and host-coherent.
+  Where a card's resizable BAR is off, that type is a heap of 246 MiB (an RTX 2080 and an RTX
+  3090), which every program on the machine shares, so another can fill it. Where such an
+  allocation fails out of device memory (never a budget poll) it is made in the Shared type
+  (`Metrics::ring_spills`), and the GPU reads those parameters across the host's link. A take takes
+  a chunk of such a block only where no other block has one free, and the block goes once it has
+  been idle for 10 seconds, so that the ring tries its own type again. Where the Shared type is not
+  host-coherent, or is the ring's type itself, the allocation fails with the call's error.
 - The consumer's host-memory limit, `DeviceOptions::host_memory_limit`, bounds the bytes the
   runtime holds in host memory (`Gauges::host_bytes`): the pool's Shared allocations and Private
   memory, a block's allocation or a texture's own, where the device's memory is the host's

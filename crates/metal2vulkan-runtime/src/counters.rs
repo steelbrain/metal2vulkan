@@ -3821,6 +3821,13 @@ counted! {
     /// Of [`allocation_retries`](Self::allocation_retries), those whose second call made the
     /// allocation: no spill and no error. Metal counts none.
     allocation_retries_made: u64 = AllocationRetriesMade,
+    /// The parameter ring's blocks, those of long `set_bytes` data and the zero source that were
+    /// made in the Shared memory type, because the ring's own type was out of device memory: the
+    /// GPU reads them across the host's link. That type is device-local and host-visible, a heap
+    /// of 246 MiB for every program on the machine where a card's resizable BAR is off. A ring's
+    /// block there serves takes only where no other has room, and goes back once it has been idle
+    /// for 10 seconds, so the ring tries its own type again. Metal counts none.
+    ring_spills: u64 = RingSpills,
     /// Recordings of the runtime's own command buffers on the submit thread (an upload's begin, a
     /// hand-over of memory another API shares, the moves of heap textures from undefined that a
     /// withdrawn submission's command buffers made) whose Vulkan call answered out of host or
