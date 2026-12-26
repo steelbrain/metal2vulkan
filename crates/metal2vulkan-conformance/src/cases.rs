@@ -136,6 +136,7 @@ pub mod edge_functions;
 pub mod empty_command_buffers;
 pub mod encoded_command_forms;
 pub mod encoder_defaults;
+pub mod encoders_by_lot;
 pub mod etc_textures;
 pub mod event_orders;
 pub mod extended_range_blends;
@@ -926,6 +927,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         seldom_forms::all(),
         quiet_words::all(),
         drawn_by_lot::all(),
+        boxed(encoders_by_lot::all()),
         boxed(seldom_loads::all()),
         boxed(seldom_words::all()),
         boxed(stencils_and_reads::all()),
