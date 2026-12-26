@@ -1589,7 +1589,8 @@ pub(crate) fn chosen_texture(
 /// `inputs`, which name what is bound at a function's texture slots and what its handles may
 /// reach, with the handles' half said of each slot whose texture a handle may hold (a merge with an
 /// argument buffer's texture, or a texture a sampling chooses among slots:
-/// `HeapGroups::every_slot`; `quads` is whether a fragment has quad operations), as such an operation reaches the slot's texture as a handle's.
+/// `HeapGroups::every_slot`; `quads` is whether a fragment has quad operations), as such an
+/// operation reaches the slot's texture as a handle's.
 pub(crate) fn handle_inputs<'i>(
     (e, body, mp): (
         &crate::air::Entry,

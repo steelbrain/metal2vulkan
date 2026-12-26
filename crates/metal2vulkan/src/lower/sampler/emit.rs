@@ -719,8 +719,8 @@ fn identity_element(
 }
 
 /// The value of sampling strategy `s` in the open block; `grads` are the gradients of a rule-2
-/// sample (`Lod::Hoisted`), computed by its switch-at-use where it is an arm of one. A heap element's sample is zero for the
-/// null element.
+/// sample (`Lod::Hoisted`), computed by its switch-at-use where it is an arm of one. A heap
+/// element's sample is zero for the null element.
 pub fn sampling_value(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,

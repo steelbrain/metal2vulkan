@@ -655,8 +655,8 @@ fn sloped(
     Ok(s)
 }
 
-/// [`select_heap_sampling`] of `call`, on element `handle` of heap group `group`, its level taken as
-/// `mixed` says.
+/// [`select_heap_sampling`] of `call`, on element `handle` of heap group `group`, its level taken
+/// as `mixed` says.
 fn select_heap_through(
     cx: &mut SelectCx<'_>,
     call: Call<'_>,

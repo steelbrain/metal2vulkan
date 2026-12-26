@@ -11,11 +11,11 @@
 //!   through a selected texture takes its gradients before the switch (`DPdx`/`DPdy`) and samples
 //!   with explicit gradients inside it; an LOD query, which has no gradient form, queries every
 //!   candidate before the switch, which selects one.
-//! - A texture chosen among `CHOSEN_SLOTS` slots or more is sampled and gathered from as one element
-//!   of its class's set-1 array, whose index is the chosen slot's pushed resource ID, and one of
-//!   several slots is asked for its LOD so. Where the pixels of a quad may choose different textures,
-//!   a sample stays a switch and the LOD query is one a lane; an argument buffer's texture is
-//!   sampled with the coordinate's own derivatives there.
+//! - A texture chosen among `CHOSEN_SLOTS` slots or more is sampled and gathered from as one
+//!   element of its class's set-1 array, whose index is the chosen slot's pushed resource ID, and
+//!   one of several slots is asked for its LOD so. Where the pixels of a quad may choose different
+//!   textures, a sample stays a switch and the LOD query is one a lane; an argument buffer's
+//!   texture is sampled with the coordinate's own derivatives there.
 //! - A handle loaded from an argument buffer is a heap handle: a handle-table lookup and a
 //!   non-uniform element of the set-1 array of its class where the profile has descriptor indexing,
 //!   a typed `ArgumentBufferTextures` refusal naming the features elsewhere. A heap texture is
@@ -638,11 +638,11 @@ fn an_lod_query_takes_any_number_of_textures() {
 }
 
 /// Where each pixel of a quad may name its own texture of an argument buffer, or its own sampler,
-/// Vulkan leaves the level of one implicit sample undefined (`quadDivergentImplicitLod`): the sample
-/// takes the coordinate's own derivatives as gradients, taken in the call's own place. The note says
-/// so where they are not known to give the device's own sample: with a bias, which scales them, with a
-/// least level, and of anything but a 2D colour texture. A query is one a lane, of a bound texture
-/// too.
+/// Vulkan leaves the level of one implicit sample undefined (`quadDivergentImplicitLod`): the
+/// sample takes the coordinate's own derivatives as gradients, taken in the call's own place. The
+/// note says so where they are not known to give the device's own sample: with a bias, which scales
+/// them, with a least level, and of anything but a 2D colour texture. A query is one a lane, of a
+/// bound texture too.
 #[test]
 fn an_argument_buffers_texture_that_differs_in_a_quad_takes_its_own_level() {
     let bc = engine_fixture("fragment_quad_handles");

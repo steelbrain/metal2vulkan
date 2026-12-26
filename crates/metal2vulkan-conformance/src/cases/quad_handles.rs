@@ -20,8 +20,8 @@
 //! filters are nearest, but for the anisotropic sampler's, and a texel holds its texture's number
 //! and its level, whole numbers of a 32-bit float format, or one depth that tells both.
 //!
-//! Nothing here can fault a GPU: a triangle into a target of 8 by 8 texels a draw, over textures the
-//! case binds whole or, in an argument buffer, names to the encoder.
+//! Nothing here can fault a GPU: a triangle into a target of 8 by 8 texels a draw, over textures
+//! the case binds whole or, in an argument buffer, names to the encoder.
 
 use crate::case::{Abort, ArgumentSlot, Handle, SamplerSpec};
 use crate::degradation::Degradation;

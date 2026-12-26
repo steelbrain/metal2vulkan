@@ -48,8 +48,8 @@
 //! fragment's quad (`simd::uniform::Among::Quad`): Vulkan leaves its answer undefined there and
 //! Metal does not, so it is a query for each of the quad's lanes, whose texture its handle,
 //! broadcast, names ([`Mixed::Levels`]). An argument buffer's texture is asked so too. Its sample,
-//! and one through an argument buffer's sampler, takes the coordinate's own derivatives as gradients
-//! ([`Mixed::Slopes`]).
+//! and one through an argument buffer's sampler, takes the coordinate's own derivatives as
+//! gradients ([`Mixed::Slopes`]).
 //!
 //! Every other texture of several slots is a switch-at-use over them, as is one sampled through Metal's bicubic
 //! filter, whose routine reads one slot's image, and a sampler of several static candidates: over
@@ -66,19 +66,19 @@
 //! `calculate_*_lod` use the fragment's implicit derivatives and are tangled. Metal reads a bias as
 //! `B = clamp(floor(half_rne(bias) * 64) / 64, -32, 31.984375)` and applies it whole, where Vulkan
 //! clamps a `Bias` operand to `maxSamplerLodBias`. Through a sampler without a bias of its own the
-//! `Bias` operand is the bias as given, which the device's sampler reads its own way and stops at its
-//! limit (`PrecisionNote::CappedLodBias` for a bias the run states); a constant one past the limit
-//! scales the derivatives instead. Through a
-//! constexpr sampler with a bias of its own the shader forms `B` (`emit::metal_bias`): the `Bias`
-//! operand within the limit, and a bias that may reach past it also samples with the derivatives
-//! scaled by `2^B` ([`BiasReach`], `bias_gradients`). Through an anisotropic sampler of a 2D
-//! texture Metal's `B` shifts the footprint's minor axis alone, which the axis gradients give
-//! (`emit::axis_gradients`): a constexpr sampler's always, a runtime or argument buffer's sampler's
-//! where its word states anisotropy, chosen per invocation. Outside a fragment function, Metal's
-//! sample without a level or gradients reads the default level 0, shifted by its bias and bounded
-//! below by its `min_lod_clamp`: an explicit level ([`Lod::Base`]), and `calculate_*_lod` is
-//! undefined in Metal (`NotRepresentable`). Gradients, explicit levels, and gathers (which read the
-//! base level) are not tangled.
+//! `Bias` operand is the bias as given, which the device's sampler reads its own way and stops at
+//! its limit (`PrecisionNote::CappedLodBias` for a bias the run states); a constant one past the
+//! limit scales the derivatives instead. Through a constexpr sampler with a bias of its own the
+//! shader forms `B` (`emit::metal_bias`): the `Bias` operand within the limit, and a bias that may
+//! reach past it also samples with the derivatives scaled by `2^B` ([`BiasReach`],
+//! `bias_gradients`). Through an anisotropic sampler of a 2D texture Metal's `B` shifts the
+//! footprint's minor axis alone, which the axis gradients give (`emit::axis_gradients`): a
+//! constexpr sampler's always, a runtime or argument buffer's sampler's where its word states
+//! anisotropy, chosen per invocation. Outside a fragment function, Metal's sample without a level
+//! or gradients reads the default level 0, shifted by its bias and bounded below by its
+//! `min_lod_clamp`: an explicit level ([`Lod::Base`]), and `calculate_*_lod` is undefined in Metal
+//! (`NotRepresentable`). Gradients, explicit levels, and gathers (which read the base level) are
+//! not tangled.
 //!
 //! **Pixel coordinates**. Metal reads a pixel sampler's coordinate `x` as it is given: its nearest
 //! texel is `floor(x)`, and its linear filter's footprint and weights, and its gather's block, are
