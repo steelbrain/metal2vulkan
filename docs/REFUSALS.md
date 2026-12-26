@@ -28,7 +28,7 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 
 | Kind | Variants | With a site | Reach system | Reach app | Reach rare | Reach none | Unassessed |
 |---|---|---|---|---|---|---|---|
-| Translator and front-end refusals | 99 | 99 | 7 | 17 | 54 | 21 | 0 |
+| Translator and front-end refusals | 99 | 99 | 7 | 17 | 53 | 22 | 0 |
 | Translation caps | 13 | 13 | 0 | 0 | 6 | 7 | 0 |
 | Rate maps the compile layer does not compile | 5 | 5 | 0 | 0 | 4 | 1 | 0 |
 | The translation deadline | 1 | 1 | 0 | 0 | 0 | 1 | 0 |
@@ -78,7 +78,7 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 | `ArgumentBufferObjects` | Argument-buffer members that are pipeline states, ICBs, function tables, or acceleration structures | every device (not implemented) | `ours` | 1: `crates/metal2vulkan/src/lower/access/icb.rs (word)` | `none`: a command buffer that neither memory held nor null is, which the language has no way to write |
 | `DereferenceLoadedPointer` | Dereferencing a pointer loaded from memory or made from an integer | every device (no Vulkan mechanism) | `device` | 2: `crates/metal2vulkan/src/lower/access/local.rs (access_ptr)`, `crates/metal2vulkan/src/lower/access/local.rs (threadgroup_constant_refusal)` | `rare`: a threadgroup address made of an integer literal |
 | `HandleAsPointer` | A resource handle used as a byte pointer, or conflicting handle provenance | every device (no Vulkan mechanism); every device (not implemented) | `ours` | 6: `crates/metal2vulkan/src/lower/access/handle.rs (domain_kind)`, `crates/metal2vulkan/src/lower/access/handle.rs (element, 2 sites)` (+3) | `rare`: resource handles used as byte pointers |
-| `ConstantGlobalEscaping` | A program-scope constant that holds what has no bytes | every device (not implemented) | `ours` | 2: `crates/metal2vulkan/src/memory/plan.rs (blob_nodes)`, `crates/metal2vulkan/src/memory/plan.rs (serialize)` | `rare`: a program-scope constant that holds a function's address beside data a function reads |
+| `ConstantGlobalEscaping` | A program-scope constant that holds what has no bytes | every device (not implemented) | `ours` | 2: `crates/metal2vulkan/src/memory/plan.rs (blob_nodes)`, `crates/metal2vulkan/src/memory/plan.rs (serialize)` | `none`: a constant whose initializer has no bytes: inline assembly, or the address of what is no constant and no function, which MSL gives no way to write |
 | `ThreadgroupMemorySize` | Threadgroup memory above the device limit | devices short of a device limit the site names; every device (no Vulkan mechanism) | `device` | 2: `crates/metal2vulkan/src/memory/arena.rs (check)`, `crates/metal2vulkan/src/memory/plan.rs (too_large)` | `rare`: threadgroup memory past a smaller device's limit |
 | `ZeroedThreadgroupMemory` | Threadgroup memory that reads zero until the program writes it, on `Device::from_queries`' profile | devices short of a Vulkan feature the site names | `device` | 1: `crates/metal2vulkan/src/lower/access/local.rs (zero_threadgroup)` | `rare`: threadgroup memory on a device without shaderZeroInitializeWorkgroupMemory, which Vulkan 1.3 requires |
 | `CoherentMemory` | `coherent(device)` accesses (Vulkan memory model) | devices short of a Vulkan feature the site names | `device` | 1: `crates/metal2vulkan/src/lower/sync/memory_model.rs (check)` | `rare`: coherent(device) accesses |

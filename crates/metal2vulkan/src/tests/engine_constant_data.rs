@@ -25,7 +25,8 @@
 //!   table of tables, a structure of a table and its length inside another, a list whose nodes name
 //!   the next) are the pipeline's data, whose addresses are made from the one the bytes lie at.
 //! - So is a constant whose address a thread takes as an integer or leaves for another (fixture
-//!   `shader_programs/places_of_constants`).
+//!   `shader_programs/places_of_constants`), or compares with null or a buffer's (fixtures
+//!   `shader_programs/constant_addresses` and `constants_measured`).
 
 use std::collections::BTreeMap;
 
@@ -621,6 +622,39 @@ fn a_constant_whose_address_is_kept_has_one() {
             if name == "po_apart" {
                 let left = output(&plan, &m, 6, &[2, 0, 1, 1, 0, 2]);
                 assert_eq!(left, [8, 0, 4, 4, 0, 8], "{what}");
+            }
+        }
+    }
+}
+
+/// A constant's address compared with null or with a buffer's, and one a constant expression makes
+/// an integer (`sub i64 %p, ptrtoint (@weights to i64)`, of optimized code and of code without):
+/// each kernel is made on each profile. What they answer is Metal's by the conformance case
+/// `addresses-of-constants`.
+#[test]
+fn a_constants_address_is_compared_and_measured() {
+    for (fixture, kernels) in [
+        (
+            "constant_addresses",
+            &[
+                "ca_kept",
+                "ca_passed",
+                "ca_either",
+                "ca_found",
+                "ca_span",
+                "ca_apart",
+                "ca_held",
+            ][..],
+        ),
+        ("constants_measured", &["cm_bytes", "cm_start"][..]),
+    ] {
+        let bc = llvm_assemble(&engine_dir().join(format!("../shader_programs/{fixture}.ll")));
+        for (stem, p) in committed_profiles().expect("profiles") {
+            for name in kernels {
+                let what = format!("{stem} {name}");
+                let (a, _, _) =
+                    compile_kept(&bc, name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+                link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
             }
         }
     }

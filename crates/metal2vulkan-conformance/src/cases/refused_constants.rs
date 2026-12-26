@@ -13,6 +13,10 @@
 //!   0, or that divides the least number by -1: a kernel that reads them only where the constant is
 //!   not 0, and one that reads the lanes other numbers divide. MSL states no fault for such a lane and
 //!   an unspecified value, so no row reads one.
+//! - `addresses-of-constants`: pointers to a program's constants kept in structs, passed between
+//!   threads, compared with null and with a buffer's, the distance of two, and in a library built
+//!   without optimization how far one lies past the start. Not one that another constant holds,
+//!   which an Apple M3 Max compares and measures by another number than its address.
 //! - `halves-of-a-constant-s-lanes`: such a constant's 32-bit lanes read as 16 and 8 bits.
 //! - `constants-worked-out-beside-one-another`: of one library, a table that a function clears whole
 //!   or starts from a list, and writes at an index worked out from a function constant, and beside
@@ -51,6 +55,7 @@ pub fn all() -> Vec<Scene> {
         Scene::new("constants-metal-makes-no-function-with", constants),
         Scene::new("constants-converted-from-other-types", converted),
         Scene::new("constants-divided-by-zero", divided),
+        Scene::new("addresses-of-constants", addresses),
         Scene::new("halves-of-a-constant-s-lanes", halves),
         Scene::new("constants-worked-out-beside-one-another", beside),
         Scene::new("constants-of-a-library-without-optimization", unoptimized),
@@ -155,6 +160,23 @@ fn converted(b: &mut Bench<'_>) {
                 b.kernel_with("shader_programs/converted_constants", "cv_read", &constants)?;
             words(b, (pipeline, 3), &[], Element::U32)
         });
+    }
+}
+
+fn addresses(b: &mut Bench<'_>) {
+    const KEPT: (&str, &str) = ("shader_programs/constant_addresses", "ca");
+    const MEASURED: (&str, &str) = ("shader_programs/constants_measured", "cm");
+    let rows = ["kept", "passed", "either", "found", "span"].map(|entry| (KEPT, entry));
+    let measured = ["bytes", "start"].map(|entry| (MEASURED, entry));
+    for ((library, prefix), entry) in rows.into_iter().chain(measured) {
+        for word in [2u32, 0x65] {
+            b.row(&format!("{entry}/{word}"), |b| {
+                let own = b.floats(&[0.5, 100.0, 3.0, 200.0, 0.0, 16.0, 64.0, 128.0])?;
+                let word = b.words(&[word & if entry == "passed" { 3 } else { !0 }])?;
+                let pipeline = b.kernel(library, &format!("{prefix}_{entry}"))?;
+                words(b, (pipeline, 1), &[own, word], Element::F32)
+            });
+        }
     }
 }
 

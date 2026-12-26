@@ -105,17 +105,18 @@
 //!    from a `constant T&` parameter's object, at an offset fixed at translation time, is made in
 //!    the entry block where nothing on any path before it may write device memory and no other
 //!    root shares the parameter's pointer, marked speculative, as a speculated arm's load is
-//!    (`const_hoist`). **Interpolants chosen at run time**: in a fragment function, an
-//!    interpolation function whose interpolant is a `select` or a PHI of the entry's, or loaded from
-//!    thread memory that holds them, reads each it may be, and a `select` over which it is takes the
-//!    answer (`interpolant_choice`).
-//!    **Program-scope bindings**: each load of the pointer or handle the
-//!    global of a bound buffer, texture, sampler or threadgroup memory holds becomes a read of the
-//!    entry's parameter of that argument, its own or one appended (`global_binding`). **Global built-in
-//!    variables**: each `air.get_*` read of a program-scope built-in becomes a read of a built-in
-//!    parameter appended to the entry (`global_builtin`); in OpenCL mode, first, the entry takes
-//!    the three hidden buffers, each OpenCL C work-item read becomes a read of its built-in or of
-//!    the first buffer, and each image format query a read of the third ([`opencl`]).
+//!    (`const_hoist`). **Addresses in constant expressions**: an operand worked out from the
+//!    integer of a program-scope object's address becomes the instructions it stands for
+//!    (`addresses`). **Interpolants chosen at run time**: in a fragment function, an interpolation
+//!    function whose interpolant is a `select` or a PHI of the entry's, or loaded from thread
+//!    memory that holds them, reads each it may be, and a `select` over which it is takes the
+//!    answer (`interpolant_choice`). **Program-scope bindings**: each load of the pointer or handle
+//!    the global of a bound buffer, texture, sampler or threadgroup memory holds becomes a read of
+//!    the entry's parameter of that argument, its own or one appended (`global_binding`). **Global
+//!    built-in variables**: each `air.get_*` read of a program-scope built-in becomes a read of a
+//!    built-in parameter appended to the entry (`global_builtin`); in OpenCL mode, first, the entry
+//!    takes the three hidden buffers, each OpenCL C work-item read becomes a read of its built-in
+//!    or of the first buffer, and each image format query a read of the third ([`opencl`]).
 //! 10. **ABI resolution and pruning**: predicate-gated parameters and outputs that are off
 //!     disappear from the entry point, a read of an absent argument takes its absent value (the
 //!     null reference of a resource argument) or is refused, global-valued ABI integers become
@@ -127,6 +128,7 @@
 //! which per-function SCCP could not, and deletes the callees' dead paths with the caller's.
 
 mod adapt;
+mod addresses;
 mod aggregates;
 mod async_copy;
 mod block_read;
@@ -861,6 +863,8 @@ pub fn specialize_dynamic(
     let body = aggregates::expand(body, &mut parts, func, m)?;
     // Threadgroup pointers kept in memory threads share, held there as integers.
     let body = shared_pointers::expand(body, &mut parts, &params, m)?;
+    // The address of a program-scope object that a constant expression makes an integer.
+    let body = addresses::expand(body, &mut parts, m)?;
     // A kernel's plain loads of its constant references, made in its entry block where nothing
     // before them may write device memory.
     let body = if matches!(ep.stage, Stage::Kernel { .. }) {

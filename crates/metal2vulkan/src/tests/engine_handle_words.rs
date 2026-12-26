@@ -152,7 +152,8 @@ fn merged_handle_words_are_handle_indices() {
         let (select, copies) = match entry {
             // The merged integer's `inttoptr`.
             "sampler_word_join" => (0, 1),
-            "sampler_word_select" => (1, 1),
+            // The constexpr sampler's `ptrtoint`, and the merged integer's `inttoptr`.
+            "sampler_word_select" => (1, 2),
             // The texture parameter's `ptrtoint`, and the merged integer's `inttoptr`.
             "texture_word_join" => (0, 2),
             _ => (0, 0),

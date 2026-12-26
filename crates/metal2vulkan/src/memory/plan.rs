@@ -2468,7 +2468,9 @@ impl Planner<'_> {
     /// loaded pointer is the device address it holds, and an escaping root's stored or converted
     /// address is `SlotGuestBase` plus its displacement.
     ///
-    /// So is a constant whose address the function keeps ([`Planner::kept_constants`]).
+    /// So is a constant whose address the function keeps ([`Planner::kept_constants`]), and where
+    /// one constant is, every one compared with another: the two sides of a compare share one
+    /// width.
     ///
     /// Each distinct set is joined once, so the union-find reads the roots of the interned sets,
     /// not of every pointer.
@@ -2484,23 +2486,37 @@ impl Planner<'_> {
                 m.tick(1)?;
                 provenance::push_working(&mut kept, [Root::Dynamic, root], &mut charged, m)?;
             }
+            let mut compared = Vec::new();
+            for (root, _) in self.constants().filter(|(_, u)| u.cross_compare) {
+                m.tick(1)?;
+                provenance::push_working(&mut compared, root, &mut charged, m)?;
+            }
             let sets = (distinct.iter().map(|id| self.prov.sets.get(*id)))
-                .chain(kept.iter().map(<[Root; 2]>::as_slice));
+                .chain(kept.iter().map(<[Root; 2]>::as_slice))
+                .chain([compared.as_slice()]);
             super::roots::wide_roots(sets, m)
         })();
         m.release(charged);
         wide
     }
 
-    /// Each program-scope constant whose address the function keeps: made an integer, or stored in
-    /// memory threads share. A pointer read back from there is an address, so the constant has one, in
-    /// memory the pipeline holds ([`Planner::const_globals`]).
+    /// Each program-scope constant whose address the function keeps or decides by: made an integer,
+    /// stored in memory threads share, or compared with a pointer that is no constant's
+    /// ([`provenance::RootUse::addressed`]). A pointer read back from there is an address, so the
+    /// constant has one, in memory the pipeline holds ([`Planner::const_globals`]).
     fn kept_constants(&self) -> impl Iterator<Item = Root> + '_ {
+        (self.constants())
+            .filter(|(_, u)| u.escapes || u.addressed)
+            .map(|(root, _)| root)
+    }
+
+    /// Each program-scope constant the function reaches that has bytes, with its uses.
+    fn constants(&self) -> impl Iterator<Item = (Root, &RootUse)> + '_ {
         (self.prov.uses.iter()).filter_map(|(&root, u)| {
             let Root::Global(g) = root else { return None };
             let constant = (self.e.module.global(g))
                 .is_some_and(|g| g.space == AddrSpace::Constant && !g.thread_local);
-            (u.escapes && constant && !self.is_static_sampler(g)).then_some(root)
+            (constant && !self.is_static_sampler(g)).then_some((root, u))
         })
     }
 

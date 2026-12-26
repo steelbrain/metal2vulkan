@@ -13,7 +13,6 @@ feature	SimdgroupMatrix16x16x16	host
 feature	ArgumentBufferTextures	case fixture-argument-buffer-or-bound
 feature	DereferenceLoadedPointer	no-oracle	All that is refused is a threadgroup address made of an integer literal which lies outside the static objects, or which an index moves: the language says nothing of what is there
 feature	HandleAsPointer	no-oracle
-feature	ConstantGlobalEscaping	owed	A constant that holds a function's address beside data is left
 feature	ThreadgroupMemorySize	case simd-groups-beside-threadgroup-memory-of-two-kinds
 feature	ZeroedThreadgroupMemory	host	The runtime's floor requires `shaderZeroInitializeWorkgroupMemory`
 feature	CoherentMemory	host	The runtime's floor requires `vulkanMemoryModel` and `vulkanMemoryModelDeviceScope`

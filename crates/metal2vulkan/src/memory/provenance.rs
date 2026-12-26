@@ -588,6 +588,10 @@ pub struct RootUse {
     pub stored: bool,
     /// A pointer into this root is compared with a pointer that may have another root.
     pub cross_compare: bool,
+    /// A pointer that may lie in this root, a program-scope constant, is compared where one of the
+    /// two may also be null or lie outside the constants, so no place among them decides the
+    /// compare.
+    pub addressed: bool,
     /// A pointer into this root is dereferenced (its root set reaches an access).
     pub dereferenced: bool,
     /// Some access reaches this root at an offset that is not one constant: an index the
@@ -609,6 +613,7 @@ impl Default for RootUse {
             handed: false,
             stored: false,
             cross_compare: false,
+            addressed: false,
             dereferenced: false,
             indexed: false,
         }
@@ -713,6 +718,8 @@ impl Marks {
     const CROSS_COMPARE: Marks = Marks(8);
     /// An operand of an operation that may keep the address.
     const HANDED: Marks = Marks(16);
+    /// Compared by its address ([`RootUse::addressed`]).
+    const ADDRESSED: Marks = Marks(32);
 
     fn apply(self, u: &mut RootUse) {
         u.referenced |= self.0 & 1 != 0;
@@ -720,6 +727,7 @@ impl Marks {
         u.stored |= self.0 & 4 != 0;
         u.cross_compare |= self.0 & 8 != 0;
         u.handed |= self.0 & 16 != 0;
+        u.addressed |= self.0 & 32 != 0;
     }
 }
 
@@ -3383,8 +3391,17 @@ impl Walk<'_, '_> {
                 let (fa, fb) = (self.cx.get(*a, m)?, self.cx.get(*other, m)?);
                 let (ra, rb) = (self.cx.sets.get(fa.roots), self.cx.sets.get(fb.roots));
                 let null = |r: &[Root]| r == [Root::Null];
+                // Two places among the constants compare by those, and one of them is not null.
+                // What may also be null, as a pointer a constant holds may, is an address.
+                let constants = |r: &[Root]| r.iter().all(|r| matches!(r, Root::Global(_)));
+                let places = (constants(ra) || null(ra)) && (constants(rb) || null(rb));
                 let same = ra.len() == 1 && ra == rb;
-                if !same && !null(ra) && !null(rb) {
+                let cross = !same && !null(ra) && !null(rb);
+                if !places {
+                    self.mark(*a, m, Marks::ADDRESSED)?;
+                    self.mark(*other, m, Marks::ADDRESSED)?;
+                }
+                if cross {
                     self.mark(*a, m, Marks::CROSS_COMPARE)?;
                     self.mark(*other, m, Marks::CROSS_COMPARE)?;
                 }
