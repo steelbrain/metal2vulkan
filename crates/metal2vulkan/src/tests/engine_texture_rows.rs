@@ -303,6 +303,7 @@ fn rows_array(plan: &Plan, storage: bool) -> ResourceSlot {
         level_views: None,
         extended: None,
         x_channel: false,
+        swizzle: None,
     };
     let class = identity_class(&decl).expect("a texel-buffer class");
     ResourceSlot {

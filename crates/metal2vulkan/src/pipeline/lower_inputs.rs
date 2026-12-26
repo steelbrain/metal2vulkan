@@ -345,6 +345,19 @@ pub struct LoweringInputs {
         serde(default, with = "crate::pipeline::serde_pairs")
     )]
     pub extended_range: BTreeMap<SlotRef, metal::format::ExtendedRange>,
+    /// `access::read_write` texture slots bound to a texture that reads through a swizzle (one made
+    /// with it, or a view's), each with that swizzle. Vulkan gives a storage image no component
+    /// mapping, so the function applies it: each read of such a slot takes its channels from the
+    /// texel's as the swizzle names them, after the conversion of its format, the texel past the
+    /// texture's edge among them, as a read of a sampled image takes the view's mapping. A write
+    /// stores its texel as given and an atomic updates and answers red, neither through the
+    /// swizzle. A slot of another access is ignored, and one whose texture a merge with an argument
+    /// buffer's reads is refused.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, with = "crate::pipeline::serde_pairs")
+    )]
+    pub storage_swizzles: BTreeMap<SlotRef, metal::TextureSwizzleChannels>,
     /// Colors the fragment function's render pipeline has no attachment for, by color index:
     /// plain Metal discards what the function writes there. The function keeps no output variable
     /// at each it writes, its writes stored nowhere, so the pipeline writes no location without a

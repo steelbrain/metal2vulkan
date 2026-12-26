@@ -130,6 +130,10 @@ mod serde_round_trips {
         round_trip(&LoweringInputs {
             vertex_fetch: Some(VertexFetchProjection { attributes }),
             storage_images: BTreeMap::new(),
+            storage_swizzles: BTreeMap::from([(
+                slot(Stage::Kernel, SlotClass::Texture, 2),
+                metal::TextureSwizzleChannels::DEFAULT,
+            )]),
             emulated_simdgroups: true,
             stage_input: Some({
                 let mut d = StageInputDescriptor::new();

@@ -386,8 +386,8 @@ An implemented container no case's Metal leg touches. These are the families of 
 | cases whose Metal answer is `metal_run` | 3449 |
 | cases whose Metal answer is `carried` | 110 |
 | cases whose Metal answer is `never_returned` | 4 |
-| modules that loosen a measured value | 32 |
-| tolerances in all | 37 |
+| modules that loosen a measured value | 33 |
+| tolerances in all | 38 |
 | modules declaring a notice (loosening no value) | 96 |
 | loosenings used | `AnyOf`, `Unchecked`, `Absolute`, `Nonzero`, `Ulps`, `Between` |
 | justifications named | `Degradation`, `AcceptedDifference`, `WithoutCompression` |
@@ -771,7 +771,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `surface_turns` | 4 | 4 | 0 | every field | 107 |
 | `surface_views` | 2 | 2 | 0 | every field | 50 |
 | `switch_arms` | 1 | 1 | 0 | every field | 35 |
-| `swizzled_storage` | 6 | 6 | 0 | every field | 50 |
+| `swizzled_storage` | 6 | 6 | 0 | 1 tolerance(s): `AcceptedDifference` | 50 |
 | `table_draws` | 5 | 5 | 0 | every field | 78 |
 | `table_frames` | 5 | 5 | 0 | every field | 186 |
 | `target_views` | 2 | 2 | 0 | every field | 149 |

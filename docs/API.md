@@ -292,6 +292,10 @@ the runtime's, the command line's, the compile worker's and every validation too
   `LoweringInputs::extended_range` entry and bind its unsigned image.
   `metal::format::ExtendedRange::linear_padded_plane` identifies these formats. Its
   `padded_plane_clear` gives the integer clear values with zero padding.
+  For a `read_write` slot a function reads, bound to a texture that reads through a swizzle, supply
+  the slot's `LoweringInputs::storage_swizzles` entry: Vulkan gives a storage image no component
+  mapping, so the function applies the swizzle to each texel it reads there. Its writes and
+  atomics are the same with the entry and without it.
   For a function of any stage that may reach one through a handle, set
   `LoweringInputs::padded_handles` and supply the full texture resource ID, including its word
   (docs/RESOURCE-ID.md says what an ID without it does).

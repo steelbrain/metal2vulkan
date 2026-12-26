@@ -21,7 +21,7 @@ use crate::hazard::{Access, Dependency, Hazards, Marked, OVER};
 use crate::indirect::IndirectCommandBuffer;
 use crate::indirect::UNCHECKED_BOUNDS;
 use crate::kept::{Handle, Lent, Loan, Uncounted};
-use crate::kernel_map::{Aliases, Chroma, Kinds, MadeFor};
+use crate::kernel_map::{Aliases, Chroma, Kinds, MadeFor, SlotForm};
 use crate::memory::BlockId;
 use crate::over::{self, Reached, Sides, Span, Through};
 use crate::past::{Past, Slots, KERNEL_BUFFER_SLOTS};
@@ -139,12 +139,12 @@ pub(crate) fn check_usage(
     }
 }
 
-/// [`Gap::SwizzledReadWrite`] where `texture`, bound at texture slot `slot`, which a function reads
-/// as storage, is swizzled.
+/// [`Gap::SwizzledReadWrite`] where `texture`, bound at texture slot `slot`, which a function that
+/// is not lowered for it reads as storage, is swizzled.
 pub(crate) fn check_read_write(slot: u32, texture: &Arc<TextureInner>) -> Result<(), Error> {
-    match texture.swizzled() {
-        false => Ok(()),
-        true => Err(Error::Unsupported(Gap::SwizzledReadWrite { slot })),
+    match texture.storage_swizzle() {
+        None => Ok(()),
+        Some(_) => Err(Error::Unsupported(Gap::SwizzledReadWrite { slot })),
     }
 }
 
@@ -1624,11 +1624,6 @@ impl ComputeCommandEncoder {
             (self.facts.looked, self.facts.module) = (true, None);
             let (nil, words) = check_alignments(&self.core, table, &inner.whole.interface, true)?;
             self.facts.nil = nil;
-            for &slot in &inner.whole.interface.storage_reads {
-                if let Some(texture) = table.texture(slot) {
-                    check_read_write(slot, texture)?;
-                }
-            }
             let interface = &inner.whole.interface;
             // Each texture the kernel's slots reach, of the usage its access there asks.
             for (slot, usage) in asked(table, interface, &interface.usages) {
@@ -1662,7 +1657,8 @@ impl ComputeCommandEncoder {
             // What the kernel's content depends on in the textures bound, in one walk:
             // - the texture slots the kernel writes, or reads as storage, that are bound to a
             //   texture written through its storage alias, which its variant declares as the alias
-            //   and converts at; with the first's gap, where the state has no variant;
+            //   and converts at, or that it reads as storage where the texture is swizzled, whose
+            //   swizzle its variant applies; with the first's gap, where the state has no variant;
             let mut aliases = Vec::new();
             let mut first = None;
             // - the texture slots bound to a 4:2:2 texture, to one held in two planes or to one of
@@ -1685,8 +1681,19 @@ impl ComputeCommandEncoder {
                 };
                 let read = interface.storage_reads.contains(&slot);
                 if access != Access::Read || read {
-                    if let Some(alias) = texture.alias() {
-                        aliases.push((slot, alias.form));
+                    let alias = texture.alias();
+                    let form = SlotForm {
+                        slot,
+                        alias: alias.map(|alias| alias.form),
+                        swizzle: texture.storage_swizzle().filter(|_| read),
+                    };
+                    if form.swizzle.is_some() {
+                        first.get_or_insert(Error::Unsupported(Gap::SwizzledReadWrite { slot }));
+                    }
+                    if form.alias.is_some() || form.swizzle.is_some() {
+                        aliases.push(form);
+                    }
+                    if alias.is_some() {
                         first = first.or_else(|| {
                             (texture.storage_gap(true, false)).map(|gap| gap.refused(Some(slot)))
                         });
@@ -1701,7 +1708,11 @@ impl ComputeCommandEncoder {
                         }
                     }
                 } else if let Some(codes) = texture.sampled_codes() {
-                    aliases.push((slot, codes));
+                    aliases.push(SlotForm {
+                        slot,
+                        alias: Some(codes),
+                        swizzle: None,
+                    });
                     first.get_or_insert_with(|| texture.conversion_gap());
                 }
                 let srgb = texture.xr_srgb();

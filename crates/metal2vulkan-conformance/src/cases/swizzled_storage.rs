@@ -38,6 +38,7 @@
 //! Nothing here can fault a GPU: one compute pass a dispatch, at most four threads, no loop and no
 //! sampling.
 
+use crate::allowance::{Allowance, Justification, Loosening};
 use crate::case::{call, made, Abort, Bindings, Case, Handle, Input, MetalSource, Side};
 use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
@@ -227,6 +228,10 @@ pub fn write_rule(s: TextureSwizzleChannels, v: [u32; 4]) -> [u32; 4] {
     )
 }
 
+/// The accepted difference of a write through a swizzled view, by its slug.
+const STORED_AS_WRITTEN: &str =
+    "a-kernel-s-write-through-a-texture-view-whose-swizzle-permutes-its-format-s-channels-is-stored-as-written";
+
 /// What a case asks of its swizzles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Asks {
@@ -313,6 +318,32 @@ impl SwizzledStorage {
     /// The swizzles the case sweeps, by name.
     pub fn swizzles(&self) -> &'static [&'static str] {
         self.swizzles
+    }
+
+    /// The channels the runtime stores as written, where Metal stores them through the swizzle.
+    fn stored_as_written(&self) -> Vec<Allowance> {
+        let mut each = Vec::new();
+        if self.with || self.asks != Asks::ReadsAndWrites {
+            return each;
+        }
+        let channels = self.format.channels();
+        let unit = self.format.bytes() / channels;
+        for name in self.swizzles {
+            for (kernel, lanes) in self.format.write_kernels() {
+                let metal = write_rule(swizzle(name), *lanes);
+                for texel in 0..(SIDE * SIDE) as usize {
+                    for channel in (0..channels).filter(|&c| metal[c] != lanes[c]) {
+                        let at = (texel * channels + channel) * unit;
+                        each.push(Allowance::new(
+                            format!("case/{name}/{kernel}/stored/{at}"),
+                            Loosening::AnyOf(vec![Value::Uint(lanes[channel].into())]),
+                            Justification::accepted(STORED_AS_WRITTEN),
+                        ));
+                    }
+                }
+            }
+        }
+        each
     }
 
     /// Every kernel the case runs, in the order it runs them.
@@ -420,6 +451,10 @@ impl Case for SwizzledStorage {
 
     fn metal_source(&self) -> MetalSource {
         MetalSource::Run
+    }
+
+    fn allowances(&self) -> Vec<Allowance> {
+        self.stored_as_written()
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {

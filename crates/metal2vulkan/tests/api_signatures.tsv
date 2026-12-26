@@ -2350,6 +2350,7 @@ field	metal2vulkan::pipeline::LoweringInputs.stage_input	pub stage_input: Option
 field	metal2vulkan::pipeline::LoweringInputs.stated_alignments	pub stated_alignments: bool
 field	metal2vulkan::pipeline::LoweringInputs.storage_constant_buffers	pub storage_constant_buffers: BTreeSet<SlotRef>
 field	metal2vulkan::pipeline::LoweringInputs.storage_images	pub storage_images: BTreeMap<SlotRef, StorageImageChoice>
+field	metal2vulkan::pipeline::LoweringInputs.storage_swizzles	pub storage_swizzles: BTreeMap<SlotRef, metal::TextureSwizzleChannels>
 field	metal2vulkan::pipeline::LoweringInputs.texture_rows	pub texture_rows: bool
 field	metal2vulkan::pipeline::LoweringInputs.texture_write_rounding	pub texture_write_rounding: metal::TextureWriteRoundingMode
 field	metal2vulkan::pipeline::LoweringInputs.threadgroup_size_matches_tile_size	pub threadgroup_size_matches_tile_size: bool

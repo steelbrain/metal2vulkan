@@ -570,8 +570,8 @@ pub(crate) struct Draws {
     /// textures maps (`Kinds::maps`).
     pub(crate) extended_slots: [u128; TABLES],
     /// Each texture slot a function reads through its storage image (`TextureSlot::storage`, a
-    /// `read_write` slot it reads), with its function, which takes no swizzle: a swizzled texture
-    /// bound there is `Gap::SwizzledReadWrite`.
+    /// `read_write` slot it reads), with its function, which takes no swizzle: the content lowered
+    /// for a swizzled texture bound there applies it.
     pub(crate) storage_reads: Vec<(usize, u32)>,
     /// Each texture slot whose storage image a function declares without a format, with its
     /// function (`crate::pipeline::Interface`'s `formatless`).

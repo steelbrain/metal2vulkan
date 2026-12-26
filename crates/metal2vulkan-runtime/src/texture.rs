@@ -8602,9 +8602,9 @@ impl TextureInner {
     }
 
     /// Whether it is [`plain`](Self::plain): an image of its own format at an index, of a usage
-    /// that lets shaders read it. A swizzle is in the ID's element, and what else is asked of one,
-    /// that no function reads it as storage and no pass reads it in place, is asked at a slot read
-    /// as storage and of an attachment. Not one a draw looks at beside its ID: one only a
+    /// that lets shaders read it. A swizzle is in the ID's element, and that no pass reads one in
+    /// place is asked of an attachment. Not one a draw looks at beside its ID: one swizzled that a
+    /// function may read as storage, whose swizzle a content lowered for it applies; one only a
     /// function lowered for it reads (4:2:2 pairs, two planes, an extended-range format's codes),
     /// one with a storage alias, a texture buffer, one over a buffer or a surface's
     /// memory, one in a Shared heap, a `Memoryless` one, and one whose element names another layout than its home.
@@ -8615,6 +8615,7 @@ impl TextureInner {
         };
         self.index.is_some()
             && usage_taken(&self.descriptor).contains(TextureUsage::SHADER_READ)
+            && self.storage_swizzle().is_none()
             && self.emulation == FormatEmulation::Direct
             && self.descriptor.storage_mode != StorageMode::Memoryless
             && self.image_of().is_some_and(|image| own(image))
@@ -9046,6 +9047,16 @@ impl TextureInner {
         }
     }
 
+    /// The swizzle a function that reads it as storage applies, where it has one and its usage
+    /// lets one store it.
+    pub(crate) fn storage_swizzle(&self) -> Option<TextureSwizzleChannels> {
+        let stored = TextureUsage::SHADER_WRITE | TextureUsage::SHADER_ATOMIC;
+        let reads = self.reads();
+        (reads != TextureSwizzleChannels::DEFAULT
+            && usage_taken(&self.descriptor).intersects(stored))
+        .then_some(reads)
+    }
+
     /// A layout change of the texture's levels `levels`, counted from its first, over each of its
     /// slices and every aspect, from `old` to `new`, `None` naming the image's home layout, with
     /// no scopes yet.
@@ -9201,8 +9212,9 @@ impl Texture {
     /// and `read` of an `access::read` texture) takes the combined swizzle. Its storage element
     /// and its attachment views map each channel to itself, as Vulkan requires of a storage image
     /// and of an attachment: a render pass and a shader's write store the texels unswizzled. A
-    /// slot that reads through the storage element, `access::read_write`, would read them
-    /// unswizzled: a draw or dispatch that binds the view there is [`Gap::SwizzledReadWrite`].
+    /// function that reads through the storage element, `access::read_write` at a slot, applies the
+    /// swizzle itself, in a content lowered for the view; a function the runtime does not lower is
+    /// [`Gap::SwizzledReadWrite`].
     ///
     /// A view of a texture buffer reads through `swizzle` in place of the texture buffer's own, as
     /// Metal's does (an Apple M3 Max and an M4: a view's swizzle replaces its parent's on every

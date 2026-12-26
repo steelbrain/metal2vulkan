@@ -198,6 +198,7 @@ fn array_decl(class: TexelClass, storage: bool) -> ImageDecl {
         level_views: None,
         extended: None,
         x_channel: false,
+        swizzle: None,
     }
 }
 

@@ -1230,6 +1230,7 @@ fn slot_sampling(
         level_views: None,
         extended: None,
         x_channel: false,
+        swizzle: None,
     };
     let class = crate::lower::texture::identity_class(&image)
         .ok_or_else(|| Unsupported::identity(IdentityCause::TextureState))?;

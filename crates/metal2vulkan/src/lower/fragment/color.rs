@@ -504,6 +504,7 @@ pub(crate) fn texture_decl(class: ImageHandleClass) -> ImageDecl {
         level_views: None,
         extended: None,
         x_channel: false,
+        swizzle: None,
     }
 }
 

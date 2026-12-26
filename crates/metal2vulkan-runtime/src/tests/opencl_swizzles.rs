@@ -29,9 +29,8 @@
 //!
 //! Not run here: a `read_write` image of a swizzled view (Metal's `read_write` texture, read then
 //! written, in OpenCL mode; Apple's OpenCL compiler takes no `__read_write` image), which the M3
-//! Max reads through the swizzle and writes with the swizzle undone. The runtime refuses its
-//! dispatch as `Gap::SwizzledReadWrite`: "a read_write texture slot 0 bound to a swizzled texture
-//! is not built".
+//! Max reads through the swizzle and writes with the swizzle undone. The runtime reads it through
+//! the swizzle too (`crate::tests::swizzle`) and stores the write as written.
 //!
 //! Under a device cfg, on every device of the cfg's kind. The modules are LLVM text written here;
 //! `llvm-as` assembles them.

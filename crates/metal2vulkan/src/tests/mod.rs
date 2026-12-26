@@ -203,6 +203,7 @@ mod engine_static_floats;
 mod engine_static_steps;
 mod engine_stencil;
 mod engine_stitched;
+mod engine_storage_swizzle;
 mod engine_store_quad;
 mod engine_store_quad_exchange;
 mod engine_table_copies;

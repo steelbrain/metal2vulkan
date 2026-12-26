@@ -620,7 +620,7 @@ pub(crate) mod on_device {
     /// after three lowerings: the vertex function's and the fragment function's two.
     #[test]
     fn every_device_without_the_loop_lowers_one_vertex_function_for_both_forms() {
-        use crate::kernel_map::{Aliases, Chroma, Kinds, MadeFor};
+        use crate::kernel_map::{Aliases, Chroma, Kinds, MadeFor, SlotForm};
         use crate::render::{lowered_content, Fold};
         use crate::texture::AliasForm;
         use metal2vulkan::metal::format::ExtendedRange;
@@ -655,7 +655,11 @@ pub(crate) mod on_device {
             })
         };
         let mut alias = Aliases::default();
-        alias.slots[0] = vec![(0, AliasForm::Codes(ExtendedRange::Rg10X12))];
+        alias.slots[0] = vec![SlotForm {
+            slot: 0,
+            alias: Some(AliasForm::Codes(ExtendedRange::Rg10X12)),
+            swizzle: None,
+        }];
         let plain = MadeFor::default();
         let words = MadeFor {
             words: 0b11,

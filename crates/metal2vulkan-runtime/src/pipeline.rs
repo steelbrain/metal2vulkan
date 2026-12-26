@@ -963,8 +963,8 @@ pub(crate) struct Interface {
     /// maps (`Kinds::maps`).
     pub(crate) extended_slots: u128,
     /// Each texture slot the kernel reads through its storage image (`TextureSlot::storage`, a
-    /// `read_write` slot it reads), which takes no swizzle: a swizzled texture bound there is
-    /// `Gap::SwizzledReadWrite`.
+    /// `read_write` slot it reads), which takes no swizzle: the content lowered for a swizzled
+    /// texture bound there applies it.
     pub(crate) storage_reads: Vec<u32>,
     /// Whether the kernel is of OpenCL mode (`RuntimeFact::OpenClMode`), which reads each 1D image
     /// as the 2D texture Apple's OpenCL binds for it: a 1D or 1D array texture bound at any of its

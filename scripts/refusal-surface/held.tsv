@@ -232,7 +232,7 @@ rt:Gap	RenderPipeline:Specialization	none	The translator specializes a stage onl
 rt:Gap	RenderPipeline:DynamicState	none	The translator asks only for state a draw sets
 rt:Gap	RenderPipeline:DeviceFeature	none	The translator requires only what the device was made with
 rt:Gap	RenderPipeline:DrawInput	case pipelines-of-a-function-table
-rt:Gap	SwizzledReadWrite	case swizzled-storage-atomics
+rt:Gap	SwizzledReadWrite	metal	An M3 Max's validation layer stops a mesh draw that reads a swizzled view at such a slot (macOS 27.0.1): "Shader writes texture (t[0]) whose usage (0x11) doesn't specify MTLTextureUsageShaderWrite (0x02)"
 rt:Gap	OpenClLineTexture	no-oracle
 rt:Gap	StorageElement	case read-write-tier-round-trip-float
 rt:Gap	BicubicTexels	case bicubic-samples-of-each-format

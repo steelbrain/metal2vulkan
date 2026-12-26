@@ -1982,10 +1982,12 @@ pub enum Gap {
     },
     /// A draw or dispatch whose function declares `access::read_write` at texture slot `slot` and
     /// reads it, where the texture bound there has a swizzle other than each channel's own (a view made
-    /// with one, [`Texture::new_texture_view_with_swizzle`](crate::Texture::new_texture_view_with_swizzle)):
-    /// such a slot reads through the texture's storage element, which maps each channel to
-    /// itself as Vulkan requires of a storage image
-    /// (VUID-VkWriteDescriptorSet-descriptorType-00336), so its `read` would answer the texel
+    /// with one, [`Texture::new_texture_view_with_swizzle`](crate::Texture::new_texture_view_with_swizzle))
+    /// and the runtime does not lower the function: one the consumer compiled, or an object or mesh
+    /// function. Vulkan gives a storage image no component mapping
+    /// (VUID-VkWriteDescriptorSet-descriptorType-00336), so the function applies the swizzle to what
+    /// it reads, in a content the runtime lowers for the texture
+    /// (`LoweringInputs::storage_swizzles`), and any other function would read the texel
     /// unswizzled, where Metal reads it through the swizzle. Found when the pipeline state or a
     /// binding changes, for the read-write slots a function reads alone
     /// (`TextureSlot::storage` with a read). A write is not swizzled: Apple defines the swizzle
@@ -4598,7 +4600,8 @@ impl fmt::Display for Gap {
             ),
             Gap::SwizzledReadWrite { slot } => write!(
                 f,
-                "a read_write texture slot {slot} bound to a swizzled texture is not built"
+                "a read_write texture slot {slot} bound to a swizzled texture is not built for a \
+                 function the runtime does not lower"
             ),
             Gap::OpenClLineTexture { slot } => write!(
                 f,

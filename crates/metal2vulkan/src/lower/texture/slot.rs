@@ -134,6 +134,9 @@ pub struct ImageDecl {
     /// after the class's conversion, its reads take alpha 1 and its writes store green in the
     /// fourth channel.
     pub x_channel: bool,
+    /// The slot's variant binds a texture that reads through this swizzle
+    /// (`LoweringInputs::storage_swizzles`), which its reads apply after the format's conversion.
+    pub swizzle: Option<crate::metal::TextureSwizzleChannels>,
 }
 
 impl ImageDecl {
@@ -560,6 +563,7 @@ fn declare_heap_as(
         level_views: None,
         extended: None,
         x_channel: false,
+        swizzle: None,
     };
     let class = identity_class(&decl)
         .ok_or_else(|| cx.invariant("a heap group of a class no set-1 array holds"))?;
@@ -1196,6 +1200,12 @@ fn declare_slot(
             .storage_images
             .get(&s.slot)
             .is_some_and(|c| c.x_channel);
+    // A swizzled texture's reads, in the shader. A merge's reads are of the group's declaration,
+    // which holds no slot's swizzle.
+    let swizzle = (cx.inputs.storage_swizzles.get(&s.slot).copied()).filter(|_| storage);
+    if swizzle.is_some() && s.merged.read {
+        return Err(refuse());
+    }
     // A storage cube's element is already the 2D-array view of its faces ([`identity_class`]): the
     // consumer chooses no view for it.
     if cube_as_array && !storage {
@@ -1220,6 +1230,7 @@ fn declare_slot(
         level_views: views,
         extended,
         x_channel,
+        swizzle,
     })
 }
 

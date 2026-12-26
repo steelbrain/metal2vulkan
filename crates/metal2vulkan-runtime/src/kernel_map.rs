@@ -17,6 +17,7 @@ use metal2vulkan::cache::PipelineKey;
 use metal2vulkan::metal::format::ExtendedRange;
 use metal2vulkan::metal::resource_word::TextureWord;
 use metal2vulkan::metal::sampler::SamplerWord;
+use metal2vulkan::metal::TextureSwizzleChannels;
 use metal2vulkan::pipeline::{
     LoweringInputs, SlotClass, SlotRef, Stage, StorageImageChoice, StorageImageClass,
     XrSrgbSamplers, XrSrgbState,
@@ -90,7 +91,8 @@ pub(crate) struct MadeFor {
     /// fragment function's. A kernel's high half is the constant-space slots it reads through
     /// storage buffers, where no uniform range holds what is bound there.
     pub(crate) words: u64,
-    /// The texture slots bound to a texture written through its storage alias.
+    /// The texture slots bound to a texture written through its storage alias, or read as storage
+    /// through its swizzle.
     pub(crate) aliases: Aliases,
     /// The textures only a function lowered for them reads, where its draws or dispatches reach
     /// one.
@@ -135,13 +137,25 @@ impl KernelKey {
     }
 }
 
-/// The texture slots a content's functions hold through a view of their bound texture's storage
-/// alias (`crate::texture::StorageAlias`), each with what its variant lowers it under
-/// ([`AliasForm`]), by slot: the first a kernel's or a vertex function's, the second a fragment
-/// function's (`LoweringInputs::storage_images`). Empty for every other content.
+/// What a content lowers a function's texture slot under, for the texture bound there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct SlotForm {
+    pub(crate) slot: u32,
+    /// The slot holds the texture through a view of its storage alias
+    /// (`crate::texture::StorageAlias`), or its codes, converted so.
+    pub(crate) alias: Option<AliasForm>,
+    /// The function reads the slot as storage, and the texture through this swizzle
+    /// (`LoweringInputs::storage_swizzles`).
+    pub(crate) swizzle: Option<TextureSwizzleChannels>,
+}
+
+/// The texture slots a content's functions are lowered for the textures of, each with what its
+/// variant lowers it under ([`SlotForm`]), by slot: the first a kernel's or a vertex function's,
+/// the second a fragment function's (`LoweringInputs::storage_images`). Empty for every other
+/// content.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Aliases {
-    pub(crate) slots: [Vec<(u32, AliasForm)>; 2],
+    pub(crate) slots: [Vec<SlotForm>; 2],
 }
 
 impl Aliases {
@@ -150,9 +164,32 @@ impl Aliases {
         self.slots.iter().any(|slots| !slots.is_empty())
     }
 
-    /// Whether `table`'s slot `slot` is among them.
+    /// `table`'s slot `slot`, where it is among them.
+    fn at(&self, table: usize, slot: u32) -> Option<&SlotForm> {
+        self.slots.get(table)?.iter().find(|form| form.slot == slot)
+    }
+
+    /// Whether `table`'s slot `slot` is held as its texture's storage alias or codes.
     pub(crate) fn holds(&self, table: usize, slot: u32) -> bool {
-        (self.slots.get(table)).is_some_and(|slots| slots.iter().any(|&(at, _)| at == slot))
+        self.at(table, slot)
+            .is_some_and(|form| form.alias.is_some())
+    }
+
+    /// Whether `table`'s function reads its slot `slot` through its texture's swizzle.
+    pub(crate) fn swizzles(&self, table: usize, slot: u32) -> bool {
+        (self.at(table, slot)).is_some_and(|form| form.swizzle.is_some())
+    }
+
+    /// What `form` answers of each of `table`'s slots, by `stage`'s function's slot.
+    fn each<T>(
+        &self,
+        table: usize,
+        stage: Stage,
+        form: impl Fn(&SlotForm) -> Option<T>,
+    ) -> BTreeMap<SlotRef, T> {
+        (self.slots.get(table).into_iter().flatten())
+            .filter_map(|slot| Some((texture_slot(stage, slot.slot), form(slot)?)))
+            .collect()
     }
 
     /// The storage choices of `table`'s slots, for `stage`'s function
@@ -163,28 +200,33 @@ impl Aliases {
         table: usize,
         stage: Stage,
     ) -> BTreeMap<SlotRef, StorageImageChoice> {
-        (self.slots.get(table).into_iter().flatten())
-            .map(|&(index, form)| {
-                let choice = match form {
-                    AliasForm::Choice(choice) => choice,
-                    AliasForm::Codes(codes) => {
-                        StorageImageChoice::new(codes.raw_format(), StorageImageClass::Identity)
-                    }
-                };
-                (texture_slot(stage, index), choice)
+        self.each(table, stage, |form| {
+            Some(match form.alias? {
+                AliasForm::Choice(choice) => choice,
+                AliasForm::Codes(codes) => {
+                    StorageImageChoice::new(codes.raw_format(), StorageImageClass::Identity)
+                }
             })
-            .collect()
+        })
     }
 
     /// The raw forms of `table`'s slots of [`AliasForm::Codes`], for `stage`'s function
     /// (`LoweringInputs::extended_range`).
     pub(crate) fn codes(&self, table: usize, stage: Stage) -> BTreeMap<SlotRef, ExtendedRange> {
-        (self.slots.get(table).into_iter().flatten())
-            .filter_map(|&(index, form)| match form {
-                AliasForm::Codes(codes) => Some((texture_slot(stage, index), codes)),
-                AliasForm::Choice(_) => None,
-            })
-            .collect()
+        self.each(table, stage, |form| match form.alias? {
+            AliasForm::Codes(codes) => Some(codes),
+            AliasForm::Choice(_) => None,
+        })
+    }
+
+    /// The swizzles of `table`'s slots, for `stage`'s function
+    /// (`LoweringInputs::storage_swizzles`).
+    pub(crate) fn storage_swizzles(
+        &self,
+        table: usize,
+        stage: Stage,
+    ) -> BTreeMap<SlotRef, TextureSwizzleChannels> {
+        self.each(table, stage, |form| form.swizzle)
     }
 }
 
@@ -460,7 +502,7 @@ pub(crate) fn bound_slots(
 /// `inputs`, `stage`'s function's, under what `made_for` holds of its bindings: its half of the
 /// buffer slots bound at a multiple of 4 below their argument's alignment
 /// (`LoweringInputs::word_bound_buffers`), its texture slots bound to a texture written through its
-/// storage alias, and the textures only a function lowered for them reads. The one place that
+/// storage alias or read as storage through a swizzle, and the textures only a function lowered for them reads. The one place that
 /// writes them, for a kernel, a vertex function and a fragment function alike.
 pub(crate) fn under_bindings(inputs: &mut LoweringInputs, stage: Stage, made_for: &MadeFor) {
     let (aliases, chroma) = (&made_for.aliases, made_for.chroma);
@@ -471,6 +513,7 @@ pub(crate) fn under_bindings(inputs: &mut LoweringInputs, stage: Stage, made_for
     inputs.word_bound_buffers = bound_slots(stage, SlotClass::Buffer, words);
     inputs.storage_images.extend(aliases.choices(of, stage));
     inputs.extended_range.extend(aliases.codes(of, stage));
+    inputs.storage_swizzles = aliases.storage_swizzles(of, stage);
     inputs.chroma_pairs = textures(chroma.pairs(of));
     inputs.two_plane_slots = textures(chroma.second_planes(of));
     inputs.xr_srgb_slots = textures(chroma.srgb(of));

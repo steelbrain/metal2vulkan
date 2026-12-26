@@ -359,6 +359,7 @@ fn array_decl(storage: bool) -> ImageDecl {
         level_views: None,
         extended: None,
         x_channel: false,
+        swizzle: None,
     }
 }
 

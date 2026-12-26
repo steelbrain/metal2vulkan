@@ -94,7 +94,7 @@ use crate::indirect::{
 };
 use crate::joined::{OpenPass, PassState, Ranges, Uses};
 use crate::kept::{Handle, Lent, Loan, Uncounted};
-use crate::kernel_map::{Aliases, Chroma, Kinds, Layered};
+use crate::kernel_map::{Aliases, Chroma, Kinds, Layered, SlotForm};
 use crate::memory::BlockId;
 use crate::mesh_draw::{self, Launch, MeshCall, MeshGrid};
 use crate::over::{self, Outside, Reached, Through};
@@ -457,7 +457,9 @@ impl Facts {
             self.vertex.push((binding, buffer, offset, stride));
         }
         for &(table, slot) in &draws.storage_reads {
-            if let Some(texture) = tables[table].texture(slot) {
+            let texture = tables[table].texture(slot);
+            // One whose swizzle the content applies.
+            if let Some(texture) = texture.filter(|_| !aliases.swizzles(table, slot)) {
                 check_read_write(slot, texture)?;
             }
         }
@@ -2855,20 +2857,26 @@ impl RenderCommandEncoder {
         }
         // The texture slots a function the runtime lowers writes, or reads as storage, that are
         // bound to a texture written through its storage alias, which the content declares as
-        // the alias; a function the consumer compiled is refused such a slot (`Facts::find`).
+        // the alias, or read as storage and swizzled, whose swizzle the content applies; a function
+        // the consumer compiled is refused such a slot (`Facts::find`).
         let mut aliases = Aliases::default();
         for (table, slot, access) in odd_slots(draws, &self.tables) {
-            let stored = access.writes() || draws.storage_reads.contains(&(table, slot));
+            let read = draws.storage_reads.contains(&(table, slot));
+            let stored = access.writes() || read;
             let Some(texture) = self.tables[table].texture(slot) else {
                 continue;
             };
             if stored {
-                if let (true, Some(alias), Some(slots)) = (
-                    lowered[table],
-                    texture.alias(),
-                    aliases.slots.get_mut(table),
-                ) {
-                    slots.push((slot, alias.form));
+                let form = SlotForm {
+                    slot,
+                    alias: texture.alias().map(|alias| alias.form),
+                    swizzle: texture.storage_swizzle().filter(|_| read),
+                };
+                let any = form.alias.is_some() || form.swizzle.is_some();
+                if let (true, true, Some(slots)) =
+                    (any, lowered[table], aliases.slots.get_mut(table))
+                {
+                    slots.push(form);
                 }
             } else if let Some(codes) = texture.sampled_codes() {
                 // No content samples such a plane through a bicubic filter.
@@ -2877,7 +2885,11 @@ impl RenderCommandEncoder {
                 }
                 // A sampled photo plane also needs a shader specialized for its codes.
                 match (lowered[table], aliases.slots.get_mut(table)) {
-                    (true, Some(slots)) => slots.push((slot, codes)),
+                    (true, Some(slots)) => slots.push(SlotForm {
+                        slot,
+                        alias: Some(codes),
+                        swizzle: None,
+                    }),
                     _ => return Err(texture.conversion_gap()),
                 }
             }

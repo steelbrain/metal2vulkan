@@ -4647,9 +4647,12 @@ same colour with the larger mantissas.
   samples. A swizzled texture, or a view made with a swizzle or of a swizzled texture, has a
   storage element and attachment views that map each channel to itself, as Vulkan requires of
   a storage image and an attachment: a write and a render pass store the texels unswizzled.
-  A draw or dispatch whose function declares `access::read_write` at a slot it reads, bound to
-  such a texture, is `Gap::SwizzledReadWrite`, found when the pipeline state or a binding
-  changes: its read would answer the texel unswizzled, where Metal reads it through the swizzle. A texture's
+  A function that reads a slot it declares `access::read_write`, bound to such a texture, runs a
+  content lowered for it, which takes each channel of the texel it reads as the swizzle names it,
+  as Metal does; a texture atomic there answers red unswizzled, as Metal's does. A function the
+  consumer compiled, and an object or mesh function, has no such content: the draw or dispatch is
+  `Gap::SwizzledReadWrite`, found when the pipeline state or a binding changes. Metal's validation
+  layer refuses every one of these binds, as a swizzled texture has no shader-write usage. A texture's
   own descriptor takes a swizzle without shader-write usage (`Refusal::TextureSwizzleWithWrites`;
   texture buffers also refuse render-target usage with a swizzle). A render pass stores a swizzled
   render target unswizzled; in-place input-attachment and tile-image reads use identity attachment

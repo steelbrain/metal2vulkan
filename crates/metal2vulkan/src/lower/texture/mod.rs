@@ -235,7 +235,7 @@ pub use atomic::TexAtomic;
 pub(crate) use emit::{
     dispatch, heap_element_index, identity_id, identity_word, padded_image, padded_mark,
     pushed_size, rgb9e5_word, sampled_heap_element, slot_image, with_word, HeapElement, NullLeaf,
-    SRGB_DECODE_WORDS,
+    SRGB_DECODE_WORDS, SWIZZLE_WORDS,
 };
 pub use emit::{emit, held_texel};
 pub(crate) use slot::depth_comparison;
@@ -409,6 +409,9 @@ pub struct Read {
     /// format from its UNORM alias and decodes them by the device's transfer
     /// (`emit::srgb_texel`).
     pub srgb_codes: bool,
+    /// The slot's variant binds a texture that reads through a swizzle
+    /// (`LoweringInputs::storage_swizzles`), which the read applies (`emit::from_image`).
+    pub swizzled: bool,
     /// The slot's variant binds a texture of this extended-range format: the read decodes the
     /// raw texel ([`extended_range::decode`](crate::lower::arith::extended_range::decode)), and
     /// selects Metal's out-of-bounds texel (zero, alpha the format's) in the shader.
@@ -452,6 +455,7 @@ fn read_words(r: &Read) -> u32 {
             TexelConv::F16 | TexelConv::F32 if !r.depth => extended_unorm::ARM_WORDS,
             _ => 0,
         }
+        + if r.swizzled { SWIZZLE_WORDS } else { 0 }
         + if r.srgb_codes {
             SRGB_DECODE_WORDS
         } else if r.extended.is_some() {
@@ -2284,10 +2288,18 @@ fn select_read(
     // checks, or tests against its level views, whose alpha the function observes takes it from the
     // slot's resource ID's word, or from a heap element's handle. A `ulong` read's lanes past the
     // first are Metal's constants `(0, 0, 1)` in and out of bounds, never the image's.
+    // A swizzle may read the alpha in any lane.
+    let swizzled = match image {
+        ImageRef::Slot(index) if storage => {
+            let slot = slot_of(cx, index)?.slot;
+            cx.inputs.storage_swizzles.contains_key(&slot)
+        }
+        _ => false,
+    };
     let observed = (check == ReadCheck::Shader || level_views)
         && texel.lanes == 4
         && !matches!(texel.conv, TexelConv::U64Words)
-        && alpha_read(cx, at, m)?;
+        && (swizzled || alpha_read(cx, at, m)?);
     let alpha = match image {
         ImageRef::Slot(index) if observed => {
             if let Some(s) = cx.families.texture.slots.get_mut(&index) {
@@ -2351,6 +2363,7 @@ fn select_read(
         alpha,
         through,
         srgb_codes,
+        swizzled,
         extended,
         padded,
         coherent: None,

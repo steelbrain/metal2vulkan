@@ -20,7 +20,7 @@ use crate::pipeline::sym::{SlotClass, SlotRef};
 use crate::pipeline::testing::{link_and_validate, llvm_assemble_text, HEADER};
 use crate::spirv::testing::committed_profiles;
 
-const SLOT: SlotRef = SlotRef {
+pub(super) const SLOT: SlotRef = SlotRef {
     stage: Stage::Kernel,
     class: SlotClass::Texture,
     index: 0,
@@ -28,7 +28,7 @@ const SLOT: SlotRef = SlotRef {
 
 /// A texel type of the kernels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Texel {
+pub(super) enum Texel {
     Float,
     Half,
     Uint,
@@ -46,13 +46,13 @@ impl Texel {
 }
 
 /// Bitcode of the module `body` (after the AIR header).
-fn assemble(body: &str) -> Vec<u8> {
+pub(super) fn assemble(body: &str) -> Vec<u8> {
     llvm_assemble_text(&format!("{HEADER}{body}"))
 }
 
 /// A kernel reading `read_write` texture slot 0 at its thread's texel moved `dx` texels right,
 /// storing the texel to `out[gid.x]` (buffer 0).
-fn read_kernel(texel: Texel, dx: u32) -> String {
+pub(super) fn read_kernel(texel: Texel, dx: u32) -> String {
     let (vec4, suffix, ty, out_ty, size) = texel.air();
     format!(
         r#"define void @k(ptr addrspace(1) %t, ptr addrspace(1) %out, <2 x i32> %gid) {{
@@ -84,7 +84,7 @@ declare {{ {vec4}, i8 }} @air.read_texture_2d.{suffix}(ptr addrspace(1), ptr add
 
 /// A kernel writing `value[gid.x]` (buffer 0) to texture slot 0 (`access` `write` or
 /// `read_write`) at its thread's texel.
-fn write_kernel(texel: Texel, access: &str) -> String {
+pub(super) fn write_kernel(texel: Texel, access: &str) -> String {
     let (vec4, suffix, ty, out_ty, size) = texel.air();
     let code = if access == "write" { 2 } else { 3 };
     format!(
