@@ -32,11 +32,12 @@ const TOGETHER: u64 = 48 << 20;
 /// The cases that nothing moves for: the CPU writes or reads a texture over a buffer in them
 /// (`replaceRegion`, `getBytes`), which the runtime refuses in an import, as it maps none. A consumer
 /// does it in its own mapping.
-const LEFT_OUT: [&str; 6] = [
+const LEFT_OUT: [&str; 7] = [
     "buffer-textures-cpu-access",
     "drawn-buffer-textures-replaced",
     "read-write-srgb-unorm-views",
     "surface-plane-host-texels",
+    "texture-forms-read",
     "texture-host-one-row",
     "ycbcr-plane-bytes",
 ];
