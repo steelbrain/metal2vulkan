@@ -274,11 +274,14 @@ def variant_constructors(enums: set[str]) -> dict[str, set[str]]:
 
 # The suite's shared runs: a type a case module names, whose methods call the side for it, and
 # whether the module calls those methods by name. A scene's function is the module's own and does;
-# the kernels of a `ShaderPrograms` and of a bench of authored programs run by the type's one `run`.
+# the kernels of a `ShaderPrograms` and of a bench of authored programs, and the fixtures of a
+# `ReflectionAnswersCase`, run by the type's one `run`.
 SHARED_RUNS = (
     ("scene.rs", "Bench", True),
     ("shader_programs.rs", "ShaderPrograms", False),
     ("cases/programs.rs", "Bench", False),
+    ("cases/reflection_answers.rs", "ReflectionAnswersCase", False),
+    ("cases/fixture_draws.rs", "FixtureDraws", False),
 )
 
 
@@ -727,6 +730,16 @@ def field_facts(families: dict[str, dict]) -> list[dict]:
 # The join
 
 
+def uncredited(families: dict[str, dict], credited: set[str]) -> list[str]:
+    """The case modules Metal ran cases of that this derivation credits with no item.
+
+    Such a module reaches the side by a way the reading does not follow, so every item it alone
+    reaches reads as exercised by nobody. A module says why it has none in its recordings: each of
+    its answers is carried from elsewhere, or is of a call Metal never returned from.
+    """
+    return sorted(module for module, f in families.items() if f["ran"] and module not in credited)
+
+
 def inventory():
     """Everything the document states, derived."""
     api = metal_leg.Api.read(API)
@@ -778,6 +791,15 @@ def inventory():
             for item, gates in gated.get(method, {}).items():
                 if any(gate <= family["variants"] for gate in gates):
                     by_item[item][module].add(method)
+
+    unseen = uncredited(families, {module for modules in by_item.values() for module in modules})
+    if unseen:
+        raise SystemExit(
+            f"{len(unseen)} case module(s) whose cases Metal ran are credited with no Metal item, so "
+            "the reading does not follow how they reach the side. A module that calls it through a "
+            "type of the suite's own needs that type in SHARED_RUNS:\n"
+            + "\n".join(f"  cases/{module}.rs" for module in unseen)
+        )
 
     # Calls the leg makes that no family was found to reach: a call site this cannot attribute.
     reached = {item for method in gated.values() for item in method}
@@ -1502,6 +1524,11 @@ def write(data) -> str:
     w(f"| loosenings used | {', '.join(f'`{k}`' for k, _ in loosenings.most_common()) or 'none'} |")
     justs = Counter(k for f in families.values() for k in f["justifications"])
     w(f"| justifications named | {', '.join(f'`{k}`' for k, _ in justs.most_common()) or 'none'} |")
+    carried = sorted(module for module, f in families.items() if f["cases"] and not f["ran"])
+    w(
+        f"| modules credited with no item, as no answer of theirs is a run of the suite's | "
+        f"{names_line(carried) or 'none'} |"
+    )
     w(f"| modules forbidding a re-record | {sum(1 for f in families.values() if f['carried_only'])} |")
     w(f"| `Side` methods (the suite's whole device vocabulary) | {len(data['side'])} |")
     w(f"| `Side` methods the Metal leg reaches an SDK item through | {sum(1 for m in data['gated'] if data['gated'][m])} |")

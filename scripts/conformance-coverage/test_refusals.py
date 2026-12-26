@@ -52,6 +52,14 @@ class SharedRuns(unittest.TestCase):
         module = "use crate::scene::Bench;"
         self.assertEqual(run.asked(module, {"Image::Flat"}), {"buffer", "heap", "texture", "pipeline"})
 
+    def test_a_module_metal_ran_without_an_item_is_named(self):
+        families = {
+            "seen": {"ran": ["a"]},
+            "unseen": {"ran": ["b"]},
+            "carried": {"ran": []},
+        }
+        self.assertEqual(coverage.uncredited(families, {"seen"}), ["unseen"])
+
 
 INPUTS = site("inputs", site("side", value="uint"))
 
