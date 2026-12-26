@@ -2,16 +2,16 @@
 //! queues, events, buffer textures and indirect command buffers.
 
 use super::api_probes::{compute, run, words_dispatch, words_of, write_words};
-use super::events::{of_rt, settled, Raise};
+use super::events::{fill, of_rt, settled, Raise};
 use super::RtSide;
 use crate::api_probes::{ramp, Facts, BOUND, SETTLING};
 use crate::case::{Answer, Handle};
 use crate::event_orders::{Status, COMPLETION};
 use crate::order_probes::{
-    called, corner_words, index_words, values, Drawn, OrderProbe, Primitive, AFTER, AWAITED,
-    BEFORE, BUFFER_WORDS, COMMANDS, COMPLETED_HANDLERS, CORNERS, ENQUEUED, EXECUTED, FILLED,
-    HANDLED, INDEX_ROOM, IN_TURN, ROW_BYTES, SCHEDULED_HANDLERS, SET_FIRST, SET_LAST, STEPPED,
-    WORDS, WORKED,
+    behind_a_waiter, called, corner_words, index_words, values, BehindAWaiter, Drawn, OrderProbe,
+    Primitive, AFTER, AWAITED, BEFORE, BUFFER_WORDS, COMMANDS, COMPLETED_HANDLERS, CORNERS,
+    ENQUEUED, EXECUTED, FILLED, FILLED_FIRST, HANDLED, HANDLER_STAYS, INDEX_ROOM, IN_TURN,
+    ROW_BYTES, SCHEDULED_HANDLERS, SET_FIRST, SET_LAST, STEPPED, WAITED_BYTE, WORDS, WORKED,
 };
 use metal2vulkan_runtime as rt;
 use std::sync::mpsc;
@@ -57,6 +57,7 @@ impl RtSide<'_> {
             OrderProbe::SignalledInTheMiddle => self.signalled_in_the_middle(library),
             OrderProbe::ListenerCommits => self.listener_commits(library),
             OrderProbe::EventsAlone => self.events_alone(library),
+            OrderProbe::ValueBehindAWaiter(how) => self.value_behind_a_waiter(how),
             OrderProbe::BufferTextures => self.buffer_textures(library),
             OrderProbe::IndirectCommands => self.indirect_commands(library),
         }
@@ -264,6 +265,46 @@ impl RtSide<'_> {
             .count("signaled-value", event.signaled_value())
             .value("behind/status", status.value())
             .words("words", &words_of(&words, WORDS)?))
+    }
+
+    /// [`OrderProbe::ValueBehindAWaiter`].
+    fn value_behind_a_waiter(&self, how: BehindAWaiter) -> Answer<Facts> {
+        let queues = [self.own_queue()?, self.own_queue()?];
+        let (large, small) = (
+            self.shared_words(&[], FILLED_FIRST)?,
+            self.shared_words(&[], 1)?,
+        );
+        let event = self.on.device.new_shared_event().map_err(of_rt)?;
+        let signals = queues[0].command_buffer().map_err(of_rt)?;
+        fill(&signals, &large, 0..4 * FILLED_FIRST as u64, 1)?;
+        for value in 1..=how.signals {
+            (signals.encode_signal_event(event.as_event(), value)).map_err(of_rt)?;
+        }
+        (signals.add_completed_handler(|_| std::thread::sleep(HANDLER_STAYS))).map_err(of_rt)?;
+        let waits = queues[1].command_buffer().map_err(of_rt)?;
+        (waits.encode_wait_for_event(event.as_event(), how.awaited)).map_err(of_rt)?;
+        fill(&waits, &small, 0..4, WAITED_BYTE)?;
+        let (sender, seen) = mpsc::channel::<[u64; 2]>();
+        if how.in_its_handler {
+            let own = event.clone();
+            (waits.add_completed_handler(move |_| {
+                let _ = sender.send([own.signaled_value(), own.signaled_value()]);
+            }))
+            .map_err(of_rt)?;
+        }
+        let both = [&signals, &waits];
+        for at in if how.waiter_first { [1, 0] } else { [0, 1] } {
+            both[at].commit().map_err(of_rt)?;
+        }
+        let waiter = settled(&waits, COMPLETION);
+        let reads = match how.in_its_handler {
+            true => seen.recv_timeout(BOUND).ok(),
+            false => Some([event.signaled_value(), event.signaled_value()]),
+        };
+        let word = words_of(&small, 1)?;
+        let signaller = settled(&signals, COMPLETION);
+        let last = (signaller, event.signaled_value());
+        Ok(behind_a_waiter(how, (waiter, &word), reads, last))
     }
 
     /// [`OrderProbe::BufferTextures`].

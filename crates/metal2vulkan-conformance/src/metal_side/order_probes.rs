@@ -4,17 +4,17 @@ use super::api_probes::{
     run, words_dispatch, words_of, write_words, Buffer, CommandBuffer, Compute,
 };
 use super::{
-    blit_encoder, command_buffer_of, completion_channel, compute_encoder, new_queue, settled, size,
-    MetalSide,
+    blit_encoder, command_buffer_of, completion_channel, compute_encoder, fill_range, new_queue,
+    settled, size, status_word, waited, MetalSide,
 };
 use crate::api_probes::{ramp, Facts, BOUND, SETTLING};
 use crate::case::{Answer, Failure, Handle};
 use crate::event_orders::Status;
 use crate::order_probes::{
-    called, corner_words, index_words, values, Drawn, OrderProbe, Primitive, AFTER, AWAITED,
-    BEFORE, BUFFER_WORDS, COMMANDS, COMPLETED_HANDLERS, CORNERS, ENQUEUED, EXECUTED, FILLED,
-    HANDLED, INDEX_ROOM, IN_TURN, ROW_BYTES, SCHEDULED_HANDLERS, SET_FIRST, SET_LAST, STEPPED,
-    WORDS, WORKED,
+    behind_a_waiter, called, corner_words, index_words, values, BehindAWaiter, Drawn, OrderProbe,
+    Primitive, AFTER, AWAITED, BEFORE, BUFFER_WORDS, COMMANDS, COMPLETED_HANDLERS, CORNERS,
+    ENQUEUED, EXECUTED, FILLED, FILLED_FIRST, HANDLED, HANDLER_STAYS, INDEX_ROOM, IN_TURN,
+    ROW_BYTES, SCHEDULED_HANDLERS, SET_FIRST, SET_LAST, STEPPED, WAITED_BYTE, WORDS, WORKED,
 };
 use objc2::rc::{autoreleasepool, Retained};
 use objc2::runtime::ProtocolObject;
@@ -78,6 +78,7 @@ impl MetalSide {
             OrderProbe::SignalledInTheMiddle => self.signalled_in_the_middle(library),
             OrderProbe::ListenerCommits => self.listener_commits(library),
             OrderProbe::EventsAlone => self.events_alone(library),
+            OrderProbe::ValueBehindAWaiter(how) => self.value_behind_a_waiter(how),
             OrderProbe::BufferTextures => self.buffer_textures(library),
             OrderProbe::IndirectCommands => self.indirect_commands(library),
         })
@@ -327,6 +328,57 @@ impl MetalSide {
             .count("signaled-value", event.signaledValue())
             .value("behind/status", status.value())
             .words("words", &words_of(&words, WORDS)))
+    }
+
+    /// [`OrderProbe::ValueBehindAWaiter`]. Both command buffers are committed before either is
+    /// waited for, so the wait ends.
+    fn value_behind_a_waiter(&self, how: BehindAWaiter) -> Answer<Facts> {
+        type Handler = dyn Fn(NonNull<ProtocolObject<dyn MTLCommandBuffer>>);
+        let queues = [new_queue(&self.device)?, new_queue(&self.device)?];
+        let (large, small) = (
+            self.shared_words(&[], FILLED_FIRST)?,
+            self.shared_words(&[], 1)?,
+        );
+        let event = self.probe_event()?;
+        let signals = command_buffer_of(&queues[0])?;
+        fill_range(&signals, &large, 0..4 * FILLED_FIRST as u64, 1)?;
+        for value in 1..=how.signals {
+            signals.encodeSignalEvent_value(ProtocolObject::from_ref(&*event), value);
+        }
+        let stays: block2::RcBlock<Handler> =
+            block2::RcBlock::new(|_: NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
+                std::thread::sleep(HANDLER_STAYS);
+            });
+        // SAFETY: the block lives past the buffer's last handler, which is awaited below.
+        unsafe { signals.addCompletedHandler(block2::RcBlock::as_ptr(&stays)) };
+        let signalled = completion_channel(&signals);
+        let waits = command_buffer_of(&queues[1])?;
+        waits.encodeWaitForEvent_value(ProtocolObject::from_ref(&*event), how.awaited);
+        fill_range(&waits, &small, 0..4, WAITED_BYTE)?;
+        let (sender, seen) = mpsc::channel::<[u64; 2]>();
+        let own = event.clone();
+        let reads: block2::RcBlock<Handler> =
+            block2::RcBlock::new(move |_: NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
+                let _ = sender.send([own.signaledValue(), own.signaledValue()]);
+            });
+        if how.in_its_handler {
+            // SAFETY: as above, awaited by its message.
+            unsafe { waits.addCompletedHandler(block2::RcBlock::as_ptr(&reads)) };
+        }
+        let both = [&signals, &waits];
+        for at in if how.waiter_first { [1, 0] } else { [0, 1] } {
+            both[at].commit();
+        }
+        waited(&waits);
+        let reads = match how.in_its_handler {
+            true => seen.recv_timeout(BOUND).ok(),
+            false => Some([event.signaledValue(), event.signaledValue()]),
+        };
+        let waiter = Status::read(status_word(waits.status()));
+        let word = words_of(&small, 1);
+        let signaller = settled(&signalled, &signals);
+        let last = (signaller, event.signaledValue());
+        Ok(behind_a_waiter(how, (waiter, &word), reads, last))
     }
 
     /// [`OrderProbe::BufferTextures`].

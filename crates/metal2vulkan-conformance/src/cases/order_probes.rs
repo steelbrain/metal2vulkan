@@ -9,15 +9,17 @@
 //! | [`IN_THE_MIDDLE`] | a signal between two dispatches of one command buffer: the host's `waitUntilSignaledValue:timeoutMS:` answers and a listener is called while the rest waits, the first dispatch's words are there to read, and the listener lets the rest go on |
 //! | [`LISTENER_COMMITS`] | a listener that encodes and commits, on another queue, the work the first command buffer waits for in its middle |
 //! | [`EVENTS_ALONE`] | eight command buffers of nothing but a wait and a signal, in turn over two queues, the waiting ones committed first; then a wait for a value passed long before |
+//! | [`BEHIND_A_WAITER`] | one queue's command buffer fills 1 MiB, signals a shared event and has a completed handler that stays 20 ms; another queue's waits for the value: once that one completed, the event reads the value or a higher one. [`BEHIND_A_WAITER_FIRST`] commits the waiting one first, [`BEHIND_A_WAITER_IN_ITS_HANDLER`] reads in its completed handler, and [`BEHIND_A_WAITER_OF_THREE`] signals 1, 2 and 3 and waits for 2 |
 //! | [`BUFFER_TEXTURES`] | two textures and the untracked Private buffer under them: one texture is written, the buffer worked on whole, the other texture read and written, and the buffer copied out, a fence between each two encoders |
 //! | [`COMMANDS`] | one indirect command buffer of points, triangles, strips and both index types with a strip that restarts, draws of no instance and no index, one command reset and one never encoded, executed over three ranges in three frames whose buffers change; and a compute pipeline made for indirect command buffers dispatched directly |
 
 use crate::case::{Abort, Case, Input, MetalSource, Side};
 use crate::fixture::Fixture;
 use crate::order_probes::{
-    corner_words, index_words, values, OrderProbe, AFTER, AWAITED, BEFORE, BUFFER_WORDS,
-    COMMANDS as DRAWN, COMPLETED_HANDLERS, ENQUEUED as EACH, EXECUTED, FILLED, HANDLED, IN_TURN,
-    ROW_BYTES, SCHEDULED_HANDLERS, SET_FIRST, SET_LAST, STEPPED, WORDS, WORKED,
+    corner_words, index_words, values, BehindAWaiter, OrderProbe, AFTER, AWAITED, BEFORE,
+    BUFFER_WORDS, COMMANDS as DRAWN, COMPLETED_HANDLERS, ENQUEUED as EACH, EXECUTED, FILLED,
+    FILLED_FIRST, HANDLED, HANDLER_STAYS, IN_TURN, ROW_BYTES, SCHEDULED_HANDLERS, SET_FIRST,
+    SET_LAST, STEPPED, WAITED_BYTE, WORDS, WORKED,
 };
 use crate::recording::ShaderRef;
 use crate::transcript::{Node, Observed, Sites};
@@ -29,6 +31,10 @@ pub const WAITS_PASSED: &str = "event-value-set-above-pending-waits";
 pub const IN_THE_MIDDLE: &str = "event-signalled-in-the-middle";
 pub const LISTENER_COMMITS: &str = "commits-from-a-listener";
 pub const EVENTS_ALONE: &str = "command-buffers-of-events-alone";
+pub const BEHIND_A_WAITER: &str = "event-value-behind-a-waiter";
+pub const BEHIND_A_WAITER_FIRST: &str = "event-value-behind-a-waiter-committed-first";
+pub const BEHIND_A_WAITER_IN_ITS_HANDLER: &str = "event-value-in-a-waiters-handler";
+pub const BEHIND_A_WAITER_OF_THREE: &str = "event-value-behind-a-waiter-of-three-signals";
 pub const BUFFER_TEXTURES: &str = "textures-over-one-buffer-in-turn";
 pub const COMMANDS: &str = "indirect-commands-of-several-kinds";
 
@@ -46,13 +52,20 @@ pub struct OrderProbes {
 }
 
 /// The family.
-pub fn all() -> [OrderProbes; 8] {
+pub fn all() -> [OrderProbes; 12] {
     let case = |name, probe, entries| OrderProbes {
         name,
         probe,
         entries,
     };
     let of_words = |name, probe| case(name, probe, &["aor_words"]);
+    let behind = |name, how| of_words(name, OrderProbe::ValueBehindAWaiter(how));
+    let one = BehindAWaiter {
+        waiter_first: false,
+        in_its_handler: false,
+        signals: 1,
+        awaited: 1,
+    };
     [
         of_words(ENQUEUED, OrderProbe::EnqueuedByOneThread),
         of_words(HANDLERS, OrderProbe::HandlersInOrder),
@@ -60,6 +73,29 @@ pub fn all() -> [OrderProbes; 8] {
         of_words(IN_THE_MIDDLE, OrderProbe::SignalledInTheMiddle),
         of_words(LISTENER_COMMITS, OrderProbe::ListenerCommits),
         of_words(EVENTS_ALONE, OrderProbe::EventsAlone),
+        behind(BEHIND_A_WAITER, one),
+        behind(
+            BEHIND_A_WAITER_FIRST,
+            BehindAWaiter {
+                waiter_first: true,
+                ..one
+            },
+        ),
+        behind(
+            BEHIND_A_WAITER_IN_ITS_HANDLER,
+            BehindAWaiter {
+                in_its_handler: true,
+                ..one
+            },
+        ),
+        behind(
+            BEHIND_A_WAITER_OF_THREE,
+            BehindAWaiter {
+                signals: 3,
+                awaited: 2,
+                ..one
+            },
+        ),
         case(
             BUFFER_TEXTURES,
             OrderProbe::BufferTextures,
@@ -93,6 +129,12 @@ impl OrderProbes {
             OrderProbe::EventsAlone => {
                 words.push(IN_TURN as u32);
                 words.extend(BEFORE);
+            }
+            OrderProbe::ValueBehindAWaiter(how) => {
+                words.extend([how.waiter_first, how.in_its_handler].map(u32::from));
+                words.extend([how.signals, how.awaited].map(|value| value as u32));
+                words.extend([FILLED_FIRST as u32, HANDLER_STAYS.as_millis() as u32]);
+                words.push(WAITED_BYTE.into());
             }
             OrderProbe::BufferTextures => {
                 words.extend([BUFFER_WORDS, ROW_BYTES].map(|n| n as u32));

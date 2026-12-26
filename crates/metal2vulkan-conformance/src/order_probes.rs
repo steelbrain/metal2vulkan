@@ -5,6 +5,8 @@
 //! the two sides state the same names. Every wait has a bound.
 
 use crate::api_probes::Facts;
+use crate::event_orders::Status;
+use std::time::Duration;
 
 /// The probes, one a case.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,6 +25,9 @@ pub enum OrderProbe {
     ListenerCommits,
     /// Command buffers of nothing but waits and signals, in turn over two queues.
     EventsAlone,
+    /// What a shared event reads once a command buffer that waited for it completed, while a
+    /// handler of the one that signalled it still runs.
+    ValueBehindAWaiter(BehindAWaiter),
     /// Two textures over one buffer and the buffer itself, used in turn by encoders fences order.
     BufferTextures,
     /// Commands of several kinds in one indirect command buffer, executed over three frames.
@@ -62,6 +67,51 @@ pub const AFTER: [u32; 2] = [5, 2];
 
 /// The command buffers of [`OrderProbe::EventsAlone`].
 pub const IN_TURN: usize = 8;
+
+/// How [`OrderProbe::ValueBehindAWaiter`] signals, waits and reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BehindAWaiter {
+    /// The one that waits is committed before the one that signals.
+    pub waiter_first: bool,
+    /// The value is read in the waiting command buffer's completed handler, not by the thread
+    /// that waited for it.
+    pub in_its_handler: bool,
+    /// The signals of the signalling command buffer, 1 and up.
+    pub signals: u64,
+    /// The value the other waits for.
+    pub awaited: u64,
+}
+
+/// The words the signalling command buffer fills before its signals, 1 MiB, and how long its
+/// completed handler stays.
+pub const FILLED_FIRST: usize = 1 << 18;
+pub const HANDLER_STAYS: Duration = Duration::from_millis(20);
+/// The byte the waiting command buffer fills its word with.
+pub const WAITED_BYTE: u8 = 0x5a;
+
+/// The answers of [`OrderProbe::ValueBehindAWaiter`]: how the waiting command buffer ended and the
+/// word it filled, its two reads of the event's value, how the signalling one ended, and the value
+/// then. A read is told as a relation, so no time enters it.
+pub fn behind_a_waiter(
+    how: BehindAWaiter,
+    (waiter, word): (Status, &[u32]),
+    reads: Option<[u64; 2]>,
+    (signaller, last): (Status, u64),
+) -> Facts {
+    Facts::new()
+        .value("waiter/status", waiter.value())
+        .words("waiter/word", word)
+        .truth(
+            "first-read/at-least-the-value-waited-for",
+            reads.is_some_and(|[first, _]| first >= how.awaited),
+        )
+        .truth(
+            "second-read/no-lower-than-the-first",
+            reads.is_some_and(|[first, second]| second >= first),
+        )
+        .value("signaller/status", signaller.value())
+        .count("value-at-the-end", last)
+}
 
 /// The bytes between rows of [`OrderProbe::BufferTextures`]'s textures, a multiple of every GPU's
 /// alignment, and its buffer's words: 8 rows of 64.
