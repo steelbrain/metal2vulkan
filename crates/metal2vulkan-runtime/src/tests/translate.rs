@@ -4495,7 +4495,7 @@ attributes #1 = { convergent nounwind willreturn }
     /// A part the device cannot take, cut short or of another device's header, is removed when
     /// the cache thread makes the cache, which starts empty: creations go on, and the drop writes
     /// the part a next device takes. That device's look finds the cache no larger, so neither it
-    /// nor the drop writes.
+    /// nor the drop writes, nor is the list of the files used written again, which names its one file.
     #[test]
     fn every_device_removes_a_part_it_cannot_take() {
         let tiled = descriptor("a1_bool_from_float");
@@ -4537,6 +4537,9 @@ attributes #1 = { convergent nounwind willreturn }
                 drop(device);
                 let written = std::fs::read(&part).expect("the part the drop wrote");
                 assert_ne!(written, bytes, "{name}: replaced");
+                // Its creation looks its lowering up before the seed has read what is there, the list
+                // of the files the last device used among it.
+                crate::cache::Caches::delay_next_seed(Duration::from_millis(200));
                 let device = on_directory(name, physical, &dir);
                 let counters = device.counters();
                 let made = state_and_look(name, &device, &tiled);

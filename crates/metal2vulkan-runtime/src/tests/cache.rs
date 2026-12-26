@@ -1599,6 +1599,34 @@ fn a_store_reads_nothing_ahead_from_a_list_that_does_not_check() {
     assert!(longest <= LIST_BYTES, "{longest} bytes at most");
 }
 
+/// The list is read behind the device's start, so a run may use files first: each is left out of what
+/// is read ahead, each stays among the files the run used, and the list is written again only where it
+/// lacks one of them, as where the list was read before the use.
+#[test]
+fn a_file_used_before_the_list_is_read_is_held_against_it() {
+    let list = || [1, 2, 3].map(name).to_vec();
+    for (used, left, written) in [
+        ([2, 1], vec![name(3)], None),
+        (
+            [2, 4],
+            [1, 3].map(name).to_vec(),
+            Some([2, 4].map(name).to_vec()),
+        ),
+    ] {
+        for before in 0..=used.len() {
+            let ahead = ReadAhead::default();
+            let uses = |files: &[u32]| files.iter().for_each(|&n| ahead.uses(&name(n)));
+            uses(&used[..before]);
+            ahead.begin(list());
+            uses(&used[before..]);
+            let read: Vec<_> = std::iter::from_fn(|| ahead.next().map(|(file, _)| file)).collect();
+            assert_eq!(read, left, "{before} of {used:?} used first");
+            assert_eq!(ahead.is_unlisted(), written.is_some());
+            assert_eq!(ahead.to_list(), written, "{before} of {used:?} used first");
+        }
+    }
+}
+
 /// A device reads ahead at most its bound of bytes: no more of a file than is left of it, and no
 /// file past it.
 #[test]

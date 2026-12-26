@@ -52,10 +52,12 @@ struct State {
 }
 
 impl ReadAhead {
-    /// Takes up the files `names` lists, to be read in their order.
+    /// Takes up the files `names` lists, to be read in their order, and holds against them the files
+    /// the run used before that.
     pub(crate) fn begin(&self, names: Vec<String>) {
         let mut state = lock(&self.state);
         state.listed = names.iter().map(|name| checksum(name.as_bytes())).collect();
+        state.unlisted = !state.seen.is_subset(&state.listed);
         state.left = names.into();
         state.room = AHEAD_BYTES;
     }
