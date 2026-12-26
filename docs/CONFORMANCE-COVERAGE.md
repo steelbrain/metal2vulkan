@@ -41,7 +41,7 @@ Its limits, measured rather than asserted:
 | of those exercised, a case reaching it loosens some site | 389 |
 | case modules | 451 |
 | committed recordings | 3603 |
-| of those, our side answers nothing of the case on any venue | 157 |
+| of those, our side answers nothing of the case on any venue | 156 |
 | distinct SDK items the Metal leg reaches, of any status | 1062 |
 | of those, reached only where this cannot name the family | 0 |
 
@@ -635,7 +635,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `objects_let_go` | 3 | 3 | 0 | every field | 121 |
 | `once_set_bindings` | 1 | 1 | 0 | every field | 227 |
 | `one_level_filters` | 2 | 2 | 0 | every field | 68 |
-| `one_pass_limits` | 11 | 11 | 3 | every field | 236 |
+| `one_pass_limits` | 11 | 11 | 2 | every field | 236 |
 | `open_gl_passes` | 2 | 2 | 0 | every field | 225 |
 | `opencl_arguments` | 11 | 11 | 0 | every field | 108 |
 | `opencl_functions` | 24 | 24 | 0 | 1 tolerance(s): `AcceptedDifference` | 108 |

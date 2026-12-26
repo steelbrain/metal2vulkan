@@ -4804,6 +4804,21 @@ fn a_venue_names_each_form_its_device_lacks() {
         covered(&row("metal2vulkan-runtime on llvmpipe")),
         [true, false, false, false]
     );
+    // The layouts stand behind the driver: a row of the driver's covers both, one of the absence
+    // the device without them alone.
+    let layouts = |unified| {
+        let mut venue = venue(true, true);
+        (venue.driver).push_str(crate::rt_side::layouts_form(unified));
+        venue
+    };
+    for (named, covers) in [
+        ("without unified image layouts", [false, true]),
+        ("metal2vulkan-runtime on llvmpipe", [true, true]),
+    ] {
+        let row = row(named);
+        let got = [true, false].map(|unified| row.covers_venue(&layouts(unified)));
+        assert_eq!(got, covers, "{named}");
+    }
 }
 
 /// A refused row covers the refusal it names and no other: the same case refused at the same site

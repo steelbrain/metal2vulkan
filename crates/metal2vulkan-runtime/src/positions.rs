@@ -198,8 +198,8 @@ impl PassPositions {
 
 /// The custom locations a pass of `samples` samples rasterizes at for `positions`
 /// (`setSamplePositions:count:`), on a device whose locations are `device` (none where it answers
-/// no), `depth` where the pass has a depth attachment, as [`locations`] places them, with the
-/// device's command that sets them.
+/// no), `depth` where the pass has a depth attachment that does not take them, as [`locations`]
+/// places them, with the device's command that sets them.
 ///
 /// Err: as [`locations`].
 pub(crate) fn check(
@@ -222,7 +222,8 @@ pub(crate) fn check(
 
 /// Vulkan's locations, sample `i`'s at `i`, a pass of `samples` samples rasterizes at for
 /// `positions`, on a device whose `sampleLocationSampleCounts` are `counts` (none where it answers
-/// `programmableSamplePositionsSupported` no), `depth` where the pass has a depth attachment.
+/// `programmableSamplePositionsSupported` no), `depth` where the pass has a depth attachment that
+/// does not take them.
 /// `None` where it rasterizes at the device's own: `positions` is empty, or comes to Vulkan's
 /// standard locations once each coordinate is on Metal's grid ([`on_grid`]) and each sample past
 /// it at the pixel's corner.
@@ -230,8 +231,8 @@ pub(crate) fn check(
 /// Err: [`Refusal::SamplePositions`], as Metal's validation stops the descriptor: more positions
 /// than the pass's samples, a coordinate outside `[0, 1)`, other positions in a pass of one
 /// sample, or on a device that answers no; [`Gap::RenderPass`] of
-/// [`RenderPassKind::SamplePositions`]: other positions at a count `counts` lacks, or in a pass
-/// with a depth attachment.
+/// [`RenderPassKind::SamplePositions`]: other positions at a count `counts` lacks, or beside
+/// such a depth attachment.
 pub(crate) fn locations(
     counts: Option<vk::SampleCountFlags>,
     positions: &[SamplePosition],

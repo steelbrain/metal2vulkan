@@ -1442,6 +1442,8 @@ pub(crate) struct Image {
     /// image to from its home, and back, for a draw that reads it; on a device without the loop
     /// the element names the texture's view of the image's shadow (`shadowing`).
     attachment_reads: bool,
+    /// A pass renders the image's depth at sample positions of its own ([`Plan`]'s `positions`).
+    positions: bool,
     /// Where a draw reads the image as an attachment on a device without the feedback loop: what
     /// its shadow is made of, and the shadow once made (`crate::shadow`).
     shadowing: Option<Box<Shadowing>>,
@@ -2451,6 +2453,7 @@ impl Image {
             storage: None,
             home: core.home(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL),
             attachment_reads: false,
+            positions: false,
             shadowing: None,
             shadow: true,
             resolving: None,
@@ -3408,6 +3411,7 @@ impl Device {
             storage,
             home,
             attachment_reads: false,
+            positions: false,
             shadowing: None,
             shadow: false,
             resolving: None,
@@ -3880,6 +3884,7 @@ impl Device {
             storage,
             home,
             attachment_reads,
+            positions: plan.positions,
             shadowing,
             shadow: false,
             resolving,
@@ -4242,6 +4247,16 @@ pub(crate) struct Plan {
     /// move its bytes, the two formats' texels being the same size. `None` for every other
     /// texture: a multisampled one, and one whose usage lacks `RenderTarget`, among them.
     attachment_word: Option<WordAttachment>,
+    /// A pass renders the image's depth at sample positions of its own
+    /// ([`RenderPassDescriptor::sample_positions`](crate::RenderPassDescriptor::sample_positions)):
+    /// the image is made with `VK_IMAGE_CREATE_SAMPLE_LOCATIONS_COMPATIBLE_DEPTH_BIT_EXT`, which
+    /// Vulkan asks of such a pass's depth attachment
+    /// (`VUID-vkCmdDraw-sampleLocationsEnable-02689`): a multisample depth render target on a
+    /// device that offers positions, where its image format query makes it so. A move of such an
+    /// image to another layout leaves its depth undefined unless it names the locations the depth
+    /// was last rendered at, so only under unified image layouts, where a depth image stays in the
+    /// general layout from its first use on (`Core::home`).
+    positions: bool,
     /// A draw may read an attachment of its own pass through the texture, and each sampled view
     /// has a second element ([`Image`]'s `attachment_reads`): the image has the feedback usage on
     /// a device with the attachment feedback loop, and a shadow on one without it.
@@ -4555,7 +4570,8 @@ impl Plan {
     }
 
     /// The image's create flags over `shape`'s: mutable where it lists formats for its views,
-    /// cube-compatible where the plan makes it so, of extended usage where it is extended, and
+    /// cube-compatible where the plan makes it so, of extended usage where it is extended, for
+    /// custom sample locations where a pass renders its depth at them (`positions`), and
     /// 2D-array-compatible where it is a 3D
     /// image of the colour attachment usage, so that a pass renders into one depth plane of a
     /// level through a 2D view of it ([`TextureObject::attachment`]):
@@ -4570,6 +4586,9 @@ impl Plan {
         }
         if self.extended {
             flags |= vk::ImageCreateFlags::EXTENDED_USAGE;
+        }
+        if self.positions {
+            flags |= vk::ImageCreateFlags::SAMPLE_LOCATIONS_COMPATIBLE_DEPTH_EXT;
         }
         if shape.image_type == vk::ImageType::TYPE_3D
             && (self.image_usage()).contains(vk::ImageUsageFlags::COLOR_ATTACHMENT)
@@ -5941,6 +5960,17 @@ fn planned(
         }));
     }
     plan.usage = image_usage;
+    // A multisample depth target a pass renders at positions of its own (`Plan::positions`).
+    if samples != vk::SampleCountFlags::TYPE_1
+        && plan.aspects.contains(vk::ImageAspectFlags::DEPTH)
+        && image_usage.contains(vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT)
+        && core.capabilities.unified_layouts
+        && core.sample_locations.is_some()
+    {
+        let mut query = with(image_usage);
+        query.flags |= vk::ImageCreateFlags::SAMPLE_LOCATIONS_COMPATIBLE_DEPTH_EXT;
+        plan.positions = fits(&ask(&query));
+    }
     plan.attachment_reads = attachment_reads;
     plan.cube = cube;
     let plane_fits = |second: Plan| {
@@ -6409,6 +6439,7 @@ fn form(
         home,
         extended: false,
         attachment_word,
+        positions: false,
         attachment_reads: false,
         aspects,
         unit,
@@ -6921,6 +6952,7 @@ fn second_plane(
         storage: None,
         home: core.home(plan.home),
         attachment_reads: false,
+        positions: plan.positions,
         shadowing: None,
         shadow: false,
         resolving: None,
@@ -8934,6 +8966,12 @@ impl TextureInner {
             return false;
         }
         held != 0
+    }
+
+    /// Whether a pass at sample positions of its own renders its image's depth ([`Plan`]'s
+    /// `positions`).
+    pub(crate) fn renders_at_positions(&self) -> bool {
+        self.imaged().positions
     }
 
     /// Whether its image has a depth aspect.
@@ -14410,6 +14448,7 @@ impl Device {
             storage,
             home,
             attachment_reads: looped || shadowing.is_some(),
+            positions: false,
             shadowing,
             shadow: false,
             resolving: None,

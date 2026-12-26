@@ -10260,7 +10260,9 @@ cache is answered compile-required on both.
   resolve an attachment whose pass left it `Unknown` with a resolve texture (`LateStore`: the
   rendering began resolving, as Vulkan fixes the resolve as it begins), a 1D texture's
   attachment, a 3D texture's depth or stencil attachment (`TextureType`), the
-  `CustomSampleDepthStore` store action, a pass in OpenGL mode on a device without
+  `CustomSampleDepthStore` store action (it keeps the depth for a pass at other sample positions, and
+  Vulkan leaves a depth attachment read at other positions than it was written at undefined), a pass
+  in OpenGL mode on a device without
   `VK_EXT_depth_clip_control` or its feature (`OpenGlMode`; none of the devices read), a clear of a format only a shader clears (extended
   range but `BGR10_XR`, `BGRA10_XR`, their `_sRGB` twins and `RGB10A8_2P_XR10`, bfloat, YCbCr), a
   `renderTargetArrayLength` past the device's `maxFramebufferLayers`
@@ -10285,10 +10287,17 @@ cache is answered compile-required on both.
   on every device: Vulkan has no instruction that reads them, so a draw through a state whose
   fragment function calls it pushes them, 16 bytes; no other draw does. An index past the pass's
   samples, undefined in Metal, answers another sample's position or the pixel's corner.
-  Two shapes are not built. A pass that sets other positions and has a depth attachment is
-  `Gap::RenderPass` of `SamplePositions`: Vulkan takes such a pass only into a depth image made
-  sample-locations-compatible, whose depth its layout transitions leave undefined unless each
-  names the locations the image was last rendered at. A draw in such a pass whose fragment
+  Such a pass renders a depth attachment too on a device with unified image layouts (Floor: Image
+  layouts), which makes every multisample depth render target sample-locations-compatible, as
+  Vulkan asks of the pass's: a move of such an image to another layout leaves its depth undefined
+  unless it names the locations the depth was last rendered at, and there its image never moves.
+  Three shapes are not built. On a device without unified image layouts, a pass that sets other
+  positions and has a depth attachment is `Gap::RenderPass` of `SamplePositions`: there a blit's copy
+  of the depth moves the image to a transfer layout and back, both moves would have to name the
+  positions the depth was last drawn at, and a blit encoder is told none. A pass with no depth
+  attachment runs at its positions there too. A pass that resolves its depth is that gap on every
+  device: no command of a dynamic rendering names the locations a resolve
+  reads the depth at. A draw in such a pass whose fragment
   function interpolates at a sample (`interpolate_at_sample`, or a sample-qualified input read
   per covered sample) is `Gap::Draw` of `SamplePositions`: Vulkan forbids `InterpolateAtSample` in
   a pipeline drawn at custom sample locations. A pass that sets none rasterizes at Vulkan's

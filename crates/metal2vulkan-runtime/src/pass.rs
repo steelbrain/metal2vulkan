@@ -454,8 +454,11 @@ pub struct RenderPassDescriptor {
     /// positions than the pass's samples, a coordinate outside `[0, 1)`, other positions in a pass
     /// of one sample, or on a device that answers no. Not built
     /// ([`RenderPassKind::SamplePositions`]): other positions at a sample count whose locations the
-    /// device does not offer, or in a pass with a depth attachment. A draw whose fragment function interpolates at a sample in such a
-    /// pass is not built either ([`DrawKind::SamplePositions`](crate::DrawKind::SamplePositions)).
+    /// device does not offer, in a pass that resolves its depth attachment, or in a pass with a
+    /// depth attachment on a device without unified image layouts (`unifiedImageLayouts`), or whose
+    /// image format query does not make its image for them. A draw whose fragment function
+    /// interpolates at a sample in such a pass is not built either
+    /// ([`DrawKind::SamplePositions`](crate::DrawKind::SamplePositions)).
     pub sample_positions: Vec<crate::SamplePosition>,
     /// `openGLModeEnabled`, Apple SPI, `false` by default: the pass clips and maps clip space's z as
     /// OpenGL does, whatever its pipeline states' own flag. With `n` and `f` a viewport's `znear`
@@ -2195,11 +2198,16 @@ impl Pass {
             self.area[axis] = area;
             self.reach[axis] = area.next_multiple_of(REACH).min(level[axis]);
         }
+        // A depth attachment's image is rendered at positions of the pass's own where it was made
+        // for them, and no command of a dynamic rendering names the ones a resolve of it reads.
+        let depth = self.depth.as_ref().is_some_and(|t| {
+            t.resolve.is_some() || !TextureObject::object(&t.texture).renders_at_positions()
+        });
         self.positions = crate::positions::check(
             core.sample_locations.as_ref(),
             &d.sample_positions,
             self.samples,
-            self.depth.is_some(),
+            depth,
         )?;
         self.set_positions.clone_from(&d.sample_positions);
         self.open_gl = d.open_gl_mode_enabled;

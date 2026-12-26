@@ -171,8 +171,11 @@ impl RtDevice {
                         // call, and the device made from it enabled the handle's extensions.
                         unsafe { exports_dma_bufs(raw, physical.raw()) }
                     });
+                    let unified = (rt::floor::UNIFIED_LAYOUT_EXTENSIONS.iter())
+                        .all(|name| enabled.contains(name));
                     let form = runtime_form(looped, dma_bufs, modifiers);
-                    let venue = venue(&instance, &physical, form);
+                    let mut venue = venue(&instance, &physical, form);
+                    venue.driver.push_str(layouts_form(unified));
                     for class in [rt::IndexClass::Texture, rt::IndexClass::Sampler] {
                         let range = class.range();
                         (device.grant_indices(class, range.start, range.end - range.start))
@@ -408,6 +411,19 @@ pub(crate) fn runtime_form(looped: bool, dma_bufs: bool, modifiers: bool) -> Str
     match lacks.is_empty() {
         true => "metal2vulkan-runtime".to_owned(),
         false => format!("metal2vulkan-runtime {}", lacks.join(" and ")),
+    }
+}
+
+/// What a venue's description says behind its driver of the runtime's image layouts there: where the
+/// device's creation did not enable unified image layouts, images move between layouts, and a pass
+/// with sample positions of its own renders no depth attachment. It stands behind the driver, where
+/// the forms of [`runtime_form`] stand before it, so a row of `metal2vulkan-runtime on <driver>` and
+/// the list of what the pinned lavapipe lacks (`crate::lacked_features`) cover the device with and
+/// without them, and a row that names `without unified image layouts` covers every device without.
+pub(crate) fn layouts_form(unified: bool) -> &'static str {
+    match unified {
+        true => "",
+        false => ", without unified image layouts",
     }
 }
 

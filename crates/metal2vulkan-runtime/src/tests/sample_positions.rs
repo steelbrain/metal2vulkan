@@ -314,7 +314,7 @@ mod placed {
                 gap.clone(),
             ),
             (
-                "four beside a depth attachment",
+                "four beside a depth attachment that does not take them",
                 yes,
                 four.to_vec(),
                 FOUR,
@@ -929,10 +929,31 @@ mod on_device {
             let what = format!("{name}: four at 0.25 beside a depth attachment");
             let got = begin(&what, &queue, (&four_samples, Some(&depth)), four(0.25));
             println!("{what}: {got:?}");
-            let gap = Outcome::Gap(Gap::RenderPass {
-                kind: RenderPassKind::SamplePositions,
-            });
-            assert_eq!(got, gap, "{what}");
+            let gap = || {
+                Outcome::Gap(Gap::RenderPass {
+                    kind: RenderPassKind::SamplePositions,
+                })
+            };
+            let want = match device.core().capabilities.unified_layouts {
+                true => Outcome::Taken,
+                false => gap(),
+            };
+            assert_eq!(got, want, "{what}");
+            // No command names the positions a resolve of the depth reads.
+            let resolved = target(&device, PixelFormat::Depth32Float, 1);
+            let what = format!("{name}: four at 0.25 and a depth resolved");
+            let mut p = pass(&four_samples, None);
+            p.depth_attachment.texture = Some(depth.clone());
+            p.depth_attachment.resolve_texture = Some(resolved);
+            p.depth_attachment.store_action = StoreAction::MultisampleResolve;
+            p.sample_positions = four(0.25);
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let got = outcome(
+                &what,
+                (command_buffer.render_command_encoder(&p)).map(|e| e.end_encoding()),
+            );
+            ran(&what, &command_buffer);
+            assert_eq!(got, gap(), "{what}");
             let what = format!("{name}: the defaults beside a depth attachment");
             let got = begin(&what, &queue, (&four_samples, Some(&depth)), defaults());
             println!("{what}: {got:?}");
