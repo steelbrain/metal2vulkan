@@ -8884,22 +8884,22 @@ cache is answered compile-required on both.
   depth bias makes no pipeline. A state that tests or writes depth carries the static note
   `PrecisionNote::DepthDenormals` (`DepthStencilState::precision_note`): every driver measured but
   MoltenVK on an Apple M4 compares a denormal depth otherwise than Metal, and RADV and ANV store
-  one a GPU write gives as a zero. A negative or NaN depth, which Metal's test compares by its
-  magnitude, takes none: no clear, viewport or upload gives one, and Vulkan leaves a depth past
-  the viewport's range undefined. In a pass without a depth attachment Vulkan skips the depth
-  test, where Metal's documentation states no answer. `set_depth_bias` takes the bias, slope
-  scale and clamp as given; a draw of triangles is biased where the bias or the slope scale is not
-  zero and a draw of lines never, as Metal biases triangles alone, and the clamp bounds the bias as
-  Metal's does (a positive clamp from above, a negative one from below, 0 not at all), under the
-  static note `PrecisionNote::DeviceDepthBias`
+  one a GPU write gives as a zero. A negative or NaN depth, which an Apple M3 Max compares by its
+  magnitude and Macs of other GPUs otherwise, takes none: no clear, viewport or upload gives one,
+  and Vulkan leaves a depth past the viewport's range undefined. In a pass without a depth
+  attachment Vulkan skips the depth test, where Metal's documentation states no answer.
+  `set_depth_bias` takes the bias, slope scale and clamp as given; a draw of triangles is biased
+  where the bias or the slope scale is not zero and a draw of lines never, as Metal biases
+  triangles alone, and the clamp bounds the bias as Metal's does (a positive clamp from above, a
+  negative one from below, 0 not at all), under the static note `PrecisionNote::DeviceDepthBias`
   (`RenderCommandEncoder::DEPTH_BIAS_NOTE`): the slope measure, and a fixed-point attachment's
-  unit, are the device's; Apple states neither. Where a pass
-  has both a depth and a stencil attachment they are one texture's same level and slice, a
-  format of depth and stencil, rendered through one view: Vulkan's rendering takes one view for
-  both (`VUID-VkRenderingInfo-pDepthAttachment-06085`). A pipeline state's depth and stencil
-  formats are the pass's, as its color formats are; the format query decides which depth and
-  stencil formats a device renders, a texture of `RenderTarget` usage in one it does not is not
-  made, and a pipeline state of one is the translator's refusal.
+  unit, are the device's; Apple states neither. Where a pass has both a depth and a stencil
+  attachment they are one texture's same level and slice, a format of depth and stencil, rendered
+  through one view: Vulkan's rendering takes one view for both
+  (`VUID-VkRenderingInfo-pDepthAttachment-06085`). A pipeline state's depth and stencil formats
+  are the pass's, as its color formats are; the format query decides which depth and stencil
+  formats a device renders, a texture of `RenderTarget` usage in one it does not is not made, and
+  a pipeline state of one is the translator's refusal.
 - A pass has two areas. Metal's render area is the smallest attachment's level, cut to
   `renderTargetWidth` and `renderTargetHeight` where they are set: every scissor, the default
   viewport and scissor, the areas a draw reads of its own attachments and the shadows are cut to

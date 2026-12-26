@@ -11,9 +11,11 @@
 //! One column of the depth holds each value (`COPIED`, `DRAWN`). Every reference is exact and
 //! every edge lies between pixels, so no answer rests on how a GPU rounds.
 //!
-//! What a pass makes of a negative depth or a NaN is left out: an Apple M3 Max orders a depth test by
-//! the bits without the sign, and so tests -1 as 1 and a NaN as greater than any number, and a pass
-//! that writes depth stores them so. No other GPU's answer is known (docs/API.md section 9,
+//! What a pass makes of a negative depth or a NaN is left out: three GPUs, three answers. An Apple M3
+//! Max orders a depth test by the bits without the sign, and so tests -1 as 1 and a NaN as greater
+//! than any number, and a pass that writes depth stores them so; an AMD GPU of an Intel Mac has -0.0
+//! below 0 and a NaN past the infinity of its sign; an Intel GPU of an Intel Mac compares as IEEE 754
+//! does, where a NaN passes `NotEqual` and `Always` alone (docs/API.md section 9,
 //! `metal2vulkan-degrade-restricted-depth-upload`). A copy keeps their bits, and the first case holds
 //! that.
 //!
@@ -22,8 +24,8 @@
 //! value lies outside 0 to 1 takes the answer that value alone gives beside Metal's, and no other
 //! (`otherwise`), and every element of the other columns is Metal's. A denormal is left out too, and
 //! -0.0 where the bits are shown: a device may drop either in a copy
-//! (`metal2vulkan-degrade-depth-denormals`). A test takes -0.0 as 0 either way, so the second case
-//! holds it.
+//! (`metal2vulkan-degrade-depth-denormals`). The second case holds -0.0: two of the three GPUs test it
+//! as 0, whether a copy dropped the sign or not, and each test at 0 takes the third's answer too.
 //!
 //! # Why this family is safe
 //!
@@ -343,14 +345,15 @@ fn bits_otherwise(site: &str, values: [u32; 16]) -> Vec<Allowance> {
         .collect()
 }
 
-/// The allowances of the texel at `column` and `row` of a site that shows which fragments passed.
+/// The allowances of the texel at `column` and `row` of a site that shows which fragments passed
+/// against the depth `held`, or `other` in its place.
 fn passed_otherwise(
     site: &str,
     (column, row): (usize, usize),
     (compare, depth): (CompareFunction, f64),
-    held: u32,
+    (held, other): (u32, Option<u32>),
 ) -> Vec<Allowance> {
-    let Some(other) = otherwise(held) else {
+    let Some(other) = other else {
         return Vec::new();
     };
     let color = |held| {
@@ -378,11 +381,18 @@ fn tested_otherwise() -> Vec<Allowance> {
     let mut every = Vec::new();
     for (row, test) in tests().enumerate() {
         for (column, held) in TESTED.into_iter().enumerate() {
+            let other = match held {
+                // -0.0. Three GPUs, three answers to a compare with an odd stored depth: an M3 Max
+                // drops the sign and an Intel GPU of an Intel Mac compares by value, so both have it
+                // equal 0; an AMD GPU of an Intel Mac has it below 0, as -1 is.
+                0x8000_0000 => Some((-1.0_f32).to_bits()),
+                _ => otherwise(held),
+            };
             every.extend(passed_otherwise(
                 "each-value/passed",
                 (column, row),
                 test,
-                held,
+                (held, other),
             ));
         }
     }
@@ -399,7 +409,7 @@ fn written_over_otherwise() -> Vec<Allowance> {
                     &format!("{name}/passed"),
                     (column, row),
                     (compare, depth),
-                    held,
+                    (held, otherwise(held)),
                 ));
                 let Some(other) = otherwise(held) else {
                     continue;

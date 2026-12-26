@@ -2726,8 +2726,11 @@ category, and says what makes an operation carry the note and what may differ. E
   without the sign in both: 0 to infinity unclamped, a denormal above 0, `-0.0` as 0, -1
   as 1, `-inf` as `+inf`, and a NaN of either sign above every number, so that a fragment passes
   `Less`, `LessEqual` and `NotEqual` against one and fails `Equal`, `Greater` and
-  `GreaterEqual`. The answers for a negative value and for a NaN are that GPU's own until
-  another Mac gives the same. Vulkan takes no value outside `[0, 1]` into a depth aspect without
+  `GreaterEqual`. Those are that GPU's own. Under macOS 26.7.1 an AMD Radeon Pro 5300M
+  has `-0.0` below 0 and a NaN past the infinity of its sign, and an Intel UHD Graphics 630 compares
+  as IEEE 754 does: a NaN passes `NotEqual` and `Always` alone, and a denormal equals 0. Metal
+  states no rule, so a compare with such a stored depth is the device's own on every device, and the
+  runtime does no work for it. Vulkan takes no value outside `[0, 1]` into a depth aspect without
   `VK_EXT_depth_range_unrestricted` (`VUID-vkCmdCopyBufferToImage-pRegions-07931`), which no
   runtime enables. Measured on a
   Private 4 x 4 texture by a blit's copy (16 values: `-0.0`, three denormals of either sign, -1,

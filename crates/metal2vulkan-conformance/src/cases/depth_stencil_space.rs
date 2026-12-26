@@ -1573,9 +1573,10 @@ const MATRIX_ROW: u32 = 3;
 /// suppresses the depth write.
 ///
 /// **This is the one case of the module whose pass attaches a depth and a stencil as two separate
-/// textures**, which is the shape Metal takes (a `Depth32Float` beside a `Stencil8`, of identical
-/// dimensions, which its validation requires). Nothing else in the suite compares that shape
-/// against Metal.
+/// textures**, a shape an Apple GPU takes (a `Depth32Float` beside a `Stencil8`, of identical
+/// dimensions, which its validation requires). An AMD and an Intel GPU of an Intel Mac do not:
+/// Metal ends the process there at the pipeline, whose two formats "must match". Nothing else in the
+/// suite compares that shape against Metal.
 pub struct DepthSlot;
 
 impl DepthSlot {

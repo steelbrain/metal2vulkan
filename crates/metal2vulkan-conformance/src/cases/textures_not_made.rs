@@ -1,9 +1,12 @@
-//! Which textures over memory a program already has Metal answers nil for, and goes on.
+//! Which textures over memory a program already has Metal answers nil for on an Apple GPU, and goes on.
 //!
 //! - `compressed-textures-over-a-shared-buffer`: `newTextureWithDescriptor:offset:bytesPerRow:` of the
 //!   block compressed formats, over a buffer that holds their rows, and of a plain format over the
 //!   same bytes, which is made.
 //! - `compressed-textures-over-a-private-buffer`: the same over a private buffer.
+//!   Which of the two are made is the GPU family's: an AMD GPU of an Intel Mac has none of the
+//!   compressed formats over either, an Intel GPU of an Intel Mac has all of them over both, and an
+//!   M3 Max has them over the private buffer alone.
 //! - `texture-over-a-plane-past-the-surface-s`: `newTextureWithDescriptor:iosurface:plane:` of each of
 //!   a surface's two planes, and of the one after.
 //!
