@@ -269,6 +269,7 @@ mod raster;
 mod reached_end;
 mod read_write_tier;
 mod readback;
+mod reading_passes;
 pub(crate) mod real_size;
 mod real_size_overs;
 mod real_size_renders;
