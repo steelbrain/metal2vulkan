@@ -108,9 +108,15 @@ impl RtSide<'_> {
             pass.color_attachments[0].load_action = rt::LoadAction::Clear;
             pass.color_attachments[0].clear_color = rt::ClearColor::new(0.0, 0.0, 0.0, 0.0);
             pass.color_attachments[0].store_action = rt::StoreAction::Store;
-            let command_buffer = self.queue()?.command_buffer().map_err(of_rt)?;
+            let queue = self.queue()?.clone();
+            let mut command_buffer = queue.command_buffer().map_err(of_rt)?;
             let encoder = (command_buffer.render_command_encoder(&pass)).map_err(of_rt)?;
-            made.encode(encoder, steps)?;
+            // A step writes a table from the host.
+            self.pieces_wait(true);
+            made.encode(encoder, steps, |encoder| {
+                self.ahead_of_a_draw(&queue, &mut command_buffer, encoder)
+            })?;
+            self.pieces_go()?;
             command_buffer.commit().map_err(of_rt)?;
             let status = match waited_for(&command_buffer, WAIT) {
                 Some(word) => Value::unit_variant(word),
@@ -149,7 +155,12 @@ impl Made<'_> {
     }
 
     /// A pass's `steps`, and the end of its encoder.
-    fn encode(&self, mut encoder: rt::RenderCommandEncoder, steps: &[TableStep]) -> Answer<()> {
+    fn encode(
+        &self,
+        mut encoder: rt::RenderCommandEncoder,
+        steps: &[TableStep],
+        mut ahead: impl FnMut(&mut rt::RenderCommandEncoder) -> Answer<()>,
+    ) -> Answer<()> {
         let bind = |encoder: &mut rt::RenderCommandEncoder,
                     stage: TableStage,
                     table: Option<&rt::VisibleFunctionTable>| {
@@ -177,9 +188,11 @@ impl Made<'_> {
                     at,
                     function,
                 } => self.write(table, at, function)?,
-                TableStep::Draw(column) => encoder
-                    .draw_primitives(PrimitiveType::TriangleStrip, 0, 4, 1, column)
-                    .map_err(of_rt)?,
+                TableStep::Draw(column) => {
+                    ahead(&mut encoder)?;
+                    (encoder.draw_primitives(PrimitiveType::TriangleStrip, 0, 4, 1, column))
+                        .map_err(of_rt)?;
+                }
             }
         }
         encoder.end_encoding();

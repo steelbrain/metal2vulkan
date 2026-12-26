@@ -39,9 +39,8 @@ use ash::vk;
 use metal2vulkan::device::{ApiVersion, DeviceDescription, VkFeature};
 use metal2vulkan::metal::PixelFormat;
 use metal2vulkan_runtime as rt;
-use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 mod api_probes;
@@ -76,7 +75,7 @@ mod tiled_textures;
 mod work;
 
 /// How long a wait for a command buffer waits before the side records that it never returned.
-const WAIT: Duration = Duration::from_secs(60);
+pub(crate) const WAIT: Duration = Duration::from_secs(60);
 
 /// The bytes the command-buffer facts' one blit fills, as the other sides fill.
 const TIMED_BYTES: usize = 256;
@@ -96,7 +95,7 @@ const QUEUE_COMMAND_BUFFERS: u32 = 64;
 pub struct RtDevice {
     device: rt::Device,
     venue: Venue,
-    indices: RefCell<Indices>,
+    indices: Mutex<Indices>,
     /// What the physical device offers, as the translator's description reads it: what decides
     /// whether a refusal that names capabilities is the venue's lack or the runtime's
     /// ([`RtDevice::failure`]).
@@ -108,6 +107,14 @@ impl RtDevice {
     /// default device would take it (discrete, integrated, virtual; a CPU implementation for
     /// [`Venues::Cpu`]), with every texture and sampler index granted to this side.
     pub fn open(venues: Venues) -> Result<RtDevice, String> {
+        Self::open_over(venues, None)
+    }
+
+    /// [`open`](Self::open), over the cache directory `cache` where it names one.
+    pub(crate) fn open_over(
+        venues: Venues,
+        cache: Option<&std::path::Path>,
+    ) -> Result<RtDevice, String> {
         let instance = rt::Instance::new(&[]).map_err(|error| error.to_string())?;
         let (_, raw) = instance.raw();
         let mut candidates: Vec<(u8, rt::PhysicalDevice)> = (instance.physical_devices())
@@ -141,7 +148,9 @@ impl RtDevice {
                 )
             }
             .map_err(|error| format!("{}: {error}", named.device))?;
-            match rt::Device::new(&physical, rt::DeviceOptions::default()) {
+            let mut options = rt::DeviceOptions::default();
+            options.pipeline_cache_dir = cache.map(std::path::Path::to_path_buf);
+            match rt::Device::new(&physical, options) {
                 Ok(device) => {
                     let looped = (device.translator().profile().enabled().features)
                         .contains(&VkFeature::AttachmentFeedbackLoopLayout);
@@ -166,7 +175,7 @@ impl RtDevice {
                     return Ok(RtDevice {
                         device,
                         venue,
-                        indices: RefCell::new(Indices::new()),
+                        indices: Mutex::new(Indices::new()),
                         offered,
                     });
                 }
@@ -219,12 +228,16 @@ impl RtDevice {
         failure
     }
 
+    fn indices(&self) -> MutexGuard<'_, Indices> {
+        self.indices.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// The next index of `class`, round the class's range: an object made there takes the index
     /// from an earlier one, which a case, making far fewer objects than the range holds, does not
     /// keep that long. A sampler state's range is what [`CONSTEXPR_SAMPLERS`] leaves of its class's,
     /// so the state that takes an earlier one's index is as many later whatever ran before.
     fn next_index(&self, class: rt::IndexClass) -> u32 {
-        let mut indices = self.indices.borrow_mut();
+        let mut indices = self.indices();
         let mut range = class.range();
         if class == rt::IndexClass::Sampler {
             range.start += CONSTEXPR_SAMPLERS;
@@ -259,7 +272,7 @@ impl RtDevice {
             .iter()
             .map(|sampler| match sampler {
                 rt::NumberedSampler::Constexpr(words) => {
-                    let constexprs = &mut self.indices.borrow_mut().constexprs;
+                    let constexprs = &mut self.indices().constexprs;
                     let next = rt::IndexClass::Sampler.range().start + constexprs.len() as u32;
                     let index = *constexprs.entry(*words).or_insert(next);
                     assert!(
@@ -449,6 +462,15 @@ fn heap_is_the_consumers() -> Failure {
     )
 }
 
+/// What `call` answers, called on a thread of its own where `elsewhere`, and waited for.
+fn on_a_thread<T: Send>(elsewhere: bool, call: impl FnOnce() -> T + Send) -> T {
+    match elsewhere {
+        true => std::thread::scope(|threads| threads.spawn(call).join())
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+        false => call(),
+    }
+}
+
 /// The runtime's side of one case.
 pub struct RtSide<'a> {
     on: &'a RtDevice,
@@ -502,6 +524,9 @@ pub struct RtSide<'a> {
     /// [`Side::plane_target`], [`Side::plane_texture_of_usage`]), with the buffer it lies over,
     /// whose bytes [`Side::read_plane`] reads.
     plane_buffers: Vec<(Handle, Handle)>,
+    /// How the passes this side encodes are cut, where a test has them cut.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) cuts: Option<crate::cut_work::Cuts>,
 }
 
 impl<'a> RtSide<'a> {
@@ -532,14 +557,144 @@ impl<'a> RtSide<'a> {
             argument_residents: Vec::new(),
             surfaces: Vec::new(),
             plane_buffers: Vec::new(),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            cuts: None,
         }
+    }
+
+    /// Ahead of a draw of `encoder`, whose open pass is `command_buffer`'s, of `queue`: nothing, but
+    /// where a test has the side's passes cut (`crate::cut_work`). The pass then goes on in a new
+    /// command buffer, which takes `command_buffer`'s place, and the one that held it is committed.
+    fn ahead_of_a_draw(
+        &self,
+        queue: &rt::CommandQueue,
+        command_buffer: &mut rt::CommandBuffer,
+        encoder: &mut rt::RenderCommandEncoder,
+    ) -> Answer<()> {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if let Some(cuts) = &self.cuts {
+            return cuts.cut(queue, command_buffer, encoder);
+        }
+        let _ = (queue, command_buffer, encoder);
+        Ok(())
+    }
+
+    /// Whether the command buffers that held a pass up to a cut are committed with the case's own
+    /// commit (`wait`), or at the cut: with it where the host writes, behind an encoded pass, what
+    /// its draws read. A side that asks says when that commit comes, too
+    /// ([`pieces_go`](Self::pieces_go), [`ahead_of_the_commits`](Self::ahead_of_the_commits)).
+    fn pieces_wait(&self, wait: bool) {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if let Some(cuts) = &self.cuts {
+            cuts.wait(wait);
+        }
+        let _ = wait;
+    }
+
+    /// Ahead of a case's own commit: commits those that waited for it.
+    fn pieces_go(&self) -> Answer<()> {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if let Some(cuts) = &self.cuts {
+            return cuts.go();
+        }
+        Ok(())
+    }
+
+    /// Ahead of an encoder of `command_buffer`, of `queue`, which has none open: nothing, but where a
+    /// test has each encoder in a command buffer of its own (`crate::cut_work`), as for a cut pass.
+    fn ahead_of_an_encoder(
+        &self,
+        queue: &rt::CommandQueue,
+        command_buffer: &mut rt::CommandBuffer,
+    ) -> Answer<()> {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if let Some(cuts) = &self.cuts {
+            return cuts.encoder(queue, command_buffer);
+        }
+        let _ = (queue, command_buffer);
+        Ok(())
+    }
+
+    /// How many command buffers more than the case's own a queue of the case has room for: none, but
+    /// where a test has the case's work cut into more than the case made.
+    fn room_of_the_cuts(&self) -> u32 {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if self.cuts.is_some() {
+            return crate::cut_work::WAITING;
+        }
+        0
+    }
+
+    /// Ahead of the commits of a case's command buffers: commits the pieces that waited for them
+    /// ([`pieces_go`](Self::pieces_go)).
+    fn ahead_of_the_commits(&self) -> Answer<()> {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if let Some(cuts) = &self.cuts {
+            cuts.commits();
+        }
+        self.pieces_go()
+    }
+
+    /// The command buffer whose status and error are `command_buffer`'s, which returned from its
+    /// wait: itself, or the one of the pieces it was cut into that ended with an error.
+    fn stands_for(&self, command_buffer: &rt::CommandBuffer) -> rt::CommandBuffer {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if let Some(failed) = (self.cuts.as_ref()).and_then(crate::cut_work::Cuts::failed) {
+            return failed;
+        }
+        command_buffer.clone()
+    }
+
+    /// Whether a list of commands is encoded on a thread of its own, which commits none of it: where
+    /// a test has the case's work encoded elsewhere (`crate::cut_work`).
+    fn encodes_elsewhere(&self) -> bool {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        return self
+            .cuts
+            .as_ref()
+            .is_some_and(crate::cut_work::Cuts::elsewhere);
+        #[cfg(not(all(test, any(m2v_gpu, m2v_cpu_icd))))]
+        false
+    }
+
+    /// Behind the encoding of a `command_buffer` the case commits after others it still encodes: where
+    /// a test has their passes cut, it takes its place in its queue now, ahead of the pieces of those,
+    /// as its commit ahead of theirs would give it.
+    fn takes_its_place(&self, command_buffer: &rt::CommandBuffer) -> Answer<()> {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if let Some(cuts) = &self.cuts {
+            return cuts.takes_its_place(command_buffer);
+        }
+        let _ = command_buffer;
+        Ok(())
+    }
+
+    /// [`ahead_of_a_draw`](Self::ahead_of_a_draw), ahead of each `step` of a pass, or of its end:
+    /// which of them are cut is the test's.
+    fn ahead_of_a_step(
+        &self,
+        queue: &rt::CommandQueue,
+        command_buffer: &mut rt::CommandBuffer,
+        encoder: &mut rt::RenderCommandEncoder,
+        step: Option<&crate::render::RenderStep>,
+    ) -> Answer<()> {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if let Some(cuts) = &self.cuts {
+            return match cuts.takes(step) {
+                true => cuts.cut(queue, command_buffer, encoder),
+                false => Ok(()),
+            };
+        }
+        let _ = (queue, command_buffer, encoder, step);
+        Ok(())
     }
 
     /// The case's queue, made at its first use.
     fn queue(&mut self) -> Answer<&rt::CommandQueue> {
         if self.queue.is_none() {
-            let queue = (self.on.device.new_command_queue(QUEUE_COMMAND_BUFFERS))
-                .map_err(|error| Failure::of_rt(&error))?;
+            let room = QUEUE_COMMAND_BUFFERS + self.room_of_the_cuts();
+            let queue =
+                (self.on.device.new_command_queue(room)).map_err(|error| Failure::of_rt(&error))?;
             self.queue = Some(queue);
         }
         Ok(self.queue.as_ref().expect("made above"))
@@ -726,7 +881,7 @@ fn viewed(error: rt::Error) -> Failure {
 /// The status word once `command_buffer`'s wait returned, or `None` where it did not within
 /// `bound`; the refusal's text where the runtime refused the wait. The runtime's wait has no
 /// bound, so it runs on a thread of its own, which a wait that never returns leaves behind.
-fn waited_for(command_buffer: &rt::CommandBuffer, bound: Duration) -> Option<String> {
+pub(crate) fn waited_for(command_buffer: &rt::CommandBuffer, bound: Duration) -> Option<String> {
     let (sent, received) = mpsc::channel();
     let waiting = command_buffer.clone();
     std::thread::spawn(move || {
@@ -1640,10 +1795,11 @@ impl Side for RtSide<'_> {
     /// program that generates mipmaps announces the blit encoder's static note of them, and one
     /// that makes a texture its static note.
     fn work(&mut self, work: &crate::work::Work) -> Answer<crate::work::Done> {
-        let on = self.on;
-        self.queue()?;
-        let queue = self.queue.as_ref().expect("made above");
-        let done = work::run(on, queue, work, &mut self.encoder_notes)?;
+        let queue = self.queue()?.clone();
+        let mut notes = BTreeSet::new();
+        let done = work::run(self, &queue, work, &mut notes);
+        self.encoder_notes.extend(notes);
+        let done = done?;
         let mipmaps =
             |step: &crate::work::Step| matches!(step, crate::work::Step::GenerateMipmaps { .. });
         if work.steps.iter().any(mipmaps) {

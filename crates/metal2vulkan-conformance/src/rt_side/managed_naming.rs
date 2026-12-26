@@ -86,7 +86,7 @@ impl RtSide<'_> {
         fill.end_encoding();
         run(&elsewhere)?;
         // 3. The reader encoded, Later written with no second name, its commit.
-        let reader = queue.command_buffer().map_err(of_rt)?;
+        let mut reader = queue.command_buffer().map_err(of_rt)?;
         // The reader's own buffers' blocks, given back once it completed.
         let mut blocks = vec![bytes, scratch_block, out_block];
         blocks.extend(copy);
@@ -102,7 +102,8 @@ impl RtSide<'_> {
                 Some(address)
             }
             Way::VertexSlot => {
-                let (positions, block) = self.vertex_reader(&reader, libraries, &managed, &out)?;
+                let (positions, block) =
+                    self.vertex_reader((&queue, &mut reader), libraries, &managed, &out)?;
                 blocks.push(block);
                 Some(positions)
             }
@@ -114,6 +115,7 @@ impl RtSide<'_> {
             }
         };
         write(&managed, &Content::Later.bytes())?;
+        self.pieces_go()?;
         run(&reader)?;
         let read = match way {
             Way::VertexSlot => (TARGET_SIDE * TARGET_SIDE * 4) as usize,
@@ -243,7 +245,7 @@ impl RtSide<'_> {
     /// the positions' buffer and the target, which the reader needs until it completes.
     fn vertex_reader(
         &mut self,
-        reader: &rt::CommandBuffer,
+        (queue, reader): (&rt::CommandQueue, &mut rt::CommandBuffer),
         libraries: Libraries,
         managed: &rt::Buffer,
         out: &rt::Buffer,
@@ -280,6 +282,9 @@ impl RtSide<'_> {
         encoder.set_render_pipeline_state(&state).map_err(of_rt)?;
         (encoder.set_vertex_buffer(Some(&positions), 0, 0)).map_err(of_rt)?;
         (encoder.set_vertex_buffer(Some(managed), 0, 1)).map_err(of_rt)?;
+        // The program writes the buffer behind it.
+        self.pieces_wait(true);
+        self.ahead_of_a_draw(queue, reader, &mut encoder)?;
         (encoder.draw_primitives(rt::PrimitiveType::Triangle, 0, 3, 1, 0)).map_err(of_rt)?;
         encoder.end_encoding();
         let mut blit = reader.blit_command_encoder().map_err(of_rt)?;

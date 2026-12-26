@@ -288,14 +288,14 @@ impl RtSide<'_> {
     /// it completed.
     fn held_while(
         &self,
-        encode: impl FnOnce(&rt::CommandBuffer) -> Answer<()>,
+        encode: impl FnOnce(&rt::CommandQueue, &mut rt::CommandBuffer) -> Answer<()>,
         host: impl FnOnce() -> Answer<()>,
     ) -> Answer<Status> {
         let event = self.on.device.new_shared_event().map_err(of_rt)?;
         let queue = self.own_queue()?;
-        let held = queue.command_buffer().map_err(of_rt)?;
+        let mut held = queue.command_buffer().map_err(of_rt)?;
         (held.encode_wait_for_event(event.as_event(), 1)).map_err(of_rt)?;
-        encode(&held)?;
+        encode(&queue, &mut held)?;
         held.commit().map_err(of_rt)?;
         let raise = Raise(&event);
         std::thread::sleep(SETTLING);
@@ -330,7 +330,7 @@ impl RtSide<'_> {
         let texture = (device.new_texture(&descriptor, Some(index))).map_err(of_rt)?;
         write(&texture, BEFORE)?;
         let status = self.held_while(
-            |held| {
+            |_, held| {
                 let mut blit = held.blit_command_encoder().map_err(of_rt)?;
                 let layout = rt::BufferLayout {
                     offset: 0,
@@ -368,7 +368,7 @@ impl RtSide<'_> {
         commands.reset(0..2).map_err(of_rt)?;
         draw(0)?;
         let status = self.held_while(
-            |held| {
+            |queue, held| {
                 let pass = rt::RenderPassDescriptor {
                     render_target_width: 16,
                     render_target_height: 16,
@@ -380,6 +380,7 @@ impl RtSide<'_> {
                 let params = PARAMS.map(u32::to_le_bytes).concat();
                 render.set_vertex_bytes(&params, 0).map_err(of_rt)?;
                 (render.set_vertex_buffer(Some(&drawn), 0, 1)).map_err(of_rt)?;
+                self.ahead_of_a_draw(queue, held, &mut render)?;
                 (render.execute_commands_in_buffer(&commands, 0..2)).map_err(of_rt)?;
                 render.end_encoding();
                 Ok(())
@@ -407,7 +408,7 @@ impl RtSide<'_> {
         let index = self.on.next_index(rt::IndexClass::Texture);
         let mut made = None;
         let status = self.held_while(
-            |held| {
+            |_, held| {
                 let mut compute =
                     (held.compute_command_encoder(rt::DispatchType::Serial)).map_err(of_rt)?;
                 compute.set_compute_pipeline_state(state).map_err(of_rt)?;

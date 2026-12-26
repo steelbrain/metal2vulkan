@@ -276,7 +276,7 @@ impl RtSide<'_> {
         for (frame, wanted) in RANGES.into_iter().enumerate() {
             let range = self.shared_words(&[], 2)?;
             let out = self.shared_words(&[], WORDS)?;
-            let command_buffer = queue.command_buffer().map_err(of_rt)?;
+            let mut command_buffer = queue.command_buffer().map_err(of_rt)?;
             for pass_at in 0..2 {
                 let mut pass = rt::RenderPassDescriptor::default();
                 let attachment = &mut pass.color_attachments[0];
@@ -297,9 +297,11 @@ impl RtSide<'_> {
                     let wanted: Vec<u8> = wanted.iter().flat_map(|w| w.to_le_bytes()).collect();
                     encoder.set_fragment_bytes(&wanted, 1).map_err(of_rt)?;
                     let strip = rt::PrimitiveType::TriangleStrip;
+                    self.ahead_of_a_draw(&queue, &mut command_buffer, &mut encoder)?;
                     (encoder.draw_primitives(strip, 0, 4, COLUMNS, 0)).map_err(of_rt)?;
                 } else {
                     encoder.set_render_pipeline_state(&drawn).map_err(of_rt)?;
+                    self.ahead_of_a_draw(&queue, &mut command_buffer, &mut encoder)?;
                     (encoder.execute_commands_in_buffer_with_range(&commands, &range, 0))
                         .map_err(of_rt)?;
                 }

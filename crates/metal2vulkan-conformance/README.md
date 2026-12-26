@@ -103,6 +103,29 @@ the replay's to find, and it leaves out the sites whose known-gaps row lists sev
 the venue, the values a case leaves unchecked, and the cases whose answers vary by design
 (`Case::answers_vary`).
 
+## Does it answer the same with its work cut?
+
+The runtime may be asked for the same work in other pieces than a case makes: a consumer goes on with
+an open render pass in another command buffer (`RenderCommandEncoder::continue_in`), and a program
+encodes on another thread. Metal's answer is the same,
+so these tests replay every recorded case so and compare it with the same recordings and the same
+ledger. They compile under `--cfg m2v_cpu_icd` or `--cfg m2v_gpu`:
+
+```sh
+RUSTFLAGS='--cfg m2v_cpu_icd' cargo nextest run -p metal2vulkan-conformance --all-features \
+    -E 'test(cut_work::)'
+```
+
+| Way | What is cut |
+|---|---|
+| Ahead of each draw | Each render pass, once behind the last state call before each draw |
+| Ahead of each step | Each render pass, ahead of every call in it and of its end |
+| Encoders | The command buffer, so that each encoder has one of its own |
+| Elsewhere | Each render pass ahead of each draw, each list of commands encoded on a thread of its own |
+
+A test names each case it cut and how often, and each it kept whole and why (`KeptWhole`). One that
+cut nothing fails.
+
 ## The known-gaps ledger
 
 `known-gaps-rt.tsv` holds the gaps we have written down as open. Each row is an **open bug with a todo
@@ -339,6 +362,7 @@ one.
 | `rt_side` | `metal2vulkan-runtime` as a side |
 | `metal_side` | Native Metal as a side (macOS only), which record mode runs |
 | `validated` | The second oracle: the same case under Metal's API validation layer, in a child process |
+| `cut_work` | Every case replayed with its work cut into more command buffers than it made |
 | `lost_writes` | The colour writes a driver loses now and then, and which difference passes for one |
 | `record`, `replay` | Taking Metal's answer, and comparing a run against it |
 | `report` | Verdict counts and the matrix of case against venue |

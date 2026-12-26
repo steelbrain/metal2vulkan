@@ -191,7 +191,7 @@ impl RtSide<'_> {
         for order in ORDERS {
             let target =
                 self.chain_target(rt::PixelFormat::RGBA8Unorm, rt::StorageMode::Private)?;
-            let command_buffer = queue.command_buffer().map_err(of_rt)?;
+            let mut command_buffer = queue.command_buffer().map_err(of_rt)?;
             let pass = pass_over(&target, rt::LoadAction::Clear, rt::StoreAction::Store);
             let mut encoder = (command_buffer.render_command_encoder(&pass)).map_err(of_rt)?;
             for child in CHILDREN {
@@ -199,6 +199,7 @@ impl RtSide<'_> {
                     Some(drawn) => Some(self.shared_words(&drawn_words(drawn), 8)?),
                     None => None,
                 };
+                self.ahead_of_a_draw(&queue, &mut command_buffer, &mut encoder)?;
                 joined(&mut encoder, child, &state, params.as_ref())?;
             }
             encoder.end_encoding();
@@ -223,7 +224,7 @@ impl RtSide<'_> {
         let private = rt::StorageMode::Private;
         let target = self.chain_target(rt::PixelFormat::RGBA8Unorm, private)?;
         let depth = self.chain_target(rt::PixelFormat::Depth32Float, private)?;
-        let first = queue.command_buffer().map_err(of_rt)?;
+        let mut first = queue.command_buffer().map_err(of_rt)?;
         let mut pass = pass_over(&target, rt::LoadAction::Clear, rt::StoreAction::Unknown);
         pass.depth_attachment.texture = Some(depth.clone());
         pass.depth_attachment.load_action = rt::LoadAction::Clear;
@@ -233,13 +234,14 @@ impl RtSide<'_> {
         for drawn in STORED {
             let params = self.shared_words(&drawn_words(drawn), 8)?;
             (encoder.set_depth_stencil_state(Some(&writes))).map_err(of_rt)?;
+            self.ahead_of_a_draw(&queue, &mut first, &mut encoder)?;
             rectangle(&mut encoder, &state, &params)?;
         }
         (encoder.set_color_store_action(rt::StoreAction::Store, 0)).map_err(of_rt)?;
         (encoder.set_depth_store_action(rt::StoreAction::Store)).map_err(of_rt)?;
         encoder.end_encoding();
         let children = run(&first)?;
-        let second = queue.command_buffer().map_err(of_rt)?;
+        let mut second = queue.command_buffer().map_err(of_rt)?;
         let mut pass = pass_over(&target, rt::LoadAction::Load, rt::StoreAction::Store);
         pass.depth_attachment.texture = Some(depth.clone());
         pass.depth_attachment.load_action = rt::LoadAction::Load;
@@ -253,6 +255,7 @@ impl RtSide<'_> {
             height: u64::from(SIDE / 2),
         });
         let params = self.shared_words(&drawn_words(OVER_THEM), 8)?;
+        self.ahead_of_a_draw(&queue, &mut second, &mut encoder)?;
         rectangle(&mut encoder, &state, &params)?;
         encoder.end_encoding();
         let (status, texels) = self.chain_texels(library, &second, &target)?;

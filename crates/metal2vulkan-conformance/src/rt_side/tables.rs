@@ -255,7 +255,8 @@ impl RtSide<'_> {
                 pass.color_attachments[0].texture = Some(self.held_texture(target)?.clone());
                 pass.color_attachments[0].load_action = rt::LoadAction::Clear;
                 pass.color_attachments[0].store_action = rt::StoreAction::Store;
-                let command_buffer = self.queue()?.command_buffer().map_err(of_rt)?;
+                let queue = self.queue()?.clone();
+                let mut command_buffer = queue.command_buffer().map_err(of_rt)?;
                 let mut encoder = (command_buffer.render_command_encoder(&pass)).map_err(of_rt)?;
                 encoder.set_render_pipeline_state(state).map_err(of_rt)?;
                 if *asked == StageAsked::Fragment {
@@ -264,12 +265,14 @@ impl RtSide<'_> {
                         (encoder.set_fragment_visible_function_table(table, index))
                             .map_err(of_rt)?;
                     }
+                    self.ahead_of_a_draw(&queue, &mut command_buffer, &mut encoder)?;
                     encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
                 } else {
                     (encoder.set_vertex_buffer(Some(&buffer), 0, 0)).map_err(of_rt)?;
                     for (table, index) in binds {
                         (encoder.set_vertex_visible_function_table(table, index)).map_err(of_rt)?;
                     }
+                    self.ahead_of_a_draw(&queue, &mut command_buffer, &mut encoder)?;
                     encoder.draw_primitives(PrimitiveType::Point, 0, threads, 1, 0)
                 }
                 .map_err(of_rt)?;

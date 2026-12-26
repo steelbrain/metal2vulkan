@@ -166,7 +166,9 @@ impl RtSide<'_> {
                 if at > 0 && encoders == Encoders::OfTheirOwn {
                     made.push(queue.command_buffer().map_err(of_rt)?);
                 }
-                let command_buffer = made.last().expect("one was made above");
+                // A pass is cut only where nothing before it waits for its commit.
+                let alone = made.len() == 1;
+                let command_buffer = made.last_mut().expect("one was made above");
                 let after = (at > 0 && by_fence).then(|| &fences[at - 1]);
                 match at {
                     0 | 2 => {
@@ -210,6 +212,9 @@ impl RtSide<'_> {
                         encoder.set_render_pipeline_state(&drawing).map_err(of_rt)?;
                         (encoder.set_vertex_buffer(Some(&params), 0, 0)).map_err(of_rt)?;
                         (encoder.set_fragment_buffer(Some(&params), 16, 0)).map_err(of_rt)?;
+                        if alone {
+                            self.ahead_of_a_draw(&queue, command_buffer, &mut encoder)?;
+                        }
                         (encoder.draw_primitives(rt::PrimitiveType::Triangle, 0, 6, 1, 0))
                             .map_err(of_rt)?;
                         if by_fence {

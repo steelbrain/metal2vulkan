@@ -206,7 +206,7 @@ impl RtSide<'_> {
             .count("length", buffer.length());
         for round in 0..READ_ROUNDS {
             let out = self.shared_words(&[], READERS.len() * WORDS)?;
-            let command_buffer = queue.command_buffer().map_err(of_rt)?;
+            let mut command_buffer = queue.command_buffer().map_err(of_rt)?;
             let mut encoder = compute(&command_buffer, rt::DispatchType::Serial, &words)?;
             let first = (buffer, READ_FIRST);
             words_dispatch(&mut encoder, (&out, 0), first, [1, 0], WORDS)?;
@@ -234,12 +234,16 @@ impl RtSide<'_> {
             let drawn = READ_DRAWN as u64;
             (encoder.set_vertex_buffer(Some(buffer), drawn, 0)).map_err(of_rt)?;
             (encoder.set_fragment_buffer(Some(buffer), drawn + 16, 0)).map_err(of_rt)?;
+            // The host writes what it reads behind it.
+            self.pieces_wait(round > 0);
+            self.ahead_of_a_draw(&queue, &mut command_buffer, &mut encoder)?;
             (encoder.draw_primitives(rt::PrimitiveType::Triangle, 0, 6, 1, 0)).map_err(of_rt)?;
             encoder.end_encoding();
             read_texels(&command_buffer, &texels, &target, &out, 4 * BYTES)?;
             if round > 0 {
                 write(round);
             }
+            self.pieces_go()?;
             facts = facts.value(
                 format!("round/{round}/status"),
                 run(&command_buffer)?.value(),

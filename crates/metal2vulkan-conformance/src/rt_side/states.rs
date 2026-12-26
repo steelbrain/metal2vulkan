@@ -162,7 +162,8 @@ impl RtSide<'_> {
         attachment.texture = Some(target.clone());
         attachment.load_action = rt::LoadAction::DontCare;
         attachment.store_action = rt::StoreAction::Store;
-        let command_buffer = self.queue()?.command_buffer().map_err(of_rt)?;
+        let queue = self.queue()?.clone();
+        let mut command_buffer = queue.command_buffer().map_err(of_rt)?;
         let mut encoder = (command_buffer.render_command_encoder(&pass)).map_err(of_rt)?;
         self.encoder_notes.extend(pass.precision_notes());
         let encoded = (|| {
@@ -170,6 +171,7 @@ impl RtSide<'_> {
             for (index, buffer) in bound.iter().enumerate() {
                 (encoder.set_fragment_buffer(Some(buffer), 0, index as u32)).map_err(of_rt)?;
             }
+            self.ahead_of_a_draw(&queue, &mut command_buffer, &mut encoder)?;
             (encoder.draw_primitives(rt::PrimitiveType::Triangle, 0, fill.vertices, 1, 0))
                 .map_err(of_rt)
         })();
@@ -332,7 +334,8 @@ impl RtSide<'_> {
         target.storage_mode = rt::StorageMode::Private;
         let index = on.texture_index(target.pixel_format, target.usage);
         let target = on.device.new_texture(&target, index).map_err(of_rt)?;
-        let command_buffer = self.queue()?.command_buffer().map_err(of_rt)?;
+        let queue = self.queue()?.clone();
+        let mut command_buffer = queue.command_buffer().map_err(of_rt)?;
 
         // The kernel encodes the commands, one thread a command.
         if let Some(kernel) = &kernel {
@@ -403,6 +406,7 @@ impl RtSide<'_> {
                     for (index, buffer) in (0..).zip(buffers) {
                         (encoder.set_vertex_buffer(Some(buffer), 0, index)).map_err(of_rt)?;
                     }
+                    self.ahead_of_a_draw(&queue, &mut command_buffer, &mut encoder)?;
                     (encoder.draw_primitives(rt::PrimitiveType::Point, 0, *count, 1, 0))
                         .map_err(of_rt)
                 })();
@@ -440,6 +444,7 @@ impl RtSide<'_> {
                 encoder.set_render_pipeline_state(writer).map_err(of_rt)?;
                 (encoder.set_vertex_buffer(Some(params), 0, 0)).map_err(of_rt)?;
                 (encoder.set_vertex_buffer(Some(&range), run.offset, 1)).map_err(of_rt)?;
+                self.ahead_of_a_draw(&queue, &mut command_buffer, &mut encoder)?;
                 (encoder.draw_primitives(rt::PrimitiveType::Point, 0, 2, 1, 0)).map_err(of_rt)?;
                 encoder.memory_barrier().map_err(of_rt)?;
             }
@@ -452,6 +457,7 @@ impl RtSide<'_> {
                 }
                 .map_err(of_rt)?;
             }
+            self.ahead_of_a_draw(&queue, &mut command_buffer, &mut encoder)?;
             (encoder.execute_commands_in_buffer_with_range(&executed, &range, run.offset))
                 .map_err(of_rt)
         })();

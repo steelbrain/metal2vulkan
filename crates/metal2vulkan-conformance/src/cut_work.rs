@@ -1,0 +1,508 @@
+//! Every recorded case replayed with its work cut into more command buffers than it made.
+//!
+//! A Metal program cannot cut an open pass, and `RenderCommandEncoder::continue_in` says one cut is
+//! the pass it was: so what Metal answered for the whole pass is what the cut one must give. Each
+//! case runs with every pass it encodes cut between two command buffers wherever
+//! `pass_kept_whole` lets it be: once ahead of each draw, behind the last state call before it, and
+//! once ahead of every step of the pass and of its end. The command buffer that held the pass so
+//! far is committed at once, but where the host writes what the draws read behind the encoded pass
+//! and ahead of the commit. The answers are compared with the same recordings, and with the same
+//! ledger of known gaps, as the whole passes'.
+//!
+//! In the same way a program's command buffer of several encoders is what its encoders are, each in
+//! a command buffer of its own, committed one behind the other, however many of them one
+//! `vkQueueSubmit2` takes. A third way gives each encoder its own, wherever a case's work is a
+//! list of commands ([`crate::render::RenderWork`], [`crate::work::Step`]).
+//!
+//! A fourth has the passes cut ahead of each draw and everything encoded on another thread than the
+//! one that commits it, a thread a list, as Metal lets a program do.
+//!
+//! A probe that writes its program out call by call has its passes cut and its encoders left as they
+//! are: what it asks is which of its own command buffers did what.
+//!
+//! The cases are spread over [`PARTS`] tests a way, each with a device of its own. A test names, on
+//! its output, each case it cut with how often, and each it kept whole with why.
+
+use crate::case::{Answer, Failure};
+use crate::device::Venues;
+use crate::known_gaps::{self, Expectation, KnownGap};
+use crate::render::RenderStep;
+use crate::replay::{replay, Replayed};
+use crate::rt_side::{waited_for, RtDevice, RtSide, WAIT};
+use metal2vulkan_runtime as rt;
+use std::collections::BTreeMap;
+use std::sync::{mpsc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+pub(crate) const VENUE: Venues = if cfg!(m2v_gpu) {
+    Venues::Gpu
+} else {
+    Venues::Cpu
+};
+
+/// Where a case's work is cut.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ahead {
+    /// Ahead of each draw, and each execution of an indirect command buffer's commands.
+    Draws,
+    /// Ahead of each step of a pass, and of its end. Where a probe writes its pass out call by call,
+    /// its draws.
+    EveryStep,
+    /// Ahead of each encoder.
+    Encoders,
+    /// Ahead of each draw, every piece committed with the case's own commit, and each list of
+    /// commands encoded on a thread of its own, or each step of a [`crate::work::Work`].
+    Elsewhere,
+}
+
+impl Ahead {
+    /// Whether every piece waits for the case's own commit.
+    fn pieces_wait(self) -> bool {
+        self == Ahead::Elsewhere
+    }
+}
+
+/// The cuts of one case's work.
+pub(crate) struct Cuts {
+    ahead: Ahead,
+    made: Mutex<Made>,
+}
+
+/// What [`Cuts`] made so far.
+struct Made {
+    /// How many cuts.
+    cuts: u32,
+    /// How many lists, or steps, were encoded on a thread of their own.
+    elsewhere: u32,
+    /// Why something was left whole, with how often it was asked to be cut.
+    kept: BTreeMap<String, u32>,
+    /// The command buffers whose work goes on in another, in their order, and how many of them are
+    /// committed.
+    pieces: Vec<rt::CommandBuffer>,
+    committed: usize,
+    /// The pieces from this place on lie behind a command buffer of the case's own that has its place
+    /// in the queue and no commit yet: committed or not, none of them completes before that commit.
+    behind: Option<usize>,
+    /// Whether the next wait for the case's own commit.
+    waits: bool,
+}
+
+impl Made {
+    /// Something was left whole, for `why`.
+    fn keeps(&mut self, why: String) {
+        *self.kept.entry(why).or_default() += 1;
+    }
+
+    /// Why nothing is cut here, where that is so: the case is cut [`ENOUGH`] times, from where on only
+    /// each 16th place is, or so many pieces wait for its own commit that its queue has no room for
+    /// the command buffers it makes itself.
+    fn passes_by(&self) -> Option<&'static str> {
+        const OFTEN: &str = "the case is cut often enough";
+        let places = self.cuts + self.kept.get(OFTEN).copied().unwrap_or(0);
+        let completes = self.behind.unwrap_or(self.committed).min(self.committed);
+        if self.cuts >= ENOUGH && !places.is_multiple_of(16) {
+            return Some(OFTEN);
+        }
+        (self.pieces.len() - completes >= WAITING as usize)
+            .then_some("the queue's command buffers are all out")
+    }
+
+    /// `next` takes the place of `command_buffer`, whose work so far is a piece.
+    fn goes_on_in(
+        &mut self,
+        next: rt::CommandBuffer,
+        command_buffer: &mut rt::CommandBuffer,
+    ) -> Answer<()> {
+        let of_rt = |error: rt::Error| Failure::of_rt(&error);
+        let piece = std::mem::replace(command_buffer, next);
+        piece.enqueue().map_err(of_rt)?;
+        command_buffer.enqueue().map_err(of_rt)?;
+        self.pieces.push(piece);
+        self.cuts += 1;
+        match self.waits {
+            true => Ok(()),
+            false => self.commit(),
+        }
+    }
+
+    /// Commits the pieces not committed yet, in their order.
+    fn commit(&mut self) -> Answer<()> {
+        let first = std::mem::replace(&mut self.committed, self.pieces.len());
+        for piece in &self.pieces[first..] {
+            piece.commit().map_err(|error| Failure::of_rt(&error))?;
+        }
+        Ok(())
+    }
+
+    /// What the first committed piece that did not complete ended with, where one did not. A case
+    /// that gave its work up commits none of it.
+    fn unfinished(&self) -> Option<String> {
+        let completed =
+            |piece: &&rt::CommandBuffer| piece.status() == rt::CommandBufferStatus::Completed;
+        (self.pieces[..self.committed].iter())
+            .filter(|piece| !completed(piece))
+            .find_map(|piece| match waited_for(piece, WAIT) {
+                Some(word) if word == "Completed" => None,
+                Some(word) => Some(format!("a piece ended {word}, {:?}", piece.error())),
+                None => Some("a piece did not end".to_owned()),
+            })
+    }
+}
+
+impl Cuts {
+    fn new(ahead: Ahead) -> Self {
+        Self {
+            ahead,
+            made: Mutex::new(Made {
+                cuts: 0,
+                elsewhere: 0,
+                kept: BTreeMap::new(),
+                pieces: Vec::new(),
+                committed: 0,
+                behind: None,
+                waits: false,
+            }),
+        }
+    }
+
+    fn made(&self) -> MutexGuard<'_, Made> {
+        self.made.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether a pass is cut ahead of `step`, or, where that is `None`, of its end.
+    pub(crate) fn takes(&self, step: Option<&RenderStep>) -> bool {
+        match self.ahead {
+            Ahead::EveryStep => true,
+            Ahead::Draws | Ahead::Elsewhere => step.is_some_and(draws),
+            Ahead::Encoders => false,
+        }
+    }
+
+    /// Cuts `encoder`'s pass, which lies in `command_buffer`, of `queue`, where it may be cut: the
+    /// pass goes on in a new command buffer, which takes `command_buffer`'s place, and the one that
+    /// held it is committed, now or with the case's own commit ([`wait`](Self::wait)). Both keep the
+    /// one's place in the queue: whatever the case commits later comes behind them.
+    pub(crate) fn cut(
+        &self,
+        queue: &rt::CommandQueue,
+        command_buffer: &mut rt::CommandBuffer,
+        encoder: &mut rt::RenderCommandEncoder,
+    ) -> Answer<()> {
+        let of_rt = |error: rt::Error| Failure::of_rt(&error);
+        if self.ahead == Ahead::Encoders {
+            return Ok(());
+        }
+        // Asked first, so that a pass kept whole takes no command buffer of the queue.
+        let kept = match encoder.pass_kept_whole() {
+            Some(reason) => format!("{reason:?}"),
+            None => {
+                let passes_by = self.made().passes_by();
+                if let Some(why) = passes_by {
+                    self.made().keeps(why.to_owned());
+                    return Ok(());
+                }
+                let next = queue.command_buffer().map_err(of_rt)?;
+                match encoder.continue_in(&next).map_err(of_rt)? {
+                    rt::PassCut::Cut => {
+                        return self.made().goes_on_in(next, command_buffer);
+                    }
+                    rt::PassCut::Whole(reason) => format!("{reason:?}"),
+                    other => return Err(Failure::named("PassCut", format!("{other:?}"))),
+                }
+            }
+        };
+        self.made().keeps(kept);
+        Ok(())
+    }
+
+    /// Ahead of an encoder of `command_buffer`, of `queue`, which has none open: where the way says
+    /// so, the encoder goes into a new command buffer, as a cut pass does ([`cut`](Self::cut)).
+    pub(crate) fn encoder(
+        &self,
+        queue: &rt::CommandQueue,
+        command_buffer: &mut rt::CommandBuffer,
+    ) -> Answer<()> {
+        if self.ahead != Ahead::Encoders {
+            return Ok(());
+        }
+        let passes_by = self.made().passes_by();
+        if let Some(why) = passes_by {
+            self.made().keeps(why.to_owned());
+            return Ok(());
+        }
+        let next = (queue.command_buffer()).map_err(|error| Failure::of_rt(&error))?;
+        self.made().goes_on_in(next, command_buffer)
+    }
+
+    /// The pieces of the cuts from here on wait for the case's own commit ([`go`](Self::go)) where
+    /// the case has them wait, or the way has all of them.
+    pub(crate) fn wait(&self, wait: bool) {
+        self.made().waits = wait || self.ahead.pieces_wait();
+    }
+
+    /// Ahead of the case's own commit: commits the pieces that waited for it. Those of the cuts from
+    /// here on are committed at once.
+    pub(crate) fn go(&self) -> Answer<()> {
+        let mut made = self.made();
+        made.waits = false;
+        made.commit()
+    }
+
+    /// The first committed piece that ended with an error, once: what the case reads of the command
+    /// buffer it was cut from.
+    pub(crate) fn failed(&self) -> Option<rt::CommandBuffer> {
+        let mut made = self.made();
+        let failed = (made.pieces[..made.committed].iter())
+            .position(|piece| piece.status() == rt::CommandBufferStatus::Error)?;
+        made.committed -= 1;
+        Some(made.pieces.remove(failed))
+    }
+
+    /// `command_buffer` of the case's own takes its place in its queue, ahead of the pieces of those
+    /// the case encodes behind it, and is committed after them ([`commits`](Self::commits)).
+    pub(crate) fn takes_its_place(&self, command_buffer: &rt::CommandBuffer) -> Answer<()> {
+        let mut made = self.made();
+        let pieces = made.pieces.len();
+        made.behind.get_or_insert(pieces);
+        (command_buffer.enqueue()).map_err(|error| Failure::of_rt(&error))
+    }
+
+    /// The case commits every command buffer it encoded.
+    pub(crate) fn commits(&self) {
+        self.made().behind = None;
+    }
+
+    /// Whether a case's lists of commands are encoded on threads of their own.
+    pub(crate) fn elsewhere(&self) -> bool {
+        let elsewhere = self.ahead == Ahead::Elsewhere;
+        self.made().elsewhere += u32::from(elsewhere);
+        elsewhere
+    }
+}
+
+/// How many pieces wait for a case's own commit at most. The case's queues let so many more command
+/// buffers live at once than the case is given, which has all of its own.
+pub(crate) const WAITING: u32 = 1024;
+
+/// How often a case is cut wherever it may be. One of them has 44,000 draws and 180,000 steps.
+const ENOUGH: u32 = 4096;
+
+/// Whether `step` draws.
+fn draws(step: &RenderStep) -> bool {
+    matches!(
+        step,
+        RenderStep::Draw { .. }
+            | RenderStep::DrawPlain { .. }
+            | RenderStep::DrawInstanced { .. }
+            | RenderStep::DrawIndirect { .. }
+            | RenderStep::DrawIndexed { .. }
+            | RenderStep::DrawIndexedPlain { .. }
+            | RenderStep::DrawIndexedInstanced { .. }
+            | RenderStep::DrawIndexedIndirect { .. }
+            | RenderStep::DrawPatches { .. }
+            | RenderStep::DrawIndexedPatches { .. }
+            | RenderStep::DrawPatchesIndirect { .. }
+            | RenderStep::DrawIndexedPatchesIndirect { .. }
+            | RenderStep::DrawMeshThreadgroups { .. }
+            | RenderStep::DrawObjectThreadgroups { .. }
+            | RenderStep::ExecuteCommands { .. }
+            | RenderStep::ExecuteCommandsOfRange { .. }
+    )
+}
+
+/// How many tests a way the cases are spread over.
+pub(crate) const PARTS: usize = 8;
+
+/// What the replay of one case came to.
+#[derive(Default)]
+struct Outcome {
+    cuts: u32,
+    elsewhere: u32,
+    wrong: Vec<String>,
+}
+
+/// What a thread that replays a part tells of it.
+enum Told {
+    /// The case at this place of all begins.
+    Begins(usize, &'static str),
+    Ended(Outcome),
+}
+
+/// The longest a case may take: where one takes longer, the rest go on without it.
+const HANGS: Duration = Duration::from_secs(150);
+
+/// Replays every [`PARTS`]th case of the part `part` from place `from` on, cut `ahead` of what that
+/// names, on a device of its own.
+fn replays(ahead: Ahead, part: usize, from: usize, tell: &mpsc::Sender<Told>) {
+    let device = RtDevice::open(VENUE).unwrap_or_else(|why| panic!("{why}"));
+    let ledger = known_gaps::ledger().unwrap_or_else(|why| panic!("{why}"));
+    let cases = crate::cases::all();
+    let cases = (cases.iter().enumerate()).filter(|(at, _)| *at >= from && at % PARTS == part);
+    for (at, case) in cases {
+        let _ = tell.send(Told::Begins(at, case.name()));
+        let mut side = RtSide::new(&device);
+        side.cuts = Some(Cuts::new(ahead));
+        let replayed = replay(case.as_ref(), &mut side);
+        let cuts = side.cuts.take().expect("set above");
+        let _ = tell.send(Told::Ended(outcome(
+            case.name(),
+            &cuts,
+            replayed.map_err(|why| why.to_string()),
+            &ledger,
+        )));
+    }
+}
+
+/// The [`Outcome`] of the case `name`, `replayed` with `cuts`: nothing of one that nothing cut.
+fn outcome(
+    name: &str,
+    cuts: &Cuts,
+    replayed: Result<Replayed, String>,
+    ledger: &[KnownGap],
+) -> Outcome {
+    let made = cuts.made();
+    if made.cuts + made.elsewhere == 0 && made.kept.is_empty() {
+        return Outcome::default();
+    }
+    println!("{name}: {} cuts, kept whole {:?}", made.cuts, made.kept);
+    let mut wrong: Vec<String> =
+        Vec::from_iter(made.unfinished().map(|why| format!("{name}: {why}")));
+    match replayed {
+        Ok(replayed) => wrong.extend(differs(&replayed, ledger)),
+        Err(why) => wrong.push(why),
+    }
+    Outcome {
+        cuts: made.cuts,
+        elsewhere: made.elsewhere,
+        wrong,
+    }
+}
+
+/// Replays the part `part` of the cases, cut `ahead` of what that names. A case that hangs is left
+/// where it is, and those behind it go on another device.
+fn replayed_cut(ahead: Ahead, part: usize) {
+    let mut all = Outcome::default();
+    let mut from = Some(0);
+    while let Some(first) = from.take() {
+        let (tell, told) = mpsc::channel();
+        let replaying = std::thread::spawn(move || replays(ahead, part, first, &tell));
+        let mut now = None;
+        loop {
+            match told.recv_timeout(HANGS) {
+                Ok(Told::Begins(at, name)) => now = Some((at, name)),
+                Ok(Told::Ended(one)) => {
+                    all.cuts += one.cuts;
+                    all.elsewhere += one.elsewhere;
+                    all.wrong.extend(one.wrong);
+                }
+                Err(ends) => {
+                    let how = match ends {
+                        mpsc::RecvTimeoutError::Timeout => "did not end",
+                        mpsc::RecvTimeoutError::Disconnected => match replaying.join() {
+                            Ok(()) => break,
+                            Err(_) => "panicked",
+                        },
+                    };
+                    let (at, name) = now.unwrap_or_else(|| panic!("the device {how}"));
+                    all.wrong.push(format!("{name} {how}"));
+                    from = Some(at + 1);
+                    break;
+                }
+            }
+        }
+    }
+    let Outcome {
+        cuts,
+        elsewhere,
+        wrong,
+    } = all;
+    println!("{cuts} cuts in all, {elsewhere} lists elsewhere");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert_ne!(cuts, 0, "nothing was cut");
+    assert_eq!(
+        elsewhere > 0,
+        ahead == Ahead::Elsewhere,
+        "{elsewhere} lists"
+    );
+}
+
+/// What `replayed` holds that `ledger` does not. A gap that the case's plain replay has and this one
+/// has not is printed alone.
+pub(crate) fn differs(replayed: &Replayed, ledger: &[KnownGap]) -> Vec<String> {
+    (known_gaps::against(std::slice::from_ref(replayed), ledger).into_iter())
+        .filter_map(|found| match found {
+            Expectation::NoLongerHeld { .. } => {
+                println!("{}: {found}", replayed.case);
+                None
+            }
+            _ => Some(found.to_string()),
+        })
+        .collect()
+}
+
+/// A test of each part of the cases, cut `$ahead`.
+macro_rules! parts {
+    ($way:ident, $ahead:expr, $($part:ident = $at:expr),+) => {
+        mod $way {
+            use super::*;
+            $(#[test]
+            fn $part() {
+                replayed_cut($ahead, $at);
+            })+
+
+            #[test]
+            fn every_part_has_a_test() {
+                assert_eq!([$($at),+], std::array::from_fn::<usize, PARTS, _>(|at| at));
+            }
+        }
+    };
+}
+
+parts!(
+    each_case_answers_as_metal_with_its_passes_cut_ahead_of_each_draw,
+    Ahead::Draws,
+    part_0 = 0,
+    part_1 = 1,
+    part_2 = 2,
+    part_3 = 3,
+    part_4 = 4,
+    part_5 = 5,
+    part_6 = 6,
+    part_7 = 7
+);
+parts!(
+    each_case_answers_as_metal_with_its_passes_cut_ahead_of_each_step,
+    Ahead::EveryStep,
+    part_0 = 0,
+    part_1 = 1,
+    part_2 = 2,
+    part_3 = 3,
+    part_4 = 4,
+    part_5 = 5,
+    part_6 = 6,
+    part_7 = 7
+);
+parts!(
+    each_case_answers_as_metal_with_each_encoder_in_a_command_buffer_of_its_own,
+    Ahead::Encoders,
+    part_0 = 0,
+    part_1 = 1,
+    part_2 = 2,
+    part_3 = 3,
+    part_4 = 4,
+    part_5 = 5,
+    part_6 = 6,
+    part_7 = 7
+);
+parts!(
+    each_case_answers_as_metal_with_its_work_encoded_on_another_thread,
+    Ahead::Elsewhere,
+    part_0 = 0,
+    part_1 = 1,
+    part_2 = 2,
+    part_3 = 3,
+    part_4 = 4,
+    part_5 = 5,
+    part_6 = 6,
+    part_7 = 7
+);

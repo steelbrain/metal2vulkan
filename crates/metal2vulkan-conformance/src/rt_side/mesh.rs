@@ -127,11 +127,16 @@ impl RtSide<'_> {
             attachment.clear_depth = 1.0;
             attachment.store_action = rt::StoreAction::Store;
         }
-        let command_buffer = self.queue()?.command_buffer().map_err(of_rt)?;
+        let queue = self.queue()?.clone();
+        let mut command_buffer = queue.command_buffer().map_err(of_rt)?;
         let mut encoder = (command_buffer.render_command_encoder(&pass)).map_err(of_rt)?;
         self.encoder_notes.extend(pass.precision_notes());
         let refused: Vec<Option<Failure>> = (steps.iter())
-            .map(|step| self.mesh_step(&mut encoder, step).err())
+            .map(|step| {
+                (self.ahead_of_a_draw(&queue, &mut command_buffer, &mut encoder))
+                    .and_then(|()| self.mesh_step(&mut encoder, step))
+                    .err()
+            })
             .collect();
         encoder.end_encoding();
         command_buffer.commit().map_err(of_rt)?;

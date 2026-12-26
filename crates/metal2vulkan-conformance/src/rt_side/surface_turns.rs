@@ -82,7 +82,7 @@ impl Turning for Rt<'_> {
 
     fn draw(&mut self, through: usize, words: [u32; 8], queue: usize) -> Answer<()> {
         let from = self.side.shared_words(&words, words.len())?;
-        let command_buffer = self.queues[queue].command_buffer().map_err(of_rt)?;
+        let mut command_buffer = self.queues[queue].command_buffer().map_err(of_rt)?;
         let mut pass = rt::RenderPassDescriptor::default();
         pass.color_attachments[0].texture = Some(self.texture(through)?.clone());
         pass.color_attachments[0].load_action = rt::LoadAction::Load;
@@ -91,6 +91,7 @@ impl Turning for Rt<'_> {
         (encoder.set_render_pipeline_state(&self.drawing)).map_err(of_rt)?;
         (encoder.set_vertex_buffer(Some(&from), 0, 0)).map_err(of_rt)?;
         (encoder.set_fragment_buffer(Some(&from), 16, 0)).map_err(of_rt)?;
+        (self.side).ahead_of_a_draw(&self.queues[queue], &mut command_buffer, &mut encoder)?;
         (encoder.draw_primitives(rt::PrimitiveType::Triangle, 0, 6, 1, 0)).map_err(of_rt)?;
         encoder.end_encoding();
         self.commit(command_buffer)

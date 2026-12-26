@@ -155,7 +155,7 @@ impl RtSide<'_> {
         let given = self.shared_words(&ramp(1, buffer_words), buffer_words)?;
         let out = self.shared_words(&[], ROUNDS * ROUND_WORDS)?;
         let fence = device.new_fence();
-        let command_buffer = queue.command_buffer().map_err(of_rt)?;
+        let mut command_buffer = queue.command_buffer().map_err(of_rt)?;
         let grid = [8, 8, LAYERS];
         for round in 0..ROUNDS {
             let k = |kind: usize| aliased(3 * round + kind);
@@ -185,6 +185,7 @@ impl RtSide<'_> {
             encoder.wait_for_fence(&fence).map_err(of_rt)?;
             encoder.set_render_pipeline_state(&shade).map_err(of_rt)?;
             (encoder.set_fragment_bytes(&bytes_of(&k(1)), 0)).map_err(of_rt)?;
+            self.ahead_of_a_draw(&queue, &mut command_buffer, &mut encoder)?;
             (encoder.draw_primitives(rt::PrimitiveType::Triangle, 0, 3, 1, 0)).map_err(of_rt)?;
             encoder.update_fence(&fence).map_err(of_rt)?;
             encoder.end_encoding();

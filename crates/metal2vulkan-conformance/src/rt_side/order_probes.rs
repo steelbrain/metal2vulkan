@@ -422,7 +422,7 @@ impl RtSide<'_> {
             write_words(&corners, 0, &corner_words(frame))?;
             write_words(&drawn, 0, &values(frame))?;
             let out = self.shared_words(&[], 2 * WORDS)?;
-            let command_buffer = queue.command_buffer().map_err(of_rt)?;
+            let mut command_buffer = queue.command_buffer().map_err(of_rt)?;
             let mut pass = rt::RenderPassDescriptor::default();
             let attachment = &mut pass.color_attachments[0];
             attachment.texture = Some(target.clone());
@@ -441,6 +441,7 @@ impl RtSide<'_> {
                 (encoder.use_resource(rt::Resource::Buffer(buffer), rt::ResourceUsage::READ))
                     .map_err(of_rt)?;
             }
+            self.ahead_of_a_draw(&queue, &mut command_buffer, &mut encoder)?;
             (encoder.execute_commands_in_buffer(&commands, first..first + count)).map_err(of_rt)?;
             encoder.end_encoding();
             let mut encoder = compute(&command_buffer, rt::DispatchType::Serial, &texels)?;

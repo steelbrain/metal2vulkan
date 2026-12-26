@@ -7,7 +7,7 @@
 //! one by one, which is what Metal's range call is.
 
 use super::compute::usage;
-use super::{keep, waited_for, RtSide, WAIT};
+use super::{keep, on_a_thread, waited_for, RtSide, WAIT};
 use crate::case::{Answer, Failure, Handle, PassOutcome, Side};
 use crate::compute_pass::{ComputePass, ComputeStep};
 use crate::function_facts::{ConstantAt, ConstantValue};
@@ -47,6 +47,17 @@ fn option_of(plane: Plane) -> Answer<rt::BlitOption> {
         Plane::Stencil => Ok(rt::BlitOption::StencilFromDepthStencil),
         Plane::RowLinearPvrtc => Err(Failure::unavailable("MTLBlitOptionRowLinearPVRTC")),
     }
+}
+
+/// Whether `piece` writes from the host where it stands in its list.
+fn written_by_the_host(piece: &RenderWork) -> bool {
+    matches!(
+        piece,
+        RenderWork::ModifyBuffer { .. }
+            | RenderWork::ReplaceRegion { .. }
+            | RenderWork::ReplaceSlice { .. }
+            | RenderWork::EncodeCommand { .. }
+    )
 }
 
 /// What a committed command buffer ended with, waited for within [`WAIT`].
@@ -431,9 +442,16 @@ impl RtSide<'_> {
 
     /// One command buffer of `work` in order, committed and waited for within [`WAIT`].
     pub(super) fn run_render(&mut self, work: &[RenderWork]) -> Answer<PassOutcome> {
-        let command_buffer = self.queue()?.command_buffer().map_err(of_rt)?;
-        let refused = self.encode_work(&command_buffer, work, None);
-        command_buffer.commit().map_err(of_rt)?;
+        let queue = self.queue()?.clone();
+        let mut command_buffer = queue.command_buffer().map_err(of_rt)?;
+        self.pieces_wait(work.iter().any(written_by_the_host));
+        let refused = on_a_thread(self.encodes_elsewhere(), || {
+            self.encode_work(&queue, &mut command_buffer, work, None)
+        });
+        {
+            self.ahead_of_the_commits()?;
+            command_buffer.commit().map_err(of_rt)?;
+        }
         Ok(ended(&command_buffer, refused))
     }
 
@@ -449,18 +467,32 @@ impl RtSide<'_> {
             if *other {
                 self.other_queue()?;
             }
-            let command_buffer = self.queue()?.command_buffer().map_err(of_rt);
+            let queue = self.queue().cloned();
             if *other {
                 self.other_queue()?;
             }
-            let command_buffer = command_buffer?;
-            let refused = self.encode_work(&command_buffer, work, Some(&event));
+            let queue = queue?;
+            let mut command_buffer = queue.command_buffer().map_err(of_rt)?;
+            self.pieces_wait(match commits {
+                CommitsAt::AsEncoded => work.iter().any(written_by_the_host),
+                CommitsAt::AfterTheLast => {
+                    (queued.iter()).any(|queued| queued.work.iter().any(written_by_the_host))
+                }
+            });
+            let refused = on_a_thread(self.encodes_elsewhere(), || {
+                self.encode_work(&queue, &mut command_buffer, work, Some(&event))
+            });
             if commits == CommitsAt::AsEncoded {
+                self.ahead_of_the_commits()?;
                 command_buffer.commit().map_err(of_rt)?;
+            }
+            if commits == CommitsAt::AfterTheLast {
+                self.takes_its_place(&command_buffer)?;
             }
             made.push((command_buffer, refused));
         }
         if commits == CommitsAt::AfterTheLast {
+            self.ahead_of_the_commits()?;
             for (command_buffer, _) in &made {
                 command_buffer.commit().map_err(of_rt)?;
             }
@@ -474,17 +506,24 @@ impl RtSide<'_> {
     /// event commands name, where the call has one.
     fn encode_work(
         &mut self,
-        command_buffer: &rt::CommandBuffer,
+        queue: &rt::CommandQueue,
+        command_buffer: &mut rt::CommandBuffer,
         work: &[RenderWork],
         event: Option<&rt::SharedEvent>,
     ) -> Vec<Option<Failure>> {
         let no_event = || Failure::named("NoEvent", "a command buffer of `render` names none");
         let mut refused = Vec::with_capacity(work.len());
-        for piece in work {
+        for (at, piece) in work.iter().enumerate() {
+            if at > 0 {
+                if let Err(failure) = self.ahead_of_an_encoder(queue, command_buffer) {
+                    refused.push(Some(failure));
+                    continue;
+                }
+            }
             let answered = match piece {
                 RenderWork::Pass(pass) => {
                     let mut notes = Vec::new();
-                    let encoded = self.encode_pass(command_buffer, pass, &mut notes);
+                    let encoded = self.encode_pass(queue, command_buffer, pass, &mut notes);
                     self.encoder_notes.extend(notes);
                     encoded
                 }
@@ -616,7 +655,7 @@ impl RtSide<'_> {
                 RenderWork::Fenced(fenced) => {
                     self.fencing = Some((fenced.fence, fenced.waits, fenced.updates));
                     let command = std::slice::from_ref(&*fenced.command);
-                    let encoded = self.encode_work(command_buffer, command, None);
+                    let encoded = self.encode_work(queue, command_buffer, command, None);
                     self.fencing = None;
                     encoded.into_iter().flatten().next().map_or(Ok(()), Err)
                 }
@@ -879,7 +918,8 @@ impl RtSide<'_> {
     /// pass's static notes (`RenderPassDescriptor::precision_notes`) go into `notes`.
     fn encode_pass(
         &self,
-        command_buffer: &rt::CommandBuffer,
+        queue: &rt::CommandQueue,
+        command_buffer: &mut rt::CommandBuffer,
         pass: &RenderPass,
         notes: &mut Vec<rt::PrecisionNote>,
     ) -> Answer<()> {
@@ -967,7 +1007,11 @@ impl RtSide<'_> {
             false => Ok(()),
         };
         let encoded = started.map_err(of_rt).and_then(|()| {
-            (pass.steps.iter()).try_for_each(|step| self.step(&mut encoder, step, mode))
+            (pass.steps.iter()).try_for_each(|step| {
+                self.ahead_of_a_step(queue, command_buffer, &mut encoder, Some(step))?;
+                self.step(&mut encoder, step, mode)
+            })?;
+            self.ahead_of_a_step(queue, command_buffer, &mut encoder, None)
         });
         encoder.end_encoding();
         encoded
