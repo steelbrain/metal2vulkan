@@ -39,8 +39,8 @@
 //!   planes moved to the feedback layout for the draw, and on a device without the loop through an
 //!   input attachment where the pass takes both planes as inputs. Otherwise the draw is refused
 //!   (`Gap::Draw` of `FetchedAttachment`).
-//! - no texture or view of the `_sRGB` twins inside the translator's extended-range format range,
-//!   `RGB10A8_2P_XR10_sRGB` and `BGRA10_XR_sRGB`, is made, so no word names either.
+//! - no texture or view of the `_sRGB` twin, `RGB10A8_2P_XR10_sRGB`, is made, which lies inside the
+//!   translator's extended-range format range, so no word names it.
 //!
 //! The targets are made with shader-read usage too, and their alpha planes are read as Metal reads
 //! them, by a kernel's read of each texel (`fpv_swizzled_reads`' `fpv_swz_read`), whose alpha is
@@ -444,18 +444,14 @@ mod on_device {
         });
     }
 
-    /// No texture or view of `RGB10A8_2P_XR10_sRGB` (551) or `BGRA10_XR_sRGB` (553) is made, so
-    /// no texture's word names either: each is held raw, which the runtime makes no texture of,
-    /// and the translator's extended-range test reads the formats from 550 to 555 as one range
-    /// (`lower::texture::extended_unorm`), which those two lie inside. Nor is a view of either
-    /// made of the format it is the `_sRGB` twin of.
+    /// No texture or view of `RGB10A8_2P_XR10_sRGB` (551) is made, so no texture's word names it:
+    /// it is held raw, which the runtime makes no texture of, and the translator's extended-range
+    /// test reads the formats from 550 to 555 as one range (`lower::texture::extended_unorm`),
+    /// which it lies inside. Nor is a view of it made of the format it is the `_sRGB` twin of.
     #[test]
-    fn every_device_makes_no_texture_or_view_of_the_extended_range_srgb_formats_inside_the_range() {
+    fn every_device_makes_no_texture_or_view_of_the_two_plane_extended_range_srgb_format() {
         use crate::Gap;
-        let twins = [
-            (TWO, PixelFormat::RGB10A82PXR10SRGB),
-            (PixelFormat::BGRA10XR, PixelFormat::BGRA10XRSRGB),
-        ];
+        let twins = [(TWO, PixelFormat::RGB10A82PXR10SRGB)];
         each_device(|name, _, device| {
             for (own, srgb) in twins {
                 let mut d = TextureDescriptor::new(TextureType::Type2D, srgb, SIDE, SIDE);
@@ -477,7 +473,7 @@ mod on_device {
                     "{name}: a {srgb:?} view of {own:?}: made {view:?}"
                 );
             }
-            println!("{name}: no texture or view of RGB10A8_2P_XR10_sRGB or BGRA10_XR_sRGB");
+            println!("{name}: no texture or view of RGB10A8_2P_XR10_sRGB");
         });
     }
 

@@ -114,10 +114,17 @@ pub(crate) mod on_device {
 
     pub(crate) const SRGB: PixelFormat = PixelFormat::BGR10XRSRGB;
 
+    /// `BGRA10_XR_sRGB`, with an alpha code.
+    const WIDE_SRGB: PixelFormat = PixelFormat::BGRA10XRSRGB;
+
+    fn is_srgb(format: PixelFormat) -> bool {
+        [SRGB, WIDE_SRGB].contains(&format)
+    }
+
     // Metal's table rounds to steps of 1/8192. Allow one step for this and the
     // device's division and Pow. The original linear formats still compare bitwise.
     fn agrees(format: PixelFormat, got: [f32; 4], want: [f32; 4]) -> bool {
-        if format == SRGB {
+        if is_srgb(format) {
             return (0..4).all(|j| (got[j] - want[j]).abs() <= 1.0 / 8192.0);
         }
         bits(got) == bits(want)
@@ -125,10 +132,15 @@ pub(crate) mod on_device {
 
     /// Metal's texel of `codes` in `format`: alpha clamped to `[0, 1]`, `BGR10_XR`'s 1.
     pub(crate) fn texel(format: PixelFormat, codes: [u32; 4]) -> [f32; 4] {
-        if format == SRGB {
-            let form = metal2vulkan::metal::format::ExtendedRange::Bgr10 { srgb: true };
+        if is_srgb(format) {
+            let form = metal2vulkan::metal::format::ExtendedRange::of_codes(format);
+            let form = form.expect("XR format");
             let [r, g, b, _] = codes.map(|c| form.read_value(c, false).expect("valid code"));
-            return [r, g, b, 1.0];
+            let alpha = match format {
+                SRGB => 1.0,
+                _ => value(codes[3]).clamp(0.0, 1.0),
+            };
+            return [r, g, b, alpha];
         }
         let alpha = match format {
             PixelFormat::BGR10XR => 1.0,
@@ -503,20 +515,20 @@ pub(crate) mod on_device {
         (device.new_texture(&d, Some(1))).unwrap_or_else(|error| panic!("{name}: {error}"))
     }
 
-    /// A Shared 4 by 4 texture of `format` that shaders read, at `index`, each texel `texel`.
+    /// A Shared 4 by 4 texture of `format` that shaders read, at `index`, each texel's bytes `texel`.
     pub(crate) fn filled(
         name: &str,
         device: &Device,
         format: PixelFormat,
         index: u32,
-        texel: [u8; 4],
+        texel: impl AsRef<[u8]>,
     ) -> Texture {
         let mut d = TextureDescriptor::new(TextureType::Type2D, format, 4, 4);
         d.storage_mode = StorageMode::Shared;
         d.usage = TextureUsage::SHADER_READ;
         let texture = (device.new_texture(&d, Some(index)))
             .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
-        let bytes = texel.repeat(16);
+        let bytes = texel.as_ref().repeat(16);
         put(&texture, 0, 0, &bytes);
         texture
     }
@@ -529,7 +541,7 @@ pub(crate) mod on_device {
 
     /// A kernel and a render pipeline, each at a slot and through an argument buffer, make a
     /// content lowered for `format` once (`Metrics::translations_at_encode`), at the first
-    /// dispatch or draw that may reach such a texture, and read `decoded` of [`LANES_TEXEL`]. Over
+    /// dispatch or draw that may reach such a texture, and read `decoded` of a texel `bytes`. Over
     /// an `RGBA8Unorm` and a `BGR10_XR` texture none makes one while no texture of the format
     /// lives (`live`), or only one no shader reads through an index: a render target alone, and a
     /// texture made for its views. While one shaders may read lives, those at a slot still make
@@ -537,7 +549,7 @@ pub(crate) mod on_device {
     /// reads the other two as the plain content does.
     fn made_only_where_reached(
         format: PixelFormat,
-        decoded: [f32; 4],
+        (bytes, decoded): (&[u8], [f32; 4]),
         live: impl Fn(&Device) -> u64,
     ) {
         let libraries = Readers::libraries();
@@ -582,7 +594,7 @@ pub(crate) mod on_device {
             assert_eq!(live(), 0, "{name}: a texture of the format with no index");
             assert_eq!(others("none a shader reads"), [0, 0], "{name}");
 
-            let reached = filled(name, &device, format, 4, LANES_TEXEL);
+            let reached = filled(name, &device, format, 4, bytes);
             assert_eq!(live(), 1, "{name}: a texture shaders read");
             let alive = others("a texture of the format alive");
             assert_eq!(alive, [2, 0], "{name}: the two that reach one by handle");
@@ -604,13 +616,21 @@ pub(crate) mod on_device {
     #[test]
     fn a_content_is_made_for_a_bgr10_xr_srgb_texture_only_where_a_function_reaches_one() {
         let live = |device: &Device| device.core().counters.live(Gauge::XrSrgbTextures);
-        made_only_where_reached(SRGB, texel(SRGB, LANES), live);
+        made_only_where_reached(SRGB, (&LANES_TEXEL, texel(SRGB, LANES)), live);
+    }
+
+    #[test]
+    fn a_content_is_made_for_a_bgra10_xr_srgb_texture_only_where_a_function_reaches_one() {
+        let live = |device: &Device| device.core().counters.live(Gauge::XrSrgbTextures);
+        let bytes = bytes_of(WIDE_SRGB, &[LANES]);
+        made_only_where_reached(WIDE_SRGB, (&bytes, texel(WIDE_SRGB, LANES)), live);
     }
 
     #[test]
     fn a_content_is_made_for_a_padded_photo_plane_only_where_a_function_reaches_one() {
         let live = |device: &Device| device.core().counters.live(Gauge::Rg10X12Textures);
-        made_only_where_reached(PixelFormat::RG10UnormX12, padded_texel(), live);
+        let texel = (LANES_TEXEL.as_slice(), padded_texel());
+        made_only_where_reached(PixelFormat::RG10UnormX12, texel, live);
     }
 
     /// The value an `RG10UnormX12` texel holding [`LANES_TEXEL`] reads as.
@@ -623,8 +643,8 @@ pub(crate) mod on_device {
     /// Functions the consumer compiled, which the runtime cannot lower for `format`, are refused
     /// where they would read its raw codes (`TextureFormatCause::Conversion`): at a slot bound to
     /// such a texture, and through an argument buffer while one lives, whatever texture the buffer
-    /// holds. Over a `BGR10_XR` texture with none alive all four run.
-    fn refused_to_compiled_functions(format: PixelFormat) {
+    /// holds, answered as `BGR10_XR_sRGB` for either sRGB format. Over a `BGR10_XR` texture with none alive all four run.
+    fn refused_to_compiled_functions(format: PixelFormat, bytes: &[u8]) {
         let libraries = Readers::libraries();
         each_device(|name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 2).unwrap();
@@ -637,13 +657,15 @@ pub(crate) mod on_device {
                     Err(crate::Error::Unsupported(crate::Gap::TextureFormat {
                         pixel_format,
                         cause: crate::TextureFormatCause::Conversion,
-                    })) if pixel_format == format => true,
+                    })) if pixel_format == format || (is_srgb(format) && pixel_format == SRGB) => {
+                        true
+                    }
                     Err(error) => panic!("{name}: {error}"),
                 })
             };
             let linear = filled(name, &device, PixelFormat::BGR10XR, 1, LANES_TEXEL);
             assert_eq!(refused(&linear), [false; 4], "{name}: none alive");
-            let reached = filled(name, &device, format, 2, LANES_TEXEL);
+            let reached = filled(name, &device, format, 2, bytes);
             let by_handle = [false, true, false, true];
             assert_eq!(refused(&linear), by_handle, "{name}: one alive");
             assert_eq!(refused(&reached), [true; 4], "{name}: one bound");
@@ -655,12 +677,17 @@ pub(crate) mod on_device {
 
     #[test]
     fn every_device_refuses_bgr10_xr_srgb_to_functions_the_consumer_compiled() {
-        refused_to_compiled_functions(SRGB);
+        refused_to_compiled_functions(SRGB, &LANES_TEXEL);
+    }
+
+    #[test]
+    fn every_device_refuses_bgra10_xr_srgb_to_functions_the_consumer_compiled() {
+        refused_to_compiled_functions(WIDE_SRGB, &bytes_of(WIDE_SRGB, &[LANES]));
     }
 
     #[test]
     fn every_device_refuses_a_padded_photo_plane_to_functions_the_consumer_compiled() {
-        refused_to_compiled_functions(PixelFormat::RG10UnormX12);
+        refused_to_compiled_functions(PixelFormat::RG10UnormX12, &LANES_TEXEL);
     }
 
     /// One backing image, viewed both ways through the same shader. Cover all 1024 codes,
@@ -961,7 +988,7 @@ pub(crate) mod on_device {
             let gathers = ["x", "y", "z", "w"]
                 .map(|c| kernel_state(&device, &library, &format!("fpv_swz_gather_{c}")));
             use TextureSwizzle::{Alpha, Blue, Red, Zero};
-            for format in [PixelFormat::BGR10XR, PixelFormat::BGRA10XR, SRGB] {
+            for format in [PixelFormat::BGR10XR, PixelFormat::BGRA10XR, SRGB, WIDE_SRGB] {
                 let mut d = TextureDescriptor::new(TextureType::Type2D, format, W, H);
                 d.usage = TextureUsage::SHADER_READ;
                 d.storage_mode = StorageMode::Shared;
@@ -992,11 +1019,17 @@ pub(crate) mod on_device {
                         got[i]
                     );
                     let n = got_nearest[i];
-                    // A `BGRA10_XR` texel whose fields' low 6 bits hold ones samples them in,
-                    // within `63/64` of a code step (the runtime's known gaps).
-                    match format == PixelFormat::BGRA10XR && i % 2 == 1 {
+                    // A texel of 16-bit fields whose low 6 bits hold ones samples them in, within
+                    // `63/64` of a code step (the runtime's known gaps), a step of an `_sRGB`
+                    // color at most three of a linear one's.
+                    let low = match format {
+                        PixelFormat::BGRA10XR => LOW_BITS,
+                        WIDE_SRGB => 3.0 * LOW_BITS,
+                        _ => 0.0,
+                    };
+                    match low > 0.0 && i % 2 == 1 {
                         false => {
-                            let w = match lavapipe && format != SRGB {
+                            let w = match lavapipe && !is_srgb(format) {
                                 true => lavapipe_sample(format, CODES[i]),
                                 false => *w,
                             };
@@ -1006,7 +1039,7 @@ pub(crate) mod on_device {
                             );
                         }
                         true => assert!(
-                            (0..4).all(|j| (n[j] - w[j]).abs() <= LOW_BITS),
+                            (0..4).all(|j| (n[j] - w[j]).abs() <= low),
                             "{name}: {format:?}: sample {i}: {n:?} for {w:?}"
                         ),
                     }
@@ -1028,7 +1061,7 @@ pub(crate) mod on_device {
                 let got = run(&device, (&sample, &texture, &linear), &between)[0];
                 let mean: [f32; 4] =
                     std::array::from_fn(|c| quad.iter().map(|v| v[c]).sum::<f32>() * 0.25);
-                if format == SRGB {
+                if is_srgb(format) {
                     // The filter's decode, within 4.3 of Metal's steps, beside the table's half step.
                     assert!(
                         (0..4).all(|c| (got[c] - mean[c]).abs() <= 4.8 / 8192.0),
@@ -1076,7 +1109,7 @@ pub(crate) mod on_device {
                         "{name}: {format:?}: view gather {c}: {got:?} for {w:?}"
                     );
                 }
-                if format == SRGB {
+                if is_srgb(format) {
                     // Horizontal and four-tap footprints, partly and fully outside the
                     // left edge too. A swizzle moves red to the alpha lane.
                     let positions = [
@@ -1148,17 +1181,17 @@ pub(crate) mod on_device {
                     assert_eq!(samples[4], border, "{name}: a sample of the border");
                 }
                 drop((view, texture));
-                if format == SRGB {
+                if is_srgb(format) {
                     // The same kernel and slot can next take a mip chain. The
                     // sampler clamps past the black base to the white level.
                     d.mipmap_level_count = 2;
                     let chain = device.new_texture(&d, Some(1)).unwrap();
                     for (level, w, h, code) in [(0, W, H, 384), (1, W / 2, H / 2, 894)] {
-                        let data = bytes_of(SRGB, &vec![[code; 4]; (w * h) as usize]);
+                        let data = bytes_of(format, &vec![[code; 4]; (w * h) as usize]);
                         put(&chain, level, 0, &data);
                     }
                     let v = run(&device, (&sample, &chain, &upper), &between)[0];
-                    assert!(agrees(SRGB, v, [1.0; 4]), "{name}: sRGB mip level {v:?}");
+                    assert!(agrees(format, v, [1.0; 4]), "{name}: sRGB mip level {v:?}");
                 }
             }
             println!(
@@ -1229,6 +1262,7 @@ pub(crate) mod on_device {
             for format in [
                 PixelFormat::BGR10XR,
                 SRGB,
+                WIDE_SRGB,
                 PixelFormat::R10UnormX6,
                 PixelFormat::RG10UnormX12,
             ] {
@@ -1307,6 +1341,9 @@ pub(crate) mod on_device {
                         assert!(
                             if padded {
                                 (0..4).all(|j| (got[j] - float[j]).abs() <= f32::EPSILON)
+                            } else if format == WIDE_SRGB && i % 2 == 1 {
+                                // Its fields' low bits, as the read tests'.
+                                (0..4).all(|j| (got[j] - float[j]).abs() <= 3.0 * LOW_BITS)
                             } else {
                                 agrees(format, got, float)
                             },
@@ -1719,12 +1756,16 @@ pub(crate) mod on_device {
     /// values of codes 0 and 1022 as the linear codes read them, `(c - 384) / 510`, a NaN to code
     /// 0's, alpha to `[0, 1]`, a NaN to 0. `BGR10_XR_sRGB`'s source is a linear-light value, so it
     /// is clamped to the same before the sRGB encode (code 947 at the top), not to the decodes of
-    /// its own codes.
+    /// its own codes, as `BGRA10_XR_sRGB`'s is.
     fn blended_codes(format: PixelFormat, v: [f32; 4]) -> [u32; 4] {
-        let linear = metal2vulkan::metal::format::ExtendedRange::of_codes(PixelFormat::BGR10XR)
-            .expect("XR format");
-        let low = linear.read_value(0, false).expect("lowest code");
-        let high = linear.read_value(1022, false).expect("highest blend code");
+        let bounds = match format {
+            WIDE_SRGB => WIDE_SRGB,
+            _ => PixelFormat::BGR10XR,
+        };
+        let bounds =
+            metal2vulkan::metal::format::ExtendedRange::of_codes(bounds).expect("XR format");
+        let low = bounds.read_value(0, false).expect("lowest code");
+        let high = bounds.read_value(1022, false).expect("highest blend code");
         codes(
             format,
             std::array::from_fn(|c| {
@@ -2029,7 +2070,7 @@ pub(crate) mod on_device {
         blend_srgb_without_the_loop(Cleared::ByItsPass);
     }
 
-    /// Every device renders both `BGR10_XR` formats and `BGRA10_XR` targets as Metal stores them, of shared and
+    /// Every device renders targets of both `BGR10_XR` and both `BGRA10_XR` formats as Metal stores them, of shared and
     /// of private storage: a clear through `half`, a draw of each `half` output's kernel-write code,
     /// and a draw that blends with one and zero, added, of its clamped output's (the module docs).
     #[test]
@@ -2050,7 +2091,7 @@ pub(crate) mod on_device {
         let outputs = outputs();
         let clear = [0.25, -0.25, 1.175_490_196_078_431_4, 0.75];
         each_device(|name, _, device| {
-            for format in [PixelFormat::BGR10XR, PixelFormat::BGRA10XR, SRGB] {
+            for format in [PixelFormat::BGR10XR, PixelFormat::BGRA10XR, SRGB, WIDE_SRGB] {
                 let unit = match format {
                     PixelFormat::BGR10XR | SRGB => 4,
                     _ => 8,
@@ -2181,7 +2222,23 @@ pub(crate) mod on_device {
                             })
                             .collect();
                         let got = read();
-                        if format == SRGB {
+                        if format == WIDE_SRGB {
+                            // As below, of codes in 16-bit fields; alpha's is linear.
+                            assert_eq!(got.len(), want.len());
+                            let fields = |bytes: &[u8]| -> Vec<u16> {
+                                let (fields, _) = bytes.as_chunks::<2>();
+                                fields.iter().map(|&f| u16::from_le_bytes(f)).collect()
+                            };
+                            for (i, (g, w)) in
+                                fields(&got).into_iter().zip(fields(&want)).enumerate()
+                            {
+                                let most = if i % 4 == 3 { 0 } else { 64 };
+                                assert!(
+                                    g % 64 == 0 && g.abs_diff(w) <= most,
+                                    "{name}: {what}: field {i}, blended {blended}: {g} for {w}"
+                                );
+                            }
+                        } else if format == SRGB {
                             // The device's transfer can differ from Metal's table by one code.
                             assert_eq!(got.len(), want.len());
                             for (i, (&g, &w)) in got

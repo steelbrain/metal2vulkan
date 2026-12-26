@@ -762,7 +762,7 @@ fn bfloat_attachments_store_metals_codes() {
 /// The step the `BGR10_XR_sRGB` writer rounds a magnitude to, in `1 / 8192`s, encoded as the shader
 /// does, each operation in `f32`, stores Metal's code at every one of the 16,385 steps, with a
 /// `Pow` up to 6 `f32` steps from the exact power on either side. A step that a device could store
-/// the neighbour of takes its code from the shader's own rows ([`super::BGR10_SRGB_NEAR_TIES`]).
+/// the neighbour of takes its code from the shader's own rows ([`super::XR_SRGB_NEAR_TIES`]).
 #[test]
 fn bgr10_srgb_writes_store_metals_code_whatever_the_devices_pow() {
     let metal = |step: u32| SRGB_ENCODE_FIRST.partition_point(|&f| u32::from(f) <= step) as u32 - 1;
@@ -777,7 +777,7 @@ fn bgr10_srgb_writes_store_metals_code_whatever_the_devices_pow() {
         };
         (t * 510.0).round_ties_even().min(639.0) as u32
     };
-    let rows = super::BGR10_SRGB_NEAR_TIES;
+    let rows = super::XR_SRGB_NEAR_TIES;
     for (step, code) in rows {
         assert_eq!(code, metal(step), "row {step}");
     }

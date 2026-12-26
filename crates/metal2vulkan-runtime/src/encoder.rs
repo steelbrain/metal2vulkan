@@ -1593,8 +1593,9 @@ impl ComputeCommandEncoder {
             let mut aliases = Vec::new();
             let mut first = None;
             // - the texture slots bound to a 4:2:2 texture, to one held in two planes or to one of
-            //   `BGR10_XR_sRGB`, which only a content lowered for it reads as Metal's texels;
+            //   `BGR10_XR_sRGB` or `BGRA10_XR_sRGB`, which only a content lowered for it reads as Metal's texels;
             let (mut slots, mut planes) = (0u128, 0u128);
+            let mut undecoded = None;
             // - whether the content maps an extended-range texture's codes: the state's own does,
             //   or a slot the kernel reads as `float` is bound to one, or it may reach one through a
             //   handle while one lives. A kernel the consumer compiled holds the map;
@@ -1631,6 +1632,7 @@ impl ComputeCommandEncoder {
                     first.get_or_insert_with(|| texture.conversion_gap());
                 }
                 let srgb = texture.xr_srgb();
+                undecoded = undecoded.or(srgb.then(|| texture.descriptor().pixel_format));
                 slots |= u128::from(srgb || texture.chroma_pairs()) << slot;
                 planes |= u128::from(srgb || texture.two_plane()) << slot;
                 srgb_planes |= texture.srgb_planes();
@@ -1702,7 +1704,7 @@ impl ComputeCommandEncoder {
                             }));
                         }
                         if chroma.xr_srgb() {
-                            return Err(crate::texture::undecoded_xr_srgb());
+                            return Err(crate::texture::undecoded_xr_srgb(undecoded));
                         }
                         if let (true, Some(gap)) = (kinds.aliased(), self.declared.alias_write) {
                             return Err(gap.refused(None));

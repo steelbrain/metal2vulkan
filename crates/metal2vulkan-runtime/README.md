@@ -2894,8 +2894,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
 - A format is made where the translator's format table maps it for the usage on the device
   (`vk_format`) to the format itself or to one whose view gives Metal's values (a swizzled or
   rotated view, alpha held in red, an RGBX format, a depth or stencil aspect of a combined
-  format), and the device's image format query takes the image. Both `BGR10_XR` formats and
-  `BGRA10_XR` use the UNORM format of their bits (`A2B10G10R10_UNORM_PACK32` and
+  format), and the device's image format query takes the image. Both `BGR10_XR` and both
+  `BGRA10_XR` formats use the UNORM format of their bits (`A2B10G10R10_UNORM_PACK32` and
   `R16G16B16A16_UNORM`). Their views exchange red and blue, keeping blue in the low field
   for raw storage accesses. An identity function maps the codes of a `float` sample, gather
   or read to Metal's values where the texture's word names them, in a content that holds the map
@@ -2909,8 +2909,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   state, a state for indirect command buffers and a function compiled outside the runtime hold it
   from the start. A fragment function writes the codes and a pass clears to them. For linear XR a
   pass can resolve the codes, and a blend whose source the function can correct is Vulkan's blend of
-  the codes (docs/API.md). `BGR10_XR_sRGB` shares `BGR10_XR`'s UNORM image. A draw or dispatch that
-  binds a texture or view of it that shaders may read at a slot its functions read, or, while one
+  the codes (docs/API.md). `BGR10_XR_sRGB` shares `BGR10_XR`'s UNORM image, and `BGRA10_XR_sRGB`
+  `BGRA10_XR`'s. A draw or dispatch that binds a texture or view of either that shaders may read at a slot its functions read, or, while one
   lives on the device, that runs a function that may reach a `float` colour texture through a
   handle, runs the state's content lowered for it (`LoweringInputs::xr_srgb_slots`,
   `xr_srgb_handles`), which takes the signed sRGB transfer after the device's sample, gather or
@@ -2966,7 +2966,7 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   the runtime did not lower has no such content: while a plane lives, a draw or dispatch of one
   that may reach a `float` texture through a handle, or that binds a plane at its slot, is
   `Gap::TextureFormat` of the plane's format, cause `Conversion`.
-- Other formats requiring conversion (`BGRA10_XR_sRGB`, `RGB10A8_2P_XR10_sRGB`, bfloat, YCbCr,
+- Other formats requiring conversion (`RGB10A8_2P_XR10_sRGB`, bfloat, YCbCr,
   decoded, copies-only, 24-bit depth held as 32-bit float) are
   `Gap::TextureFormat`. Past the query's extent, layers or sample counts it is
   `Limit::TextureSize` or `Limit::TextureSamples`.
@@ -2980,7 +2980,7 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   in dedicated lazily allocated memory (`VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT`, without
   `HOST_VISIBLE` or `PROTECTED`) where the device offers such a memory type and its image format
   query takes the usage: depth and stencil targets on every such device, and colour targets whose
-  format is read in place (`BGR10_XR`, `BGR10_XR_sRGB` and `BGRA10_XR` among them) where the device reads colours in place (through input attachments
+  format is read in place (both `BGR10_XR` and both `BGRA10_XR` formats among them) where the device reads colours in place (through input attachments
   without the feedback loop, or through coherent tile-image colour reads for single-sample 2D
   targets), with no `TRANSFER_DST` home clear. Where a pass attaches a transient colour target at
   colour 4 or past, or in a pass without the own inputs form, the texture lazily creates a
@@ -3621,7 +3621,7 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   usage, all in a Shared `BGRA8Unorm` one); its validation asserts (M3 Max, macOS 27.0.1).
 - A colour render target made without `ShaderRead` usage is read as plain Metal reads it, at a slot
   and through its resource ID, where it has one sample and its image holds its format as itself or
-  as the codes of `BGR10_XR`, `BGR10_XR_sRGB`, `BGRA10_XR` or `RGB10A8_2P_XR10`: its
+  as the codes of `BGR10_XR`, `BGRA10_XR`, an `_sRGB` twin of either or `RGB10A8_2P_XR10`: its
   image has the sampled usage already, for the draws that read an attachment of their own pass. A
   device without unified image layouts keeps such an image in the attachment layout, which no
   sampled element may name, so the encoder that samples it (a function's slot, or a `use_resource`
@@ -3714,7 +3714,7 @@ same colour with the larger mantissas.
     buffer that is no surface, in which Metal lays both planes (`Gap::TextureOverBuffer`);
   - a blit between two two-plane YCbCr textures of a region that covers a part of a chroma pair's
     texels (`Gap::TextureBytes`);
-  - the levels of a `BGR10_XR_sRGB` texture (`Gap::MipmapFilter`).
+  - the levels of a `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` texture (`Gap::MipmapFilter`).
 - Intel's driver for Windows copies part of a multisample stencil between two images
   (`vkCmdCopyImage`, on a UHD Graphics 630 at 101.2140: half its texels at 2 samples, a sixteenth at
   16), which a save and a restore of such a texture's contents pass through. So there
@@ -3871,13 +3871,14 @@ same colour with the larger mantissas.
 - A sample of a `BGR10_XR` or `BGRA10_XR` texture past its edge through a sampler's
   `ClampToBorderColor` or `ClampToZero` reads the device's border colour as a code (opaque white
   as `1.2529`, `BGRA10_XR`'s `1.2549`; black as `-0.7529`) where Metal reads 0 or 1, and a linear
-  sample across the edge blends toward it; a `BGR10_XR_sRGB` texture's sample that takes the
-  device's filter of the codes (below) reads the sRGB decode of
-  `BGR10_XR`'s two values, `1.6749` and `-0.5271`. A sample of a `BGRA10_XR` texel whose fields'
+  sample across the edge blends toward it; a `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` texture's sample
+  that takes the device's filter of the codes (below) reads the sRGB decode of the linear format's
+  two values, `BGR10_XR_sRGB`'s `1.6749` and `-0.5271`. A sample of a `BGRA10_XR` texel, or so of
+  a `BGRA10_XR_sRGB` one, whose fields'
   low 6 bits, which Metal neither reads nor writes, hold ones (bytes a CPU copy or a blit wrote)
   filters them in, within `63/64` of a code step (`1 / 510`) of Metal's.
 - A function compiled outside the runtime, and a mesh state's, has no content lowered for
-  `BGR10_XR_sRGB`: a draw or dispatch that binds a texture of it that shaders may read at a slot of
+  `BGR10_XR_sRGB` or `BGRA10_XR_sRGB`: a draw or dispatch that binds a texture of one that shaders may read at a slot of
   such a function, or, while one lives on the device, that runs a state with such a function whose
   functions may reach a `float` colour texture through a handle, is `Gap::TextureFormat` of the
   format, cause `Conversion`. Trigger: a guest's walk or kept stream that meets one.
@@ -3887,7 +3888,7 @@ same colour with the larger mantissas.
   into an argument buffer before the commit) is not read as Metal reads it. A texture bound at a
   slot is bound when the work is encoded, so a slot meets no such edge. By form:
   - `BGR10_XR_sRGB` that shaders may read (`LoweringInputs::xr_srgb_handles`): read undecoded, as
-    its image's raw UNORM fields;
+    its image's raw UNORM fields, and `BGRA10_XR_sRGB` as those or as `BGRA10_XR`;
   - a padded 10-bit plane (`LoweringInputs::padded_handles`): read through a `float` view of its
     unsigned image, which Vulkan leaves undefined;
   - a texture with a second plane, a two-plane YCbCr format held as its planes or
@@ -3901,7 +3902,8 @@ same colour with the larger mantissas.
   Xe (Mesa 26.2.6), and stayed within 1% on an RTX 3090 (NVIDIA 620.85.02) and a Radeon 780M
   (RADV, Mesa 26.3.2); a sample of a plane itself takes 1.9 to 2.6 times as long, its four texels
   fetched and filtered in the function. With none alive the function runs its own content.
-- A filtered sample of a `BGR10_XR_sRGB` texture (Metal's pixel format 555) through a handle or an
+- A filtered sample of a `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` texture (Metal's pixel formats 555 and
+  553) through a handle or an
   argument buffer's sampler, of a 1D, 3D or cube one, through an anisotropic sampler, or in a
   function of more than 16 samples that may filter such textures at slots, decodes the device's
   filter of the codes, where Metal filters the
@@ -3914,7 +3916,7 @@ same colour with the larger mantissas.
   fraction of a level clamp of a sampler state are not applied there. Through a handle the function
   would hold the filter at every sample it makes through one, and the module of a function of many
   passes the stage bound. Trigger: a guest's walk or kept stream that draws such a texture so.
-- A sample of a `BGR10_XR_sRGB` texture that filters its decoded texels costs the draw 1.3 to 2.0
+- A sample of a `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` texture that filters its decoded texels costs the draw 1.3 to 2.0
   times the GPU time of the device's filter. Draws of 1280 by 720 pixels, each pixel 1, 4 or 16
   samples between texels (40, 20 and 10 draws), took with the device's filter and with this one:
 
@@ -3955,14 +3957,14 @@ same colour with the larger mantissas.
   stays at 16 there too, as past it the colours between texels are wrong, by up to 0.66 (above), in
   every frame; no recording of ours makes a texture of the format. A texture of another format at
   the same slot runs the content without the filter.
-- The first draw or dispatch of a state that may reach a `BGR10_XR_sRGB` texture makes the state's
+- The first draw or dispatch of a state that may reach a `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` texture makes the state's
   content for it and waits for it, where Metal makes none (`Metrics::translations_at_encode`), and
   so does the first that needs another of the three filters its samplers and textures may ask
   (Textures says which): at most three for what else is bound, in a state whose functions hold no
   constexpr sampler. The device's map of contents keeps each. Of the times above, translating
   16 samples with the filter for any other state took 0.8 ms on the Radeon 780M's host and 1.4 ms
   on the RTX 5080's.
-- A `BGR10_XR_sRGB` shader blend decodes any required destination, clamps it and the source to
+- A `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` shader blend decodes any required destination, clamps it and the source to
   `[-0.7529, 1.2510]` in linear light as Metal does, blends in `float`
   and stores the encoded result at each draw. Metal rounds the terms and the sum to `half` and keeps
   `half` values through the pass (`PrecisionNote::ExtendedRangeBlend`, docs/API.md, has the
@@ -4034,7 +4036,7 @@ same colour with the larger mantissas.
   whose colours, up to the last one set, and alpha planes are more than eight is `Gap::RenderPass`
   of `ColorAttachments`, whether it draws or only clears: Metal gives it all eight colours.
   Trigger: a guest's walk or kept stream that meets one.
-- A fragment function's read (`[[color(n)]]`) of a `BGR10_XR`, `BGR10_XR_sRGB`, `BGRA10_XR` or `RGB10A8_2P_XR10`
+- A fragment function's read (`[[color(n)]]`) of a `BGR10_XR`, `BGRA10_XR`, `BGR10_XR_sRGB`, `BGRA10_XR_sRGB` or `RGB10A8_2P_XR10`
   attachment decodes the code the image holds, where Metal's tile holds the `half` each draw or
   clear of the pass wrote and rounds it to a code only at the store: a function that reads and
   rewrites the attachment many times in one pass rounds to a code at each draw, where Metal rounds
@@ -4062,13 +4064,12 @@ same colour with the larger mantissas.
   `Gap::Draw` of `FetchedAttachment`. The runtime makes no shadow of the alpha plane.
   Trigger for the refusals: a guest's walk or kept stream that meets one.
 - The runtime makes no texture of a padded 10-bit `_sRGB` format, `RGB10A2Unorm_sRGB`,
-  a bfloat format or an extended-range `_sRGB` twin
-  (`BGRA10_XR_sRGB`, `RGB10A8_2P_XR10_sRGB`) (`Gap::TextureFormat`, above), and
+  a bfloat format or `RGB10A8_2P_XR10_sRGB` (`Gap::TextureFormat`, above), and
   the translator refuses a fragment function's read (`[[color(n)]]`) of these attachments
   and the linear `R10Unorm_X6` and `RG10Unorm_X12` planes on
   every device (`NotImplemented(Format)` naming `FormatCause::ExtendedRangeRead`). Metal's read of
   the padded formats is measured (the conformance ledger's eleven `padded-fetch-*` rows), with no
-  lane until a guest meets it; Metal's read of the bfloat formats and the `_sRGB` twins is
+  lane until a guest meets it; Metal's read of the bfloat formats and that `_sRGB` twin is
   unmeasured.
 - A single-sample colour render target of a format that has a word layout
   (`metal::format::WordAttachment::layout`: `RGB9E5Float`, the packed 16-bit `B5G6R5Unorm`,
@@ -4223,7 +4224,7 @@ same colour with the larger mantissas.
   a copy Metal does not make, counted in `Metrics::bytes_copied`.
 - A texture made for shader writes whose format the device does not store through a storage
   image without a format, or holds through a view of another (`A8Unorm` held in red, an RGBX
-  format, either `BGR10_XR` format and `BGRA10_XR` held as the UNORM codes of their bits), has no storage
+  format, either `BGR10_XR` format and either `BGRA10_XR` one held as the UNORM codes of their bits), has no storage
   element at its resource ID. Where its format has a storage alias on the device, a function the
   runtime lowers writes it at a slot, and reads it there through `access::read_write`, through a
   view of the alias (`metal::format::storage_image_choice`, `ExtendedRange::of_codes`):
@@ -4236,7 +4237,7 @@ same colour with the larger mantissas.
   mantissa truncated, where the device does not store the format itself (one that does converts
   the write and rounds each mantissa half up); `A8Unorm` through its red byte; an RGBX format
   through its RGBA twin, alpha read as 1 and green stored in the X field; both `BGR10_XR`
-  formats through `R32_UINT` and `BGRA10_XR` through `R16G16B16A16_UINT`, encoded and decoded
+  formats through `R32_UINT` and both `BGRA10_XR` ones through `R16G16B16A16_UINT`, encoded and decoded
   as Metal's codes under the same note. Such a texture's image lists the alias among its view
   formats and takes the storage usage for it (extended, Textures above) only where its usage has
   shader write, and only where the device's image format query makes that image. The alias's
@@ -6407,7 +6408,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   of one level records nothing. Refused (`Refusal::MipmapFormat`), as Apple defines mipmaps of
   colour-renderable, filterable formats alone: a depth or stencil, compressed, YCbCr or integer
   format. Not built (`Gap::MipmapFilter`): an image the device's blits do not filter linearly (its
-  format query), one that holds its pixel format through a conversion that is not linear (`BGR10_XR_sRGB`, the
+  format query), one that holds its pixel format through a conversion that is not linear (`BGR10_XR_sRGB`,
+  `BGRA10_XR_sRGB`, the
   extended-range formats held raw, YCbCr) or beside a second plane (`RGB10A8_2P_XR10`). A `BGR10_XR` or `BGRA10_XR` texture's levels are the device's filter of
   its codes, which are linear in its values; Metal's differ (Known gaps of blit encoders). A view in
   another format than its image's (an sRGB view of a `RGBA8Unorm` texture), whose values a blit of
@@ -6856,7 +6858,7 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   with fast math carries `FastMathRewrites`: a driver may fold its arithmetic differently per
   `VkPipeline`, so its answers in a tile and at another size may differ in the last place. A
   kernel that is a function writing a texture slot (`access::write` or `access::read_write`)
-  carries `DevicePackConversion`, for an 8-bit sRGB, `BGR10_XR`, `BGR10_XR_sRGB` or
+  carries `DevicePackConversion`, for an 8-bit sRGB, either `BGR10_XR` or either
   `BGRA10_XR` texture a dispatch may bind there, whose writes its variant encodes through the texture's storage alias (the known
   gaps of textures): the note is fixed at creation and never
   decided at dispatch. `RenderPipelineState::precision_notes` carries it likewise where the
@@ -7800,7 +7802,7 @@ cache is answered compile-required on both.
   textures written through their storage alias; and a render state's content for a pass it does not
   render into as made (a colour attachment the pass lacks, or a fetched colour in a 2D array); a
   compute or render state's content for the 4:2:2 textures, those held in two planes, those of
-  `BGR10_XR_sRGB` or the padded 10-bit planes a dispatch or draw reaches; a compute or render
+  `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` or the padded 10-bit planes a dispatch or draw reaches; a compute or render
   state's second content, for a texture whose codes need a map (Known gaps of textures); and a render content's twin for a
   viewport or a vertex stride. Each is made once and kept in the device's map of contents, so a
   reuse makes nothing; a content the map forgot is made again where its state does not keep it. Each
@@ -9365,7 +9367,7 @@ cache is answered compile-required on both.
   (`[[color(n)]]`) of the attachment's numeric class whose image holds its format itself (or an
   `A8Unorm`'s alpha in red, which the read moves to alpha), an `RGB10A8_2P_XR10` colour
   read with both planes among those colours, a colour input or blend destination of either `BGR10_XR`
-  format or `BGRA10_XR`,
+  or `BGRA10_XR` format,
   whose red and blue the shader exchanges, or a texture slot the fragment function reads only at its
   own pixel, does not write, and binds a texture whose image, first
   level and layer, format held as itself, identity components, 2D type and single sample are the
@@ -9423,7 +9425,7 @@ cache is answered compile-required on both.
   (`OpColorAttachmentReadEXT`), with no descriptor, no usage and no layout of its image asked,
   where the read is a fragment function's colour read (`[[color(n)]]`) of
   the attachment's numeric class whose image holds its format itself (or an `A8Unorm`'s alpha in
-  red, or a colour input or blend destination of either `BGR10_XR` format or `BGRA10_XR`,
+  red, or a colour input or blend destination of either `BGR10_XR` or `BGRA10_XR` format,
   decoded by the shader),
   and the pass renders the attachment itself, of one plane, not through a stand-in. The
   read is coherent: in rasterization order after the colour writes of every earlier fragment of
@@ -9800,7 +9802,7 @@ cache is answered compile-required on both.
   (`PrecisionNote::UnorderedFetchWithinDraw`) is static: the translator records it for every
   fetch but a tile image's and one its module requires ordered (a `BGR10_XR` or `BGRA10_XR`
   shader blend without the feedback loop). Since the runtime chooses each draw's form as it records it,
-  a state whose reads are ordered carries it too: a `BGR10_XR_sRGB` blend on such a device reads in
+  a state whose reads are ordered carries it too: a `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` blend on such a device reads in
   order in a pass of the own inputs form alone, and through a copy in any other.
 - A fetch through a tile image (Render encoders, "In place through tile images") is undefined in a
   helper invocation where the device's `shaderTileImageReadFromHelperInvocation` is false, where
@@ -10046,7 +10048,7 @@ cache is answered compile-required on both.
   attachment, a 3D texture's depth or stencil attachment (`TextureType`), the
   `CustomSampleDepthStore` store action, a pass in OpenGL mode on a device without
   `VK_EXT_depth_clip_control` or its feature (`OpenGlMode`; none of the devices read), a clear of a format only a shader clears (extended
-  range but `BGR10_XR`, `BGR10_XR_sRGB`, `BGRA10_XR` and `RGB10A8_2P_XR10`, bfloat, YCbCr), a
+  range but `BGR10_XR`, `BGRA10_XR`, their `_sRGB` twins and `RGB10A8_2P_XR10`, bfloat, YCbCr), a
   `renderTargetArrayLength` past the device's `maxFramebufferLayers`
   (`ArrayLength`: Vulkan renders at most that many layers,
   `VUID-VkRenderingInfo-layerCount-07817`, and requires 256 of it, where Metal's arrays hold 2048

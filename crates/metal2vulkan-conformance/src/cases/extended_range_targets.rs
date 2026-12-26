@@ -281,16 +281,17 @@ pub(super) fn half_bytes() -> Vec<u8> {
 /// source-over) reads that alpha from the first output and writes the two top bits as zeros,
 /// `extended-range-documented-padding` ([`padding_apart`]).
 ///
-/// A `BGR10_XR_sRGB` attachment's blend runs in the fragment function, in linear light, so the
-/// notes of a blend's window and padding are not its. Each blend this family draws that stores more
-/// than its source reads the destination, and announces three: `extended-range-blend` and
-/// `extended-range-fetch` on every venue, and `unordered-fetch-within-draw` on every venue but one
-/// that reads a color in place through its tile image (the attachment feedback loop with coherent
-/// `VK_EXT_shader_tile_image` color reads), which announces neither it nor
-/// `undefined-fetch-in-helpers`: the read reaches the color output alone. A venue that orders input attachment reads within a draw
-/// announces `unordered-fetch-within-draw` too: the note is the function's, whatever read a draw
-/// takes. Each draw here is one fullscreen triangle, which overlaps itself nowhere, so no texel
-/// depends on that order.
+/// A `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` attachment's blend runs in the fragment function, in
+/// linear light, so the notes of a blend's window and padding are not its. Each blend this family
+/// draws that stores more than its source reads the destination, and announces three:
+/// `extended-range-blend` and `extended-range-fetch` on every venue, and
+/// `unordered-fetch-within-draw` on every venue but one that reads a color in place through its
+/// tile image (the attachment feedback loop with coherent `VK_EXT_shader_tile_image` color reads),
+/// which announces neither it nor `undefined-fetch-in-helpers`: the read reaches the color output
+/// alone. A venue that orders input attachment reads within a draw announces
+/// `unordered-fetch-within-draw` too: the note is the function's, whatever read a draw takes. Each
+/// draw here is one fullscreen triangle, which overlaps itself nowhere, so no texel depends on that
+/// order.
 ///
 /// A `BGRA10_XR` blend that reads the destination's alpha or color in a factor, or subtracts the
 /// source from the destination, runs in the fragment function too, on the destination it reads,
@@ -315,7 +316,8 @@ pub(super) fn blend_notices(format: PixelFormat, blend: Option<&Blend>) -> Vec<A
                 || reads(blend.destination_rgb)
                 || blend.rgb == BlendOperation::ReverseSubtract)
     };
-    let fetched = format == PixelFormat::BGR10XRSRGB || blend.is_some_and(destination);
+    let fetched = matches!(format, PixelFormat::BGR10XRSRGB | PixelFormat::BGRA10XRSRGB)
+        || blend.is_some_and(destination);
     let codes = matches!(
         format,
         PixelFormat::BGR10XR | PixelFormat::BGRA10XR | PixelFormat::RGB10A82PXR10

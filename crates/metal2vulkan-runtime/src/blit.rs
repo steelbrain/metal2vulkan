@@ -3486,9 +3486,9 @@ pub(crate) fn mipmapped(pf: PixelFormat) -> bool {
 
 /// Whether the average of texels of an image that holds `pf` as `emulation` is the average of the
 /// pixel format's values: the image holds each channel as one channel, of the same values or of
-/// linear codes of them, as the extended-range formats' are but `BGR10_XR_sRGB`'s.
+/// linear codes of them, as the extended-range formats' are but the `_sRGB` ones'.
 pub(crate) fn averaged(pf: PixelFormat, emulation: FormatEmulation) -> bool {
-    pf != PixelFormat::BGR10XRSRGB
+    !crate::texture::srgb_codes(pf)
         && matches!(
             emulation,
             FormatEmulation::Direct

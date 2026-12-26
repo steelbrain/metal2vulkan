@@ -28,7 +28,7 @@ declared without a format) writes the element of both image arrays at its index;
 texture writes its sampled-image element and leaves its storage-image element null. A colour
 render target made without shader reads writes its sampled-image element too where it has one
 sample and its image holds its format as itself or as an extended-range format's codes
-(`BGR10_XR`, `BGR10_XR_sRGB`, `BGRA10_XR`, `RGB10A8_2P_XR10`), as Metal reads it all the same; any
+(`BGR10_XR`, `BGRA10_XR`, their `_sRGB` twins, `RGB10A8_2P_XR10`), as Metal reads it all the same; any
 other leaves it null. A draw that reads a target as an attachment of its own pass (`[[color(n)]]`) reads the
 runtime's second element at its index plus 65,536, which no resource ID reaches. A texture no shader reaches, a depth or stencil target made
 for neither, has no index. A texture view takes its own index of the texture class, and so does
@@ -108,7 +108,7 @@ sampled colour image tests the word's format for `BGR10_XR` (554), `BGRA10_XR` (
 `RGB10A8_2P_XR10` (550), whose
 images hold their codes as UNORM, and maps each lane that bits 0-11 mark as a channel's
 (docs/API.md); at a slot `LoweringInputs::xr_srgb_slots` names the test also takes
-`BGR10_XR_sRGB` (555), whose colours the site then decodes; a function that makes such a read of an
+`BGR10_XR_sRGB` (555) and `BGRA10_XR_sRGB` (553), whose colours the site then decodes; a function that makes such a read of an
 argument buffer's texture carries the
 test in bit 30 of the texture's handle, beside the word's bits 0-13. The runtime writes a slot's ID, so its index is an element;
 the program writes an argument buffer's, so the shader masks its index to its low 16 bits: a bad
@@ -187,7 +187,7 @@ test. The marks are the translator's own, formed in the shader from the word; no
 | `RGB10A8_2P_XR10` | 29 and 30 | the word's bits 0-12 in bits 16-28 |
 | `R10UnormX6`, `RG10UnormX12` (`LoweringInputs::padded_handles`) | 30, 28 as in the word | 21 for the two-channel form, bits 22-24 hold `010` |
 | a storage image's, stored through a view of another format (`LoweringInputs::alias_handles`) | 29 | 16-19: which way it is stored, a number of the module's own; the rest 0 |
-| `BGR10_XR_sRGB` (`LoweringInputs::xr_srgb_handles`) | 28, 29 and 30 | the word's bits 0-11 in bits 16-27 |
+| `BGR10_XR_sRGB`, `BGRA10_XR_sRGB` (`LoweringInputs::xr_srgb_handles`) | 28, 29 and 30, and 31 for `BGR10_XR_sRGB` alone, which has no alpha | the word's bits 0-11 in bits 16-27 |
 | two-plane, held as its planes (`LoweringInputs::two_plane_handles`) | 28 and 29 | 16: full range; 17-18: the matrix as the word's bits 14-15; 19-23: the shape |
 
 The shape bits of a two-plane format: 19, its codes are bytes (else the high 10 bits of 16-bit
@@ -219,10 +219,12 @@ Each reader tests as many of the marks as the function's other handles make it:
 - an `RGB10A8_2P_XR10` reader tests bits 29 and 30, both set, and under `xr_srgb_handles` bit 28
   too, clear, as the format has alpha;
 - the extended-range decode maps the codes of the remaining handles with bit 30 set, and under
-  `xr_srgb_handles` takes the sRGB transfer where bits 28-30 are all set.
+  `xr_srgb_handles` takes the sRGB transfer where bits 28-30 are all set, of 16-bit fields where
+  bit 31 is then clear.
 
 A function lowered without `xr_srgb_handles` marks no `BGR10_XR_sRGB` texture: its handle keeps the
-word's bits, bit 30 clear, and its reads answer the image's raw UNORM fields. The handle of element
+word's bits, bit 30 clear, and its reads answer the image's raw UNORM fields. It marks a
+`BGRA10_XR_sRGB` texture as a `BGRA10_XR` one, and its reads leave out the transfer. The handle of element
 5 over a full-range BT.601 surface:
 
 | Format | Handle |

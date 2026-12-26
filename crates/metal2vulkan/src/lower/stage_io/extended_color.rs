@@ -25,10 +25,9 @@
 //! refuses it (`ColorAttachment`). So is a blend into a bfloat attachment, whatever the function
 //! writes there (`InvalidDescriptor(ColorAttachment)`: Metal's pipeline validation asserts that
 //! the format is not blendable). A `bfloat` output is refused before, as Metal's compiler rejects
-//! it. A blend into a raw `BGRA10_XR_sRGB` or `RGB10A8_2P_XR10_sRGB` attachment is not
-//! implemented on any device (`FormatCause::ExtendedRangeBlend`, `fetch::codes_round_the_tile`).
-//! `BGR10_XR`, `BGR10_XR_sRGB`, `BGRA10_XR` and
-//! `RGB10A8_2P_XR10`, held as the UNORM codes of their bits, are not attachments of this module,
+//! it. A blend into a raw `RGB10A8_2P_XR10_sRGB` attachment is not
+//! implemented on any device (`FormatCause::ExtendedRangeBlend`).
+//! `BGR10_XR`, `BGRA10_XR`, their `_sRGB` twins and `RGB10A8_2P_XR10`, held as the UNORM codes of their bits, are not attachments of this module,
 //! and blend as `pipeline::extended_blend` says (`stage_io::extended_unorm_color`). A padded form's
 //! blend would be the function's own, over an ordered read of the attachment, which is not built: it
 //! is refused on every device by the same cause. A dual-source second output to such an attachment
@@ -84,7 +83,7 @@ pub(super) fn plan(
         };
         return Err(Error::InvalidDescriptor(invalid));
     }
-    // A blend into an `_sRGB` twin of Apple's extended-range forms, held raw, and a padded form's,
+    // A blend into the two-plane `_sRGB` form, held raw, and a padded form's,
     // which the function would compute over an ordered read of the attachment.
     if e.blended {
         return Err(Unsupported::format_use(FormatCause::ExtendedRangeBlend).into());

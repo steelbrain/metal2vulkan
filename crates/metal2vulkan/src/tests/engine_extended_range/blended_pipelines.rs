@@ -14,15 +14,12 @@
 //!   device with neither the loop nor ordered input reads refuses that fetch
 //!   ([`lacks_fetch`]), unless the mask drops the write. The floor also lacks the
 //!   UNORM image as a color attachment and as a blended one ([`floor_lacks_the_image`]).
-//! - A written blended `BGRA10_XR_sRGB` attachment is refused `NotImplemented(Format)`: Metal's
-//!   tile holds the attachment as `half` through the pass, which the raw codes it holds do not keep
-//!   (`lower::fragment::fetch::codes_round_the_tile`).
-//! - Every other pipeline is made (but lavapipe's of four samples of the twin, below): an unwritten
-//!   one with no blend and an empty mask, a partly masked one under the mask of its fields. The
-//!   committed lavapipe profile states no multisampled color attachment of the twin's raw format
-//!   (`R16G16B16A16_UINT`: its `framebufferIntegerColorSampleCounts` is one sample, and it records
-//!   no count of that format's own), so a pipeline of four samples is refused there naming the
-//!   properties it needs.
+//! - For `BGRA10_XR_sRGB` the fragment function blends every equation of these in linear light, as
+//!   it does for `BGR10_XR_sRGB`, reading the destination as an ordinary color fetch does, which
+//!   needs neither the loop nor ordered input reads: Vulkan's blend is off. Its image is
+//!   `BGRA10_XR`'s, which the floor lacks.
+//! - Every other pipeline is made: an unwritten one with no blend and an empty mask, a partly
+//!   masked one under the mask of its fields.
 //!
 //! An unblended mask of some of the codes one word holds (the two-plane `_sRGB`
 //! twin's) is refused on every device (`FormatCause::ExtendedRangeMask`): their merge over an
@@ -55,46 +52,11 @@ fn library() -> Library {
     .expect("library")
 }
 
-/// Whether `e` is the lavapipe profile's gap at four samples: no multisampled color attachment of
-/// the raw format it states.
-fn lacks_samples(e: &Error) -> bool {
-    matches!(e, Error::Unsupported(u)
-        if u.feature == Feature::RasterSampleCount && matches!(u.needs, Needs::AnyOf(_)))
-}
-
-/// Compile `d` on `dev` (profile `stem`): the pipeline, `None` for lavapipe's gap at four samples,
-/// or a panic naming `what`.
-fn made(
-    stem: &str,
-    dev: &Device,
-    d: &RenderPipelineDescriptor,
-    what: &str,
-) -> Option<RenderPipeline> {
+/// Compile `d` on `dev`: the pipeline, or a panic naming `what`.
+fn made(dev: &Device, d: &RenderPipelineDescriptor, what: &str) -> RenderPipeline {
     match dev.compile_render_pipeline(d, &Budget::standard()) {
-        Ok(pipe) => Some(pipe),
-        Err(e) if stem == "lavapipe" && d.raster_sample_count > 1 && lacks_samples(&e) => None,
+        Ok(pipe) => pipe,
         Err(e) => panic!("{what}: {e:?}"),
-    }
-}
-
-/// Compile `d` on `dev`, which must refuse it as a blend into one of Apple's extended-range forms:
-/// `NotImplemented(Format)` naming `FormatCause::ExtendedRangeBlend`, at color 0. A panic naming
-/// `what` otherwise.
-fn refused(dev: &Device, d: &RenderPipelineDescriptor, what: &str) {
-    match dev.compile_render_pipeline(d, &Budget::standard()) {
-        Err(Error::Unsupported(u)) => {
-            assert_eq!(u.feature, Feature::Format, "{what}: {u:?}");
-            assert_eq!(u.needs, Needs::NotImplemented, "{what}: {u:?}");
-            let cause = Cause::Format(FormatCause::ExtendedRangeBlend);
-            assert_eq!(u.cause, Some(cause), "{what}: {u:?}");
-            let at = u.location.as_ref().and_then(|l| l.attachment());
-            assert_eq!(
-                at,
-                Some(crate::error::Attachment::Color(0)),
-                "{what}: {u:?}"
-            );
-        }
-        other => panic!("{what}: {other:?}"),
     }
 }
 
@@ -232,11 +194,13 @@ fn wide_gamut_client_pipelines_blend_the_codes_or_are_refused() {
         Some(PixelFormat::Stencil8),
         Some(PixelFormat::Depth32FloatStencil8),
     ];
-    let (mut made_count, mut refused_count, mut floor_count, mut no_read) = (0, 0, 0, 0);
+    let (mut made_count, mut floor_count, mut no_read) = (0, 0, 0);
     for stem in VENUES.into_iter().chain(["runtime-floor"]) {
         let dev = device(stem);
         for pf in FORMATS {
+            let twin = pf == PixelFormat::BGRA10XRSRGB;
             for (name, factors, codes) in blends {
+                let codes = codes.filter(|_| !twin);
                 for mask in [ColorWriteMask::ALL, ColorWriteMask::NONE] {
                     for ds in depth_stencil {
                         for samples in [1, 4] {
@@ -254,11 +218,6 @@ fn wide_gamut_client_pipelines_blend_the_codes_or_are_refused() {
                                     "{stem} {pf:?} {name} mask {} {ds:?} x{samples} {fill}",
                                     mask.as_raw()
                                 );
-                                if pf != PixelFormat::BGRA10XR {
-                                    refused(&dev, &d, &what);
-                                    refused_count += 1;
-                                    continue;
-                                }
                                 let shader = match codes {
                                     None => true,
                                     Some((color, alpha)) => {
@@ -267,6 +226,7 @@ fn wide_gamut_client_pipelines_blend_the_codes_or_are_refused() {
                                     }
                                 };
                                 if shader
+                                    && !twin
                                     && !mask.is_empty()
                                     && matches!(stem, "runtime-floor" | "moltenvk-m3")
                                 {
@@ -323,22 +283,19 @@ fn wide_gamut_client_pipelines_blend_the_codes_or_are_refused() {
             }
         }
     }
-    // Of the twelve linear blends, five require a fetch on MoltenVK.
+    // Of the twelve blends of the linear format, five require a fetch in place on MoltenVK.
     // On the floor all but clear and plus require one. An empty mask drops it.
     let shapes = depth_stencil.len() * 2 * 2;
     let all = blends.len() * 2 * shapes;
-    assert_eq!(made_count, VENUES.len() * all - 5 * shapes);
+    assert_eq!(made_count, FORMATS.len() * VENUES.len() * all - 5 * shapes);
     assert_eq!(no_read, (5 + 10) * shapes);
-    assert_eq!(floor_count, all - 10 * shapes);
-    assert_eq!(refused_count, (VENUES.len() + 1) * all);
+    assert_eq!(floor_count, FORMATS.len() * all - 10 * shapes);
 }
 
 /// A pipeline without a fragment function and one whose function writes no color (depth alone)
 /// leave a blended attachment as it is, under every mask: no blend, an empty mask. An unblended
 /// mask of some of the format's channels is made, the mask of the fields, red and blue traded, in
-/// `BGRA10_XR`'s `R16G16B16A16_UNORM` image or its twin's raw `R16G16B16A16_UINT` one. A written
-/// blended attachment of the twin is refused under every mask (`refused`); `BGRA10_XR`'s blends
-/// are [`wide_gamut_client_pipelines_blend_the_codes_or_are_refused`]'s.
+/// the `R16G16B16A16_UNORM` image. The written blends are [`wide_gamut_client_pipelines_blend_the_codes_or_are_refused`]'s.
 #[test]
 fn unwritten_and_masked_extended_range_attachments_are_made() {
     let library = library();
@@ -395,24 +352,14 @@ fn unwritten_and_masked_extended_range_attachments_are_made() {
                                 mask.as_raw()
                             );
                             let written = fragment == Some("rt6_fill_rgba16float");
-                            let codes = pf == PixelFormat::BGRA10XR;
                             if blended && written {
-                                if !codes {
-                                    refused(&dev, &d, &what);
-                                }
                                 continue;
                             }
-                            let Some(pipe) = made(stem, &dev, &d, &what) else {
-                                continue;
-                            };
+                            let pipe = made(&dev, &d, &what);
                             made_count += 1;
                             let a = pipe.graphics.color_attachments[0].expect("attachment");
                             assert!(a.blend.is_none(), "{what}");
-                            let format = match codes {
-                                true => vk::Format::R16G16B16A16_UNORM,
-                                false => vk::Format::R16G16B16A16_UINT,
-                            };
-                            assert_eq!(a.format, format, "{what}");
+                            assert_eq!(a.format, vk::Format::R16G16B16A16_UNORM, "{what}");
                             let expected = match written {
                                 false => C::empty(),
                                 true => fields,
@@ -424,19 +371,17 @@ fn unwritten_and_masked_extended_range_attachments_are_made() {
             }
         }
     }
-    // Every shape but the written blended ones: `BGRA10_XR`'s on the four venues at both sample
-    // counts, the twin's on the three venues of four samples and lavapipe's single-sampled half.
+    // Every shape but the written blended ones, at both sample counts.
     let shapes = 2 * masks.len() * fragments.len() - masks.len();
-    assert_eq!(made_count, 4 * shapes * 2 + (3 * shapes * 2 + shapes));
+    assert_eq!(made_count, FORMATS.len() * VENUES.len() * shapes * 2);
 }
 
-/// On the runtime's floor (no `fragmentShaderPixelInterlock`), a written blended `BGRA10_XR_sRGB`
-/// attachment is refused `NotImplemented(Format)`, as on every device: no device would make it.
-/// On the floor the function cannot read the destination for source-over and Vulkan lacks
+/// On the runtime's floor `BGRA10_XR_sRGB` blends in the function wherever its image is a color
+/// attachment, which the floor's description lacks. For `BGRA10_XR` there the function cannot read the destination for source-over and Vulkan lacks
 /// the image for plus. Adding the image allows plus. Adding `dualSrcBlend` too allows
 /// source-over with a second output. The unwritten attachment takes no blend on either.
 #[test]
-fn the_floor_blends_bgra10_xr_codes_and_refuses_its_twin() {
+fn the_floor_blends_bgra10_xr_codes_and_its_twin_in_the_function() {
     let library = library();
     let function = |name: &str| {
         StageSource::Function(FunctionDescriptor::new(
@@ -475,9 +420,14 @@ fn the_floor_blends_bgra10_xr_codes_and_refuses_its_twin() {
             Err(Error::Unsupported(u)) => lacks_fetch(&u, &what),
             other => panic!("{what}: {:?}", other.map(|_| ())),
         }
-        match compile(&floor, PixelFormat::BGRA10XR, plus, Some(fill)) {
-            Err(Error::Unsupported(u)) => floor_lacks_the_image(&u, &what, true),
-            other => panic!("{what} plus: {:?}", other.map(|_| ())),
+        for (pf, blended) in [
+            (PixelFormat::BGRA10XR, true),
+            (PixelFormat::BGRA10XRSRGB, false),
+        ] {
+            match compile(&floor, pf, plus, Some(fill)) {
+                Err(Error::Unsupported(u)) => floor_lacks_the_image(&u, &what, blended),
+                other => panic!("{what} {pf:?} plus: {:?}", other.map(|_| ())),
+            }
         }
     }
     for (dev, dual) in [(paired, true), (single, false)] {
@@ -494,9 +444,9 @@ fn the_floor_blends_bgra10_xr_codes_and_refuses_its_twin() {
                     (PixelFormat::BGRA10XR, false, Err(Error::Unsupported(u))) => {
                         lacks_fetch(&u, &what)
                     }
-                    (_, _, Err(Error::Unsupported(u))) if pf != PixelFormat::BGRA10XR => {
-                        assert_eq!(u.feature, Feature::Format, "{what}: {u:?}");
-                        assert_eq!(u.needs, Needs::NotImplemented, "{what}: {u:?}");
+                    (PixelFormat::BGRA10XRSRGB, _, Ok(pipe)) => {
+                        let a = pipe.graphics.color_attachments[0].expect("attachment");
+                        assert!(a.blend.is_none(), "{what}");
                     }
                     (_, _, other) => panic!("{what}: {:?}", other.map(|_| ())),
                 }
@@ -567,7 +517,8 @@ fn a_mask_of_some_codes_of_a_word_is_refused_on_every_device() {
                             {
                                 refused += 1;
                             }
-                            Err(e) if samples > 1 && lacks_samples(&e) => {}
+                            Err(Error::Unsupported(u))
+                                if samples > 1 && u.feature == Feature::RasterSampleCount => {}
                             other => panic!("{what}: {:?}", other.map(|_| ())),
                         }
                     }

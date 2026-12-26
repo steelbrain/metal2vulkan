@@ -6,7 +6,7 @@
 //! samplers to Metal through each route, so a route that takes a texture's stored words for its
 //! colours answers another value at a named site.
 //!
-//! **The textures**, 4 by 4 of one level: three extended-range formats, the two 4:2:2 ones,
+//! **The textures**, 4 by 4 of one level: the four extended-range formats, the two 4:2:2 ones,
 //! `R8Unorm` and `RG8Unorm`, whose missing channels a border and a read outside answer, the two-plane
 //! `YCBCR8_420_2P` over a `420v` and a `420f` surface, and a view
 //! of a `BGRA8Unorm` texture through a swizzle that moves every channel. Each channel is 0 or 1 in a
@@ -20,9 +20,7 @@
 //! one edge to outside the other. **The samplers** are the nearest ones that clamp to the edge, to
 //! a transparent border and to a white one; the extended-range textures are read through the first
 //! alone, as the runtime's README names their borders a known gap, and a 4:2:2 texture's reads are
-//! compared inside it alone, as docs/API.md accepts another answer outside. The fourth
-//! extended-range format, `BGRA10_XR_sRGB`, is one the runtime makes no texture of
-//! (`texture-round-trip-553`).
+//! compared inside it alone, as docs/API.md accepts another answer outside.
 //!
 //! `texture-routes-buffers` asks the same of texture buffers, of the three packed formats
 //! `RGB10A2Unorm`, `RG11B10Float` and `RGB9E5Float`: the fixture `tb_word_formats` reads one texel a
@@ -86,10 +84,11 @@ const SWIZZLE: TextureSwizzleChannels = TextureSwizzleChannels {
 };
 
 /// The textures, by the name of their sites; the last is read through the swizzled view.
-const SOURCES: [(&str, PixelFormat); 10] = [
+const SOURCES: [(&str, PixelFormat); 11] = [
     ("bgr10-xr", PixelFormat::BGR10XR),
     ("bgr10-xr-srgb", PixelFormat::BGR10XRSRGB),
     ("bgra10-xr", PixelFormat::BGRA10XR),
+    ("bgra10-xr-srgb", PixelFormat::BGRA10XRSRGB),
     ("gbgr422", PixelFormat::GBGR422),
     ("bgrg422", PixelFormat::BGRG422),
     ("r8", PixelFormat::R8Unorm),
@@ -154,7 +153,7 @@ fn texels(format: PixelFormat) -> (Vec<u8>, u32) {
                     let word = code(blue) | code(green) << 10 | code(red) << 20;
                     word.to_le_bytes().to_vec()
                 }
-                PixelFormat::BGRA10XR => [blue, green, red, alpha]
+                PixelFormat::BGRA10XR | PixelFormat::BGRA10XRSRGB => [blue, green, red, alpha]
                     .into_iter()
                     .flat_map(|one| ((code(one) << 6) as u16).to_le_bytes())
                     .collect(),
@@ -219,7 +218,10 @@ fn samplers() -> [(&'static str, SamplerSpec); 3] {
 /// textures), so such a one is read through the first alone, which clamps to the edge.
 fn sampled<T>(format: PixelFormat, samplers: &[T]) -> &[T] {
     match format {
-        PixelFormat::BGR10XR | PixelFormat::BGR10XRSRGB | PixelFormat::BGRA10XR => &samplers[..1],
+        PixelFormat::BGR10XR
+        | PixelFormat::BGR10XRSRGB
+        | PixelFormat::BGRA10XR
+        | PixelFormat::BGRA10XRSRGB => &samplers[..1],
         _ => samplers,
     }
 }

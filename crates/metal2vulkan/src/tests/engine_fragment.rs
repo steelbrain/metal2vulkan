@@ -518,11 +518,12 @@ fn xr_srgb_blend_and_color_input_share_the_fetch_plan() {
     let bc = engine_fixture("exf_fetch_blend");
     let dev = tile_image_device();
     let p = dev.profile();
-    let mut colors = read_colors(PixelFormat::BGR10XRSRGB, true);
-    let c = colors[0].as_mut().unwrap();
-    c.blending_enabled = true;
-    c.destination_rgb_blend_factor = BlendFactor::One;
-    for multisampled in [false, true] {
+    let formats = [PixelFormat::BGR10XRSRGB, PixelFormat::BGRA10XRSRGB];
+    for (pf, multisampled) in formats.into_iter().flat_map(|pf| [(pf, false), (pf, true)]) {
+        let mut colors = read_colors(pf, true);
+        let c = colors[0].as_mut().unwrap();
+        c.blending_enabled = true;
+        c.destination_rgb_blend_factor = BlendFactor::One;
         for (input, tile) in [(false, false), (true, false), (true, true)] {
             let mut inputs = fetch_inputs(&colors, p);
             inputs.multisampled = multisampled;
@@ -603,13 +604,10 @@ fn a_fetched_extended_range_attachment_is_refused() {
         }
         other => panic!("{what}: {:?}", other.as_ref().map(|a| &a.facts)),
     };
-    let xr = [
-        (PixelFormat::BGRA10XRSRGB, FormatCause::ExtendedRangeRead),
-        (
-            PixelFormat::RGB10A82PXR10SRGB,
-            FormatCause::ExtendedRangeRead,
-        ),
-    ];
+    let xr = [(
+        PixelFormat::RGB10A82PXR10SRGB,
+        FormatCause::ExtendedRangeRead,
+    )];
     let mut checked = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         if !looped(&p) {

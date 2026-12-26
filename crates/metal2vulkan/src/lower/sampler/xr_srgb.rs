@@ -1,5 +1,5 @@
-//! Filtered samples of a `BGR10_XR_sRGB` texture, whose image holds `BGR10_XR`'s codes
-//! (`lower::texture::extended_unorm`), from its decoded texels.
+//! Filtered samples of a `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` texture, whose image holds the linear
+//! twin's codes (`lower::texture::extended_unorm`), from its decoded texels.
 //!
 //! The device's filter of the image sums codes, which the sRGB transfer does not keep: Metal
 //! decodes each texel and filters the linear values. So a sample of a texture slot lowered for the
@@ -818,7 +818,7 @@ fn footprint(
 
 /// The value (a `vec4` of `f32`) of a sample at `site` of a texture of word bits `bits` under any
 /// state, at the levels `levels` ([`levels`]): the sum of the footprints' texels, each its value
-/// ([`xr::srgb_read`]) or the border's times its weight, in one loop over the texels of the one or
+/// ([`xr::srgb_texel`]) or the border's times its weight, in one loop over the texels of the one or
 /// two levels, so that a driver keeps no more than one texel at a time.
 fn general(
     cx: &mut EmitCx<'_>,
@@ -844,7 +844,7 @@ fn general(
     let steps = fb.composite_construct(vec2, &[steps; 2])?;
     let middle = fb.composite_construct(vec2, &[middle; 2])?;
     let down = inverse(fb, t, steps)?;
-    let mapped = xr::srgb_mapped(fb, bits)?;
+    let texels = xr::srgb_texels(fb, bits)?;
     let bool_ = fb.module().ty(SType::Bool)?;
     let yes = fb.scalar_value(bool_, 1)?;
     // The texture word's border texels, where a format's treatment holds them.
@@ -897,8 +897,7 @@ fn general(
             tap.push(layer_index(fb, t, layer, raw)?);
         }
         let x = fetched(cx, fb, t, site.img, (&tap, at))?;
-        let v = xr::srgb_read(fb, x, site.half)?;
-        let v = fb.select(mapped, v, x)?;
+        let v = xr::srgb_texel(fb, texels, x, site.half)?;
         let bvec4 = fb.module().ty(SType::Vector {
             elem: bool_,
             len: 4,

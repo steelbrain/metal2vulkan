@@ -2062,8 +2062,9 @@ mod tests {
                 reader: chroma::reader(under.planes, under.srgb),
             });
         }
-        // Both extended formats carry any of the word's border bits, 0-11, in bits 16-27, and its bit
-        // 12 in bit 28: `RGB10A8_2P_XR10`, which has alpha, clear, `BGR10_XR_sRGB` set.
+        // The extended formats carry any of the word's border bits, 0-11, in bits 16-27, and bit 28
+        // clear for `RGB10A8_2P_XR10`, set for `BGR10_XR_sRGB` and `BGRA10_XR_sRGB`, which bit 31
+        // tells apart.
         let bordered = |marks: u32| -> Vec<u32> {
             (0..1u32 << 12)
                 .map(|w| marks | w << HANDLE_WORD_SHIFT)
@@ -2077,7 +2078,7 @@ mod tests {
         });
         if under.srgb {
             kinds.push(Kind {
-                what: "555".into(),
+                what: "555 and 553".into(),
                 handles: bordered(HANDLE_SRGB),
                 reader: (HANDLE_KIND, HANDLE_SRGB),
             });
@@ -2123,12 +2124,13 @@ mod tests {
             }
             for reader in &kinds {
                 let (mask, marks) = reader.reader;
-                if !matches!(reader.what.as_str(), "4:2:2" | "550" | "555") {
+                if !matches!(reader.what.as_str(), "4:2:2" | "550" | "555 and 553") {
                     assert_eq!(mask & HANDLE_KIND, HANDLE_KIND, "{}", reader.what);
                     assert_eq!(marks & HANDLE_KIND, HANDLE_PLANES | HANDLE_PLANES_YCBCR);
                 }
                 for kind in &kinds {
-                    read_with_555 += usize::from(kind.what == "555" && reader.what != "555");
+                    read_with_555 +=
+                        usize::from(kind.what == "555 and 553" && reader.what != "555 and 553");
                     for &h in &kind.handles {
                         assert_eq!(
                             h & mask == marks,

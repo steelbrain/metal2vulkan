@@ -52,12 +52,7 @@ fn only_linear_codes_average() {
         (PixelFormat::BGRA10XR, codes, true, true),
         (PixelFormat::BGR10XRSRGB, codes, false, false),
         (PixelFormat::RGB10A82PXR10, codes, true, false),
-        (
-            PixelFormat::BGRA10XRSRGB,
-            FormatEmulation::ExtendedRange,
-            false,
-            false,
-        ),
+        (PixelFormat::BGRA10XRSRGB, codes, false, false),
     ] {
         let found = (averaged(pf, emulation), filtered(pf, emulation));
         assert_eq!(found, (resolved, blitted), "{pf:?}");

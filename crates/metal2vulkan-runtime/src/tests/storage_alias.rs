@@ -76,7 +76,7 @@ mod on_device {
     /// format of the view a slot writes it through where it does not (`None` where that is the
     /// image's own format, which the texture's image is then made of).
     type Case = (PixelFormat, usize, Option<vk::Format>, Option<vk::Format>);
-    const CASES: [Case; 9] = [
+    const CASES: [Case; 10] = [
         (
             PixelFormat::BGRA8Unorm,
             4,
@@ -107,6 +107,12 @@ mod on_device {
         ),
         (
             PixelFormat::BGRA10XR,
+            8,
+            None,
+            Some(vk::Format::R16G16B16A16_UINT),
+        ),
+        (
+            PixelFormat::BGRA10XRSRGB,
             8,
             None,
             Some(vk::Format::R16G16B16A16_UINT),
@@ -303,6 +309,12 @@ mod on_device {
                         codes(1023).map(|c| form.read_value(c, false).expect("XR code"));
                     [r, g, b, 1.0]
                 }
+                PixelFormat::BGRA10XRSRGB => {
+                    let form = ExtendedRange::Bgra10 { srgb: true };
+                    let read = |c, alpha| form.read_value(c, alpha).expect("XR code");
+                    let c = codes(1023).map(|c| read(c, false));
+                    [c[0], c[1], c[2], read(384 + (i * 8) % 511, true)]
+                }
                 PixelFormat::BGR10XR | PixelFormat::BGRA10XR => {
                     let value = |c: u32| ((f64::from(c) - 384.0) / 510.0) as f32;
                     let c = codes(1023).map(value);
@@ -315,7 +327,7 @@ mod on_device {
             };
             out.push(texel);
         }
-        if format == PixelFormat::BGR10XRSRGB {
+        if crate::texture::srgb_codes(format) {
             let steps = near_steps();
             let mut texels = out.iter_mut().rev();
             for lanes in steps.chunks(3) {
@@ -386,8 +398,12 @@ mod on_device {
                     .to_le_bytes()
                     .to_vec()
             }
-            PixelFormat::BGRA10XR => {
-                let c = |v, alpha| xr(v, alpha) << 6;
+            PixelFormat::BGRA10XR | PixelFormat::BGRA10XRSRGB => {
+                let form = ExtendedRange::Bgra10 { srgb: true };
+                let c = |v, alpha| match format == PixelFormat::BGRA10XRSRGB && !alpha {
+                    true => u64::from(form.write_code(v, false).expect("XR code")) << 6,
+                    false => xr(v, alpha) << 6,
+                };
                 let word = c(b, false) | c(g, false) << 16 | c(r, false) << 32 | c(a, true) << 48;
                 word.to_le_bytes().to_vec()
             }
@@ -433,10 +449,15 @@ mod on_device {
                 };
                 [c(20), c(10), c(0), 1.0]
             }
-            PixelFormat::BGRA10XR => {
+            PixelFormat::BGRA10XR | PixelFormat::BGRA10XRSRGB => {
+                let form = ExtendedRange::Bgra10 { srgb: true };
                 let w = u64::from(word(0)) | u64::from(word(4)) << 32;
-                let c = |at: u32| xr((w >> (at + 6)) & 0x3ff);
-                [c(32), c(16), c(0), c(48).clamp(0.0, 1.0)]
+                let code = |at: u32| (w >> (at + 6)) & 0x3ff;
+                let c = |at| match format {
+                    PixelFormat::BGRA10XR => xr(code(at)),
+                    _ => form.read_value(code(at) as u32, false).expect("XR code"),
+                };
+                [c(32), c(16), c(0), xr(code(48)).clamp(0.0, 1.0)]
             }
             other => panic!("no case of {other:?}"),
         }
@@ -620,7 +641,7 @@ mod on_device {
                 let want = read(format, bytes);
                 for c in 0..4 {
                     // Metal's signed sRGB decode table rounds to steps of 1/8192.
-                    let tolerance = if format == PixelFormat::BGR10XRSRGB && c < 3 {
+                    let tolerance = if crate::texture::srgb_codes(format) && c < 3 {
                         1.0 / 8192.0
                     } else {
                         2f32.powi(-20)

@@ -1,6 +1,6 @@
 //! Extended-range render targets: a fragment function's `float` or `half` output to an attachment
 //! of one of Apple's extended-range formats held raw is written as the raw texel Metal stores, and
-//! the attachment holds the format's raw texels. To either `BGR10_XR` format or `BGRA10_XR`, held
+//! the attachment holds the format's raw texels. To either `BGR10_XR` or `BGRA10_XR` format, held
 //! as UNORM codes, the function writes the codes' fractions. On `RGB10A8_2P_XR10` it writes the
 //! color plane using linear XR codes and the alpha plane as a color attachment of its own
 //! ([`fragment_outputs_to_unorm_targets_write_codes`], [`two_plane_targets_render_their_alpha_planes_past_the_last_attachment`]).
@@ -14,9 +14,8 @@
 //! - A blended attachment the function does not write (no fragment function) links with no blend
 //!   and an empty mask, as Metal leaves an unwritten attachment; one it writes is refused
 //!   `NotImplemented(Format)` on every device (`lower::fragment::fetch::codes_round_the_tile`;
-//!   a padded form's blend is `engine_padded_blends`'). A mask of some
-//!   of `BGRA10_XR`'s channels is the mask of its fields (red and blue traded; a padded format's
-//!   are its raw words, so its mask is theirs).
+//!   a padded form's blend is `engine_padded_blends`'). A mask of some of a padded format's
+//!   channels is its raw words'.
 //!   The two-plane `_sRGB` twin's mask of its three color codes alone is its color word's, of alpha
 //!   alone its alpha byte's. A blended attachment no first output writes links so whatever its form, a padded
 //!   or bfloat one's too.
@@ -51,17 +50,11 @@ const VENUES: [&str; 5] = [
     "nvidia-rtx5080-laptop",
 ];
 
-/// The two formats held raw and their forms.
-const FORMATS: [(PixelFormat, ExtendedRange); 2] = [
-    (
-        PixelFormat::BGRA10XRSRGB,
-        ExtendedRange::Bgra10 { srgb: true },
-    ),
-    (
-        PixelFormat::RGB10A82PXR10SRGB,
-        ExtendedRange::Planes { srgb: true },
-    ),
-];
+/// The XR format held raw and its form.
+const FORMATS: [(PixelFormat, ExtendedRange); 1] = [(
+    PixelFormat::RGB10A82PXR10SRGB,
+    ExtendedRange::Planes { srgb: true },
+)];
 
 fn fixture() -> Vec<u8> {
     llvm_assemble(&engine_dir().join("rt6_samples.ll"))
@@ -121,14 +114,10 @@ fn fragment_outputs_to_extended_range_targets_write_raw_texels() {
                     let f = compile_with(&bc, entry, &p, &inputs)
                         .unwrap_or_else(|e| panic!("{what}: {e}"));
                     let linked = link(&[&v, &f], &render(&r), &p);
-                    // A mask of alpha alone keeps some of a four-channel format's channels:
-                    // `BGRA10_XR`'s alpha field, a raw component of its own, and the two-plane
-                    // `_sRGB` twin's alpha byte, the second raw component beside the color word.
+                    // A mask of alpha alone keeps the two-plane `_sRGB` twin's alpha byte, the
+                    // second raw component beside the color word.
                     if mask == ColorWriteMask::ALPHA {
-                        let field = match form {
-                            ExtendedRange::Bgra10 { .. } => vk::ColorComponentFlags::A,
-                            _ => vk::ColorComponentFlags::G,
-                        };
+                        let field = vk::ColorComponentFlags::G;
                         let l = linked.unwrap_or_else(|e| panic!("{what}: link: {e}"));
                         let a = l.graphics.as_ref().expect("graphics").color_attachments[0]
                             .expect("attachment");
@@ -337,7 +326,8 @@ fn alpha_to_one_is_the_functions_where_the_image_does_not_hold_metal_s_alpha() {
             (P::BGR10XR, true),
             (P::RGB10A82PXR10, true),
             (P::ARGB8Unorm, true),
-            (P::BGRA10XRSRGB, false),
+            (P::BGRA10XRSRGB, true),
+            (P::RGB10A82PXR10SRGB, false),
         ] {
             for over in [false, true] {
                 let what = format!("feature {feature} {pf:?} over {over}");
@@ -508,7 +498,7 @@ fn xr_srgb_blends_clamp_source_and_destination_in_linear_light() {
     }
 }
 
-/// The fixture's `float4` and `half4` fills compile for both `BGR10_XR` formats, `BGRA10_XR` and an
+/// The fixture's `float4` and `half4` fills compile for both `BGR10_XR` and both `BGRA10_XR` formats and an
 /// `RGB10A8_2P_XR10` attachment on every venue: the function records the attachment
 /// (`ColorForm::Unorm`, with `RGB10A8_2P_XR10`'s alpha plane at Vulkan's color
 /// attachment 1), keeps its interface variable's Metal type, declares four `float`s, and links with
@@ -516,7 +506,7 @@ fn xr_srgb_blends_clamp_source_and_destination_in_linear_light() {
 /// `BGR10_XR`'s and the color plane's alpha bits written with its codes) and no blend, both modules
 /// passing L3, and notes the device's arithmetic of the codes (`DevicePackConversion`), which a
 /// blend by Vulkan of those codes does not; `RGB10A8_2P_XR10`'s alpha plane is an `R8_UNORM` attachment whose red the mask's
-/// alpha bit keeps. The sRGB twin computes these blends over a color fetch. Under premultiplied
+/// alpha bit keeps. The sRGB twins compute these blends over a color fetch. Under premultiplied
 /// source-over, each linear format blends with Vulkan's source factor one over one minus the
 /// source alpha, which `BGRA10_XR` reads from a second output the function writes, Metal's
 /// channels in the image's (every venue blends dual-source), and `BGR10_XR` and
@@ -547,9 +537,11 @@ fn fragment_outputs_to_unorm_targets_write_codes() {
             PixelFormat::BGR10XR,
             PixelFormat::BGR10XRSRGB,
             PixelFormat::BGRA10XR,
+            PixelFormat::BGRA10XRSRGB,
             PixelFormat::RGB10A82PXR10,
         ] {
-            let four = pf == PixelFormat::BGRA10XR;
+            let srgb = matches!(pf, PixelFormat::BGR10XRSRGB | PixelFormat::BGRA10XRSRGB);
+            let four = matches!(pf, PixelFormat::BGRA10XR | PixelFormat::BGRA10XRSRGB);
             let planes = pf == PixelFormat::RGB10A82PXR10;
             // The write the function records: `RGB10A8_2P_XR10`'s alpha plane at Vulkan's color
             // attachment 1, past the pipeline's one.
@@ -648,7 +640,7 @@ fn fragment_outputs_to_unorm_targets_write_codes() {
                         continue;
                     }
                     let destination_alpha = four && name == "destination-over";
-                    if destination_alpha && stem == "moltenvk-m3" {
+                    if destination_alpha && !srgb && stem == "moltenvk-m3" {
                         match compiled {
                             Err(Error::Unsupported(u)) => {
                                 super::blended_pipelines::lacks_fetch(&u, &what)
@@ -657,7 +649,7 @@ fn fragment_outputs_to_unorm_targets_write_codes() {
                         }
                         continue;
                     }
-                    let shader = destination_alpha || pf == PixelFormat::BGR10XRSRGB;
+                    let shader = destination_alpha || srgb;
                     let f = compiled.unwrap_or_else(|e| panic!("{what}: {e}"));
                     // Only a shader blend encodes the result in the function.
                     assert_eq!(
@@ -1076,68 +1068,42 @@ fn unmodelled_extended_range_targets_are_refused() {
                 assert!(a.write_mask.is_empty(), "{what} blended, unwritten");
                 assert!(a.blend.is_none(), "{what} blended, unwritten");
             }
-            // A mask of some channels: `BGRA10_XR`'s and its twin's fields are their own raw
-            // components (blue, green, red, alpha), so the mask is theirs, red and blue traded;
-            // a mask of some of the codes one word holds is refused.
+            // A mask of some of the codes one word holds is refused.
             let r = pipeline_of(pf, ColorWriteMask::RED, false);
             let f = compile_with(&bc, "rt6_fill_rgba32float", &p, &fragment_inputs(&r, &p))
                 .unwrap_or_else(|e| panic!("{what}: {e}"));
             let linked = link(&[&v, &f], &render(&r), &p);
-            match form_of(pf) {
-                ExtendedRange::Bgra10 { .. } => {
-                    let l = linked.unwrap_or_else(|e| panic!("{what} red mask: {e}"));
-                    let a = l.graphics.as_ref().expect("graphics").color_attachments[0]
-                        .expect("attachment");
-                    assert_eq!(a.write_mask, vk::ColorComponentFlags::B, "{what} red mask");
-                    let r =
-                        pipeline_of(pf, ColorWriteMask::BLUE.union(ColorWriteMask::ALPHA), false);
-                    let f = compile_with(&bc, "rt6_fill_rgba32float", &p, &fragment_inputs(&r, &p))
-                        .unwrap_or_else(|e| panic!("{what}: {e}"));
-                    let l = link(&[&v, &f], &render(&r), &p)
-                        .unwrap_or_else(|e| panic!("{what} blue and alpha mask: {e}"));
-                    let a = l.graphics.as_ref().expect("graphics").color_attachments[0]
-                        .expect("attachment");
-                    assert_eq!(
-                        a.write_mask,
-                        vk::ColorComponentFlags::R | vk::ColorComponentFlags::A,
-                        "{what} blue and alpha mask"
-                    );
-                }
-                form => {
-                    // Their merge over an ordered read of the attachment is not built.
-                    match linked.expect_err(&what) {
-                        Error::Unsupported(u) => assert_eq!(
-                            (u.feature, u.needs, u.cause),
-                            (
-                                Feature::Format,
-                                Needs::NotImplemented,
-                                Some(Cause::Format(FormatCause::ExtendedRangeMask))
-                            ),
-                            "{what} red mask"
-                        ),
-                        e => panic!("{what} red mask: {e}"),
-                    }
-                    // The two-plane forms' three color codes alone are the color word, the
-                    // first raw component.
-                    if let ExtendedRange::Planes { .. } = form {
-                        let rgb = ColorWriteMask::RED
-                            .union(ColorWriteMask::GREEN)
-                            .union(ColorWriteMask::BLUE);
-                        let r = pipeline_of(pf, rgb, false);
-                        let f =
-                            compile_with(&bc, "rt6_fill_rgba32float", &p, &fragment_inputs(&r, &p))
-                                .unwrap_or_else(|e| panic!("{what}: {e}"));
-                        let l = link(&[&v, &f], &render(&r), &p)
-                            .unwrap_or_else(|e| panic!("{what} color mask: {e}"));
-                        let a = l.graphics.as_ref().expect("graphics").color_attachments[0]
-                            .expect("attachment");
-                        assert_eq!(
-                            a.write_mask,
-                            vk::ColorComponentFlags::R,
-                            "{what} color mask"
-                        );
-                    }
-                }
+            // Their merge over an ordered read of the attachment is not built.
+            match linked.expect_err(&what) {
+                Error::Unsupported(u) => assert_eq!(
+                    (u.feature, u.needs, u.cause),
+                    (
+                        Feature::Format,
+                        Needs::NotImplemented,
+                        Some(Cause::Format(FormatCause::ExtendedRangeMask))
+                    ),
+                    "{what} red mask"
+                ),
+                e => panic!("{what} red mask: {e}"),
+            }
+            // The two-plane forms' three color codes alone are the color word, the
+            // first raw component.
+            if let ExtendedRange::Planes { .. } = form_of(pf) {
+                let rgb = ColorWriteMask::RED
+                    .union(ColorWriteMask::GREEN)
+                    .union(ColorWriteMask::BLUE);
+                let r = pipeline_of(pf, rgb, false);
+                let f = compile_with(&bc, "rt6_fill_rgba32float", &p, &fragment_inputs(&r, &p))
+                    .unwrap_or_else(|e| panic!("{what}: {e}"));
+                let l = link(&[&v, &f], &render(&r), &p)
+                    .unwrap_or_else(|e| panic!("{what} color mask: {e}"));
+                let a = l.graphics.as_ref().expect("graphics").color_attachments[0]
+                    .expect("attachment");
+                assert_eq!(
+                    a.write_mask,
+                    vk::ColorComponentFlags::R,
+                    "{what} color mask"
+                );
             }
             // Metal's pipeline errors: an integer output, a `float` output to a format of
             // three or four channels.

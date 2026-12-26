@@ -695,9 +695,9 @@ pub(crate) fn opaque_color(
 }
 
 /// Whether the fragment function handles the blend `b` on `p`. This includes all blends
-/// on `BGR10_XR_sRGB` and the linear XR blends selected by `takes_shader_blend`.
+/// on `BGR10_XR_sRGB` and `BGRA10_XR_sRGB` and the linear XR blends selected by `takes_shader_blend`.
 fn blends_in_function(pf: metal::PixelFormat, b: &ExtendedUnormBlend, p: &DeviceProfile) -> bool {
-    pf == metal::PixelFormat::BGR10XRSRGB
+    metal::format::ExtendedRange::srgb_codes(pf)
         || crate::pipeline::extended_blend::takes_shader_blend(pf, b, p).is_some()
 }
 
@@ -715,7 +715,7 @@ fn extended_unorm_blend(
         .union(M::BLUE)
         .union(M::UNSPECIALIZED);
     let blend = c.blending_enabled.then(|| ExtendedUnormBlend::of(c))?;
-    let channels = if c.pixel_format == metal::PixelFormat::BGRA10XR {
+    let channels = if metal::format::ExtendedRange::alpha_codes(c.pixel_format) {
         rgb.union(M::ALPHA)
     } else {
         rgb

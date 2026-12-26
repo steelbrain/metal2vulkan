@@ -441,7 +441,7 @@ pub fn graphics_state(
                         }
                         let write_mask = match a.pixel_format {
                             _ if !written_here => C::empty(),
-                            metal::PixelFormat::BGRA10XR => mask,
+                            pf if ExtendedRange::alpha_codes(pf) => mask,
                             _ => {
                                 let color = mask & (C::R | C::G | C::B);
                                 match color.is_empty() {
@@ -1144,7 +1144,7 @@ fn extended_write_mask(
     // The two-plane forms hold the color word in the first component and the alpha byte in the
     // second: a mask of the three color codes alone, or of alpha alone, keeps the other
     // component's bytes as the device's pass stores it (the same bytes where a Metal write left
-    // them), as `BGRA10_XR`'s fields below.
+    // them).
     if let ExtendedRange::Planes { .. } = form {
         let color = kept & (C::R | C::G | C::B);
         if !color.is_empty() && color != C::R | C::G | C::B {
@@ -1157,10 +1157,6 @@ fn extended_write_mask(
             C::empty()
         };
         return Ok(word | alpha);
-    }
-    // Blue, green, red and alpha in the fields from the lowest: red and blue trade places.
-    if let ExtendedRange::Bgra10 { .. } = form {
-        return Ok(swap_red_blue(kept));
     }
     if kept != channels {
         return Err(Unsupported::format_use(FormatCause::ExtendedRangeMask).into());

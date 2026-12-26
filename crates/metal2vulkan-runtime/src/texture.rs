@@ -6363,10 +6363,13 @@ pub(crate) fn fetched_in_place(pf: PixelFormat, emulation: FormatEmulation) -> b
     matches!(
         emulation,
         FormatEmulation::Direct | FormatEmulation::AlphaInRed
-    ) || matches!(
-        pf,
-        PixelFormat::BGR10XR | PixelFormat::BGR10XRSRGB | PixelFormat::BGRA10XR
-    )
+    ) || ExtendedRange::of_codes(pf).is_some()
+}
+
+/// Whether `pf` is `BGR10_XR_sRGB` or `BGRA10_XR_sRGB`, the single-plane extended-range formats
+/// whose colour codes are sRGB-encoded.
+pub(crate) fn srgb_codes(pf: PixelFormat) -> bool {
+    ExtendedRange::of_codes(pf).is_some_and(ExtendedRange::srgb)
 }
 
 /// Candidate `(usage, home)` pairs for backing a standalone `Memoryless` render-target texture as
@@ -8260,10 +8263,11 @@ pub(crate) fn unconverted(pixel_format: PixelFormat) -> Error {
     })
 }
 
-/// The refusal of a function that would read a texture of `BGR10_XR_sRGB` and was not lowered for
-/// one: its reads would hand back the image's raw UNORM fields.
-pub(crate) fn undecoded_xr_srgb() -> Error {
-    unconverted(PixelFormat::BGR10XRSRGB)
+/// The refusal of a function that would read a texture of `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` and
+/// was not lowered for one, its reads leaving out the transfer: of `bound`, the format of one at a
+/// slot, else of one a handle may name while it lives, answered as `BGR10_XR_sRGB`.
+pub(crate) fn undecoded_xr_srgb(bound: Option<PixelFormat>) -> Error {
+    unconverted(bound.unwrap_or(PixelFormat::BGR10XRSRGB))
 }
 
 impl TextureInner {
@@ -8298,11 +8302,11 @@ impl TextureInner {
             && self.transient_fetch.is_none()
     }
 
-    /// Whether it is an image of `BGR10_XR_sRGB` that shaders may read through its index, at a slot
-    /// or a handle, which only a function lowered for one decodes
+    /// Whether it is an image of `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` that shaders may read through
+    /// its index, at a slot or a handle, which only a function lowered for one decodes
     /// (`LoweringInputs::xr_srgb_slots`, `LoweringInputs::xr_srgb_handles`).
     fn holds_xr_srgb(&self) -> bool {
-        self.descriptor.pixel_format == PixelFormat::BGR10XRSRGB
+        srgb_codes(self.descriptor.pixel_format)
             && self.index.is_some()
             && self.image_of().is_some()
             && self.read()
@@ -8312,12 +8316,12 @@ impl TextureInner {
     /// shaders may read through its index, whose codes a function maps to Metal's values only in a
     /// content with that map (`Kinds::maps`, `LoweringInputs::no_extended_slots`,
     /// `LoweringInputs::no_extended_handles`): one of `BGRA10_XR`, `BGR10_XR` or, viewed without
-    /// its second plane, `RGB10A8_2P_XR10`. One of `BGR10_XR_sRGB` or held in two planes is read by
-    /// a content lowered for it.
+    /// its second plane, `RGB10A8_2P_XR10`. One of an `_sRGB` format or held in two planes is read
+    /// by a content lowered for it.
     fn holds_codes(&self) -> bool {
         self.emulation == FormatEmulation::ExtendedRangeUnorm
             && !self.two_plane
-            && self.descriptor.pixel_format != PixelFormat::BGR10XRSRGB
+            && !srgb_codes(self.descriptor.pixel_format)
             && self.index.is_some()
             && self.image_of().is_some()
             && self.read()
@@ -8334,7 +8338,7 @@ impl TextureInner {
     /// The gauges that count it live as a texture a handle may name whose texels only a content
     /// lowered for them reads as Metal's: held in two planes ([`Gauge::TwoPlaneTextures`]), and
     /// there of an `_sRGB` format ([`Gauge::SrgbPlaneTextures`]), of
-    /// `BGR10_XR_sRGB` ([`Gauge::XrSrgbTextures`]) or of codes that need the map
+    /// `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` ([`Gauge::XrSrgbTextures`]) or of codes that need the map
     /// ([`Gauge::CodedTextures`]). One shaders are made to read counts from its making. A render
     /// target they are not made to read counts from the first read an encoder declares of it
     /// ([`note_declared_read`](Self::note_declared_read)), so that while nothing reads one no
@@ -8362,7 +8366,7 @@ impl TextureInner {
             return None;
         }
         Some(match self.descriptor.pixel_format {
-            PixelFormat::BGR10XRSRGB => Gauge::XrSrgbTextures,
+            format if srgb_codes(format) => Gauge::XrSrgbTextures,
             format if formats::second_plane(format).is_some() => Gauge::TwoPlaneTextures,
             _ => Gauge::CodedTextures,
         })
@@ -8371,7 +8375,7 @@ impl TextureInner {
     /// Notes at its making, whichever call makes it, that shaders may read it as an extended-range
     /// texture: counts it live while it lives, its drop ending the count, where a handle may name
     /// it as a padded 10-bit plane ([`padded_gauge`](Self::padded_gauge)), where it is of
-    /// `BGR10_XR_sRGB` ([`Gauge::XrSrgbTextures`]) and where its codes need the map
+    /// `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` ([`Gauge::XrSrgbTextures`]) and where its codes need the map
     /// ([`Gauge::CodedTextures`]): the device makes a state's content with that map while one lives
     /// (`Core::extended`).
     fn note_extended(&self) {
@@ -11542,7 +11546,7 @@ pub(crate) trait TextureObject {
         self.object().emulation == FormatEmulation::ChromaPairs
     }
 
-    /// Whether it is a texture of `BGR10_XR_sRGB` that shaders may read, whose colours only a
+    /// Whether it is a texture of `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` that shaders may read, whose colours only a
     /// function lowered for it decodes (`LoweringInputs::xr_srgb_slots`).
     fn xr_srgb(&self) -> bool {
         self.object().holds_xr_srgb()

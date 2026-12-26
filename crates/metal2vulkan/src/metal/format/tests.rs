@@ -149,6 +149,7 @@ fn direct_formats_round_trip() {
                         PixelFormat::BGR10XR
                             | PixelFormat::BGR10XRSRGB
                             | PixelFormat::BGRA10XR
+                            | PixelFormat::BGRA10XRSRGB
                             | PixelFormat::RGB10A82PXR10
                     ),
                     "{pf:?}"
@@ -358,13 +359,13 @@ fn numeric_types_and_packed_layouts_agree() {
             };
             assert_eq!(ty, expect, "{pf:?} -> {name}");
             // A YCbCr format's image holds the texels Metal reads, an `_sRGB` twin's decoded.
-            // The shader decodes BGR10_XR_sRGB from its UNORM codes.
+            // The shader decodes BGR10_XR_sRGB and BGRA10_XR_sRGB from their UNORM codes.
             let decoded = matches!(
                 c.emulation,
                 FormatEmulation::YCbCr
                     | FormatEmulation::YCbCrRendered
                     | FormatEmulation::YCbCrPassRefused
-            ) || pf == PixelFormat::BGR10XRSRGB;
+            ) || matches!(pf, PixelFormat::BGR10XRSRGB | PixelFormat::BGRA10XRSRGB);
             assert_eq!(
                 (pf.name().contains("sRGB") || pf.name().ends_with("SRGB")) && !decoded,
                 name.contains("_SRGB"),

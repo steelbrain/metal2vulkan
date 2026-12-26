@@ -1,4 +1,4 @@
-//! Functions lowered for a `BGR10_XR_sRGB` texture (`lower::texture::extended_unorm`): at a slot
+//! Functions lowered for a `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` texture (`lower::texture::extended_unorm`): at a slot
 //! (`LoweringInputs::xr_srgb_slots`), the owned fixture `fpv_swizzled_reads`'s read, sample through
 //! a runtime sampler and gathers of texture slot 0; through a handle
 //! (`LoweringInputs::xr_srgb_handles`), `a4_heap_sample`'s samples of an argument buffer's texture.
@@ -128,7 +128,8 @@ fn a_function_holds_the_filter_its_bound_state_asks() {
 
 /// `XrSrgbState::of` of a texture's swizzle and levels and of the samplers bound: each fact of the
 /// common state alone takes it from it, one sampler of several for all, and a sampler that filters
-/// nothing says nothing of the others.
+/// nothing says nothing of the others. A `BGRA10_XR_sRGB` texture is never of the common state,
+/// even one whose swizzle reads alpha as 1: its fields are 16 bits wide.
 #[test]
 fn a_bound_state_is_common_only_where_every_filtering_sampler_is() {
     use crate::bind::state::SamplerDescriptor;
@@ -202,6 +203,14 @@ fn a_bound_state_is_common_only_where_every_filtering_sampler_is() {
         bound([(plain, 3), (plain, 1)]),
         (true, false, Samplers::Common)
     );
+    for alpha in [TextureSwizzle::Alpha, TextureSwizzle::One] {
+        let swizzle = TextureSwizzleChannels {
+            alpha,
+            ..TextureSwizzleChannels::DEFAULT
+        };
+        let wide = TextureWord::of(PixelFormat::BGRA10XRSRGB, swizzle).expect("a texture of it");
+        assert_eq!(bound([(plain, 1), (wide, 1)]), (false, true, Samplers::Any));
+    }
 }
 
 /// `hnq_half_layer_composite` with `n` implicit-level samples of its texture slot 0 in place of its

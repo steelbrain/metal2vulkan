@@ -176,7 +176,7 @@ fn texture_slot(stage: Stage, index: u32) -> SlotRef {
 /// slots bound to one, bit `i` slot `i`, the first a kernel's or a vertex function's and the
 /// second a fragment function's (`LoweringInputs::chroma_pairs`). Of a format Metal holds in two
 /// planes, whose second plane is its element of set 2: `planes`' texture slots bound to one, by
-/// the same bits (`LoweringInputs::two_plane_slots`). Of `BGR10_XR_sRGB`, whose colours such a
+/// the same bits (`LoweringInputs::two_plane_slots`). Of `BGR10_XR_sRGB` or `BGRA10_XR_sRGB`, whose colours such a
 /// function takes through the sRGB transfer: the texture slots bound to one are in both `slots`
 /// and `planes`, since a slot holds one texture and none is of two of the kinds
 /// (`LoweringInputs::xr_srgb_slots`). `kinds` holds the rest of it ([`Kinds`]).
@@ -195,7 +195,7 @@ pub(crate) struct Chroma {
 /// The kinds of texture a content's functions may reach through a handle while one lives on the
 /// device: a 4:2:2 one (`LoweringInputs::chroma_handles`), one held in two planes
 /// (`LoweringInputs::two_plane_handles`), and there or at a slot one of an `_sRGB` format
-/// (`LoweringInputs::two_plane_srgb`), one of `BGR10_XR_sRGB`
+/// (`LoweringInputs::two_plane_srgb`), one of `BGR10_XR_sRGB` or `BGRA10_XR_sRGB`
 /// (`LoweringInputs::xr_srgb_handles`) and a padded 10-bit plane
 /// (`LoweringInputs::padded_handles`); one the encoder declared written that is stored through a view
 /// of another format (`LoweringInputs::alias_handles`); and the state the `BGR10_XR_sRGB` textures at each
@@ -215,7 +215,7 @@ impl Kinds {
     const PLANES: u16 = 1 << 1;
     const SRGB: u16 = 1 << 2;
     const PADDED: u16 = 1 << 3;
-    /// A slot is bound to a texture of `BGR10_XR_sRGB`, whose states the bits above hold.
+    /// A slot is bound to a texture of `BGR10_XR_sRGB` or `BGRA10_XR_sRGB`, whose states the bits above hold.
     const SAMPLED: u16 = 1 << 4;
     /// The first function's state: its two facts, then its samplers' in two bits. The second's
     /// takes the four bits above.
@@ -307,7 +307,7 @@ impl Kinds {
         self.0 & Kinds::PADDED != 0
     }
 
-    /// Whether a slot is bound to a texture of `BGR10_XR_sRGB`.
+    /// Whether a slot is bound to a texture of `BGR10_XR_sRGB` or `BGRA10_XR_sRGB`.
     pub(crate) fn samples(self) -> bool {
         self.0 & Kinds::SAMPLED != 0
     }
@@ -392,7 +392,7 @@ impl Chroma {
         self.kinds.planes() || (0..2).any(|of| self.second_planes(of) != 0)
     }
 
-    /// Whether a content is made for a texture of `BGR10_XR_sRGB`: some slot, or a handle.
+    /// Whether a content is made for a texture of `BGR10_XR_sRGB` or `BGRA10_XR_sRGB`: some slot, or a handle.
     pub(crate) fn xr_srgb(self) -> bool {
         self.kinds.srgb() || (0..2).any(|of| self.srgb(of) != 0)
     }
@@ -408,7 +408,7 @@ impl Chroma {
         self.planes[of] & !self.slots[of]
     }
 
-    /// Those bound to a texture of `BGR10_XR_sRGB`.
+    /// Those bound to a texture of `BGR10_XR_sRGB` or `BGRA10_XR_sRGB`.
     pub(crate) fn srgb(self, of: usize) -> u128 {
         self.slots[of] & self.planes[of]
     }

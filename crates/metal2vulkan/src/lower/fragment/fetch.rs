@@ -33,14 +33,13 @@
 //! `_sRGB` twins): Metal's tile memory holds such an attachment as `half` through a render pass
 //! and rounds it to the codes only at the store, so a fetch or a blend onto what an earlier draw of
 //! the pass wrote sees that draw's `half`, which the codes the attachment holds do not keep. A
-//! fetch of either `BGR10_XR` format, `BGRA10_XR` or `RGB10A8_2P_XR10` decodes the
+//! fetch of either `BGR10_XR` or `BGRA10_XR` format or of `RGB10A8_2P_XR10` decodes the
 //! UNORM codes and records `PrecisionNote::ExtendedRangeFetch` (`color::select_param`).
-//! `BGR10_XR_sRGB` applies the signed sRGB transfer. Its shader blend shares the fetch
-//! when it needs the destination (`stage_io::extended_unorm_color`).
-//! The other sRGB formats are held raw ([`codes_round_the_tile`]). A fetch or blend of
-//! those is refused at the attachment (`Feature::Format` in `color::select_param` and
-//! `stage_io::extended_color`). The runtime makes no texture for those raw formats
-//! (`Gap::TextureFormat`).
+//! `BGR10_XR_sRGB` and `BGRA10_XR_sRGB` apply the signed sRGB transfer. Their shader blend shares
+//! the fetch when it needs the destination (`stage_io::extended_unorm_color`).
+//! `RGB10A8_2P_XR10_sRGB` is held raw ([`codes_round_the_tile`]). A fetch or blend of it is
+//! refused at the attachment (`Feature::Format` in `color::select_param` and
+//! `stage_io::extended_color`). The runtime makes no texture of it (`Gap::TextureFormat`).
 
 use crate::device::requirements::VkFeature;
 use crate::error::{Capability, Error, Feature, Unsupported};
@@ -54,8 +53,8 @@ use crate::spirv::ids::Value as SValue;
 use crate::spirv::ir::{Constant, ConvOp, MemAccess, Type as SType};
 
 /// Whether Metal's tile memory holds an attachment of `form`, held raw, as `half` through a render
-/// pass and rounds it to the codes only at the store, where the attachment holds the codes: the
-/// `_sRGB` twins of Apple's extended-range forms, not a padded or bfloat form. A fetch of such an
+/// pass and rounds it to the codes only at the store, where the attachment holds the codes:
+/// `RGB10A8_2P_XR10_sRGB`, not a padded or bfloat form. A fetch of such an
 /// attachment, and a blend into one, are not implemented (`Feature::Format`, module docs).
 pub(crate) fn codes_round_the_tile(form: ExtendedRange) -> bool {
     !form.padded() && !form.bfloat()

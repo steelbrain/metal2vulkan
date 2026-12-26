@@ -2707,7 +2707,7 @@ impl RenderCommandEncoder {
         let lowered = base.lowered_stages();
         let draws = &base.inner.compiled.draws;
         // The texture slots bound to a 4:2:2 texture, to one held in two planes or to one of
-        // `BGR10_XR_sRGB`, and whether a function may reach one of them or a padded 10-bit plane
+        // `BGR10_XR_sRGB` or `BGRA10_XR_sRGB`, and whether a function may reach one of them or a padded 10-bit plane
         // through a handle while one lives on the device: only a content
         // lowered for them reads its texels as Metal's, which a function the consumer compiled, or
         // a mesh state's, has none of.
@@ -2753,7 +2753,11 @@ impl RenderCommandEncoder {
                         *planes |= 1 << slot;
                         srgb = true;
                     }
-                    _ => return Err(crate::texture::undecoded_xr_srgb()),
+                    _ => {
+                        return Err(crate::texture::undecoded_xr_srgb(Some(
+                            t.descriptor().pixel_format,
+                        )))
+                    }
                 }
             }
         }
@@ -2774,7 +2778,7 @@ impl RenderCommandEncoder {
                 return Err(unplaned());
             }
             if reached.srgb() {
-                return Err(crate::texture::undecoded_xr_srgb());
+                return Err(crate::texture::undecoded_xr_srgb(None));
             }
             if let Some(pixel_format) = live_padded_plane(&self.core.counters) {
                 return Err(crate::texture::unconverted(pixel_format));

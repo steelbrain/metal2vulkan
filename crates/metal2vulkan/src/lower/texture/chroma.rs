@@ -107,7 +107,7 @@ pub(crate) struct Held {
 /// and where another texture's handle may share the mark, with `planes::HANDLE_PLANES_YCBCR` or
 /// `extended_unorm::HANDLE_EXTENDED` clear, as a 4:2:2 texture's leaves them (`planes::HANDLE_KIND`):
 /// a texture held in two planes', under `LoweringInputs::two_plane_handles` (`planes`), and
-/// `BGR10_XR_sRGB`'s, under `LoweringInputs::xr_srgb_handles` (`srgb`).
+/// `BGR10_XR_sRGB`'s and `BGRA10_XR_sRGB`'s, under `LoweringInputs::xr_srgb_handles` (`srgb`).
 pub(crate) const fn reader(planes: bool, srgb: bool) -> (u32, u32) {
     match planes || srgb {
         true => (super::planes::HANDLE_KIND, HANDLE_CHROMA),

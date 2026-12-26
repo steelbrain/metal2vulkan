@@ -908,7 +908,7 @@ pub struct AccessPlan {
     pub heap_srgb_planes: bool,
     /// With [`heap_extended`](Self::heap_extended), the function is lowered under
     /// `LoweringInputs::xr_srgb_handles`: each heap handle carries whether its texture is of
-    /// `BGR10_XR_sRGB` (`lower::texture::extended_unorm::HANDLE_SRGB`), and each such access through a
+    /// `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` (`lower::texture::extended_unorm::HANDLE_SRGB`), and each such access through a
     /// handle takes its colours through the sRGB transfer where it is.
     pub heap_xr_srgb: bool,
     /// The relaxed atomic loads an exit of a loop holding them depends on ([`atomic::spin`]): each

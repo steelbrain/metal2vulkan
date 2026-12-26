@@ -2969,7 +2969,7 @@ pub enum TextureFormatCause {
     /// format for none of the forms the runtime takes of it with the usages asked.
     FormatQuery,
     /// The device holds the format only in a form whose texels need a conversion in the shader
-    /// that the identity domains do not make; or, of `BGR10_XR_sRGB`, that a function the consumer
+    /// that the identity domains do not make; or, of `BGR10_XR_sRGB` or `BGRA10_XR_sRGB`, that a function the consumer
     /// compiled, or a mesh state's, does not: a draw or dispatch binds such a texture at a slot
     /// that function reads, or, while one shaders may read lives on the device, runs such a
     /// function that may reach a `float` colour texture through a handle.

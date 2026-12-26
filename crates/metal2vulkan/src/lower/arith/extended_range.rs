@@ -376,7 +376,12 @@ pub(crate) fn write_codes(
     v: Value,
 ) -> BResult<Value> {
     match form {
-        ExtendedRange::Bgr10 { srgb: true } => bgr10_srgb_codes(fb, v),
+        ExtendedRange::Bgr10 { srgb: true } => xr_srgb_codes(fb, v),
+        ExtendedRange::Bgra10 { srgb: true } => {
+            let colour = xr_srgb_codes(fb, v)?;
+            let linear = linear_codes(fb, ExtendedRange::Bgra10 { srgb: false }, v)?;
+            fb.vector_shuffle(colour, linear, &[0, 1, 2, 7])
+        }
         _ if form.padded() => padded_codes(fb, form, v),
         _ => linear_codes(fb, form, v),
     }
@@ -384,8 +389,8 @@ pub(crate) fn write_codes(
 
 /// [`encode`]'s raw texel where the texture's format is known only at run time, in the texture
 /// buffer routine every function that writes one as `float` holds (`lower::texture::words`): a
-/// `BGR10_XR_sRGB` write there takes the transfer alone, without the codes of
-/// [`BGR10_SRGB_NEAR_TIES`], which every such function would hold: at a step of Metal's table that
+/// `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` write there takes the transfer alone, without the codes of
+/// [`XR_SRGB_NEAR_TIES`], which every such function would hold: at a step of Metal's table that
 /// near a tie, the device's `Pow` can store the code beside Metal's
 /// (`PrecisionNote::DevicePackConversion`).
 pub(crate) fn encode_by_transfer(
@@ -394,7 +399,7 @@ pub(crate) fn encode_by_transfer(
     v: Value,
 ) -> BResult<Value> {
     match form {
-        ExtendedRange::Bgr10 { srgb: true } => {
+        ExtendedRange::Bgr10 { srgb: true } | ExtendedRange::Bgra10 { srgb: true } => {
             let code = linear_codes(fb, form, v)?;
             pack(fb, form, code)
         }
@@ -481,12 +486,12 @@ pub(crate) fn bfloat_stored(
 /// of its 16,385 steps, where the MSL's `1 / 2.4` misses 32 of them by a code.
 const XR_SRGB_POWER: f64 = 0.41666;
 
-/// The steps of Metal's `BGR10_XR_sRGB` encode table (the input's magnitude in `1 / 8192`s) that
+/// The steps of Metal's encode table of `BGR10_XR_sRGB` and `BGRA10_XR_sRGB` (the input's magnitude in `1 / 8192`s) that
 /// lie so near a tie between two codes that a device's `Pow` a few `f32` steps from the exact
 /// power can store the neighbour, each with Metal's code less 384. With `Pow` rounded exactly the
 /// `f32` arithmetic misses step 6659 alone. At every other step it stores Metal's code with `Pow`
 /// up to 6 `f32` steps away.
-const BGR10_SRGB_NEAR_TIES: [(u32, u32); 5] = [
+const XR_SRGB_NEAR_TIES: [(u32, u32); 5] = [
     (1945, 267),
     (6659, 466),
     (6921, 474),
@@ -494,12 +499,13 @@ const BGR10_SRGB_NEAR_TIES: [(u32, u32); 5] = [
     (11716, 596),
 ];
 
-/// The codes a write of `value` (a `vec4` of `f32`, red first) to a `BGR10_XR_sRGB` attachment or
-/// texture slot stores: the magnitude quantized to `1 / 8192` as Metal's table quantizes it, its
+/// The color codes a write of `value` (a `vec4` of `f32`, red first) to a `BGR10_XR_sRGB` or
+/// `BGRA10_XR_sRGB` attachment or texture slot stores: the magnitude quantized to `1 / 8192` as Metal's table quantizes it, its
 /// transfer ([`XR_SRGB_POWER`]) times 510 rounded to nearest even, Metal's code at each step of
-/// [`BGR10_SRGB_NEAR_TIES`], the sign restored about code 384 and clamped to the codes. Alpha's
-/// lane is no code: [`pack`] writes the format's two top bits as ones.
-fn bgr10_srgb_codes(fb: &mut FunctionBuilder<'_>, value: Value) -> BResult<Value> {
+/// [`XR_SRGB_NEAR_TIES`], the sign restored about code 384 and clamped to the codes. Alpha's
+/// lane is no code: `BGR10_XR_sRGB`'s [`pack`] writes the format's two top bits as ones, and
+/// `BGRA10_XR_sRGB`'s alpha code is linear ([`write_codes`]).
+fn xr_srgb_codes(fb: &mut FunctionBuilder<'_>, value: Value) -> BResult<Value> {
     let f = floats();
     let value = clean(fb, value)?;
     let magnitude = fb.glsl(GlslOp::FAbs, &[value])?;
@@ -520,7 +526,7 @@ fn bgr10_srgb_codes(fb: &mut FunctionBuilder<'_>, value: Value) -> BResult<Value
     let offset = fb.binary(BinOp::FMul, encoded, codes_per_value)?;
     let offset = fb.glsl(GlslOp::RoundEven, &[offset])?;
     let mut offset = fb.convert(ConvOp::ConvertFToU, offset, u)?;
-    for (step, exact) in BGR10_SRGB_NEAR_TIES {
+    for (step, exact) in XR_SRGB_NEAR_TIES {
         let step = per_lane(fb, [step; 4])?;
         let is_step = fb.binary(BinOp::IEqual, index, step)?;
         let exact = per_lane(fb, [exact; 4])?;

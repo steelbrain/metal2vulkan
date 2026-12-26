@@ -2734,7 +2734,7 @@ counted! {
     /// samples for a state whose rasterization is disabled, or a fetched colour in a 2D array); a
     /// compute or render state's content for the 4:2:2 textures a dispatch or draw reaches
     /// ([`chroma_contents`](Self::chroma_contents)), for those held in two planes
-    /// ([`two_plane_contents`](Self::two_plane_contents)), or for those of `BGR10_XR_sRGB`; and a
+    /// ([`two_plane_contents`](Self::two_plane_contents)), or for those of `BGR10_XR_sRGB` and `BGRA10_XR_sRGB`; and a
     /// render content's twin, for a draw under a viewport depth range past `[0, 1]` that reads the
     /// depth ([`depth_range_twins`](Self::depth_range_twins)), through a viewport Vulkan takes no
     /// form of ([`viewport_twins`](Self::viewport_twins)), or at a stride Vulkan's vertex input
@@ -4598,7 +4598,7 @@ counted! {
     /// rest; zero once the device is dropped.
     preprocess_idle_bytes: u64 = PreprocessIdleBytes,
     ;
-    /// The textures and views of `BGR10_XR_sRGB` that shaders may read through an index of
+    /// The textures and views of `BGR10_XR_sRGB` and `BGRA10_XR_sRGB` that shaders may read through an index of
     /// their own, read inside the crate alone: while any lives, a draw or dispatch of a stage
     /// that reaches a `float` colour texture through a handle
     /// (`PipelineInterface::handle_float_images`) runs the content lowered under

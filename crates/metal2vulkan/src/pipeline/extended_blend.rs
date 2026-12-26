@@ -2,7 +2,8 @@
 //! (`RGB10A8_2P_XR10`'s color plane) holds the UNORM codes of the format's bits
 //! (`metal::format::FormatEmulation::ExtendedRangeUnorm`).
 //!
-//! `BGR10_XR_sRGB` blends linear values in the fragment function ([`shader_blend`]).
+//! `BGR10_XR_sRGB` and `BGRA10_XR_sRGB` blend linear values in the fragment function
+//! ([`shader_blend`]).
 //! A destination term uses the ordinary color fetch and its ordering and precision notes.
 //! The function decodes the stored codes, blends, then encodes the result at each draw
 //! (`PrecisionNote::ExtendedRangeBlend`). Vulkan's blend is off.
@@ -96,6 +97,7 @@
 
 use crate::device::DeviceProfile;
 use crate::error::{Error, FormatCause, Unsupported};
+use crate::metal::format::ExtendedRange;
 use crate::metal::state::{blend_factors, reads_second_output};
 use crate::metal::{BlendFactor, BlendOperation, PixelFormat};
 use crate::pipeline::artifact::PrecisionNote;
@@ -130,9 +132,9 @@ enum Read {
     Alpha(bool),
 }
 
-/// Whether `pf` is `BGRA10_XR`, whose image exchanges red and blue and holds an alpha code.
+/// Whether `pf` is a `BGRA10_XR` format, whose image exchanges red and blue and holds an alpha code.
 fn four(pf: PixelFormat) -> bool {
-    pf == PixelFormat::BGRA10XR
+    ExtendedRange::alpha_codes(pf)
 }
 
 /// Whether `pf` holds its alpha in a second plane (`RGB10A8_2P_XR10`), which its color plane's
@@ -263,7 +265,7 @@ fn weighs(op: BlendOperation) -> bool {
 /// the color term's and `BGRA10_XR`'s alpha term's (a term whose operation takes no factor reads
 /// none: one), and Vulkan's operations; `None` where the blend is not covered (the module docs).
 fn reads(pf: PixelFormat, b: &ExtendedUnormBlend) -> Option<([Read; 2], [vk::BlendOp; 2])> {
-    if pf == PixelFormat::BGR10XRSRGB && !b.stores_source(pf) {
+    if ExtendedRange::srgb_codes(pf) && !b.stores_source(pf) {
         return None;
     }
     let rgb_op = operation(b.rgb_operation)?;
@@ -351,7 +353,7 @@ fn shader_blend(pf: PixelFormat, b: &ExtendedUnormBlend, dual: bool) -> Option<S
                 return (!dual && second).then_some(ShaderBlend::Fetch);
             }
         }
-        PixelFormat::BGR10XRSRGB if !b.stores_source(pf) => {}
+        pf if ExtendedRange::srgb_codes(pf) && !b.stores_source(pf) => {}
         _ => return None,
     }
     let rgb = equation(
@@ -512,7 +514,7 @@ pub(crate) fn extended_blend(
     let b = ExtendedUnormBlend::of(a);
     // The fragment stage is checked against this same blend by `color_writes::check`.
     // Its output already contains the encoded result, even on devices without dual source.
-    if pf == PixelFormat::BGR10XRSRGB && takes_shader_blend(pf, &b, p).is_some() {
+    if ExtendedRange::srgb_codes(pf) && takes_shader_blend(pf, &b, p).is_some() {
         return Ok(None);
     }
     let Some(plain) = blend_factors(a, p)? else {

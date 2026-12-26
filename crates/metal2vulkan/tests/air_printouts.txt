@@ -320,6 +320,7 @@ int24_products.ll 8b5419aec20b8872
 integer_channel_writes.ll 93f12a5aac66b95e
 integer_words.ll 062fa7c04bc721b2
 interleave_bits.ll 75a0cd64e800f650
+interpolant_chosen.ll cebcbc7700ec3d3e
 interpolant_run_time_offsets.ll 1138018dcf8fdfea
 intersection_table_entries.ll 3a72a53769da400c
 ipo_primitive_order.ll 462b7b4b101fc268
@@ -400,6 +401,7 @@ mesh_outputs.ll 06c06c3095c67e12
 mesh_partial_barrier.ll 1387e528e1971196
 mesh_pipeline_limits.ll 95887f501dc23aa7
 mesh_point_sizes.ll 760648839a7bfdb7
+mesh_primitive_interpolant.ll 626e4b223c8e59b4
 mesh_provoking.ll 40c90944f9dbfc24
 mesh_resources.ll 03f8d29c3260c59f
 mesh_simd.ll 105b20cd6913d3a7

@@ -202,7 +202,7 @@ pub struct SlotPlan {
     /// its word names a format held as its planes, its `float` 2D sampled reads and samples read
     /// Metal's texels from both planes (`super::planes`).
     pub two_plane: bool,
-    /// The slot is bound to a texture of `BGR10_XR_sRGB` (`LoweringInputs::xr_srgb_slots`): its
+    /// The slot is bound to a texture of `BGR10_XR_sRGB` or `BGRA10_XR_sRGB` (`LoweringInputs::xr_srgb_slots`): its
     /// `float` sampled reads, samples and gathers take its colours through the sRGB transfer
     /// (`super::extended_unorm`).
     pub xr_srgb: bool,

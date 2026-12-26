@@ -363,7 +363,7 @@ fn extended_unorm_read(
         let refused = Unsupported::needs(Feature::FramebufferFetch, Capability::Feature(looped));
         return Err(refused.at_attachment(Attachment::Color(color)).into());
     };
-    if e.pixel_format == crate::metal::PixelFormat::BGR10XRSRGB {
+    if crate::metal::format::ExtendedRange::srgb_codes(e.pixel_format) {
         cx.precision.insert(PrecisionNote::DevicePackConversion);
     }
     cx.precision.insert(PrecisionNote::ExtendedRangeFetch);
