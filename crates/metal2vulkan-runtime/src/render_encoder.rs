@@ -76,7 +76,7 @@ use crate::counters::{home_moves, Gauge, Metric};
 use crate::declared::{self, declared_through, Declared, DeclaredResources};
 use crate::depth_stencil::{BitDraws, DepthStencilState, Face, Tests, EVERY_FRAGMENT, MOST_DRAWS};
 use crate::device::Core;
-use crate::dynamic::{line_width, needed, MAX_VIEWPORTS};
+use crate::dynamic::{line_width, needed, Several, MAX_VIEWPORTS};
 use crate::encoder::{
     check_alignment, check_arguments, check_bicubic, check_read_write, check_usage, recording,
     Resource, ResourceUsage, BUFFER_SLOTS, TEXTURE_SLOTS,
@@ -1405,16 +1405,14 @@ pub struct RenderCommandEncoder {
     fold: Fold,
     /// The depth-stencil state's tests, Metal's default state's where none is set.
     tests: Tests,
-    /// The viewports, the first `viewport_count` of them set (`setViewports:count:`).
-    viewports: [Viewport; MAX_VIEWPORTS],
+    /// The viewports set (`setViewports:count:`), at least one.
+    viewports: Several<Viewport>,
     /// Bit `i` for viewport `i` set as one Vulkan takes no form of, which a draw records as
     /// [`mapped`] maps it.
     mapped: u16,
-    viewport_count: u8,
     /// Metal's scissor rectangles cut to Metal's render area (`Pass::area`), per axis
-    /// `[first, end)`, the first `scissor_count` of them set.
-    scissors: [[[u32; 2]; 2]; MAX_VIEWPORTS],
-    scissor_count: u8,
+    /// `[first, end)`, at least one.
+    scissors: Several<[[u32; 2]; 2]>,
     cull_mode: CullMode,
     winding: Winding,
     /// The front and back stencil references, saturated to 8 bits.
@@ -1723,17 +1721,15 @@ impl CommandBuffer {
             refused: Some(DrawKind::AttachmentFormats),
             fold: Fold::default(),
             tests: Tests::of(&DepthStencilDescriptor::default()),
-            viewports: [Viewport {
+            viewports: Several::One(Viewport {
                 origin_x: 0.0,
                 origin_y: 0.0,
                 width: f64::from(width),
                 height: f64::from(height),
                 znear: 0.0,
                 zfar: 1.0,
-            }; MAX_VIEWPORTS],
-            viewport_count: 1,
-            scissors: [[[0, width], [0, height]]; MAX_VIEWPORTS],
-            scissor_count: 1,
+            }),
+            scissors: Several::One([[0, width], [0, height]]),
             cull_mode: CullMode::None,
             winding: Winding::Clockwise,
             stencil_reference: [0; 2],
@@ -2658,15 +2654,14 @@ impl RenderCommandEncoder {
         if !fold.any() {
             return (None, none);
         }
-        let count = usize::from(self.viewport_count);
         let one_range = || {
             let range = |v: &Viewport| (v.znear, v.zfar);
-            let set = &self.viewports[..count];
+            let set = &self.viewports;
             set.iter().all(|v| range(v) == range(&set[0]))
         };
         let one_map = || {
             let first = self.mapped(0).1;
-            (1..count).all(|at| self.mapped(at).1 == first)
+            (1..self.viewports.len()).all(|at| self.mapped(at).1 == first)
         };
         let differ = selects && ((depth && !one_range()) || (maps && !one_map()));
         // A mesh state's twin would fold the viewport in its mesh function, which nothing builds.
@@ -3406,7 +3401,7 @@ impl RenderCommandEncoder {
             ),
             [
                 self.alpha_test,
-                self.viewport_count.into(),
+                self.viewports.len() as u32,
                 self.factor_stride as u32,
                 self.factor_scale.to_bits(),
                 self.patch_control_points,
@@ -3749,12 +3744,11 @@ impl RenderCommandEncoder {
     /// Err: [`Refusal::ViewportNotFinite`] for any other field NaN or infinite.
     pub fn set_viewport(&mut self, viewport: Viewport) -> Result<(), Error> {
         let (v, mapped) = self.checked(viewport)?;
-        if self.viewport_count == 1 && self.viewports[0] == v {
+        if *self.viewports == [v] {
             self.building().count(Metric::RepeatedStateSets);
             return Ok(());
         }
-        self.viewports[0] = v;
-        self.viewports_set(1, u16::from(mapped));
+        self.viewports_set(Several::One(v), u16::from(mapped));
         Ok(())
     }
 
@@ -3804,16 +3798,16 @@ impl RenderCommandEncoder {
         mapped(&self.viewports[at], self.pass.area, sides)
     }
 
-    /// The first `count` viewports are set, bit `i` of `mapped` for each Vulkan takes no form of:
-    /// each later draw records them, and one whose vertex function writes
-    /// `[[viewport_array_index]]` pushes the count.
-    fn viewports_set(&mut self, count: u8, mapped: u16) {
-        if count != self.viewport_count {
-            self.viewport_count = count;
+    /// Sets `viewports`, bit `i` of `mapped` for each Vulkan takes no form of: each later draw
+    /// records them, and one whose vertex function writes `[[viewport_array_index]]` pushes how
+    /// many they are.
+    fn viewports_set(&mut self, viewports: Several<Viewport>, mapped: u16) {
+        if viewports.len() != self.viewports.len() {
             self.push_filled = false;
         }
+        self.viewports = viewports;
         let unit = 0.0..=1.0;
-        let set = &self.viewports[..usize::from(count)];
+        let set = &self.viewports;
         let past = |near: fn(&Viewport) -> f64| {
             let past = |v: &Viewport| !unit.contains(&near(v)) || !unit.contains(&v.zfar);
             (set.iter().enumerate()).fold(0, |bits, (at, v)| bits | u16::from(past(v)) << at)
@@ -3850,12 +3844,11 @@ impl RenderCommandEncoder {
     /// store reach past it to 32-pixel rounding (`RenderPassDescriptor::render_target_width`).
     pub fn set_scissor_rect(&mut self, rect: ScissorRect) {
         let cut = self.cut(rect);
-        if self.scissor_count == 1 && self.scissors[0] == cut {
+        if *self.scissors == [cut] {
             self.building().count(Metric::RepeatedStateSets);
             return;
         }
-        self.scissors[0] = cut;
-        self.scissor_count = 1;
+        self.scissors = Several::One(cut);
         self.dirty |= SCISSOR;
     }
 
@@ -4385,22 +4378,18 @@ impl RenderCommandEncoder {
                 kind: DrawKind::Viewports,
             }));
         }
-        let mut checked = self.viewports;
         let mut mapped = 0;
+        let mut checked = Vec::with_capacity(viewports.len());
         for (at, viewport) in viewports.iter().enumerate() {
             let (viewport, maps) = self.checked(*viewport)?;
-            checked[at] = viewport;
+            checked.push(viewport);
             mapped |= u16::from(maps) << at;
         }
-        let count = viewports.len();
-        let set = usize::from(self.viewport_count);
-        if set == count && checked[..count] == self.viewports[..count] {
+        if *self.viewports == *checked {
             self.building().count(Metric::RepeatedStateSets);
             return Ok(());
         }
-        self.viewports = checked;
-        // At most `MAX_VIEWPORTS`, 16.
-        self.viewports_set(count as u8, mapped);
+        self.viewports_set(Several::of(checked), mapped);
         Ok(())
     }
 
@@ -4415,19 +4404,12 @@ impl RenderCommandEncoder {
                 kind: DrawKind::Viewports,
             }));
         }
-        let mut cut = self.scissors;
-        for (at, rect) in cut.iter_mut().zip(rects) {
-            *at = self.cut(*rect);
-        }
-        let count = rects.len();
-        let set = usize::from(self.scissor_count);
-        if set == count && cut[..count] == self.scissors[..count] {
+        let cut: Vec<_> = rects.iter().map(|rect| self.cut(*rect)).collect();
+        if *self.scissors == *cut {
             self.building().count(Metric::RepeatedStateSets);
             return Ok(());
         }
-        self.scissors = cut;
-        // At most `MAX_VIEWPORTS`, 16.
-        self.scissor_count = count as u8;
+        self.scissors = Several::of(cut);
         self.dirty |= SCISSOR;
         Ok(())
     }
@@ -6475,7 +6457,7 @@ impl RenderCommandEncoder {
             // the scissors this draw records (none where it hides its points). A pass with no
             // such attachment takes no box.
             if self.pass.boxes_draws && !hidden {
-                let drawn = self.drawn_over(self.viewport_count.into());
+                let drawn = self.drawn_over(self.viewports.len());
                 for t in self.pass.colors.iter_mut().flatten() {
                     if let Some(y) = t.ycbcr.as_deref_mut() {
                         y.drew(drawn);
@@ -6490,7 +6472,7 @@ impl RenderCommandEncoder {
         if !self.shadowed.is_empty() {
             let [x, y] = match hidden {
                 true => [[0, 0], [0, 0]],
-                false => self.drawn_over(self.viewport_count.into()),
+                false => self.drawn_over(self.viewports.len()),
             };
             for s in &mut self.shadowed {
                 let (level, layer) = s.rendered;
@@ -7058,7 +7040,7 @@ impl RenderCommandEncoder {
             ),
             [
                 self.alpha_test,
-                self.viewport_count.into(),
+                self.viewports.len() as u32,
                 self.factor_stride as u32,
                 self.factor_scale.to_bits(),
                 self.patch_control_points,
@@ -7225,9 +7207,7 @@ impl RenderCommandEncoder {
             dirty_offsets: _,
             viewports: _,
             mapped: _,
-            viewport_count: _,
             scissors: _,
-            scissor_count: _,
             cull_mode: _,
             winding: _,
             stencil_reference: _,
@@ -9016,47 +8996,41 @@ impl RenderCommandEncoder {
         self.dirty = 0;
         self.primitives = primitives;
         // As many scissors as viewports, as Vulkan's with-count states require.
-        let count = usize::from(self.viewport_count);
         let cut = dirty & (VIEWPORT | SCISSOR) != 0 || hidden != self.hidden;
         let scissors = cut.then(|| {
-            let mut scissors = [vk::Rect2D::default(); MAX_VIEWPORTS];
-            if !hidden {
-                for (at, scissor) in scissors[..count].iter_mut().enumerate() {
-                    *scissor = rect(self.drawn_through(at));
-                }
-            }
-            scissors
+            self.viewports.map(|at, _| match hidden {
+                true => vk::Rect2D::default(),
+                false => rect(self.drawn_through(at)),
+            })
         });
         self.hidden = hidden;
         let device = &self.core.device;
+        let viewports = (dirty & VIEWPORT != 0).then(|| {
+            self.viewports.map(|i, viewport| {
+                let mut at = match self.mapped >> i & 1 {
+                    0 => vk_viewport(viewport, self.raster.clip.open_gl()),
+                    // A viewport twin's vertex function folds the map into its position.
+                    _ => vk_viewport(&self.mapped(i).0, self.raster.clip.open_gl()),
+                };
+                // A depth range twin's folds the range.
+                if self.folded.depth() {
+                    (at.min_depth, at.max_depth) = (0.0, 1.0);
+                }
+                at
+            })
+        });
         let held = recording(&mut self.building).dynamic();
         // SAFETY: the command buffer records; each state is dynamic in every render pipeline, but
         // the line width, which the draw's takes where its `line_width` says so.
         unsafe {
-            if dirty & VIEWPORT != 0 {
-                let mut viewports = [vk::Viewport::default(); MAX_VIEWPORTS];
-                for (i, at) in viewports[..count].iter_mut().enumerate() {
-                    *at = match self.mapped >> i & 1 {
-                        0 => vk_viewport(&self.viewports[i], self.raster.clip.open_gl()),
-                        // A viewport twin's vertex function folds the map into its position.
-                        _ => {
-                            let sides = self.core.limits.viewport_sides();
-                            let mapped = mapped(&self.viewports[i], self.pass.area, sides).0;
-                            vk_viewport(&mapped, self.raster.clip.open_gl())
-                        }
-                    };
-                    // A depth range twin's folds the range.
-                    if self.folded.depth() {
-                        (at.min_depth, at.max_depth) = (0.0, 1.0);
-                    }
-                }
-                if held.viewports_needed(&viewports[..count]) {
-                    device.cmd_set_viewport_with_count(command, &viewports[..count]);
+            if let Some(viewports) = viewports {
+                if held.viewports_needed(&viewports) {
+                    device.cmd_set_viewport_with_count(command, &viewports);
                 }
             }
             if let Some(scissors) = scissors {
-                if held.scissors_needed(&scissors[..count]) {
-                    device.cmd_set_scissor_with_count(command, &scissors[..count]);
+                if held.scissors_needed(&scissors) {
+                    device.cmd_set_scissor_with_count(command, &scissors);
                 }
             }
             if dirty & CULL != 0 {
@@ -9147,10 +9121,9 @@ impl RenderCommandEncoder {
     /// cut to the pixels the viewport covers.
     fn drawn_through(&self, at: usize) -> [[u32; 2]; 2] {
         let pixels = viewport_pixels(&self.viewports[at], self.pass.area);
-        let scissor = match (self.scissor_count, self.scissors.get(at)) {
-            (1, _) => self.scissors[0],
-            (count, Some(scissor)) if at < usize::from(count) => *scissor,
-            _ => [[0, 0], [0, 0]],
+        let scissor = match &self.scissors {
+            Several::One(scissor) => *scissor,
+            Several::Many(scissors) => scissors.get(at).copied().unwrap_or_default(),
         };
         [0, 1].map(|axis| {
             let first = scissor[axis][0].max(pixels[axis][0]);
@@ -9163,7 +9136,7 @@ impl RenderCommandEncoder {
     /// through every viewport set where its vertex function selects one, their bounds.
     fn drawn(&self, draws: &Draws) -> [[u32; 2]; 2] {
         self.drawn_over(match draws.selects_viewport {
-            true => self.viewport_count.into(),
+            true => self.viewports.len(),
             false => 1,
         })
     }

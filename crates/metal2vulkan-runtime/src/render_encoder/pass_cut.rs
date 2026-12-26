@@ -149,12 +149,10 @@ impl RenderCommandEncoder {
             patch_control_points,
             tests,
             viewports,
-            viewport_count,
             past,
             past_open_gl,
             mapped,
             scissors,
-            scissor_count,
             cull_mode,
             winding,
             stencil_reference,
@@ -267,10 +265,8 @@ impl RenderCommandEncoder {
         self.past_open_gl = *past_open_gl;
         self.mapped = *mapped;
         self.tests = *tests;
-        self.viewports = *viewports;
-        self.viewport_count = *viewport_count;
-        self.scissors = *scissors;
-        self.scissor_count = *scissor_count;
+        self.viewports = viewports.clone();
+        self.scissors = scissors.clone();
         self.cull_mode = *cull_mode;
         self.winding = *winding;
         self.stencil_reference = *stencil_reference;

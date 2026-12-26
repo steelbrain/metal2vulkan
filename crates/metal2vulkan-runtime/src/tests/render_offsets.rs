@@ -108,7 +108,7 @@ mod on_device {
             (&encoder.tables, encoder.facts.nil, [0; 3]),
             [
                 encoder.alpha_test,
-                encoder.viewport_count.into(),
+                encoder.viewports.len() as u32,
                 encoder.factor_stride as u32,
                 encoder.factor_scale.to_bits(),
                 encoder.patch_control_points,

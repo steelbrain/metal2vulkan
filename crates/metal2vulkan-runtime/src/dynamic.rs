@@ -17,6 +17,45 @@ use ash::vk;
 /// `maxViewports` holds on every device with `multiViewport` (Floor).
 pub(crate) const MAX_VIEWPORTS: usize = 16;
 
+/// The viewports or the scissor rectangles an encoder set, at least one and at most
+/// [`MAX_VIEWPORTS`]: one in place, as most encoders set no more.
+#[derive(Clone)]
+pub(crate) enum Several<T> {
+    One(T),
+    Many(Box<[T]>),
+}
+
+impl<T: Copy> Several<T> {
+    /// Those of `set`, at least one.
+    pub(crate) fn of(set: Vec<T>) -> Several<T> {
+        match set[..] {
+            [one] => Several::One(one),
+            _ => Several::Many(set.into()),
+        }
+    }
+
+    /// `of` each with its place.
+    pub(crate) fn map<U>(&self, of: impl Fn(usize, &T) -> U) -> Several<U> {
+        match self {
+            Several::One(one) => Several::One(of(0, one)),
+            Several::Many(all) => {
+                Several::Many((all.iter().enumerate()).map(|(at, t)| of(at, t)).collect())
+            }
+        }
+    }
+}
+
+impl<T> std::ops::Deref for Several<T> {
+    type Target = [T];
+
+    fn deref(&self) -> &[T] {
+        match self {
+            Several::One(one) => std::slice::from_ref(one),
+            Several::Many(all) => all,
+        }
+    }
+}
+
 /// Each state last recorded, none where the command buffer holds none that is known.
 #[derive(Default)]
 pub(crate) struct Dynamic {
