@@ -1,0 +1,175 @@
+//! Program-scope constants Metal makes no function with, and structs of pointers of any address
+//! space that a function returns or a word chooses.
+//!
+//! - `constants-metal-makes-no-function-with`: whether a kernel is made that reads a constant
+//!   worked out from function constants: a struct copied whole from another, one of two by a
+//!   constant, a table with one element a library function works out, a sine, a table a loop fills,
+//!   and reads that take more than one member at once. Metal refuses each, "cannot have global
+//!   constructors", so there is nothing here to build. A kernel that reads none of them is made,
+//!   and one whose constant calls a routine on the way not taken.
+//! - `constants-converted-from-other-types`: floats made integers and halves, integers made floats,
+//!   within what the type holds and past it, and a comparison of two values below the normal ones.
+//! - `halves-of-a-constant-s-lanes`: such a constant's 32-bit lanes read as 16 and 8 bits.
+//! - `constants-worked-out-beside-one-another`: of one library, a table that a function clears whole
+//!   or starts from a list, and writes at an index worked out from a function constant, and beside
+//!   them an array of vectors, a sum by a loop, an element of a table, the address of another, and a
+//!   vector chosen lane by lane.
+//! - `structs-of-pointers-returned-or-chosen`: an empty or a filled struct, returned, and one of an
+//!   array of three, by a word.
+//!
+//! # Why this family is safe
+//!
+//! The constants' kernels are never run. The others are dispatches of eight threads without a loop,
+//! each read and write inside its buffer.
+
+use crate::case::{Abort, Handle};
+use crate::compute_pass::ComputeStep;
+use crate::function_facts::{ConstantAt, ConstantValue};
+use crate::scene::{Bench, Scene};
+use crate::transcript::Element;
+use metal2vulkan::metal::DataType;
+
+/// Every case of the family.
+pub fn all() -> Vec<Scene> {
+    vec![
+        Scene::new("constants-metal-makes-no-function-with", constants),
+        Scene::new("constants-converted-from-other-types", converted),
+        Scene::new("halves-of-a-constant-s-lanes", halves),
+        Scene::new("constants-worked-out-beside-one-another", beside),
+        Scene::new("structs-of-pointers-returned-or-chosen", structs),
+    ]
+}
+
+const CONSTANTS: &str = "shader_programs/refused_constants";
+/// The fixture's constants, by its kernels' names, and the kernel that reads none.
+const READ: [&str; 12] = [
+    "copied",
+    "chosen",
+    "one_worked_out",
+    "sine",
+    "by_a_loop",
+    "two_words",
+    "four_bytes",
+    "a_half_and_a_short",
+    "bytes_of_a_word",
+    "by_a_way",
+    "twice",
+    "none",
+];
+const THREADS: u32 = 8;
+
+/// The words that the threads of `pipeline`, `each` a thread, write into slot 0, with `buffers` from
+/// slot 1 on.
+fn words(
+    b: &mut Bench<'_>,
+    (pipeline, each): (Handle, u32),
+    buffers: &[Handle],
+    element: Element,
+) -> Result<(), Abort> {
+    let length = (4 * each * THREADS) as usize;
+    let out = b.zeroed(length)?;
+    let mut steps = vec![ComputeStep::Pipeline(pipeline)];
+    for (index, &buffer) in (0..).zip(std::iter::once(&out).chain(buffers)) {
+        steps.push(ComputeStep::Buffer {
+            buffer,
+            offset: 0,
+            index,
+        });
+    }
+    steps.push(ComputeStep::DispatchThreads {
+        grid: [THREADS, 1, 1],
+        threads: [THREADS, 1, 1],
+    });
+    b.compute(&steps)?;
+    let read = b.read(out, length)?;
+    b.shows("told", read, element, each.max(2));
+    Ok(())
+}
+
+/// The function constants of `values`, from index 0 on.
+fn from_zero(values: Vec<(DataType, Vec<u8>)>) -> Vec<ConstantValue> {
+    (0..)
+        .zip(values)
+        .map(|(index, (data_type, bytes))| ConstantValue {
+            at: ConstantAt::Index(index),
+            data_type,
+            bytes,
+        })
+        .collect()
+}
+
+fn constants(b: &mut Bench<'_>) {
+    for (name, x) in [("made", 3.0f32), ("made-below-a-quarter", 0.125)] {
+        let constants = from_zero(vec![
+            (DataType::Float, x.to_le_bytes().to_vec()),
+            (DataType::UInt, 4u32.to_le_bytes().to_vec()),
+            (DataType::Bool, vec![1]),
+        ]);
+        b.row(name, |b| {
+            for name in READ {
+                b.shows_whether_made(name, |b| {
+                    b.kernel_with(CONSTANTS, &format!("rc_{name}"), &constants)
+                })?;
+            }
+            Ok(())
+        });
+    }
+}
+
+/// Values the integers hold: past that, and for no number at all, Metal's lanes of one vector differ
+/// from the scalar.
+fn converted(b: &mut Bench<'_>) {
+    for (name, x, n) in [
+        ("in-range", 2.75f32, 16_777_217u32),
+        ("a-half", 0.5, 5),
+        ("a-tie", 100.75, 2049),
+    ] {
+        let constants = from_zero(vec![
+            (DataType::Float, x.to_le_bytes().to_vec()),
+            (DataType::UInt, n.to_le_bytes().to_vec()),
+        ]);
+        b.row(name, |b| {
+            let pipeline =
+                b.kernel_with("shader_programs/converted_constants", "cv_read", &constants)?;
+            words(b, (pipeline, 3), &[], Element::U32)
+        });
+    }
+}
+
+/// `entry` of `fixture`, whose function constant 0 is each of three words, each row named `name`.
+fn by_a_word(b: &mut Bench<'_>, name: &str, fixture: &'static str, entry: &str) {
+    for n in [4u32, 0x4200_3c00, 0x8421_0f35] {
+        b.row(&format!("{name}/{n:08x}"), |b| {
+            let constants = from_zero(vec![(DataType::UInt, n.to_le_bytes().to_vec())]);
+            let pipeline = b.kernel_with(fixture, entry, &constants)?;
+            words(b, (pipeline, 1), &[], Element::U32)
+        });
+    }
+}
+
+fn halves(b: &mut Bench<'_>) {
+    by_a_word(b, "halves", "shader_programs/split_lanes", "sl_split");
+}
+
+fn beside(b: &mut Bench<'_>) {
+    let fixture = "shader_programs/filled_table";
+    by_a_word(b, "a-table", fixture, "ft_table");
+    by_a_word(b, "a-list", fixture, "ft_list");
+    by_a_word(b, "pairs", fixture, "ft_pairs");
+    by_a_word(b, "the-rest", fixture, "ft_beside");
+}
+
+fn structs(b: &mut Bench<'_>) {
+    for (name, entry) in [("returned", "cs_returned"), ("chosen", "cs_chosen")] {
+        b.row(name, |b| {
+            let from: Vec<f32> = (0..16).map(|at| at as f32 + 0.5).collect();
+            let from = b.floats(&from)?;
+            let mut buffers = vec![from];
+            if name == "chosen" {
+                buffers.push(b.words(&[0, 1, 2, 4, 3, 8, 5, 1])?);
+            }
+            let pipeline = b.kernel("shader_programs/chosen_slots", entry)?;
+            words(b, (pipeline, 1), &buffers, Element::F32)
+        });
+    }
+}

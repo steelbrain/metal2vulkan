@@ -1,0 +1,656 @@
+{
+  "format": 1,
+  "case": "constants-metal-makes-no-function-with",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "shader_programs/refused_constants.ll",
+      "entry": "rc_copied",
+      "source_sha256": "26603588e8bc1b8865c1053112d84107948ef77cf28c524c989b0777b5fd3d44"
+    },
+    {
+      "fixture": "shader_programs/refused_constants.air.ll",
+      "entry": "rc_copied",
+      "source_sha256": "47137154b35231da35d0a5b674befbc3f2ecb83b488f1ec57f939d74b008f432"
+    },
+    {
+      "fixture": "shader_programs/refused_constants.ll",
+      "entry": "rc_chosen",
+      "source_sha256": "26603588e8bc1b8865c1053112d84107948ef77cf28c524c989b0777b5fd3d44"
+    },
+    {
+      "fixture": "shader_programs/refused_constants.air.ll",
+      "entry": "rc_chosen",
+      "source_sha256": "47137154b35231da35d0a5b674befbc3f2ecb83b488f1ec57f939d74b008f432"
+    },
+    {
+      "fixture": "shader_programs/refused_constants.ll",
+      "entry": "rc_one_worked_out",
+      "source_sha256": "26603588e8bc1b8865c1053112d84107948ef77cf28c524c989b0777b5fd3d44"
+    },
+    {
+      "fixture": "shader_programs/refused_constants.air.ll",
+      "entry": "rc_one_worked_out",
+      "source_sha256": "47137154b35231da35d0a5b674befbc3f2ecb83b488f1ec57f939d74b008f432"
+    },
+    {
+      "fixture": "shader_programs/refused_constants.ll",
+      "entry": "rc_sine",
+      "source_sha256": "26603588e8bc1b8865c1053112d84107948ef77cf28c524c989b0777b5fd3d44"
+    },
+    {
+      "fixture": "shader_programs/refused_constants.air.ll",
+      "entry": "rc_sine",
+      "source_sha256": "47137154b35231da35d0a5b674befbc3f2ecb83b488f1ec57f939d74b008f432"
+    },
+    {
+      "fixture": "shader_programs/refused_constants.ll",
+      "entry": "rc_by_a_loop",
+      "source_sha256": "26603588e8bc1b8865c1053112d84107948ef77cf28c524c989b0777b5fd3d44"
+    },
+    {
+      "fixture": "shader_programs/refused_constants.air.ll",
+      "entry": "rc_by_a_loop",
+      "source_sha256": "47137154b35231da35d0a5b674befbc3f2ecb83b488f1ec57f939d74b008f432"
+    },
+    {
+      "fixture": "shader_programs/refused_constants.ll",
+      "entry": "rc_two_words",
+      "source_sha256": "26603588e8bc1b8865c1053112d84107948ef77cf28c524c989b0777b5fd3d44"
+    },
+    {
+      "fixture": "shader_programs/refused_constants.air.ll",
+      "entry": "rc_two_words",
+      "source_sha256": "47137154b35231da35d0a5b674befbc3f2ecb83b488f1ec57f939d74b008f432"
+    },
+    {
+      "fixture": "shader_programs/refused_constants.ll",
+      "entry": "rc_four_bytes",
+      "source_sha256": "26603588e8bc1b8865c1053112d84107948ef77cf28c524c989b0777b5fd3d44"
+    },
+    {
+      "fixture": "shader_programs/refused_constants.air.ll",
+      "entry": "rc_four_bytes",
+      "source_sha256": "47137154b35231da35d0a5b674befbc3f2ecb83b488f1ec57f939d74b008f432"
+    },
+    {
+      "fixture": "shader_programs/refused_constants.ll",
+      "entry": "rc_a_half_and_a_short",
+      "source_sha256": "26603588e8bc1b8865c1053112d84107948ef77cf28c524c989b0777b5fd3d44"
+    },
+    {
+      "fixture": "shader_programs/refused_constants.air.ll",
+      "entry": "rc_a_half_and_a_short",
+      "source_sha256": "47137154b35231da35d0a5b674befbc3f2ecb83b488f1ec57f939d74b008f432"
+    },
+    {
+      "fixture": "shader_programs/refused_constants.ll",
+      "entry": "rc_bytes_of_a_word",
+      "source_sha256": "26603588e8bc1b8865c1053112d84107948ef77cf28c524c989b0777b5fd3d44"
+    },
+    {
+      "fixture": "shader_programs/refused_constants.air.ll",
+      "entry": "rc_bytes_of_a_word",
+      "source_sha256": "47137154b35231da35d0a5b674befbc3f2ecb83b488f1ec57f939d74b008f432"
+    },
+    {
+      "fixture": "shader_programs/refused_constants.ll",
+      "entry": "rc_by_a_way",
+      "source_sha256": "26603588e8bc1b8865c1053112d84107948ef77cf28c524c989b0777b5fd3d44"
+    },
+    {
+      "fixture": "shader_programs/refused_constants.air.ll",
+      "entry": "rc_by_a_way",
+      "source_sha256": "47137154b35231da35d0a5b674befbc3f2ecb83b488f1ec57f939d74b008f432"
+    },
+    {
+      "fixture": "shader_programs/refused_constants.ll",
+      "entry": "rc_twice",
+      "source_sha256": "26603588e8bc1b8865c1053112d84107948ef77cf28c524c989b0777b5fd3d44"
+    },
+    {
+      "fixture": "shader_programs/refused_constants.air.ll",
+      "entry": "rc_twice",
+      "source_sha256": "47137154b35231da35d0a5b674befbc3f2ecb83b488f1ec57f939d74b008f432"
+    },
+    {
+      "fixture": "shader_programs/refused_constants.ll",
+      "entry": "rc_none",
+      "source_sha256": "26603588e8bc1b8865c1053112d84107948ef77cf28c524c989b0777b5fd3d44"
+    },
+    {
+      "fixture": "shader_programs/refused_constants.air.ll",
+      "entry": "rc_none",
+      "source_sha256": "47137154b35231da35d0a5b674befbc3f2ecb83b488f1ec57f939d74b008f432"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:shader_programs/refused_constants",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "26603588e8bc1b8865c1053112d84107948ef77cf28c524c989b0777b5fd3d44"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:shader_programs/refused_constants",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "47137154b35231da35d0a5b674befbc3f2ecb83b488f1ec57f939d74b008f432"
+                        }
+                      }
+                    },
+                    {
+                      "name": "made/0:compute-pipeline-with-constants",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e2b00082d6d2bf22e0b3eb8bcfcf7d0eeaceeca96dec7facdc1bc2ce19992026"
+                        }
+                      }
+                    },
+                    {
+                      "name": "made/1:compute-pipeline-with-constants",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0e1c3a74654824bdf2b395c835fb02adbc669c2fc0887bddf185b3dc8e604b71"
+                        }
+                      }
+                    },
+                    {
+                      "name": "made/2:compute-pipeline-with-constants",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "83fe6671a792984d3f7e05b9ea69557d882a9049dfd2017fcff9cb64d32c3688"
+                        }
+                      }
+                    },
+                    {
+                      "name": "made/3:compute-pipeline-with-constants",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "12108f884a7d8c045aaae921124c76a7105e76d32fade88ce42a8efc47aa4ac6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "made/4:compute-pipeline-with-constants",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "806cf03c050bd61936db3431d76cb241f786c1c3b8285586f6043a2ce0b8e76b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "made/5:compute-pipeline-with-constants",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eaa527d4dd87e1cb16580f91a069d0e2fb3343069783d0f2e2ee5192955d44f0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "made/6:compute-pipeline-with-constants",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4347e5b68db9e63aa4059dbf4b7163ef76ee95344a43e0836c28b1def52d00c4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "made/7:compute-pipeline-with-constants",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "74f5de7e3f00c36636ceff63b96bf7d1a44551e2ce6b8a0900e0b0b40d9a1bea"
+                        }
+                      }
+                    },
+                    {
+                      "name": "made/8:compute-pipeline-with-constants",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c3dba39cf5c4197959d4cd147cf87ed160f4a5a5dd085f883d75dac38c36eb41"
+                        }
+                      }
+                    },
+                    {
+                      "name": "made/9:compute-pipeline-with-constants",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f7e7f684eb6e0b80b156842eb5fb5d46c233683f73c80ebd3a8a70a061395624"
+                        }
+                      }
+                    },
+                    {
+                      "name": "made/10:compute-pipeline-with-constants",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "74285b40942bd56eb2b8e26562aab5f75d0a682cf7e08f305b18829cbce35f23"
+                        }
+                      }
+                    },
+                    {
+                      "name": "made/11:compute-pipeline-with-constants",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4e34eb06b9974ab33e871d347159fbb720522f806ccc89c6f370886536e6c9f1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "made-below-a-quarter/0:compute-pipeline-with-constants",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f8d0a8825a34a176fa32bca180559ccc78943f5ef131a568c393ed8ea5cc00cb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "made-below-a-quarter/1:compute-pipeline-with-constants",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "71de31bbe8746c08b456d1c32755781517995a5aba8d04a51ad4dd544a5b6078"
+                        }
+                      }
+                    },
+                    {
+                      "name": "made-below-a-quarter/2:compute-pipeline-with-constants",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "afcd0edd1f2cf94f32a74fc2877f4121ed934e183ccddc1ddd5c4e05a6bb5a7b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "made-below-a-quarter/3:compute-pipeline-with-constants",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1e667e2e9a0dfb692d28cded840241a703d7f2f63a1acbe501be69883107adc8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "made-below-a-quarter/4:compute-pipeline-with-constants",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9e24f0f99d1d14848d0c10ea1b4539f018707a47c75d8920338828bd34400379"
+                        }
+                      }
+                    },
+                    {
+                      "name": "made-below-a-quarter/5:compute-pipeline-with-constants",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0e96f3745a2131f728cd5a378885e948d0f9c98555faffa3aed14465e767816a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "made-below-a-quarter/6:compute-pipeline-with-constants",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2ad79d7e7b14ebf67152086917e26afed332f2f74deb146ed4edb5605dd96089"
+                        }
+                      }
+                    },
+                    {
+                      "name": "made-below-a-quarter/7:compute-pipeline-with-constants",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9a3fc00e542b1a86dd2a5df16a0e71151a7a35bfb1cd5154ec969444cbe42b0f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "made-below-a-quarter/8:compute-pipeline-with-constants",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c4ef69891213f1c6d15dbcbc1ab9e9a1b6992b0f11440dde5bec53842206a91b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "made-below-a-quarter/9:compute-pipeline-with-constants",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "70e4c00c5cc13eebad2926355a0eaa2f2e23a8b9ac00acc66a943ab706381f0e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "made-below-a-quarter/10:compute-pipeline-with-constants",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e5154f24e9d0e888c532e49802d1afc45277959395d512f2c02c2e7d0642f380"
+                        }
+                      }
+                    },
+                    {
+                      "name": "made-below-a-quarter/11:compute-pipeline-with-constants",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0df3618df964a5c833b7231bcfbb5c44a3d255dbecb7bfd7ffab344773b95f7e"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "made",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "copied",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "chosen",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "one_worked_out",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "sine",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "by_a_loop",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "two_words",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "four_bytes",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "a_half_and_a_short",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "bytes_of_a_word",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "by_a_way",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "twice",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "none",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "made-below-a-quarter",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "copied",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "chosen",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "one_worked_out",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "sine",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "by_a_loop",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "two_words",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "four_bytes",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "a_half_and_a_short",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "bytes_of_a_word",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "by_a_way",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "twice",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "none",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

@@ -40,8 +40,8 @@ Its limits, measured rather than asserted:
 | of those exercised, recorded and refused by our side in every such case | 10 |
 | of those exercised, no case reaching it loosens anything | 384 |
 | of those exercised, a case reaching it loosens some site | 349 |
-| case modules | 401 |
-| committed recordings | 2885 |
+| case modules | 402 |
+| committed recordings | 2891 |
 | of those, our side answers nothing of the case on any venue | 150 |
 | distinct SDK items the Metal leg reaches, of any status | 997 |
 | of those, reached only where this cannot name the family | 2 |
@@ -385,13 +385,13 @@ An implemented container no case's Metal leg touches. These are the families of 
 
 | | |
 |---|---|
-| case modules | 401 |
-| committed recordings | 2885 |
+| case modules | 402 |
+| committed recordings | 2891 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
 | cases whose recording holds more than one outcome | 0 |
-| cases running a committed shader fixture | 2325 |
-| cases whose Metal answer is `metal_run` | 2771 |
+| cases running a committed shader fixture | 2331 |
+| cases whose Metal answer is `metal_run` | 2777 |
 | cases whose Metal answer is `carried` | 110 |
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 30 |
@@ -402,12 +402,12 @@ An implemented container no case's Metal leg touches. These are the families of 
 | modules forbidding a re-record | 10 |
 | `Side` methods (the suite's whole device vocabulary) | 182 |
 | `Side` methods the Metal leg reaches an SDK item through | 175 |
-| SDK items a case's Metal leg reaches, median | 110 |
+| SDK items a case's Metal leg reaches, median | 109 |
 | the same, least and most | 0 and 293 |
 | Metal call sites in the leg | 3592 |
 | distinct selectors the leg sends | 845 |
 | of those, resolved to an item of the coverage map | 793 |
-| oracles the recordings name | `apple-m3-max` ×2885 |
+| oracles the recordings name | `apple-m3-max` ×2891 |
 
 ## By family
 
@@ -526,7 +526,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `fetch_commands` | 1 | 1 | 0 | every field | 146 |
 | `fetch_ordered` | 6 | 6 | 0 | every field | 133 |
 | `fixture_draws` | 164 | 164 | 0 | 1 tolerance(s): `Degradation` | 192 |
-| `fixture_programs` | 78 | 78 | 0 | every field | 0 |
+| `fixture_programs` | 79 | 79 | 0 | every field | 0 |
 | `fold_frames` | 5 | 5 | 0 | every field | 0 |
 | `format_copies` | 16 | 16 | 14 | every field | 104 |
 | `format_footprints` | 6 | 6 | 0 | 1 tolerance(s): `AcceptedDifference` | 19 |
@@ -669,6 +669,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `reconvergence` | 2 | 2 | 0 | every field | 139 |
 | `reflection_answers` | 20 | 20 | 0 | every field | 174 |
 | `refusals` | 3 | 3 | 0 | every field | 62 |
+| `refused_constants` | 5 | 5 | 0 | every field | 0 |
 | `render_chains` | 3 | 3 | 0 | every field | 152 |
 | `render_depth_stencil_state` | 3 | 3 | 0 | every field | 154 |
 | `render_draw_forms` | 4 | 4 | 0 | every field | 141 |

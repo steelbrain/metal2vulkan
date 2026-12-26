@@ -289,6 +289,7 @@ pub mod read_write_tiers;
 pub mod reconvergence;
 pub mod reflection_answers;
 pub mod refusals;
+pub mod refused_constants;
 pub mod render_chains;
 pub mod render_depth_stencil_state;
 pub mod render_draw_forms;
@@ -862,6 +863,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(argument_slices::all()),
         boxed(extended_range_offsets::all()),
         boxed(own_color_types::all()),
+        boxed(refused_constants::all()),
         viewport_cuts::all(),
         viewport_maps::all(),
     ];
