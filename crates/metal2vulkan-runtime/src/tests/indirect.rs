@@ -3223,6 +3223,149 @@ pub(crate) mod on_device {
         println!("{name}: executions around an interruption draw as their draws direct");
     }
 
+    /// A pass whose counted draws are more than a Vulkan command buffer takes keeps across its cut
+    /// what the program left to it alone: colour samples no store keeps, which the pass resolves,
+    /// and a depth texture without a store, both transient. The first execution draws in front, red
+    /// alone; those after it, behind it and of every channel, pass no sample, before the cut and
+    /// after it: the resolve holds red, and a `Counting` mode over the pass each sample once.
+    #[test]
+    fn every_device_cuts_a_pass_with_transient_samples_and_depth_as_its_draws_direct() {
+        use crate::render_pass::log_begins;
+        use crate::tests::transient_resolve::{black, resolving, samples};
+        use crate::{CompareFunction, DepthStencilDescriptor, Viewport};
+        use metal2vulkan::metal::ColorWriteMask;
+        const RECORDS: &[&std::ffi::CStr] = &[
+            ash::ext::attachment_feedback_loop_layout::NAME,
+            ash::ext::attachment_feedback_loop_dynamic_state::NAME,
+            ash::khr::dynamic_rendering_local_read::NAME,
+            crate::dgc::NAME,
+        ];
+        let arms: [Options; 2] = [crate::tests::resolve::on_device::transient_options, || {
+            DeviceOptions {
+                without: RECORDS,
+                ..DeviceOptions::default()
+            }
+        }];
+        let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
+        let constant = library(&fixtures_dir().join("fragment_constant_color.ll"));
+        let (format, depth) = (PixelFormat::RGBA8Unorm, PixelFormat::Depth32Float);
+        let body = |name: &str, _: &_, device: Device| {
+            let simulated = &device.core().stands.simulate_lazily_allocated;
+            simulated.store(true, Ordering::Relaxed);
+            let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
+                return;
+            };
+            let [front, behind] = [ColorWriteMask::RED, ColorWriteMask::ALL].map(|mask| {
+                let mut color = ColorAttachmentDescriptor::new(format);
+                color.write_mask = mask;
+                let mut d = RenderPipelineDescriptor::new(stage(&indexed, "icb_indexed_vertex"));
+                d.fragment = Some(stage(&constant, "fragment_constant_color"));
+                d.color_attachments[0] = Some(color);
+                d.depth_format = Some(depth);
+                d.raster_sample_count = 4;
+                d.support_indirect_command_buffers = true;
+                state(name, &device, &d)
+            });
+            let mut less = DepthStencilDescriptor::default();
+            less.depth_compare_function = CompareFunction::Less;
+            less.depth_write_enabled = true;
+            let less = device.new_depth_stencil_state(&less);
+            let encoding = kernel(name, &device, &indexed, "icb_indexed_16");
+            let mut buffers = Buffers::new(&device);
+            let s = Scene::new(&device, &mut buffers, &commands);
+            let at = (&s, &s.xy, 0);
+            encode(name, &device, &encoding, &commands, at, N);
+            let range = buffers.of(&device, &words(&[0, N]));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let over_records = !generates(name, &device);
+            // The passes the program counts samples in, and those it does not, whose first
+            // rendering a secondary holds.
+            let mut render = |counting: bool, times: Option<u32>| {
+                let into = target(&device, format, TextureUsage::RENDER_TARGET);
+                let counts = buffers.of(&device, &[0xaa; 8]);
+                let mut d = pass(&into, None);
+                let source = samples(&device, format, crate::StorageMode::Memoryless);
+                resolving(&mut d, 0, (&source, &into), black());
+                let z = &mut d.depth_attachment;
+                z.texture = Some(samples(&device, depth, crate::StorageMode::Memoryless));
+                z.load_action = crate::LoadAction::Clear;
+                z.clear_depth = 1.0;
+                z.store_action = crate::StoreAction::DontCare;
+                if counting {
+                    d.visibility_result_buffer = Some(counts.clone());
+                }
+                log_begins();
+                let before = device.counters().metrics().rendering_interrupts;
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut e = ok(name, command_buffer.render_command_encoder(&d));
+                e.set_cull_mode(CullMode::None);
+                ok(name, e.set_depth_stencil_state(Some(&less)));
+                if counting {
+                    ok(
+                        name,
+                        e.set_visibility_result_mode(VisibilityResultMode::Counting, 0),
+                    );
+                }
+                for (state, z, times) in [(&front, 0.25, times.map(|_| 1)), (&behind, 0.75, times)]
+                {
+                    ok(name, e.set_render_pipeline_state(state));
+                    let viewport = Viewport {
+                        origin_x: 0.0,
+                        origin_y: 0.0,
+                        width: 8.0,
+                        height: 8.0,
+                        znear: z,
+                        zfar: z,
+                    };
+                    ok(name, e.set_viewport(viewport));
+                    match times {
+                        None => (0..N).for_each(|i| direct(name, &mut e, at, i, 4 * i as i32)),
+                        Some(times) => (0..times).for_each(|_| {
+                            ok(
+                                name,
+                                e.execute_commands_in_buffer_with_range(&commands, &range, 0),
+                            )
+                        }),
+                    }
+                }
+                e.end_encoding();
+                let begins = device.core().render_passes.begins();
+                let cuts = command_buffer.metrics_for_test().rendering_interrupts - before;
+                ran(name, &command_buffer);
+                println!("{name}: counting {counting}, {times:?}: {cuts} cuts, {begins:?}");
+                if over_records && times.is_some() {
+                    assert!(cuts > 0, "{name}: the pass was cut");
+                    let secondary = begins[0].starts_with("secondary");
+                    assert_eq!(secondary, !counting, "{name}: {begins:?}");
+                }
+                let contents = counts.contents().expect("a Shared buffer");
+                // SAFETY: the buffer holds 8 bytes, which the finished command buffer may have
+                // written and whose writes reach the host.
+                let word = unsafe { std::slice::from_raw_parts(contents.as_ptr(), 8) }.to_vec();
+                (read(&into, 4), word)
+            };
+            for counting in [false, true] {
+                let (texels, word) = render(counting, None);
+                let red = |texel: &[u8; 4]| texel[0] != 0 && texel[1..] == [0, 0, 255];
+                assert!(
+                    texels.as_chunks::<4>().0.iter().all(red),
+                    "{name}: the draws direct leave red alone"
+                );
+                let samples = if counting {
+                    (8 * 8 * 4_u64).to_le_bytes()
+                } else {
+                    [0xaa; 8]
+                };
+                assert_eq!(word, samples, "{name}: the samples the draws direct pass");
+                let cut = render(counting, Some(2 * COUNTED_DRAWS));
+                assert_eq!(cut, (texels, word), "{name}: counting {counting}");
+            }
+        };
+        for options in arms {
+            each_device_with(options, body);
+        }
+    }
+
     /// An execution over a range that a texture over its buffer wrote, in an image of its own,
     /// reads the texture's texels: the copy back goes before the count kernel. The buffer's own
     /// bytes name no command, the texels a blit wrote before the pass name all four.
