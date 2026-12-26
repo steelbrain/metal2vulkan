@@ -1129,6 +1129,7 @@ fn value_only(kind: &InstKind) -> bool {
             LlvmIntrinsic::Float { .. }
                 | LlvmIntrinsic::Int { .. }
                 | LlvmIntrinsic::NarrowInt { .. }
+                | LlvmIntrinsic::Overflowing { .. }
                 | LlvmIntrinsic::Abs { .. }
                 | LlvmIntrinsic::Cttz { .. }
                 | LlvmIntrinsic::Ctlz { .. }

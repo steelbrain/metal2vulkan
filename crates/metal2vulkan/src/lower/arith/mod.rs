@@ -1702,6 +1702,8 @@ fn llvm_math(op: &LlvmIntrinsic) -> Result<Fun, Error> {
         LlvmIntrinsic::Ctlz { .. } => Fun::Int(IntFn::Clz),
         // An operation on a narrow integer that constant propagation did not fold.
         LlvmIntrinsic::NarrowInt { .. }
+        // Canonicalization replaces each.
+        | LlvmIntrinsic::Overflowing { .. }
         | LlvmIntrinsic::Memset { .. }
         | LlvmIntrinsic::Memcpy { .. }
         | LlvmIntrinsic::Agx(_) => return Err(not_lowered()),

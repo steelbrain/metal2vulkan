@@ -87,6 +87,7 @@ impl<'a> Code<'a> {
                 op: LlvmIntrinsic::Float { .. }
                     | LlvmIntrinsic::Int { .. }
                     | LlvmIntrinsic::NarrowInt { .. }
+                    | LlvmIntrinsic::Overflowing { .. }
                     | LlvmIntrinsic::Abs { .. }
                     | LlvmIntrinsic::Cttz { .. }
                     | LlvmIntrinsic::Ctlz { .. },

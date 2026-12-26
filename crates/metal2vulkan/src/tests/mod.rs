@@ -107,6 +107,7 @@ mod engine_index_words;
 mod engine_indirect_commands;
 mod engine_inline_asm;
 mod engine_integer_median3;
+mod engine_integer_overflow;
 mod engine_interpolate_flow;
 mod engine_kept_addresses;
 mod engine_kernel_lod;

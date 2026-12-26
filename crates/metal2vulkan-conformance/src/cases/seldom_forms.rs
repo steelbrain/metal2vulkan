@@ -24,6 +24,9 @@
 //! - `samplers-of-tables-in-the-source`: a sampler of a table of them, alone or beside numbers, picked by
 //!   one index or two, through a reference, as a copy of its element, handed to a function, and from a
 //!   table the function keeps; from a library built with optimization and from one built without.
+//! - `integers-that-overflow`: sums, differences and products of each pair of a type's edges, at
+//!   every width, signed and not, and whether each overflowed (but a 64-bit product, which Metal's
+//!   compiler for the GPU ends on).
 //! - `seldom-forms-that-run`: a `switch` over a 64-bit word, a dozen steps of the same long code each
 //!   behind a gate read before all of them, and generic pointers threads leave one another in
 //!   threadgroup memory.
@@ -109,7 +112,7 @@ fn kept_samplers() -> Vec<Allowance> {
 /// A case's name and its rows.
 type Program = (&'static str, fn() -> Vec<Row>);
 
-const PROGRAMS: [Program; 10] = [
+const PROGRAMS: [Program; 11] = [
     ("functions-kept-in-an-array", || {
         let kept = calling("kept", CALLEES, &["rk_kept"], &["rk_twice", "rk_square"]);
         vec![kept.buffers([given(0, [0, 1, 1, 0, 2, 0, 3, 1]), answer(1, 8, U32)])]
@@ -216,6 +219,23 @@ const PROGRAMS: [Program; 10] = [
             }
         }
         rows
+    }),
+    ("integers-that-overflow", || {
+        let types: [&'static [&'static str]; 9] = [
+            &["io_char"],
+            &["io_uchar"],
+            &["io_short"],
+            &["io_ushort"],
+            &["io_int"],
+            &["io_uint"],
+            &["io_long_sums"],
+            &["io_ulong_sums"],
+            &["io_tests"],
+        ];
+        let library = "shader_programs/integers_that_overflow";
+        (types.into_iter())
+            .map(|entry| Row::new(entry[0], library, entry, 64).buffers([answer(0, 512, U32)]))
+            .collect()
     }),
     ("seldom-forms-that-run", || {
         let words = |words: &[u64]| {

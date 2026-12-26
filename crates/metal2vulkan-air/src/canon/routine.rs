@@ -1,5 +1,5 @@
 //! Metal runtime routines, `nextafter`, OpenCL C's `mad`, `mul24` and `mad24`, and a vote mask's
-//! `all` and `any`, as plain AIR.
+//! `all` and `any`, and arithmetic that says whether it overflowed, as plain AIR.
 //!
 //! Apple's compiler emits MSL's `frexp` and `ilogb` as calls to routines its backend defines at
 //! pipeline creation, `___metal_frexp_<T>_pthread<I>(T x, thread I *e)` and
@@ -69,28 +69,62 @@
 //! multiplication" (MSL section 6.4, Table 6.2), and the M3 Max's answer for every operand
 //! measured, inside the range where the specification defines the product and outside it
 //! (`intrinsics::math`'s module doc).
+//!
+//! **Arithmetic with its overflow.** [`expand`] replaces each `llvm.{s,u}{add,sub,mul}.with.overflow`
+//! ([`LlvmIntrinsic::Overflowing`]) by the pair it answers: the wrapped answer `r`, and whether it is
+//! not the exact one, as LLVM's language reference defines it for every operand:
+//!
+//! | operation | overflows where |
+//! | --- | --- |
+//! | `uadd` | `r < a` |
+//! | `usub` | `a < b` |
+//! | `sadd` | `((r ^ a) & (r ^ b)) < 0`: `r` has neither operand's sign |
+//! | `ssub` | `((a ^ b) & (a ^ r)) < 0`: `r` left `a`'s sign, which `b` does not have |
+//! | `umul` | the product's high half is not 0 |
+//! | `smul` | the product's high half is not `r`'s sign repeated |
+//!
+//! The high half is the exact product's in twice the width, and for 64 bits the sum of the four
+//! products of the operands' 32-bit halves.
 
 use crate::budget::Meter;
 use crate::error::Error;
-use crate::intrinsics::{AirIntrinsic, Elem, GroupScope, MaskVote, Math, MathFn, NumTy, Sign};
+use crate::intrinsics::{
+    AirIntrinsic, Elem, GroupScope, LlvmIntrinsic, MaskVote, Math, MathFn, NumTy, OverflowOp, Sign,
+};
 use crate::ir::{
-    BinOp, Body, Call, CastOp, Const, Inst, InstKind, IntPredicate, ModuleParts, Type, TypeId,
-    Value,
+    BinOp, Body, Call, Callee, CastOp, Const, Constant, Inst, InstKind, IntPredicate, ModuleParts,
+    Type, TypeId, Value,
 };
 
 use super::rewrite::{self, invariant, Becomes};
 
-/// What a call [`expand`] replaces computes: a function over values of a type, or a mask's vote, of
-/// one lane whatever the mask's width.
+/// What a call [`expand`] replaces computes: a function over values of a type, a mask's vote, of
+/// one lane whatever the mask's width, or arithmetic with its overflow, answered as a pair.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Routine {
     Math(MathFn, NumTy),
     Vote(MaskVote),
+    Overflowing {
+        op: OverflowOp,
+        sign: Sign,
+        ty: NumTy,
+        pair: TypeId,
+    },
 }
 
 /// The call's routine, when it is one [`expand`] replaces.
-fn routine(kind: &InstKind) -> Option<(Routine, &Call)> {
-    let (_, op, call) = kind.air_call()?;
+fn routine(inst: &Inst) -> Option<(Routine, &Call)> {
+    if let InstKind::Call(call) = &inst.kind {
+        if let Callee::Llvm {
+            op: LlvmIntrinsic::Overflowing { op, sign, ty },
+            ..
+        } = call.callee
+        {
+            let pair = inst.ty;
+            return Some((Routine::Overflowing { op, sign, ty, pair }, call));
+        }
+    }
+    let (_, op, call) = inst.kind.air_call()?;
     let routine = match op {
         AirIntrinsic::Math(Math { f, ty, .. }) => {
             let replaced = match f {
@@ -369,6 +403,140 @@ impl Sink<'_> {
         self.compare(pred, bits, k, m)
     }
 
+    /// The integer constant `v` of `bits` bits in the routine's shape.
+    fn wide(&mut self, bits: u8, v: u64, m: &mut Meter) -> Result<Value, Error> {
+        self.splat(Type::Int(bits), Const::Int(v), m)
+    }
+
+    /// `op` on `a` and `b` of `bits` bits, wrapping.
+    fn on(
+        &mut self,
+        op: BinOp,
+        bits: u8,
+        [a, b]: [Value; 2],
+        m: &mut Meter,
+    ) -> Result<Value, Error> {
+        let ty = self.shaped(Type::Int(bits), m)?;
+        self.push(ty, InstKind::bin(op, a, b), m)
+    }
+
+    /// The high half of the exact product of `a` and `b` of `bits` bits.
+    fn high_half(
+        &mut self,
+        signed: bool,
+        bits: u8,
+        [a, b]: [Value; 2],
+        m: &mut Meter,
+    ) -> Result<Value, Error> {
+        if bits < 64 {
+            let (narrow, wide) = (Type::Int(bits), bits * 2);
+            let to = self.shaped(Type::Int(wide), m)?;
+            let widen = match signed {
+                true => CastOp::SExt,
+                false => CastOp::ZExt,
+            };
+            let a = self.cast(widen, a, to, m)?;
+            let b = self.cast(widen, b, to, m)?;
+            let exact = self.on(BinOp::Mul, wide, [a, b], m)?;
+            let by = self.wide(wide, u64::from(bits), m)?;
+            let high = self.on(BinOp::LShr, wide, [exact, by], m)?;
+            let narrow = self.shaped(narrow, m)?;
+            return self.cast(CastOp::Trunc, high, narrow, m);
+        }
+        let by = self.wide(64, 32, m)?;
+        let mask = self.wide(64, u64::from(u32::MAX), m)?;
+        let mut halves = [a; 4];
+        for ([low, high], v) in halves.as_chunks_mut::<2>().0.iter_mut().zip([a, b]) {
+            *low = self.on(BinOp::And, 64, [v, mask], m)?;
+            *high = self.on(BinOp::LShr, 64, [v, by], m)?;
+        }
+        let [al, ah, bl, bh] = halves;
+        let least = self.on(BinOp::Mul, 64, [al, bl], m)?;
+        let left = self.on(BinOp::Mul, 64, [ah, bl], m)?;
+        let right = self.on(BinOp::Mul, 64, [al, bh], m)?;
+        let most = self.on(BinOp::Mul, 64, [ah, bh], m)?;
+        // What the bits below the high half carry into it.
+        let mut middle = self.on(BinOp::LShr, 64, [least, by], m)?;
+        let mut high = most;
+        for product in [left, right] {
+            let low = self.on(BinOp::And, 64, [product, mask], m)?;
+            middle = self.on(BinOp::Add, 64, [middle, low], m)?;
+            let above = self.on(BinOp::LShr, 64, [product, by], m)?;
+            high = self.on(BinOp::Add, 64, [high, above], m)?;
+        }
+        let carried = self.on(BinOp::LShr, 64, [middle, by], m)?;
+        high = self.on(BinOp::Add, 64, [high, carried], m)?;
+        if signed {
+            // A negative operand is 2^64 less than its bits say.
+            let top = self.wide(64, 63, m)?;
+            for (v, other) in [(a, b), (b, a)] {
+                let negative = self.on(BinOp::AShr, 64, [v, top], m)?;
+                let less = self.on(BinOp::And, 64, [negative, other], m)?;
+                high = self.on(BinOp::Sub, 64, [high, less], m)?;
+            }
+        }
+        Ok(high)
+    }
+
+    /// `op` on `a` and `b` of `bits` bits: the wrapped answer and whether it is not the exact one,
+    /// as a value of type `pair`.
+    fn overflowing(
+        &mut self,
+        (op, sign): (OverflowOp, Sign),
+        bits: u8,
+        [a, b]: [Value; 2],
+        pair: TypeId,
+        m: &mut Meter,
+    ) -> Result<Value, Error> {
+        let signed = sign == Sign::Signed;
+        let plain = match op {
+            OverflowOp::Add => BinOp::Add,
+            OverflowOp::Sub => BinOp::Sub,
+            OverflowOp::Mul => BinOp::Mul,
+        };
+        let r = self.on(plain, bits, [a, b], m)?;
+        let over = match (op, signed) {
+            (OverflowOp::Add, false) => self.compare(IntPredicate::Ult, r, a, m)?,
+            (OverflowOp::Sub, false) => self.compare(IntPredicate::Ult, a, b, m)?,
+            (OverflowOp::Add | OverflowOp::Sub, true) => {
+                let (x, y) = match op {
+                    OverflowOp::Add => ([r, a], [r, b]),
+                    _ => ([a, b], [a, r]),
+                };
+                let x = self.on(BinOp::Xor, bits, x, m)?;
+                let y = self.on(BinOp::Xor, bits, y, m)?;
+                let both = self.on(BinOp::And, bits, [x, y], m)?;
+                let zero = self.wide(bits, 0, m)?;
+                self.compare(IntPredicate::Slt, both, zero, m)?
+            }
+            (OverflowOp::Mul, _) => {
+                let high = self.high_half(signed, bits, [a, b], m)?;
+                let fits = match signed {
+                    true => {
+                        let by = self.wide(bits, u64::from(bits - 1), m)?;
+                        self.on(BinOp::AShr, bits, [r, by], m)?
+                    }
+                    false => self.wide(bits, 0, m)?,
+                };
+                self.compare(IntPredicate::Ne, high, fits, m)?
+            }
+        };
+        let undefined = Constant {
+            ty: pair,
+            value: Const::Undef,
+        };
+        let mut agg = Value::Const(self.parts.consts.intern(undefined, m)?);
+        for (at, val) in [r, over].into_iter().enumerate() {
+            let kind = InstKind::InsertValue {
+                agg,
+                val,
+                indices: Box::new([at as u32]),
+            };
+            agg = self.push(pair, kind, m)?;
+        }
+        Ok(agg)
+    }
+
     /// `mad(a, b, c)`: the product, then the sum, each with no fast-math flags.
     fn mad(&mut self, [a, b, c]: [Value; 3], m: &mut Meter) -> Result<Value, Error> {
         let ty = self.shaped(if self.half { Type::Half } else { Type::Float }, m)?;
@@ -416,6 +584,7 @@ impl Routine {
         let (lanes, half) = match self {
             Routine::Math(_, ty) => (ty.lanes, ty.elem == Elem::F16),
             Routine::Vote(_) => (1, false),
+            Routine::Overflowing { ty, .. } => (ty.lanes, false),
         };
         let mut s = Sink {
             out,
@@ -426,6 +595,13 @@ impl Routine {
         let f = match (self, args) {
             (Routine::Vote(vote), [mask]) => return s.vote(vote, *mask, m),
             (Routine::Vote(_), _) => return Err(invariant("a mask's vote without its mask")),
+            (Routine::Overflowing { op, sign, ty, pair }, [a, b]) => {
+                let bits = u8::try_from(ty.elem.bits()).map_err(|_| invariant("an integer"))?;
+                return s.overflowing((op, sign), bits, [*a, *b], pair, m);
+            }
+            (Routine::Overflowing { .. }, _) => {
+                return Err(invariant("overflowing arithmetic without its operands"))
+            }
             (Routine::Math(f, _), _) => f,
         };
         match (f, args) {
@@ -443,16 +619,17 @@ impl Routine {
 }
 
 /// Replace every `frexp` and `ilogb` routine call, every `nextafter`, `mad`, `mul24` and `mad24`
-/// call and every vote of a mask of `body` by its answer (the module docs).
+/// call, every vote of a mask and every arithmetic with its overflow of `body` by its answer (the
+/// module docs).
 pub(super) fn expand(body: Body, parts: &mut ModuleParts, m: &mut Meter) -> Result<Body, Error> {
-    if !body.insts.iter().any(|(_, i)| routine(&i.kind).is_some()) {
+    if !body.insts.iter().any(|(_, i)| routine(i).is_some()) {
         return Ok(body);
     }
     let out = rewrite::expand(
         &body,
         parts,
         |parts, out, (_, inst), renamed, m| {
-            let Some((r, call)) = routine(&inst.kind) else {
+            let Some((r, call)) = routine(inst) else {
                 return Ok(Becomes::Itself);
             };
             let mut args = Vec::new();

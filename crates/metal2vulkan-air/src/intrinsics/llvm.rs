@@ -8,6 +8,7 @@
 
 use super::sig::{ImmKind, Immediates, Operand, Signature};
 use super::ty::{self, Elem, NumTy};
+use super::Sign;
 use crate::error::IntrinsicError;
 use crate::ir::{AddrSpace, Sym, Type, TypeId, TypeTable};
 
@@ -66,6 +67,17 @@ pub enum LlvmIntOp {
     SAddSat,
     /// `llvm.ssub.sat`: signed saturating subtraction.
     SSubSat,
+}
+
+/// An `llvm.*.with.overflow` operation: the wrapped answer, and whether it is not the exact one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum OverflowOp {
+    /// `llvm.sadd.with.overflow` and `llvm.uadd.with.overflow`.
+    Add,
+    /// `llvm.ssub.with.overflow` and `llvm.usub.with.overflow`.
+    Sub,
+    /// `llvm.smul.with.overflow` and `llvm.umul.with.overflow`.
+    Mul,
 }
 
 /// An Apple GPU (`llvm.agx<N>.*`) operation.
@@ -216,6 +228,17 @@ pub enum LlvmIntrinsic {
         /// The width in bits of the result and of every operand.
         bits: u8,
     },
+    /// `llvm.{s,u}{add,sub,mul}.with.overflow`, `{T, i1 × n} (T, T)`. Metal's compiler makes them of a
+    /// test that asks whether a product or a sum fits its type. Canonicalization replaces each by the
+    /// arithmetic it is.
+    Overflowing {
+        /// The operation.
+        op: OverflowOp,
+        /// Whether the operands are signed.
+        sign: Sign,
+        /// The overload type: every operand and the result's first member.
+        ty: NumTy,
+    },
     /// `llvm.abs`, with its `is_int_min_poison` immediate.
     Abs {
         /// The integer overload type.
@@ -308,6 +331,7 @@ pub enum Dropped {
 pub(super) enum Base {
     Float(LlvmFloatOp),
     Int(LlvmIntOp),
+    Overflowing(OverflowOp, Sign),
     Abs,
     Cttz,
     Ctlz,
@@ -343,6 +367,30 @@ pub(super) const BASES: &[(&str, Base)] = &[
     ("usub.sat", Base::Int(LlvmIntOp::USubSat)),
     ("sadd.sat", Base::Int(LlvmIntOp::SAddSat)),
     ("ssub.sat", Base::Int(LlvmIntOp::SSubSat)),
+    (
+        "sadd.with.overflow",
+        Base::Overflowing(OverflowOp::Add, Sign::Signed),
+    ),
+    (
+        "uadd.with.overflow",
+        Base::Overflowing(OverflowOp::Add, Sign::Unsigned),
+    ),
+    (
+        "ssub.with.overflow",
+        Base::Overflowing(OverflowOp::Sub, Sign::Signed),
+    ),
+    (
+        "usub.with.overflow",
+        Base::Overflowing(OverflowOp::Sub, Sign::Unsigned),
+    ),
+    (
+        "smul.with.overflow",
+        Base::Overflowing(OverflowOp::Mul, Sign::Signed),
+    ),
+    (
+        "umul.with.overflow",
+        Base::Overflowing(OverflowOp::Mul, Sign::Unsigned),
+    ),
     ("abs", Base::Abs),
     ("cttz", Base::Cttz),
     ("ctlz", Base::Ctlz),
@@ -510,6 +558,25 @@ pub(super) fn parse(
                 LlvmIntrinsic::Int { op, ty }
             }
         },
+        Base::Overflowing(op, sign) => {
+            let ty = num(param(0)?)?;
+            let Some(Type::Struct { fields, .. }) = types.get(*ret) else {
+                return Err(Fail::Mismatch);
+            };
+            let [value, flag] = **fields else {
+                return Err(Fail::Mismatch);
+            };
+            let one_bit = NumTy::of(types, flag);
+            check(
+                ty.elem.is_int()
+                    && params.len() == 2
+                    && params.iter().all(|p| *p == value)
+                    && one_bit.is_some_and(|f| f.elem == Elem::I1 && f.lanes == ty.lanes),
+            )?;
+            count(1)?;
+            spells(0, ty)?;
+            LlvmIntrinsic::Overflowing { op, sign, ty }
+        }
         Base::Abs | Base::Cttz | Base::Ctlz => {
             let ty = num(*ret)?;
             check(ty.elem.is_int())?;
@@ -654,7 +721,7 @@ impl LlvmIntrinsic {
         Some(match *self {
             LlvmIntrinsic::Float { op, ty } => same(ty, op.arity()),
             LlvmIntrinsic::Int { op, ty } => same(ty, op.arity()),
-            LlvmIntrinsic::NarrowInt { .. } => return None,
+            LlvmIntrinsic::NarrowInt { .. } | LlvmIntrinsic::Overflowing { .. } => return None,
             LlvmIntrinsic::Abs { ty, .. }
             | LlvmIntrinsic::Cttz { ty, .. }
             | LlvmIntrinsic::Ctlz { ty, .. } => {

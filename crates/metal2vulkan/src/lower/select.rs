@@ -909,6 +909,8 @@ fn route_llvm(op: &LlvmIntrinsic) -> Route {
         // A narrow integer's operation canonicalization did not fold over constants: no SPIR-V
         // type has its width.
         L::NarrowInt { .. } => Route::Refuse(not_lowered(LowerFamily::Arith)),
+        // Canonicalization replaces each by the arithmetic it is.
+        L::Overflowing { .. } => Route::Refuse(not_lowered(LowerFamily::Arith)),
     }
 }
 

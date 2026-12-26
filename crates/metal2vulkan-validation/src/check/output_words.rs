@@ -1598,6 +1598,7 @@ fn callee_families(callee: &Callee) -> Families {
             },
             LlvmIntrinsic::Int { .. }
             | LlvmIntrinsic::NarrowInt { .. }
+            | LlvmIntrinsic::Overflowing { .. }
             | LlvmIntrinsic::Abs { .. }
             | LlvmIntrinsic::Cttz { .. }
             | LlvmIntrinsic::Ctlz { .. } => Families::NONE,

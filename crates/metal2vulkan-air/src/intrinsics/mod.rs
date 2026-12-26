@@ -74,7 +74,7 @@ pub use intersect::{
 };
 pub use layout::Layout;
 pub use llvm::dropped_family;
-pub use llvm::{AgxOp, Dropped, LlvmFloatOp, LlvmIntOp, LlvmIntrinsic};
+pub use llvm::{AgxOp, Dropped, LlvmFloatOp, LlvmIntOp, LlvmIntrinsic, OverflowOp};
 pub use math::{Math, MathFn, Precision};
 pub use matrix::{MatElem, SimdMatrix};
 pub use mesh::Mesh;

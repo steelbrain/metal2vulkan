@@ -567,6 +567,7 @@ enum	metal2vulkan-air::intrinsics::NumKind	#[derive(Clone, Copy, Debug, PartialE
 enum	metal2vulkan-air::intrinsics::NumberFormat	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum NumberFormat
 enum	metal2vulkan-air::intrinsics::OpenClMathFn	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum OpenClMathFn
 enum	metal2vulkan-air::intrinsics::Operand	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum Operand
+enum	metal2vulkan-air::intrinsics::OverflowOp	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum OverflowOp
 enum	metal2vulkan-air::intrinsics::PackDir	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum PackDir
 enum	metal2vulkan-air::intrinsics::PackFormat	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum PackFormat
 enum	metal2vulkan-air::intrinsics::PackedNumbersOp	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum PackedNumbersOp
@@ -8513,6 +8514,7 @@ variant	metal2vulkan-air::intrinsics::LlvmIntrinsic::Int	Int { op: LlvmIntOp, ty
 variant	metal2vulkan-air::intrinsics::LlvmIntrinsic::Memcpy	Memcpy { dst: AddrSpace, src: AddrSpace, len: Elem, volatile: bool, overlaps: bool }
 variant	metal2vulkan-air::intrinsics::LlvmIntrinsic::Memset	Memset { dst: AddrSpace, len: Elem, volatile: bool }
 variant	metal2vulkan-air::intrinsics::LlvmIntrinsic::NarrowInt	NarrowInt { op: LlvmIntOp, bits: u8 }
+variant	metal2vulkan-air::intrinsics::LlvmIntrinsic::Overflowing	Overflowing { op: OverflowOp, sign: Sign, ty: NumTy }
 variant	metal2vulkan-air::intrinsics::LodMode::Bias	Bias
 variant	metal2vulkan-air::intrinsics::LodMode::Level	Level
 variant	metal2vulkan-air::intrinsics::MatElem::BF16	BF16
@@ -8652,6 +8654,9 @@ variant	metal2vulkan-air::intrinsics::Operand::Num	Num(NumTy)
 variant	metal2vulkan-air::intrinsics::Operand::Ptr	Ptr(AddrSpace)
 variant	metal2vulkan-air::intrinsics::Operand::Void	Void
 variant	metal2vulkan-air::intrinsics::Operand::WithStatus	WithStatus(NumTy)
+variant	metal2vulkan-air::intrinsics::OverflowOp::Add	Add
+variant	metal2vulkan-air::intrinsics::OverflowOp::Mul	Mul
+variant	metal2vulkan-air::intrinsics::OverflowOp::Sub	Sub
 variant	metal2vulkan-air::intrinsics::PackDir::Pack	Pack
 variant	metal2vulkan-air::intrinsics::PackDir::Unpack	Unpack
 variant	metal2vulkan-air::intrinsics::PackFormat::Snorm1x16	Snorm1x16
