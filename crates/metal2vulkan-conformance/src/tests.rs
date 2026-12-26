@@ -4014,8 +4014,8 @@ const ALIKE: [&[&str]; 2] = [&["RTX 2080", "RTX 3090", "RTX 5080"], &RDNA3];
 const RDNA3: [&str; 2] = ["780M", "RX 7900 XTX"];
 
 /// The cases that an RX 550 answers otherwise than Metal and both cards of [`RDNA3`] answer as
-/// Metal: jobs 137842 (RX 7900 XTX) and 137867 (Radeon 780M). The authored programs (`program-*`)
-/// were read on the Radeon 780M alone (144395).
+/// Metal: jobs 137842 (RX 7900 XTX) and 137867 (Radeon 780M), and for the authored programs
+/// (`program-*`) 144445 and 144395.
 const RX_550_ALONE: [&str; 26] = [
     "border-swizzles-a8unorm",
     "border-swizzles-bgra8unorm",

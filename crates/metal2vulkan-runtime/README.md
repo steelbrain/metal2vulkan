@@ -7729,7 +7729,11 @@ cache is answered compile-required on both.
   an implicit level undefined there where a device does not state `quadDivergentImplicitLod`, so such
   a sample takes the coordinate's own derivatives as gradients (`PrecisionNote::GradFromBias` where it
   has a bias), on every device. A texture proven the same over the quad, picked by a uniform, a flat
-  input or an instance, keeps the implicit sample.
+  input or an instance, keeps the implicit sample and its time. Full-target draws that sample one of
+  2, 8 and 31 such textures, the gradients against the implicit sample they replace: with one index a
+  tile of the target 56%, 60% and 11% more GPU time on an Iris Xe (ANV, Mesa 26.2.6), 21%, 19% and
+  15% on a Radeon 780M (RADV, Mesa 26.3.2) and 16%, 15% and 12% on an RTX 2080 (NVIDIA 620.85.02);
+  with one index a pixel 65%, 36% and 49%, 13%, 2% and 1%, and 71%, 37% and 4%.
 - A narrow integer's high bits (an 8- or 16-bit value held in a 32-bit word) are cleared by
   `OpBitwiseAnd` by the width's mask on every device. NVIDIA's driver 615.71.09 on Ampere GA10x
   dropped that mask after a signed clamp to exactly the narrow range, so such a kernel answered the
