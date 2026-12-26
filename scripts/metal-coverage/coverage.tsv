@@ -1541,13 +1541,13 @@ MTLRasterizationRate.h	MTLRasterizationRateMap	protocol	MTLRasterizationRateMap	
 MTLRasterizationRate.h	MTLRasterizationRateMap	property	device		M			the device it was made on, which the translator's value has none of	S	queries
 MTLRasterizationRate.h	MTLRasterizationRateMap	property	label		O			the consumer's (metal2vulkan-runtime's README, What the consumer implements)		
 MTLRasterizationRate.h	MTLRasterizationRateMap	property	screenSize		I	translator	RasterizationRateMap::screen_size			
-MTLRasterizationRate.h	MTLRasterizationRateMap	property	physicalGranularity		M			32 by 32 for every map; no item gives it	S	rate-map-queries
+MTLRasterizationRate.h	MTLRasterizationRateMap	property	physicalGranularity		I	translator	RasterizationRateMap::physical_granularity			
 MTLRasterizationRate.h	MTLRasterizationRateMap	property	layerCount		I	translator	RasterizationRateMap::layer_count			
-MTLRasterizationRate.h	MTLRasterizationRateMap	property	parameterBufferSizeAndAlign		M			the size is the length of `RasterizationRateMap::to_bytes`; no item gives the alignment	S	rate-map-queries
+MTLRasterizationRate.h	MTLRasterizationRateMap	property	parameterBufferSizeAndAlign		I	translator	RasterizationRateMap::parameter_data_size	the alignment is `RasterizationRateMap::parameter_data_align`		
 MTLRasterizationRate.h	MTLRasterizationRateMap	method	copyParameterDataToBuffer:offset:		I	translator	RasterizationRateMap::to_bytes	the bytes; the caller writes them		
 MTLRasterizationRate.h	MTLRasterizationRateMap	method	physicalSizeForLayer:		I	translator	RasterizationRateMap::physical_size			
 MTLRasterizationRate.h	MTLRasterizationRateMap	method	mapScreenToPhysicalCoordinates:forLayer:		I	translator	RasterizationRateMap::screen_to_physical			
-MTLRasterizationRate.h	MTLRasterizationRateMap	method	mapPhysicalToScreenCoordinates:forLayer:		M			the inverse of `RasterizationRateMap::screen_to_physical`, which the translator keeps to its own tests	S	rate-map-queries
+MTLRasterizationRate.h	MTLRasterizationRateMap	method	mapPhysicalToScreenCoordinates:forLayer:		I	translator	RasterizationRateMap::physical_to_screen			
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	protocol	MTLRenderCommandEncoder		I	runtime	RenderCommandEncoder			
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setRenderPipelineState:		I	runtime	RenderCommandEncoder::set_render_pipeline_state			
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setVertexBytes:length:atIndex:		I	runtime	RenderCommandEncoder::set_vertex_bytes	copied at the call; more than 4096 bytes refused		

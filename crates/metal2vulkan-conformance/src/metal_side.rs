@@ -6626,7 +6626,7 @@ impl Side for MetalSide {
         let size = |size: MTLSize| [size.width as u64, size.height as u64, size.depth as u64];
         let sized = map.parameterBufferSizeAndAlign();
         Ok(RateMapFacts {
-            label: map.label().map(|label| label.to_string()),
+            label: Ok(map.label().map(|label| label.to_string())),
             screen_size: size(map.screenSize()),
             physical_granularity: size(map.physicalGranularity()),
             layer_count: map.layerCount() as u64,
@@ -6634,7 +6634,7 @@ impl Side for MetalSide {
             // layer indices Metal's own answers are measured at.
             physical_sizes: layers
                 .iter()
-                .map(|layer| size(unsafe { map.physicalSizeForLayer(*layer as usize) }))
+                .map(|layer| Ok(size(unsafe { map.physicalSizeForLayer(*layer as usize) })))
                 .collect(),
             parameter_size: sized.size as u64,
             parameter_align: sized.align as u64,

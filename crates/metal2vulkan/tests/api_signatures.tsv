@@ -6720,7 +6720,11 @@ method	metal2vulkan::bind::PvrtcDecode::of	pub fn of(pf: PixelFormat) -> Option<
 method	metal2vulkan::bind::RasterizationRateMap::is_identity	pub fn is_identity(&self) -> bool
 method	metal2vulkan::bind::RasterizationRateMap::layer_count	pub fn layer_count(&self) -> u32
 method	metal2vulkan::bind::RasterizationRateMap::new	pub fn new(desc: &RateMapDescriptor) -> Result<RasterizationRateMap, RateMapError>
+method	metal2vulkan::bind::RasterizationRateMap::parameter_data_align	pub fn parameter_data_align(&self) -> u64
+method	metal2vulkan::bind::RasterizationRateMap::parameter_data_size	pub fn parameter_data_size(&self) -> u64
+method	metal2vulkan::bind::RasterizationRateMap::physical_granularity	pub fn physical_granularity(&self) -> [u32; 2]
 method	metal2vulkan::bind::RasterizationRateMap::physical_size	pub fn physical_size(&self, layer: u32) -> Option<[u32; 2]>
+method	metal2vulkan::bind::RasterizationRateMap::physical_to_screen	pub fn physical_to_screen(&self, c: [f32; 2], layer: u32) -> [f32; 2]
 method	metal2vulkan::bind::RasterizationRateMap::screen_size	pub fn screen_size(&self) -> [u32; 2]
 method	metal2vulkan::bind::RasterizationRateMap::screen_to_physical	pub fn screen_to_physical(&self, c: [f32; 2], layer: u32) -> [f32; 2]
 method	metal2vulkan::bind::RasterizationRateMap::to_bytes	pub fn to_bytes(&self) -> Vec<u8>

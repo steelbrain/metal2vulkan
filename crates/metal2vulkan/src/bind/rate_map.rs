@@ -5,11 +5,12 @@
 //! Apple's layout (`air::canon::rate_map_data` has it). The consumer implements the Metal object
 //! with a [`RasterizationRateMap`]: `newRasterizationRateMapWithDescriptor:` is
 //! [`RasterizationRateMap::new`] of a [`RateMapDescriptor`]; `physicalSizeForLayer:`,
-//! `screenSize`, and `layerCount` are its accessors, and `physicalGranularity` is
-//! [`PHYSICAL_GRANULARITY`] on both axes; `parameterBufferSizeAndAlign` is 24,624 bytes (Metal's
-//! for every map) and an alignment of 4; `copyParameterDataToBuffer:offset:` writes
+//! `screenSize`, `physicalGranularity` and `layerCount` are its accessors, and
+//! `parameterBufferSizeAndAlign` is [`RasterizationRateMap::parameter_data_size`] and
+//! [`RasterizationRateMap::parameter_data_align`]; `copyParameterDataToBuffer:offset:` writes
 //! [`RasterizationRateMap::to_bytes`] at the offset, Metal's bytes; and
-//! `mapScreenToPhysicalCoordinates:forLayer:` is [`RasterizationRateMap::screen_to_physical`],
+//! `mapScreenToPhysicalCoordinates:forLayer:` and `mapPhysicalToScreenCoordinates:forLayer:` are
+//! [`RasterizationRateMap::screen_to_physical`] and [`RasterizationRateMap::physical_to_screen`],
 //! Apple's CPU arithmetic over those bytes. A shader's answers are Apple's GPU arithmetic over the
 //! same bytes, which differs from the CPU's (the granule of the coordinate plus half a pixel, two
 //! roundings where the CPU fuses, denormals flushed, the layer unclamped). Measured on an Apple M4:
@@ -600,6 +601,12 @@ impl RasterizationRateMap {
         self.screen_size
     }
 
+    /// `physicalGranularity`: the width and height of every tile but each axis's last, 32 by 32
+    /// (a map of no layers answers the same on Metal).
+    pub fn physical_granularity(&self) -> [u32; 2] {
+        [PHYSICAL_GRANULARITY; 2]
+    }
+
     /// `layerCount`.
     pub fn layer_count(&self) -> u32 {
         self.layers.len() as u32
@@ -622,6 +629,27 @@ impl RasterizationRateMap {
         self.words.iter().flat_map(|w| w.to_le_bytes()).collect()
     }
 
+    /// `parameterBufferSizeAndAlign.size`: the parameter data's bytes, 24,624 for every map.
+    pub fn parameter_data_size(&self) -> u64 {
+        u64::from(format::BYTES)
+    }
+
+    /// `parameterBufferSizeAndAlign.align`: the bytes a multiple of which an offset the parameter
+    /// data is copied to must be, 4 for every map.
+    pub fn parameter_data_align(&self) -> u64 {
+        4
+    }
+
+    /// The physical extent of layer `layer`'s tables: a map of no layers has a vertical axis and
+    /// no horizontal one.
+    fn physical_extents(&self, layer: u32) -> [u32; 2] {
+        let width = self
+            .layers
+            .get(layer as usize)
+            .map_or(0, |[x, _]| x.physical_extent());
+        [width, self.vertical.physical_extent()]
+    }
+
     /// The layer whose tables Apple's CPU map reads for `layer`: past the map's layers, the last.
     fn cpu_layer(&self, layer: u32) -> u32 {
         layer.min(self.layer_count().saturating_sub(1))
@@ -633,6 +661,15 @@ impl RasterizationRateMap {
     /// where Metal's query ends the process, the decode of its bytes: 0 across.
     pub fn screen_to_physical(&self, c: [f32; 2], layer: u32) -> [f32; 2] {
         format::screen_to_physical(&self.words, self.cpu_layer(layer), c, self.screen_size)
+    }
+
+    /// `mapPhysicalToScreenCoordinates:forLayer:`: the screen coordinate of physical coordinate
+    /// `c` in layer `layer`, as Apple's CPU map answers it (a layer past the map's reads the
+    /// last; past the physical extent the first or last tile's line extends). Over a map of no
+    /// layers, as [`Self::screen_to_physical`].
+    pub fn physical_to_screen(&self, c: [f32; 2], layer: u32) -> [f32; 2] {
+        let layer = self.cpu_layer(layer);
+        format::physical_to_screen(&self.words, layer, c, self.physical_extents(layer))
     }
 
     /// The map of these compiled layers, each `[horizontal, vertical]`, over `screen_size`: at
@@ -664,35 +701,10 @@ impl RasterizationRateMap {
         Ok(RasterizationRateMap::build(screen_size, layers, &vertical))
     }
 
-    /// `physicalGranularity`: the width and height of every tile but each axis's last, 32 by 32
-    /// (a map of no layers answers the same on Metal).
-    #[cfg(test)]
-    pub(crate) fn physical_granularity(&self) -> [u32; 2] {
-        [PHYSICAL_GRANULARITY; 2]
-    }
-
     /// Layer `layer`'s axes, `[horizontal, vertical]`.
     #[cfg(test)]
     pub(crate) fn layer(&self, layer: u32) -> Option<&[RateMapAxis; 2]> {
         self.layers.get(layer as usize)
-    }
-
-    /// The parameter data's size in bytes (`parameterBufferSizeAndAlign.size`): 24,624, Metal's
-    /// for every map.
-    #[cfg(test)]
-    pub(crate) fn parameter_data_size(&self) -> u64 {
-        u64::from(format::BYTES)
-    }
-
-    /// The physical extent of layer `layer`'s tables: a map of no layers has a vertical axis and
-    /// no horizontal one.
-    #[cfg(test)]
-    fn physical_extents(&self, layer: u32) -> [u32; 2] {
-        let width = self
-            .layers
-            .get(layer as usize)
-            .map_or(0, |[x, _]| x.physical_extent());
-        [width, self.vertical.physical_extent()]
     }
 
     /// The vertical axis, every layer's; a map of no layers has one too (the module docs).
@@ -709,16 +721,6 @@ impl RasterizationRateMap {
     #[cfg(test)]
     pub(crate) fn shader_screen_to_physical(&self, c: [f32; 2], layer: u32) -> [f32; 2] {
         format::shader_screen_to_physical(&self.words, layer, c)
-    }
-
-    /// `mapPhysicalToScreenCoordinates:forLayer:`: the screen coordinate of physical coordinate
-    /// `c` in layer `layer`, as Apple's CPU map answers it (a layer past the map's reads the
-    /// last; past the physical extent the first or last tile's line extends). Over a map of no
-    /// layers, as [`Self::screen_to_physical`].
-    #[cfg(test)]
-    pub(crate) fn physical_to_screen(&self, c: [f32; 2], layer: u32) -> [f32; 2] {
-        let layer = self.cpu_layer(layer);
-        format::physical_to_screen(&self.words, layer, c, self.physical_extents(layer))
     }
 
     /// A shader's `map_physical_to_screen_coordinates(c, layer)` over this map's parameter data,

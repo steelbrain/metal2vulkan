@@ -3183,12 +3183,12 @@ pub struct MappedCoordinates {
 /// depth is kept because Metal's is 1 where its own documentation says 0.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RateMapFacts {
-    pub label: Option<String>,
+    pub label: Field<Option<String>>,
     pub screen_size: [u64; 3],
     pub physical_granularity: [u64; 3],
     pub layer_count: u64,
     /// `physicalSizeForLayer:` of each index the case asked about, in that order.
-    pub physical_sizes: Vec<[u64; 3]>,
+    pub physical_sizes: Vec<Field<[u64; 3]>>,
     pub parameter_size: u64,
     pub parameter_align: u64,
 }
@@ -3203,7 +3203,7 @@ impl RateMapFacts {
                 ("depth", Value::Uint(axes[2])),
             ])
         };
-        let label = match &self.label {
+        let label = |label: &Option<String>| match label {
             Some(label) => Value::Variant {
                 name: "Some".to_owned(),
                 payload: Box::new(Value::Lines(vec![label.clone()])),
@@ -3211,7 +3211,7 @@ impl RateMapFacts {
             None => Value::unit_variant("None"),
         };
         let mut node = Node::branch(name, Vec::new())
-            .with(Node::leaf("label", Observed::value(label)))
+            .with(Node::leaf("label", field(&self.label, label)))
             .with(Node::leaf(
                 "screen_size",
                 Observed::value(size(&self.screen_size)),
@@ -3235,7 +3235,7 @@ impl RateMapFacts {
         for (at, axes) in self.physical_sizes.iter().enumerate() {
             node = node.with(Node::leaf(
                 format!("physical_size_for_layer/{at}"),
-                Observed::value(size(axes)),
+                field(axes, size),
             ));
         }
         node

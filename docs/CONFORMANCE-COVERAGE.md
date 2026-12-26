@@ -29,19 +29,19 @@ Its limits, measured rather than asserted:
 
 | | |
 |---|---|
-| implemented Metal items | 758 |
+| implemented Metal items | 761 |
 | of those, unreachable: `objc2-metal` binds no name for them | 0 |
-| so reachable by some case | 758 |
-| of the reachable, exercised by the suite's Metal leg | 758 |
+| so reachable by some case | 761 |
+| of the reachable, exercised by the suite's Metal leg | 761 |
 | of the reachable, not exercised | 0 |
 | share of the reachable exercised | 100% |
-| of those exercised, compared: our side answers some case of a family that reaches it | 756 |
+| of those exercised, compared: our side answers some case of a family that reaches it | 759 |
 | of those exercised, recorded and refused by our side in every such case | 2 |
-| of those exercised, no case reaching it loosens anything | 371 |
-| of those exercised, a case reaching it loosens some site | 387 |
+| of those exercised, no case reaching it loosens anything | 372 |
+| of those exercised, a case reaching it loosens some site | 389 |
 | case modules | 451 |
 | committed recordings | 3603 |
-| of those, our side answers nothing of the case on any venue | 167 |
+| of those, our side answers nothing of the case on any venue | 159 |
 | distinct SDK items the Metal leg reaches, of any status | 1062 |
 | of those, reached only where this cannot name the family | 0 |
 
@@ -277,7 +277,7 @@ Every container with an implemented item, by how much of it the suite reaches. *
 | `MTLPointerType` | 8 | 0 | 8 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_slices`… |
 | `MTLRasterizationRateLayerArray` | 3 | 0 | 3 | 0 | `fixture_draws`, `fixture_programs`, `programs`, `rate_map_degenerate_forms`… |
 | `MTLRasterizationRateLayerDescriptor` | 9 | 0 | 9 | 0 | `consumers_calls`, `fixture_draws`, `fixture_programs`, `programs`… |
-| `MTLRasterizationRateMap` | 6 | 0 | 6 | 0 | `consumers_calls`, `fixture_draws`, `fixture_programs`, `programs`… |
+| `MTLRasterizationRateMap` | 9 | 0 | 9 | 0 | `consumers_calls`, `fixture_draws`, `fixture_programs`, `programs`… |
 | `MTLRasterizationRateMapDescriptor` | 10 | 0 | 10 | 0 | `consumers_calls`, `fixture_draws`, `fixture_programs`, `programs`… |
 | `MTLRasterizationRateSampleArray` | 3 | 0 | 3 | 0 | `rate_map_sweeps` |
 | `MTLRenderCommandEncoder` | 99 | 0 | 99 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `attached_depth_reads`… |
@@ -350,7 +350,7 @@ A container is one Objective-C type; the SDK header it sits in is the family of 
 | `MTLLibrary.h` | 40 | 40 | 0 |
 | `MTLLinkedFunctions.h` | 6 | 6 | 0 |
 | `MTLPipeline.h` | 5 | 5 | 0 |
-| `MTLRasterizationRate.h` | 31 | 31 | 0 |
+| `MTLRasterizationRate.h` | 34 | 34 | 0 |
 | `MTLRenderCommandEncoder.h` | 99 | 99 | 0 |
 | `MTLRenderPass.h` | 36 | 36 | 0 |
 | `MTLRenderPipeline.h` | 116 | 116 | 0 |
@@ -531,8 +531,8 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `fence_orders` | 6 | 6 | 0 | 1 tolerance(s): `AcceptedDifference` | 33 |
 | `fetch_commands` | 1 | 1 | 0 | every field | 227 |
 | `fetch_ordered` | 6 | 6 | 0 | every field | 210 |
-| `fixture_draws` | 188 | 188 | 0 | 1 tolerance(s): `Degradation` | 326 |
-| `fixture_programs` | 165 | 165 | 0 | every field | 189 |
+| `fixture_draws` | 188 | 188 | 0 | 1 tolerance(s): `Degradation` | 328 |
+| `fixture_programs` | 165 | 165 | 0 | every field | 191 |
 | `fold_frames` | 5 | 5 | 0 | every field | 89 |
 | `format_copies` | 16 | 16 | 14 | every field | 110 |
 | `format_footprints` | 6 | 6 | 0 | 1 tolerance(s): `AcceptedDifference` | 20 |
@@ -676,7 +676,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `private_render_state` | 13 | 13 | 0 | every field | 278 |
 | `program_probes` | 11 | 11 | 0 | every field | 199 |
 | `program_scope_answers` | 4 | 4 | 0 | every field | 168 |
-| `programs` | 370 | 370 | 0 | every field | 335 |
+| `programs` | 370 | 370 | 0 | every field | 337 |
 | `pull_model_reads` | 2 | 2 | 0 | every field | 221 |
 | `pvrtc_cpu_order` | 6 | 6 | 6 | nothing | 110 |
 | `pvrtc_rows` | 8 | 8 | 8 | nothing | 110 |
@@ -686,9 +686,9 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `queue_orders` | 6 | 6 | 0 | every field | 36 |
 | `quiet_words` | 12 | 12 | 0 | every field | 275 |
 | `rate_map_decoders` | 1 | 1 | 0 | every field | 35 |
-| `rate_map_degenerate_forms` | 3 | 3 | 3 | nothing | 31 |
-| `rate_map_sweeps` | 10 | 10 | 3 | every field | 105 |
-| `rate_maps` | 2 | 2 | 2 | nothing | 28 |
+| `rate_map_degenerate_forms` | 3 | 3 | 0 | every field | 33 |
+| `rate_map_sweeps` | 10 | 10 | 0 | every field | 108 |
+| `rate_maps` | 2 | 2 | 0 | every field | 30 |
 | `ray_functions` | 5 | 5 | 0 | every field | 10 |
 | `read_through` | 13 | 13 | 0 | every field | 70 |
 | `read_write_tiers` | 7 | 7 | 0 | every field | 56 |
@@ -1493,10 +1493,13 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 |---|---|---|---|
 | `MTLRasterizationRateMap` | yes | `consumers_calls`, `fixture_draws`, `fixture_programs`, `programs`, `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps`, `render_pass_descriptors` | 786 |
 | `screenSize` | yes | `consumers_calls`, `fixture_draws`, `fixture_programs`, `programs`, `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` | 774 |
+| `physicalGranularity` | yes | `fixture_draws`, `fixture_programs`, `programs`, `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` | 738 |
 | `layerCount` | yes | `consumers_calls`, `fixture_draws`, `fixture_programs`, `programs`, `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` | 774 |
+| `parameterBufferSizeAndAlign` | yes | `fixture_draws`, `fixture_programs`, `programs`, `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` | 738 |
 | `copyParameterDataToBuffer:offset:` | yes | `fixture_draws`, `fixture_programs`, `programs`, `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` | 738 |
 | `physicalSizeForLayer:` | yes | `consumers_calls`, `fixture_draws`, `fixture_programs`, `programs`, `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` | 774 |
 | `mapScreenToPhysicalCoordinates:forLayer:` | yes | `rate_map_sweeps` | 10 |
+| `mapPhysicalToScreenCoordinates:forLayer:` | yes | `rate_map_sweeps` | 10 |
 
 ### `MTLRasterizationRateMapDescriptor`
 
@@ -2303,9 +2306,6 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLPrimitiveAccelerationStructureDescriptor` `geometryDescriptors` | out of scope | ray tracing | `programs` |
 | `MTLRasterizationRateMap` `device` | missing | the device it was made on, which the translator's value has none of | `rate_map_sweeps` |
 | `MTLRasterizationRateMap` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `consumers_calls`, `fixture_draws`, `fixture_programs`, `programs`, `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` |
-| `MTLRasterizationRateMap` `mapPhysicalToScreenCoordinates:forLayer:` | missing | the inverse of `RasterizationRateMap::screen_to_physical`, which the translator keeps to its own tests | `rate_map_sweeps` |
-| `MTLRasterizationRateMap` `parameterBufferSizeAndAlign` | missing | the size is the length of `RasterizationRateMap::to_bytes`; no item gives the alignment | `fixture_draws`, `fixture_programs`, `programs`, `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` |
-| `MTLRasterizationRateMap` `physicalGranularity` | missing | 32 by 32 for every map; no item gives it | `fixture_draws`, `fixture_programs`, `programs`, `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` |
 | `MTLRenderCommandEncoder` `dispatchThreadsPerTile:` | missing | tile render pipelines; metal2vulkan-runtime makes none | `programs`, `tile_threadgroups` |
 | `MTLRenderCommandEncoder` `setColorAttachmentMap:` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements): a map changes nothing for a pipeline a device makes (an Apple M3 Max, macOS 27.0.1) | `color_attachment_maps` |
 | `MTLRenderCommandEncoder` `setColorStoreActionOptions:atIndex:` | missing | store action options, whose one option needs more than one sample | `consumers_calls` |
@@ -2444,6 +2444,7 @@ A facts call answers many getters at once, and a side answers or refuses each of
 | type | fields | refusable | refusable field: its leaf, the runtime's refusal rows (every venue), cases |
 |---|---|---|---|
 | `EncoderFacts` | 4 | 2 | `label`: `label`, 1 (1), 9; `device_is_the_cases`: `device`, 1 (1), 9 |
+| `RateMapFacts` | 7 | 1 | `label`: `label`, 1 (1), 738 |
 | `ComputeDescriptorFacts` | 11 | 2 | `label`: `label`, 1 (1), 3; `binary_archives`: `binary_archives`, 3 (3), 3 |
 | `FunctionFacts` | 9 | 2 | `options`: `options`, 24 (24), 24; `device_is_the_cases`: `device`, 1 (1), 86 |
 | `LibraryFacts` | 4 | 1 | `device_is_the_cases`: `device`, 1 (1), 9 |

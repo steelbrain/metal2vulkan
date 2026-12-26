@@ -10,12 +10,12 @@ Every public item of the macOS 27.3 SDK (Xcode 27.3, 27C47)'s Metal headers, by 
 
 | Status | Items | Of which deprecated |
 |---|---|---|
-| implemented | 759 | 30 |
-| missing | 946 | 33 |
+| implemented | 762 | 30 |
+| missing | 943 | 33 |
 | out of scope | 430 | 5 |
 | all | 2135 | 68 |
 
-Implemented by the runtime: 391; by the translator's values: 368. Missing by size: S 175, M 182, L 213, XL 376.
+Implemented by the runtime: 391; by the translator's values: 371. Missing by size: S 172, M 182, L 213, XL 376.
 
 ## Missing, in build order
 
@@ -35,7 +35,6 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | encoder calls (stride setters, indirect draws, store action options, a render encoder's heap uses) | S/M/L | 5 | `MTLRenderCommandEncoder.setVertexAmplificationCount:viewMappings:`, `MTLRenderCommandEncoder.setColorStoreActionOptions:atIndex:`, `MTLRenderCommandEncoder.setDepthStoreActionOptions:`, ... |
 | `textureBarrier` | S | 1 | `MTLRenderCommandEncoder.textureBarrier` |
 | a pipeline state's reflection after creation | S | 2 | `MTLComputePipelineState.reflection`, `MTLRenderPipelineState.reflection` |
-| more values of a rasterization rate map | S | 3 | `MTLRasterizationRateMap.physicalGranularity`, `MTLRasterizationRateMap.parameterBufferSizeAndAlign`, `MTLRasterizationRateMap.mapPhysicalToScreenCoordinates:forLayer:` |
 | function handles by name, and a handle's type and ID | S | 6 | `MTLComputePipelineState.functionHandleWithName:`, `MTLFunctionHandle.functionType`, `MTLFunctionHandle.name`, ... |
 | a specialized function's name | S | 1 | `MTLFunctionDescriptor.specializedName` |
 | more binary archive entries | S | 3 | `MTLBinaryArchive.addLibraryWithDescriptor:error:`, `MTLBinaryArchive.addFunctionWithDescriptor:library:error:`, `MTLFunctionDescriptor.binaryArchives` |
@@ -1990,13 +1989,13 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLRasterizationRateMap.device` | property | missing | S: the device it was made on, which the translator's value has none of |
 | `MTLRasterizationRateMap.label` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
 | `MTLRasterizationRateMap.screenSize` | property | implemented | `RasterizationRateMap::screen_size` (translator) |
-| `MTLRasterizationRateMap.physicalGranularity` | property | missing | S: 32 by 32 for every map; no item gives it |
+| `MTLRasterizationRateMap.physicalGranularity` | property | implemented | `RasterizationRateMap::physical_granularity` (translator) |
 | `MTLRasterizationRateMap.layerCount` | property | implemented | `RasterizationRateMap::layer_count` (translator) |
-| `MTLRasterizationRateMap.parameterBufferSizeAndAlign` | property | missing | S: the size is the length of `RasterizationRateMap::to_bytes`; no item gives the alignment |
+| `MTLRasterizationRateMap.parameterBufferSizeAndAlign` | property | implemented | `RasterizationRateMap::parameter_data_size` (translator): the alignment is `RasterizationRateMap::parameter_data_align` |
 | `MTLRasterizationRateMap.copyParameterDataToBuffer:offset:` | method | implemented | `RasterizationRateMap::to_bytes` (translator): the bytes; the caller writes them |
 | `MTLRasterizationRateMap.physicalSizeForLayer:` | method | implemented | `RasterizationRateMap::physical_size` (translator) |
 | `MTLRasterizationRateMap.mapScreenToPhysicalCoordinates:forLayer:` | method | implemented | `RasterizationRateMap::screen_to_physical` (translator) |
-| `MTLRasterizationRateMap.mapPhysicalToScreenCoordinates:forLayer:` | method | missing | S: the inverse of `RasterizationRateMap::screen_to_physical`, which the translator keeps to its own tests |
+| `MTLRasterizationRateMap.mapPhysicalToScreenCoordinates:forLayer:` | method | implemented | `RasterizationRateMap::physical_to_screen` (translator) |
 
 ### MTLRenderCommandEncoder.h
 

@@ -71,7 +71,7 @@
 //! zero screen extent.
 
 use crate::case::{
-    made, Abort, Case, CoordinateProbe, Input, MappedCoordinates, MetalSource, RateMapForm,
+    made, Abort, Case, CoordinateProbe, Field, Input, MappedCoordinates, MetalSource, RateMapForm,
     RateMapLayer, RateMapRequest, Side,
 };
 use crate::rate_map_space as space;
@@ -384,9 +384,11 @@ impl Point {
     /// [`crate::cases::rate_maps`] gives of the parameter buffer's length: a side that derived a
     /// different extent has already diverged at `physical_sizes`, and feeding it the other side's
     /// number would hide that behind a second difference.
-    fn probes(&self, physical: &[[u64; 3]]) -> Vec<CoordinateProbe> {
+    fn probes(&self, physical: &[Field<[u64; 3]>]) -> Vec<CoordinateProbe> {
         let mut out = Vec::new();
         for (layer, extent) in physical.iter().enumerate() {
+            // A layer inside the map's count, so a side always has its size.
+            let extent = extent.as_ref().map_or([0; 3], |extent| *extent);
             for (x, y) in space::GRID.screen {
                 out.push(CoordinateProbe {
                     screen: [*x, *y],

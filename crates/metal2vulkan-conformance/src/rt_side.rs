@@ -67,6 +67,7 @@ mod open_cl;
 mod order_probes;
 mod program_probes;
 mod queue_orders;
+mod rate_maps;
 mod reflection;
 mod refusals;
 mod render;
@@ -549,6 +550,8 @@ pub struct RtSide<'a> {
     /// Each argument buffer the case made ([`Side::argument_buffer`]), with the textures its
     /// resource IDs name, which a dispatch that binds it makes resident.
     argument_residents: Vec<(Handle, Vec<Handle>)>,
+    /// The rasterization rate maps the case made ([`Side::rate_map`]).
+    rate_maps: Vec<metal2vulkan::bind::RasterizationRateMap>,
     /// The argument encoders the case made ([`Side::argument_encoder`]).
     argument_encoders: Vec<argument_encoders::ArgumentEncoder>,
     /// What the case's argument buffers name, which each pass must declare.
@@ -597,6 +600,7 @@ impl<'a> RtSide<'a> {
             drawn: BTreeSet::new(),
             encoder_notes: BTreeSet::new(),
             argument_residents: Vec::new(),
+            rate_maps: Vec::new(),
             argument_encoders: Vec::new(),
             residency: Residency::default(),
             surfaces: Vec::new(),
@@ -1134,6 +1138,34 @@ impl Side for RtSide<'_> {
         write: &crate::argument_encoders::ArgumentWrite,
     ) -> Answer<()> {
         self.encode_write(encoder, write)
+    }
+
+    fn rate_map(&mut self, request: &crate::case::RateMapRequest<'_>) -> Answer<Handle> {
+        self.compiled_rate_map(request)
+    }
+
+    fn rate_map_facts(&mut self, map: Handle, layers: &[u64]) -> Answer<crate::case::RateMapFacts> {
+        self.facts_of_a_rate_map(map, layers)
+    }
+
+    fn copy_rate_map_parameters(&mut self, map: Handle, into: Handle, offset: u64) -> Answer<()> {
+        work::write_at(
+            self.held(into)?,
+            offset,
+            &self.held_rate_map(map)?.to_bytes(),
+        )
+    }
+
+    fn rate_map_coordinates(
+        &mut self,
+        map: Handle,
+        probes: &[crate::case::CoordinateProbe],
+    ) -> Answer<Vec<crate::case::MappedCoordinates>> {
+        self.mapped_coordinates(map, probes)
+    }
+
+    fn rate_map_device_is_the_sides(&mut self, _map: Handle) -> Answer<bool> {
+        Err(Failure::unavailable("device"))
     }
 
     fn pipeline_both_paths(
