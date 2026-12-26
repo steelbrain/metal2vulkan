@@ -50,7 +50,10 @@ const NOTICES: &[(Degradation, &[&str])] = &[
         Degradation::BicubicFilterArithmetic,
         &["fixture-gsm2-cubic-samplers", "fixture-xr-bicubic"],
     ),
-    (Degradation::F16FmaDoubleRounding, &["fixture-simd-matrix"]),
+    (
+        Degradation::F16FmaDoubleRounding,
+        &["fixture-forms-matrix-numbers", "fixture-simd-matrix"],
+    ),
     (
         Degradation::PixelSamplerScaling,
         &[
@@ -70,6 +73,7 @@ const NOTICES: &[(Degradation, &[&str])] = &[
     (
         Degradation::ReductionOrder,
         &[
+            "fixture-forms-matrix-numbers",
             "fixture-rows-attend",
             "fixture-simd-matrix",
             "fixture-simd-ops",

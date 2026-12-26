@@ -111,7 +111,7 @@ pub enum SimdMatrix {
     },
     /// `<64 x R> (<64 x A>, <64 x B>, <64 x C>)`: `R = A * B + C`.
     MultiplyAccumulate8x8 {
-        /// The format of `R`: `F16` or `F32`.
+        /// The format of `R`: `F16`, `F32`, or `BF16`.
         result: MatElem,
         /// The format of `A`.
         lhs: MatElem,
@@ -186,7 +186,7 @@ impl SimdMatrix {
                 }
                 ["multiply_accumulate", r, a, b, c] => {
                     let result = MatElem::parse_vector(r, 64)?;
-                    matches!(result, MatElem::F16 | MatElem::F32).then_some(())?;
+                    matches!(result, MatElem::F16 | MatElem::F32 | MatElem::BF16).then_some(())?;
                     Some(SimdMatrix::MultiplyAccumulate8x8 {
                         result,
                         lhs: MatElem::parse_vector(a, 64)?,

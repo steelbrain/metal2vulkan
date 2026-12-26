@@ -1,0 +1,1074 @@
+{
+  "format": 1,
+  "case": "fixture-forms-matrix-numbers",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/matrix_numbers.ll",
+      "entry": "to_float",
+      "source_sha256": "755c6e1fd33e29979d8d9e49efd704d2999d1b15315a93af3cba443203b2ea89"
+    },
+    {
+      "fixture": "forms/matrix_numbers.air.ll",
+      "entry": "to_float",
+      "source_sha256": "1bf3900e86928a8147374ddb2195e798098bc71967b010b2e0367772e0d1fc48"
+    },
+    {
+      "fixture": "forms/matrix_numbers.ll",
+      "entry": "stored_float",
+      "source_sha256": "755c6e1fd33e29979d8d9e49efd704d2999d1b15315a93af3cba443203b2ea89"
+    },
+    {
+      "fixture": "forms/matrix_numbers.air.ll",
+      "entry": "stored_float",
+      "source_sha256": "1bf3900e86928a8147374ddb2195e798098bc71967b010b2e0367772e0d1fc48"
+    },
+    {
+      "fixture": "forms/matrix_numbers.ll",
+      "entry": "stored_made_float",
+      "source_sha256": "755c6e1fd33e29979d8d9e49efd704d2999d1b15315a93af3cba443203b2ea89"
+    },
+    {
+      "fixture": "forms/matrix_numbers.air.ll",
+      "entry": "stored_made_float",
+      "source_sha256": "1bf3900e86928a8147374ddb2195e798098bc71967b010b2e0367772e0d1fc48"
+    },
+    {
+      "fixture": "forms/matrix_numbers.ll",
+      "entry": "added_float",
+      "source_sha256": "755c6e1fd33e29979d8d9e49efd704d2999d1b15315a93af3cba443203b2ea89"
+    },
+    {
+      "fixture": "forms/matrix_numbers.air.ll",
+      "entry": "added_float",
+      "source_sha256": "1bf3900e86928a8147374ddb2195e798098bc71967b010b2e0367772e0d1fc48"
+    },
+    {
+      "fixture": "forms/matrix_numbers.ll",
+      "entry": "added_made_float",
+      "source_sha256": "755c6e1fd33e29979d8d9e49efd704d2999d1b15315a93af3cba443203b2ea89"
+    },
+    {
+      "fixture": "forms/matrix_numbers.air.ll",
+      "entry": "added_made_float",
+      "source_sha256": "1bf3900e86928a8147374ddb2195e798098bc71967b010b2e0367772e0d1fc48"
+    },
+    {
+      "fixture": "forms/matrix_numbers.ll",
+      "entry": "to_half",
+      "source_sha256": "755c6e1fd33e29979d8d9e49efd704d2999d1b15315a93af3cba443203b2ea89"
+    },
+    {
+      "fixture": "forms/matrix_numbers.air.ll",
+      "entry": "to_half",
+      "source_sha256": "1bf3900e86928a8147374ddb2195e798098bc71967b010b2e0367772e0d1fc48"
+    },
+    {
+      "fixture": "forms/matrix_numbers.ll",
+      "entry": "stored_half",
+      "source_sha256": "755c6e1fd33e29979d8d9e49efd704d2999d1b15315a93af3cba443203b2ea89"
+    },
+    {
+      "fixture": "forms/matrix_numbers.air.ll",
+      "entry": "stored_half",
+      "source_sha256": "1bf3900e86928a8147374ddb2195e798098bc71967b010b2e0367772e0d1fc48"
+    },
+    {
+      "fixture": "forms/matrix_numbers.ll",
+      "entry": "stored_made_half",
+      "source_sha256": "755c6e1fd33e29979d8d9e49efd704d2999d1b15315a93af3cba443203b2ea89"
+    },
+    {
+      "fixture": "forms/matrix_numbers.air.ll",
+      "entry": "stored_made_half",
+      "source_sha256": "1bf3900e86928a8147374ddb2195e798098bc71967b010b2e0367772e0d1fc48"
+    },
+    {
+      "fixture": "forms/matrix_numbers.ll",
+      "entry": "added_half",
+      "source_sha256": "755c6e1fd33e29979d8d9e49efd704d2999d1b15315a93af3cba443203b2ea89"
+    },
+    {
+      "fixture": "forms/matrix_numbers.air.ll",
+      "entry": "added_half",
+      "source_sha256": "1bf3900e86928a8147374ddb2195e798098bc71967b010b2e0367772e0d1fc48"
+    },
+    {
+      "fixture": "forms/matrix_numbers.ll",
+      "entry": "added_made_half",
+      "source_sha256": "755c6e1fd33e29979d8d9e49efd704d2999d1b15315a93af3cba443203b2ea89"
+    },
+    {
+      "fixture": "forms/matrix_numbers.air.ll",
+      "entry": "added_made_half",
+      "source_sha256": "1bf3900e86928a8147374ddb2195e798098bc71967b010b2e0367772e0d1fc48"
+    },
+    {
+      "fixture": "forms/matrix_numbers.ll",
+      "entry": "to_bfloat",
+      "source_sha256": "755c6e1fd33e29979d8d9e49efd704d2999d1b15315a93af3cba443203b2ea89"
+    },
+    {
+      "fixture": "forms/matrix_numbers.air.ll",
+      "entry": "to_bfloat",
+      "source_sha256": "1bf3900e86928a8147374ddb2195e798098bc71967b010b2e0367772e0d1fc48"
+    },
+    {
+      "fixture": "forms/matrix_numbers.ll",
+      "entry": "stored_bfloat",
+      "source_sha256": "755c6e1fd33e29979d8d9e49efd704d2999d1b15315a93af3cba443203b2ea89"
+    },
+    {
+      "fixture": "forms/matrix_numbers.air.ll",
+      "entry": "stored_bfloat",
+      "source_sha256": "1bf3900e86928a8147374ddb2195e798098bc71967b010b2e0367772e0d1fc48"
+    },
+    {
+      "fixture": "forms/matrix_numbers.ll",
+      "entry": "stored_made_bfloat",
+      "source_sha256": "755c6e1fd33e29979d8d9e49efd704d2999d1b15315a93af3cba443203b2ea89"
+    },
+    {
+      "fixture": "forms/matrix_numbers.air.ll",
+      "entry": "stored_made_bfloat",
+      "source_sha256": "1bf3900e86928a8147374ddb2195e798098bc71967b010b2e0367772e0d1fc48"
+    },
+    {
+      "fixture": "forms/matrix_numbers.ll",
+      "entry": "added_bfloat",
+      "source_sha256": "755c6e1fd33e29979d8d9e49efd704d2999d1b15315a93af3cba443203b2ea89"
+    },
+    {
+      "fixture": "forms/matrix_numbers.air.ll",
+      "entry": "added_bfloat",
+      "source_sha256": "1bf3900e86928a8147374ddb2195e798098bc71967b010b2e0367772e0d1fc48"
+    },
+    {
+      "fixture": "forms/matrix_numbers.ll",
+      "entry": "added_made_bfloat",
+      "source_sha256": "755c6e1fd33e29979d8d9e49efd704d2999d1b15315a93af3cba443203b2ea89"
+    },
+    {
+      "fixture": "forms/matrix_numbers.air.ll",
+      "entry": "added_made_bfloat",
+      "source_sha256": "1bf3900e86928a8147374ddb2195e798098bc71967b010b2e0367772e0d1fc48"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "755c6e1fd33e29979d8d9e49efd704d2999d1b15315a93af3cba443203b2ea89"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1bf3900e86928a8147374ddb2195e798098bc71967b010b2e0367772e0d1fc48"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sums of products as matrices of float",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3ac1b2796be6daed43ace0b4ec218da13c2831be6346523f06d52d92e9451a94"
+                        }
+                      }
+                    },
+                    {
+                      "name": "matrices of one float",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "851840a87a2df6f20755023851902c56130957709b5d58fdb5e4c3b8a045be73"
+                        }
+                      }
+                    },
+                    {
+                      "name": "matrices of one float made of a float",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e1860f27cfa316bdf42a2b130ff1bcbcf68900d117ad5aa333de8740216f61ba"
+                        }
+                      }
+                    },
+                    {
+                      "name": "matrices of one float, added to a product",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1fb59ddcaba1adf65a7f7a05bbf1a2844728ba903fd00fa444d5801a195dcde5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "matrices of one float made of a float, added to a product",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5fc0d84dd221a8ca2e877c6636a7e58e709db0f31aab5fe528320dc18638d9cf"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sums of products as matrices of half",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6250f62437d69449150870abe39de97d8a078395afba406f8604fd61096fdadc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "matrices of one half",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8d861970dba5b52247f8f32e45658e128d32ee9446a4307b9516bd0a84623c4b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "matrices of one half made of a float",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "95683a71aa73c11e290bbf786ef72efe243157b58c784e89b1283436872c2c5a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "matrices of one half, added to a product",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bf6d5f8a907c0f00c6567fd09aaffc2d405b9065c531ab3014595a87086df306"
+                        }
+                      }
+                    },
+                    {
+                      "name": "matrices of one half made of a float, added to a product",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e0721bfc2fa24fb6a9b2d2600993e8fd2e0bf4fc2cf511f927353c38c9e299ec"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sums of products as matrices of bfloat",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e9314c9a5be67fd7d7f1b4c3f58e2c36e11d8e0c41e11070c05874753b36a383"
+                        }
+                      }
+                    },
+                    {
+                      "name": "matrices of one bfloat",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d0bc7e8011aa1850b156f25187b3f8effd3605bc966cd9c0f07dc8518616a43b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "matrices of one bfloat made of a float",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "98542f3d3580322327590952e00c5dedc65dcf974fbc01850bdc8e809a255791"
+                        }
+                      }
+                    },
+                    {
+                      "name": "matrices of one bfloat, added to a product",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c9e5f29126b5e62f02dd64f14a42a92b3adbb332f969946748ea0905323c338a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "matrices of one bfloat made of a float, added to a product",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6fa41546e241c5f042c084a3e95fb7f64aa0a1bbcde0a1960319980dc86dd098"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sums of products as matrices of float",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAwAAAQMAAAOBAAABQQQAAoMAAAEDAAADgQAAAoEAAAABBAAAQQQAA4EAAAIC/AAAAQQAAwEAAACDBAACAvwAAAEEAAABAAACgQAAAoEAAAABBAAAAQAAAAEAAAKBAAAAQwQAAAEAAAEBBAABgQQAAAAAAAABAAABAQQAAwMAAAEDAAAAAQAAAoMAAAIBAAAAQQQAAMEEAAKDAAACAQAAAUEEAABDBAAAAwAAAIEEAAFBBAABAQAAA4EAAACBBAACAwAAA4EAAAIA/AAAgwQAAoEAAAOBAAABQQQAAgL8AAABAAADgQAAAAAAAAODAAAAAQAAAgEEAAAAAAACgQAAAAMAAAEDAAADgQAAAUEEAAKDAAABAwAAA4EAAAKBAAAAAQQAAEEEAAOBAAACAvwAAAEEAAMBAAAAgwQAAgL8AAABBAAAAQAAAoEAAAKBAAAAAQQAAAEAAAABAAACgQAAAEMEAAABAAABAQQAAYEEAAAAAAAAAQAAAQEEAAMDAAABAwAAAAEAAAKDAAACAQAAAEEEAADBBAACgwAAAgEAAAFBBAAAQwQAAAMAAACBBAABQQQAAQEAAAOBAAAAgQQAAgMAAAOBAAACAPwAAIMEAAKBAAADgQAAAUEEAAIC/AAAAQAAA4EAAAAAAAADgwAAAAEAAAIBBAAAAAAAAoEAAAADAAABAwAAA4EAAAFBBAACgwAAAQMAAAOBAAACgQAAAAEEAABBBAADgQAAAgL8AAABBAADAQAAAIMEAAIC/AAAAQQAAAEAAAKBAAACgQAAAAEEAAABAAAAAQAAAoEAAABDBAAAAQAAAQEEAAGBBAAAAAAAAAEAAAEBBAADAwAAAQMAAAABAAACgwAAAgEAAABBBAAAwQQAAoMAAAIBAAABQQQAAEMEAAADAAAAgQQAAUEEAAEBAAADgQAAAIEEAAIDAAADgQAAAgD8AACDBAACgQAAA4EAAAFBBAACAvwAAAEAAAOBAAAAAAAAA4MAAAABAAACAQQAAAAAAAKBAAAAAwAAAQMAAAOBAAABQQQAAoMAAAEDAAADgQAAAoEAAAABBAAAQQQAA4EAAAIC/AAAAQQAAwEAAACDBAACAvwAAAEEAAABAAACgQAAAoEAAAABBAAAAQAAAAEAAAKBAAAAQwQAAAEAAAEBBAABgQQAAAAAAAABAAABAQQAAwMAAAEDAAAAAQAAAoMAAAIBAAAAQQQAAMEEAAKDAAACAQAAAUEEAABDBAAAAwAAAIEEAAFBBAABAQAAA4EAAACBBAACAwAAA4EAAAIA/AAAgwQAAoEAAAOBAAABQQQAAgL8AAABAAADgQAAAAAAAAODAAAAAQAAAgEEAAAAAAACgQAAAAMAAAEDAAADgQAAAUEEAAKDAAABAwAAA4EAAAKBAAAAAQQAAEEEAAOBAAACAvwAAAEEAAMBAAAAgwQAAgL8AAABBAAAAQAAAoEAAAKBAAAAAQQAAAEAAAABAAACgQAAAEMEAAABAAABAQQAAYEEAAAAAAAAAQAAAQEEAAMDAAABAwAAAAEAAAKDAAACAQAAAEEEAADBBAACgwAAAgEAAAFBBAAAQwQAAAMAAACBBAABQQQAAQEAAAOBAAAAgQQAAgMAAAOBAAACAPwAAIMEAAKBAAADgQAAAUEEAAIC/AAAAQAAA4EAAAAAAAADgwAAAAEAAAIBBAAAAAAAAoEAAAADAAABAwAAA4EAAAFBBAACgwAAAQMAAAOBAAACgQAAAAEEAABBBAADgQAAAgL8AAABBAADAQAAAIMEAAIC/AAAAQQAAAEAAAKBAAACgQAAAAEEAAABAAAAAQAAAoEAAABDBAAAAQAAAQEEAAGBBAAAAAAAAAEAAAEBBAADAwAAAQMAAAABAAACgwAAAgEAAABBBAAAwQQAAoMAAAIBAAABQQQAAEMEAAADAAAAgQQAAUEEAAEBAAADgQAAAIEEAAIDAAADgQAAAgD8AACDBAACgQAAA4EAAAFBBAACAvwAAAEAAAOBAAAAAAAAA4MAAAABAAACAQQAAAAAAAKBAAAAAwAAAQMAAAOBAAABQQQAAoMAAAEDAAADgQAAAoEAAAABBAAAQQQAA4EAAAIC/AAAAQQAAwEAAACDBAACAvwAAAEEAAABAAACgQAAAoEAAAABBAAAAQAAAAEAAAKBAAAAQwQAAAEAAAEBBAABgQQAAAAAAAABAAABAQQAAwMAAAEDAAAAAQAAAoMAAAIBAAAAQQQAAMEEAAKDAAACAQAAAUEEAABDBAAAAwAAAIEEAAFBBAABAQAAA4EAAACBBAACAwAAA4EAAAIA/AAAgwQAAoEAAAOBAAABQQQAAgL8AAABAAADgQAAAAAAAAODAAAAAQAAAgEEAAAAAAACgQAAAAMAAAEDAAADgQAAAUEEAAKDAAABAwAAA4EAAAKBAAAAAQQAAEEEAAOBAAACAvwAAAEEAAMBAAAAgwQAAgL8AAABBAAAAQAAAoEAAAKBAAAAAQQAAAEAAAABAAACgQAAAEMEAAABAAABAQQAAYEEAAAAAAAAAQAAAQEEAAMDAAABAwAAAAEAAAKDAAACAQAAAEEEAADBBAACgwAAAgEAAAFBBAAAQwQAAAMAAACBBAABQQQAAQEAAAOBAAAAgQQAAgMAAAOBAAACAPwAAIMEAAKBAAADgQAAAUEEAAIC/AAAAQAAA4EAAAAAAAADgwAAAAEAAAIBBAAAAAAAAoEAAAADAAABAwAAA4EAAAFBBAACgwAAAQMAAAOBAAACgQAAAAEEAABBBAADgQAAAgL8AAABBAADAQAAAIMEAAIC/AAAAQQAAAEAAAKBAAACgQAAAAEEAAABAAAAAQAAAoEAAABDBAAAAQAAAQEEAAGBBAAAAAAAAAEAAAEBBAADAwAAAQMAAAABAAACgwAAAgEAAABBBAAAwQQAAoMAAAIBAAABQQQAAEMEAAADAAAAgQQAAUEEAAEBAAADgQAAAIEEAAIDAAADgQAAAgD8AACDBAACgQAAA4EAAAFBBAACAvwAAAEAAAOBAAAAAAAAA4MAAAABAAACAQQAAAAAAAKBAAAAAwAAAQMAAAOBAAABQQQAAoMAAAEDAAADgQAAAoEAAAABBAAAQQQAA4EAAAIC/AAAAQQAAwEAAACDBAACAvwAAAEEAAABAAACgQAAAoEAAAABBAAAAQAAAAEAAAKBAAAAQwQAAAEAAAEBBAABgQQAAAAAAAABAAABAQQAAwMAAAEDAAAAAQAAAoMAAAIBAAAAQQQAAMEEAAKDAAACAQAAAUEEAABDBAAAAwAAAIEEAAFBBAABAQAAA4EAAACBBAACAwAAA4EAAAIA/AAAgwQAAoEAAAOBAAABQQQAAgL8AAABAAADgQAAAAAAAAODAAAAAQAAAgEEAAAAAAACgQAAAAMAAAEDAAADgQAAAUEEAAKDAAABAwAAA4EAAAKBAAAAAQQAAEEEAAOBAAACAvwAAAEEAAMBAAAAgwQAAgL8AAABBAAAAQAAAoEAAAKBAAAAAQQAAAEAAAABAAACgQAAAEMEAAABAAABAQQAAYEEAAAAAAAAAQAAAQEEAAMDAAABAwAAAAEAAAKDAAACAQAAAEEEAADBBAACgwAAAgEAAAFBBAAAQwQAAAMAAACBBAABQQQAAQEAAAOBAAAAgQQAAgMAAAOBAAACAPwAAIMEAAKBAAADgQAAAUEEAAIC/AAAAQAAA4EAAAAAAAADgwAAAAEAAAIBBAAAAAAAAoEAAAADAAABAwAAA4EAAAFBBAACgwAAAQMAAAOBAAACgQAAAAEEAABBBAADgQAAAgL8AAABBAADAQAAAIMEAAIC/AAAAQQAAAEAAAKBAAACgQAAAAEEAAABAAAAAQAAAoEAAABDBAAAAQAAAQEEAAGBBAAAAAAAAAEAAAEBBAADAwAAAQMAAAABAAACgwAAAgEAAABBBAAAwQQAAoMAAAIBAAABQQQAAEMEAAADAAAAgQQAAUEEAAEBAAADgQAAAIEEAAIDAAADgQAAAgD8AACDBAACgQAAA4EAAAFBBAACAvwAAAEAAAOBAAAAAAAAA4MAAAABAAACAQQAAAAAAAKBAAAAAwAAAQMAAAOBAAABQQQAAoMAAAEDAAADgQAAAoEAAAABBAAAQQQAA4EAAAIC/AAAAQQAAwEAAACDBAACAvwAAAEEAAABAAACgQAAAoEAAAABBAAAAQAAAAEAAAKBAAAAQwQAAAEAAAEBBAABgQQAAAAAAAABAAABAQQAAwMAAAEDAAAAAQAAAoMAAAIBAAAAQQQAAMEEAAKDAAACAQAAAUEEAABDBAAAAwAAAIEEAAFBBAABAQAAA4EAAACBBAACAwAAA4EAAAIA/AAAgwQAAoEAAAOBAAABQQQAAgL8AAABAAADgQAAAAAAAAODAAAAAQAAAgEEAAAAAAACgQAAAAMAAAEDAAADgQAAAUEEAAKDAAABAwAAA4EAAAKBAAAAAQQAAEEEAAOBAAACAvwAAAEEAAMBAAAAgwQAAgL8AAABBAAAAQAAAoEAAAKBAAAAAQQAAAEAAAABAAACgQAAAEMEAAABAAABAQQAAYEEAAAAAAAAAQAAAQEEAAMDAAABAwAAAAEAAAKDAAACAQAAAEEEAADBBAACgwAAAgEAAAFBBAAAQwQAAAMAAACBBAABQQQAAQEAAAOBAAAAgQQAAgMAAAOBAAACAPwAAIMEAAKBAAADgQAAAUEEAAIC/AAAAQAAA4EAAAAAAAADgwAAAAEAAAIBBAAAAAAAAoEAAAADAAABAwAAA4EAAAFBBAACgwAAAQMAAAOBAAACgQAAAAEEAABBBAADgQAAAgL8AAABBAADAQAAAIMEAAIC/AAAAQQAAAEAAAKBAAACgQAAAAEEAAABAAAAAQAAAoEAAABDBAAAAQAAAQEEAAGBBAAAAAAAAAEAAAEBBAADAwAAAQMAAAABAAACgwAAAgEAAABBBAAAwQQAAoMAAAIBAAABQQQAAEMEAAADAAAAgQQAAUEEAAEBAAADgQAAAIEEAAIDAAADgQAAAgD8AACDBAACgQAAA4EAAAFBBAACAvwAAAEAAAOBAAAAAAAAA4MAAAABAAACAQQAAAAAAAKBAAAAAwAAAQMAAAOBAAABQQQAAoMAAAEDAAADgQAAAoEAAAABBAAAQQQAA4EAAAIC/AAAAQQAAwEAAACDBAACAvwAAAEEAAABAAACgQAAAoEAAAABBAAAAQAAAAEAAAKBAAAAQwQAAAEAAAEBBAABgQQAAAAAAAABAAABAQQAAwMAAAEDAAAAAQAAAoMAAAIBAAAAQQQAAMEEAAKDAAACAQAAAUEEAABDBAAAAwAAAIEEAAFBBAABAQAAA4EAAACBBAACAwAAA4EAAAIA/AAAgwQAAoEAAAOBAAABQQQAAgL8AAABAAADgQAAAAAAAAODAAAAAQAAAgEEAAAAAAACgQAAAAMAAAEDAAADgQAAAUEEAAKDAAABAwAAA4EAAAKBAAAAAQQAAEEEAAOBAAACAvwAAAEEAAMBAAAAgwQAAgL8AAABBAAAAQAAAoEAAAKBAAAAAQQAAAEAAAABAAACgQAAAEMEAAABAAABAQQAAYEEAAAAAAAAAQAAAQEEAAMDAAABAwAAAAEAAAKDAAACAQAAAEEEAADBBAACgwAAAgEAAAFBBAAAQwQAAAMAAACBBAABQQQAAQEAAAOBAAAAgQQAAgMAAAOBAAACAPwAAIMEAAKBAAADgQAAAUEEAAIC/AAAAQAAA4EAAAAAAAADgwAAAAEAAAIBBAAAAAAAAoEAAAADAAABAwAAA4EAAAFBBAACgwAAAQMAAAOBAAACgQAAAAEEAABBBAADgQAAAgL8AAABBAADAQAAAIMEAAIC/AAAAQQAAAEAAAKBAAACgQAAAAEEAAABAAAAAQAAAoEAAABDBAAAAQAAAQEEAAGBBAAAAAAAAAEAAAEBBAADAwAAAQMAAAABAAACgwAAAgEAAABBBAAAwQQAAoMAAAIBAAABQQQAAEMEAAADAAAAgQQAAUEEAAEBAAADgQAAAIEEAAIDAAADgQAAAgD8AACDBAACgQAAA4EAAAFBBAACAvwAAAEAAAOBAAAAAAAAA4MAAAABAAACAQQAAAAAAAKBAAAAAwAAAQMAAAOBAAABQQQAAoMAAAEDAAADgQAAAoEAAAABBAAAQQQAA4EAAAIC/AAAAQQAAwEAAACDBAACAvwAAAEEAAABAAACgQAAAoEAAAABBAAAAQAAAAEAAAKBAAAAQwQAAAEAAAEBBAABgQQAAAAAAAABAAABAQQAAwMAAAEDAAAAAQAAAoMAAAIBAAAAQQQAAMEEAAKDAAACAQAAAUEEAABDBAAAAwAAAIEEAAFBBAABAQAAA4EAAACBBAACAwAAA4EAAAIA/AAAgwQAAoEAAAOBAAABQQQAAgL8AAABAAADgQAAAAAAAAODAAAAAQAAAgEEAAAAAAACgQAAAAMAAAEDAAADgQAAAUEEAAKDAAABAwAAA4EAAAKBAAAAAQQAAEEEAAOBAAACAvwAAAEEAAMBAAAAgwQAAgL8AAABBAAAAQAAAoEAAAKBAAAAAQQAAAEAAAABAAACgQAAAEMEAAABAAABAQQAAYEEAAAAAAAAAQAAAQEEAAMDAAABAwAAAAEAAAKDAAACAQAAAEEEAADBBAACgwAAAgEAAAFBBAAAQwQAAAMAAACBBAABQQQAAQEAAAOBAAAAgQQAAgMAAAOBAAACAPwAAIMEAAKBAAADgQAAAUEEAAIC/AAAAQAAA4EAAAAAAAADgwAAAAEAAAIBBAAAAAAAAoEAAAADAAABAwAAA4EAAAFBBAACgwAAAQMAAAOBAAACgQAAAAEEAABBBAADgQAAAgL8AAABBAADAQAAAIMEAAIC/AAAAQQAAAEAAAKBAAACgQAAAAEEAAABAAAAAQAAAoEAAABDBAAAAQAAAQEEAAGBBAAAAAAAAAEAAAEBBAADAwAAAQMAAAABAAACgwAAAgEAAABBBAAAwQQAAoMAAAIBAAABQQQAAEMEAAADAAAAgQQAAUEEAAEBAAADgQAAAIEEAAIDAAADgQAAAgD8AACDBAACgQAAA4EAAAFBBAACAvwAAAEAAAOBAAAAAAAAA4MAAAABAAACAQQAAAAAAAKBAAAAAwAAAQMAAAOBAAABQQQAAoMAAAEDAAADgQAAAoEAAAABBAAAQQQAA4EAAAIC/AAAAQQAAwEAAACDBAACAvwAAAEEAAABAAACgQAAAoEAAAABBAAAAQAAAAEAAAKBAAAAQwQAAAEAAAEBBAABgQQAAAAAAAABAAABAQQAAwMAAAEDAAAAAQAAAoMAAAIBAAAAQQQAAMEEAAKDAAACAQAAAUEEAABDBAAAAwAAAIEEAAFBBAABAQAAA4EAAACBBAACAwAAA4EAAAIA/AAAgwQAAoEAAAOBAAABQQQAAgL8AAABAAADgQAAAAAAAAODAAAAAQAAAgEEAAAAAAACgQAAAAMAAAEDAAADgQAAAUEEAAKDAAABAwAAA4EAAAKBAAAAAQQAAEEEAAOBAAACAvwAAAEEAAMBAAAAgwQAAgL8AAABBAAAAQAAAoEAAAKBAAAAAQQAAAEAAAABAAACgQAAAEMEAAABAAABAQQAAYEEAAAAAAAAAQAAAQEEAAMDAAABAwAAAAEAAAKDAAACAQAAAEEEAADBBAACgwAAAgEAAAFBBAAAQwQAAAMAAACBBAABQQQAAQEAAAOBAAAAgQQAAgMAAAOBAAACAPwAAIMEAAKBAAADgQAAAUEEAAIC/AAAAQAAA4EAAAAAAAADgwAAAAEAAAIBBAAAAAAAAoEAAAADAAABAwAAA4EAAAFBBAACgwAAAQMAAAOBAAACgQAAAAEEAABBBAADgQAAAgL8AAABBAADAQAAAIMEAAIC/AAAAQQAAAEAAAKBAAACgQAAAAEEAAABAAAAAQAAAoEAAABDBAAAAQAAAQEEAAGBBAAAAAAAAAEAAAEBBAADAwAAAQMAAAABAAACgwAAAgEAAABBBAAAwQQAAoMAAAIBAAABQQQAAEMEAAADAAAAgQQAAUEEAAEBAAADgQAAAIEEAAIDAAADgQAAAgD8AACDBAACgQAAA4EAAAFBBAACAvwAAAEAAAOBAAAAAAAAA4MAAAABAAACAQQAAAAAAAKBAAAAAwAAAQMAAAOBAAABQQQAAoMAAAEDAAADgQAAAoEAAAABBAAAQQQAA4EAAAIC/AAAAQQAAwEAAACDBAACAvwAAAEEAAABAAACgQAAAoEAAAABBAAAAQAAAAEAAAKBAAAAQwQAAAEAAAEBBAABgQQAAAAAAAABAAABAQQAAwMAAAEDAAAAAQAAAoMAAAIBAAAAQQQAAMEEAAKDAAACAQAAAUEEAABDBAAAAwAAAIEEAAFBBAABAQAAA4EAAACBBAACAwAAA4EAAAIA/AAAgwQAAoEAAAOBAAABQQQAAgL8AAABAAADgQAAAAAAAAODAAAAAQAAAgEEAAAAAAACgQAAAAMAAAEDAAADgQAAAUEEAAKDAAABAwAAA4EAAAKBAAAAAQQAAEEEAAOBAAACAvwAAAEEAAMBAAAAgwQAAgL8AAABBAAAAQAAAoEAAAKBAAAAAQQAAAEAAAABAAACgQAAAEMEAAABAAABAQQAAYEEAAAAAAAAAQAAAQEEAAMDAAABAwAAAAEAAAKDAAACAQAAAEEEAADBBAACgwAAAgEAAAFBBAAAQwQAAAMAAACBBAABQQQAAQEAAAOBAAAAgQQAAgMAAAOBAAACAPwAAIMEAAKBAAADgQAAAUEEAAIC/AAAAQAAA4EAAAAAAAADgwAAAAEAAAIBBAAAAAAAAoEAAAADAAABAwAAA4EAAAFBBAACgwAAAQMAAAOBAAACgQAAAAEEAABBBAADgQAAAgL8AAABBAADAQAAAIMEAAIC/AAAAQQAAAEAAAKBAAACgQAAAAEEAAABAAAAAQAAAoEAAABDBAAAAQAAAQEEAAGBBAAAAAAAAAEAAAEBBAADAwAAAQMAAAABAAACgwAAAgEAAABBBAAAwQQAAoMAAAIBAAABQQQAAEMEAAADAAAAgQQAAUEEAAEBAAADgQAAAIEEAAIDAAADgQAAAgD8AACDBAACgQAAA4EAAAFBBAACAvwAAAEAAAOBAAAAAAAAA4MAAAABAAACAQQAAAAAAAKBA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 6912
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1728,
+                            "row_pitch": 6912,
+                            "rows": 1,
+                            "image_pitch": 6912,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "matrices of one float",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACgQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACgQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACgQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACgQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACgQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACgQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACgQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 512,
+                            "rows": 1,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "matrices of one float made of a float",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACgQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACgQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACgQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACgQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACgQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACgQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACgQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 512,
+                            "rows": 1,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "matrices of one float, added to a product",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 512,
+                            "rows": 1,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "matrices of one float made of a float, added to a product",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 512,
+                            "rows": 1,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "sums of products as matrices of half",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AMAAwgBHgEoAxQDCAEcARQBIgEgARwC8AEgARgDJALwASABAAEUARQBIAEAAQABFgMgAQABKAEsAAABAAEoAxgDCAEAAxQBEgEiASQDFAESASoDIAMAASYBKAEIARwBJAMQARwA8AMkARQBHgEoAvABAAEcAAADHAEAATAAAAEUAwADCAEeASgDFAMIARwBFAEiASABHALwASABGAMkAvABIAEAARQBFAEgAQABAAEWAyABAAEoASwAAAEAASgDGAMIAQADFAESASIBJAMUARIBKgMgAwABJgEoAQgBHAEkAxABHADwAyQBFAEeASgC8AEAARwAAAMcAQABMAAAARQDAAMIAR4BKAMUAwgBHAEUASIBIAEcAvABIAEYAyQC8AEgAQABFAEUASABAAEAARYDIAEAASgBLAAAAQABKAMYAwgBAAMUARIBIgEkAxQBEgEqAyADAAEmASgBCAEcASQDEAEcAPADJAEUAR4BKALwAQABHAAAAxwBAAEwAAABFAMAAwgBHgEoAxQDCAEcARQBIgEgARwC8AEgARgDJALwASABAAEUARQBIAEAAQABFgMgAQABKAEsAAABAAEoAxgDCAEAAxQBEgEiASQDFAESASoDIAMAASYBKAEIARwBJAMQARwA8AMkARQBHgEoAvABAAEcAAADHAEAATAAAAEUAwADCAEeASgDFAMIARwBFAEiASABHALwASABGAMkAvABIAEAARQBFAEgAQABAAEWAyABAAEoASwAAAEAASgDGAMIAQADFAESASIBJAMUARIBKgMgAwABJgEoAQgBHAEkAxABHADwAyQBFAEeASgC8AEAARwAAAMcAQABMAAAARQDAAMIAR4BKAMUAwgBHAEUASIBIAEcAvABIAEYAyQC8AEgAQABFAEUASABAAEAARYDIAEAASgBLAAAAQABKAMYAwgBAAMUARIBIgEkAxQBEgEqAyADAAEmASgBCAEcASQDEAEcAPADJAEUAR4BKALwAQABHAAAAxwBAAEwAAABFAMAAwgBHgEoAxQDCAEcARQBIgEgARwC8AEgARgDJALwASABAAEUARQBIAEAAQABFgMgAQABKAEsAAABAAEoAxgDCAEAAxQBEgEiASQDFAESASoDIAMAASYBKAEIARwBJAMQARwA8AMkARQBHgEoAvABAAEcAAADHAEAATAAAAEUAwADCAEeASgDFAMIARwBFAEiASABHALwASABGAMkAvABIAEAARQBFAEgAQABAAEWAyABAAEoASwAAAEAASgDGAMIAQADFAESASIBJAMUARIBKgMgAwABJgEoAQgBHAEkAxABHADwAyQBFAEeASgC8AEAARwAAAMcAQABMAAAARQDAAMIAR4BKAMUAwgBHAEUASIBIAEcAvABIAEYAyQC8AEgAQABFAEUASABAAEAARYDIAEAASgBLAAAAQABKAMYAwgBAAMUARIBIgEkAxQBEgEqAyADAAEmASgBCAEcASQDEAEcAPADJAEUAR4BKALwAQABHAAAAxwBAAEwAAABFAMAAwgBHgEoAxQDCAEcARQBIgEgARwC8AEgARgDJALwASABAAEUARQBIAEAAQABFgMgAQABKAEsAAABAAEoAxgDCAEAAxQBEgEiASQDFAESASoDIAMAASYBKAEIARwBJAMQARwA8AMkARQBHgEoAvABAAEcAAADHAEAATAAAAEUAwADCAEeASgDFAMIARwBFAEiASABHALwASABGAMkAvABIAEAARQBFAEgAQABAAEWAyABAAEoASwAAAEAASgDGAMIAQADFAESASIBJAMUARIBKgMgAwABJgEoAQgBHAEkAxABHADwAyQBFAEeASgC8AEAARwAAAMcAQABMAAAARQDAAMIAR4BKAMUAwgBHAEUASIBIAEcAvABIAEYAyQC8AEgAQABFAEUASABAAEAARYDIAEAASgBLAAAAQABKAMYAwgBAAMUARIBIgEkAxQBEgEqAyADAAEmASgBCAEcASQDEAEcAPADJAEUAR4BKALwAQABHAAAAxwBAAEwAAABFAMAAwgBHgEoAxQDCAEcARQBIgEgARwC8AEgARgDJALwASABAAEUARQBIAEAAQABFgMgAQABKAEsAAABAAEoAxgDCAEAAxQBEgEiASQDFAESASoDIAMAASYBKAEIARwBJAMQARwA8AMkARQBHgEoAvABAAEcAAADHAEAATAAAAEUAwADCAEeASgDFAMIARwBFAEiASABHALwASABGAMkAvABIAEAARQBFAEgAQABAAEWAyABAAEoASwAAAEAASgDGAMIAQADFAESASIBJAMUARIBKgMgAwABJgEoAQgBHAEkAxABHADwAyQBFAEeASgC8AEAARwAAAMcAQABMAAAARQDAAMIAR4BKAMUAwgBHAEUASIBIAEcAvABIAEYAyQC8AEgAQABFAEUASABAAEAARYDIAEAASgBLAAAAQABKAMYAwgBAAMUARIBIgEkAxQBEgEqAyADAAEmASgBCAEcASQDEAEcAPADJAEUAR4BKALwAQABHAAAAxwBAAEwAAABFAMAAwgBHgEoAxQDCAEcARQBIgEgARwC8AEgARgDJALwASABAAEUARQBIAEAAQABFgMgAQABKAEsAAABAAEoAxgDCAEAAxQBEgEiASQDFAESASoDIAMAASYBKAEIARwBJAMQARwA8AMkARQBHgEoAvABAAEcAAADHAEAATAAAAEUAwADCAEeASgDFAMIARwBFAEiASABHALwASABGAMkAvABIAEAARQBFAEgAQABAAEWAyABAAEoASwAAAEAASgDGAMIAQADFAESASIBJAMUARIBKgMgAwABJgEoAQgBHAEkAxABHADwAyQBFAEeASgC8AEAARwAAAMcAQABMAAAARQDAAMIAR4BKAMUAwgBHAEUASIBIAEcAvABIAEYAyQC8AEgAQABFAEUASABAAEAARYDIAEAASgBLAAAAQABKAMYAwgBAAMUARIBIgEkAxQBEgEqAyADAAEmASgBCAEcASQDEAEcAPADJAEUAR4BKALwAQABHAAAAxwBAAEwAAABFAMAAwgBHgEoAxQDCAEcARQBIgEgARwC8AEgARgDJALwASABAAEUARQBIAEAAQABFgMgAQABKAEsAAABAAEoAxgDCAEAAxQBEgEiASQDFAESASoDIAMAASYBKAEIARwBJAMQARwA8AMkARQBHgEoAvABAAEcAAADHAEAATAAAAEUAwADCAEeASgDFAMIARwBFAEiASABHALwASABGAMkAvABIAEAARQBFAEgAQABAAEWAyABAAEoASwAAAEAASgDGAMIAQADFAESASIBJAMUARIBKgMgAwABJgEoAQgBHAEkAxABHADwAyQBFAEeASgC8AEAARwAAAMcAQABMAAAARQDAAMIAR4BKAMUAwgBHAEUASIBIAEcAvABIAEYAyQC8AEgAQABFAEUASABAAEAARYDIAEAASgBLAAAAQABKAMYAwgBAAMUARIBIgEkAxQBEgEqAyADAAEmASgBCAEcASQDEAEcAPADJAEUAR4BKALwAQABHAAAAxwBAAEwAAABFAMAAwgBHgEoAxQDCAEcARQBIgEgARwC8AEgARgDJALwASABAAEUARQBIAEAAQABFgMgAQABKAEsAAABAAEoAxgDCAEAAxQBEgEiASQDFAESASoDIAMAASYBKAEIARwBJAMQARwA8AMkARQBHgEoAvABAAEcAAADHAEAATAAAAEUAwADCAEeASgDFAMIARwBFAEiASABHALwASABGAMkAvABIAEAARQBFAEgAQABAAEWAyABAAEoASwAAAEAASgDGAMIAQADFAESASIBJAMUARIBKgMgAwABJgEoAQgBHAEkAxABHADwAyQBFAEeASgC8AEAARwAAAMcAQABMAAAARQDAAMIAR4BKAMUAwgBHAEUASIBIAEcAvABIAEYAyQC8AEgAQABFAEUASABAAEAARYDIAEAASgBLAAAAQABKAMYAwgBAAMUARIBIgEkAxQBEgEqAyADAAEmASgBCAEcASQDEAEcAPADJAEUAR4BKALwAQABHAAAAxwBAAEwAAABFAMAAwgBHgEoAxQDCAEcARQBIgEgARwC8AEgARgDJALwASABAAEUARQBIAEAAQABFgMgAQABKAEsAAABAAEoAxgDCAEAAxQBEgEiASQDFAESASoDIAMAASYBKAEIARwBJAMQARwA8AMkARQBHgEoAvABAAEcAAADHAEAATAAAAEUAwADCAEeASgDFAMIARwBFAEiASABHALwASABGAMkAvABIAEAARQBFAEgAQABAAEWAyABAAEoASwAAAEAASgDGAMIAQADFAESASIBJAMUARIBKgMgAwABJgEoAQgBHAEkAxABHADwAyQBFAEeASgC8AEAARwAAAMcAQABMAAAARQDAAMIAR4BKAMUAwgBHAEUASIBIAEcAvABIAEYAyQC8AEgAQABFAEUASABAAEAARYDIAEAASgBLAAAAQABKAMYAwgBAAMUARIBIgEkAxQBEgEqAyADAAEmASgBCAEcASQDEAEcAPADJAEUAR4BKALwAQABHAAAAxwBAAEwAAABF"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 3456
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 864,
+                            "row_pitch": 3456,
+                            "rows": 1,
+                            "image_pitch": 3456,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "matrices of one half",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AEUAAAAAAAAAAAAAAAAAAAAAAEUAAAAAAAAAAAAAAAAAAAAAAEUAAAAAAAAAAAAAAAAAAAAAAEUAAAAAAAAAAAAAAAAAAAAAAEUAAAAAAAAAAAAAAAAAAAAAAEUAAAAAAAAAAAAAAAAAAAAAAEUAAAAAAAAAAAAAAAAAAAAAAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "matrices of one half made of a float",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AEUAAAAAAAAAAAAAAAAAAAAAAEUAAAAAAAAAAAAAAAAAAAAAAEUAAAAAAAAAAAAAAAAAAAAAAEUAAAAAAAAAAAAAAAAAAAAAAEUAAAAAAAAAAAAAAAAAAAAAAEUAAAAAAAAAAAAAAAAAAAAAAEUAAAAAAAAAAAAAAAAAAAAAAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQBFAEUARQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "matrices of one half, added to a product",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 512,
+                            "rows": 1,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "matrices of one half made of a float, added to a product",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 512,
+                            "rows": 1,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "sums of products as matrices of bfloat",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AMBAwOBAUEGgwEDA4ECgQABBEEHgQIC/AEHAQCDBgL8AQQBAoECgQABBAEAAQKBAEMEAQEBBYEEAAABAQEHAwEDAAECgwIBAEEEwQaDAgEBQQRDBAMAgQVBBQEDgQCBBgMDgQIA/IMGgQOBAUEGAvwBA4EAAAODAAECAQQAAoEAAwEDA4EBQQaDAQMDgQKBAAEEQQeBAgL8AQcBAIMGAvwBBAECgQKBAAEEAQABAoEAQwQBAQEFgQQAAAEBAQcDAQMAAQKDAgEAQQTBBoMCAQFBBEMEAwCBBUEFAQOBAIEGAwOBAgD8gwaBA4EBQQYC/AEDgQAAA4MAAQIBBAACgQADAQMDgQFBBoMBAwOBAoEAAQRBB4ECAvwBBwEAgwYC/AEEAQKBAoEAAQQBAAECgQBDBAEBAQWBBAAAAQEBBwMBAwABAoMCAQBBBMEGgwIBAUEEQwQDAIEFQQUBA4EAgQYDA4ECAPyDBoEDgQFBBgL8AQOBAAADgwABAgEEAAKBAAMBAwOBAUEGgwEDA4ECgQABBEEHgQIC/AEHAQCDBgL8AQQBAoECgQABBAEAAQKBAEMEAQEBBYEEAAABAQEHAwEDAAECgwIBAEEEwQaDAgEBQQRDBAMAgQVBBQEDgQCBBgMDgQIA/IMGgQOBAUEGAvwBA4EAAAODAAECAQQAAoEAAwEDA4EBQQaDAQMDgQKBAAEEQQeBAgL8AQcBAIMGAvwBBAECgQKBAAEEAQABAoEAQwQBAQEFgQQAAAEBAQcDAQMAAQKDAgEAQQTBBoMCAQFBBEMEAwCBBUEFAQOBAIEGAwOBAgD8gwaBA4EBQQYC/AEDgQAAA4MAAQIBBAACgQADAQMDgQFBBoMBAwOBAoEAAQRBB4ECAvwBBwEAgwYC/AEEAQKBAoEAAQQBAAECgQBDBAEBAQWBBAAAAQEBBwMBAwABAoMCAQBBBMEGgwIBAUEEQwQDAIEFQQUBA4EAgQYDA4ECAPyDBoEDgQFBBgL8AQOBAAADgwABAgEEAAKBAAMBAwOBAUEGgwEDA4ECgQABBEEHgQIC/AEHAQCDBgL8AQQBAoECgQABBAEAAQKBAEMEAQEBBYEEAAABAQEHAwEDAAECgwIBAEEEwQaDAgEBQQRDBAMAgQVBBQEDgQCBBgMDgQIA/IMGgQOBAUEGAvwBA4EAAAODAAECAQQAAoEAAwEDA4EBQQaDAQMDgQKBAAEEQQeBAgL8AQcBAIMGAvwBBAECgQKBAAEEAQABAoEAQwQBAQEFgQQAAAEBAQcDAQMAAQKDAgEAQQTBBoMCAQFBBEMEAwCBBUEFAQOBAIEGAwOBAgD8gwaBA4EBQQYC/AEDgQAAA4MAAQIBBAACgQADAQMDgQFBBoMBAwOBAoEAAQRBB4ECAvwBBwEAgwYC/AEEAQKBAoEAAQQBAAECgQBDBAEBAQWBBAAAAQEBBwMBAwABAoMCAQBBBMEGgwIBAUEEQwQDAIEFQQUBA4EAgQYDA4ECAPyDBoEDgQFBBgL8AQOBAAADgwABAgEEAAKBAAMBAwOBAUEGgwEDA4ECgQABBEEHgQIC/AEHAQCDBgL8AQQBAoECgQABBAEAAQKBAEMEAQEBBYEEAAABAQEHAwEDAAECgwIBAEEEwQaDAgEBQQRDBAMAgQVBBQEDgQCBBgMDgQIA/IMGgQOBAUEGAvwBA4EAAAODAAECAQQAAoEAAwEDA4EBQQaDAQMDgQKBAAEEQQeBAgL8AQcBAIMGAvwBBAECgQKBAAEEAQABAoEAQwQBAQEFgQQAAAEBAQcDAQMAAQKDAgEAQQTBBoMCAQFBBEMEAwCBBUEFAQOBAIEGAwOBAgD8gwaBA4EBQQYC/AEDgQAAA4MAAQIBBAACgQADAQMDgQFBBoMBAwOBAoEAAQRBB4ECAvwBBwEAgwYC/AEEAQKBAoEAAQQBAAECgQBDBAEBAQWBBAAAAQEBBwMBAwABAoMCAQBBBMEGgwIBAUEEQwQDAIEFQQUBA4EAgQYDA4ECAPyDBoEDgQFBBgL8AQOBAAADgwABAgEEAAKBAAMBAwOBAUEGgwEDA4ECgQABBEEHgQIC/AEHAQCDBgL8AQQBAoECgQABBAEAAQKBAEMEAQEBBYEEAAABAQEHAwEDAAECgwIBAEEEwQaDAgEBQQRDBAMAgQVBBQEDgQCBBgMDgQIA/IMGgQOBAUEGAvwBA4EAAAODAAECAQQAAoEAAwEDA4EBQQaDAQMDgQKBAAEEQQeBAgL8AQcBAIMGAvwBBAECgQKBAAEEAQABAoEAQwQBAQEFgQQAAAEBAQcDAQMAAQKDAgEAQQTBBoMCAQFBBEMEAwCBBUEFAQOBAIEGAwOBAgD8gwaBA4EBQQYC/AEDgQAAA4MAAQIBBAACgQADAQMDgQFBBoMBAwOBAoEAAQRBB4ECAvwBBwEAgwYC/AEEAQKBAoEAAQQBAAECgQBDBAEBAQWBBAAAAQEBBwMBAwABAoMCAQBBBMEGgwIBAUEEQwQDAIEFQQUBA4EAgQYDA4ECAPyDBoEDgQFBBgL8AQOBAAADgwABAgEEAAKBAAMBAwOBAUEGgwEDA4ECgQABBEEHgQIC/AEHAQCDBgL8AQQBAoECgQABBAEAAQKBAEMEAQEBBYEEAAABAQEHAwEDAAECgwIBAEEEwQaDAgEBQQRDBAMAgQVBBQEDgQCBBgMDgQIA/IMGgQOBAUEGAvwBA4EAAAODAAECAQQAAoEAAwEDA4EBQQaDAQMDgQKBAAEEQQeBAgL8AQcBAIMGAvwBBAECgQKBAAEEAQABAoEAQwQBAQEFgQQAAAEBAQcDAQMAAQKDAgEAQQTBBoMCAQFBBEMEAwCBBUEFAQOBAIEGAwOBAgD8gwaBA4EBQQYC/AEDgQAAA4MAAQIBBAACgQADAQMDgQFBBoMBAwOBAoEAAQRBB4ECAvwBBwEAgwYC/AEEAQKBAoEAAQQBAAECgQBDBAEBAQWBBAAAAQEBBwMBAwABAoMCAQBBBMEGgwIBAUEEQwQDAIEFQQUBA4EAgQYDA4ECAPyDBoEDgQFBBgL8AQOBAAADgwABAgEEAAKBAAMBAwOBAUEGgwEDA4ECgQABBEEHgQIC/AEHAQCDBgL8AQQBAoECgQABBAEAAQKBAEMEAQEBBYEEAAABAQEHAwEDAAECgwIBAEEEwQaDAgEBQQRDBAMAgQVBBQEDgQCBBgMDgQIA/IMGgQOBAUEGAvwBA4EAAAODAAECAQQAAoEAAwEDA4EBQQaDAQMDgQKBAAEEQQeBAgL8AQcBAIMGAvwBBAECgQKBAAEEAQABAoEAQwQBAQEFgQQAAAEBAQcDAQMAAQKDAgEAQQTBBoMCAQFBBEMEAwCBBUEFAQOBAIEGAwOBAgD8gwaBA4EBQQYC/AEDgQAAA4MAAQIBBAACgQADAQMDgQFBBoMBAwOBAoEAAQRBB4ECAvwBBwEAgwYC/AEEAQKBAoEAAQQBAAECgQBDBAEBAQWBBAAAAQEBBwMBAwABAoMCAQBBBMEGgwIBAUEEQwQDAIEFQQUBA4EAgQYDA4ECAPyDBoEDgQFBBgL8AQOBAAADgwABAgEEAAKBAAMBAwOBAUEGgwEDA4ECgQABBEEHgQIC/AEHAQCDBgL8AQQBAoECgQABBAEAAQKBAEMEAQEBBYEEAAABAQEHAwEDAAECgwIBAEEEwQaDAgEBQQRDBAMAgQVBBQEDgQCBBgMDgQIA/IMGgQOBAUEGAvwBA4EAAAODAAECAQQAAoEAAwEDA4EBQQaDAQMDgQKBAAEEQQeBAgL8AQcBAIMGAvwBBAECgQKBAAEEAQABAoEAQwQBAQEFgQQAAAEBAQcDAQMAAQKDAgEAQQTBBoMCAQFBBEMEAwCBBUEFAQOBAIEGAwOBAgD8gwaBA4EBQQYC/AEDgQAAA4MAAQIBBAACgQADAQMDgQFBBoMBAwOBAoEAAQRBB4ECAvwBBwEAgwYC/AEEAQKBAoEAAQQBAAECgQBDBAEBAQWBBAAAAQEBBwMBAwABAoMCAQBBBMEGgwIBAUEEQwQDAIEFQQUBA4EAgQYDA4ECAPyDBoEDgQFBBgL8AQOBAAADgwABAgEEAAKBAAMBAwOBAUEGgwEDA4ECgQABBEEHgQIC/AEHAQCDBgL8AQQBAoECgQABBAEAAQKBAEMEAQEBBYEEAAABAQEHAwEDAAECgwIBAEEEwQaDAgEBQQRDBAMAgQVBBQEDgQCBBgMDgQIA/IMGgQOBAUEGAvwBA4EAAAODAAECAQQAAoEAAwEDA4EBQQaDAQMDgQKBAAEEQQeBAgL8AQcBAIMGAvwBBAECgQKBAAEEAQABAoEAQwQBAQEFgQQAAAEBAQcDAQMAAQKDAgEAQQTBBoMCAQFBBEMEAwCBBUEFAQOBAIEGAwOBAgD8gwaBA4EBQQYC/AEDgQAAA4MAAQIBBAACgQADAQMDgQFBBoMBAwOBAoEAAQRBB4ECAvwBBwEAgwYC/AEEAQKBAoEAAQQBAAECgQBDBAEBAQWBBAAAAQEBBwMBAwABAoMCAQBBBMEGgwIBAUEEQwQDAIEFQQUBA4EAgQYDA4ECAPyDBoEDgQFBBgL8AQOBAAADgwABAgEEAAKBA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 3456
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 864,
+                            "row_pitch": 3456,
+                            "rows": 1,
+                            "image_pitch": 3456,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "matrices of one bfloat",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "oEAAAAAAAAAAAAAAAAAAAAAAoEAAAAAAAAAAAAAAAAAAAAAAoEAAAAAAAAAAAAAAAAAAAAAAoEAAAAAAAAAAAAAAAAAAAAAAoEAAAAAAAAAAAAAAAAAAAAAAoEAAAAAAAAAAAAAAAAAAAAAAoEAAAAAAAAAAAAAAAAAAAAAAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "matrices of one bfloat made of a float",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "oEAAAAAAAAAAAAAAAAAAAAAAoEAAAAAAAAAAAAAAAAAAAAAAoEAAAAAAAAAAAAAAAAAAAAAAoEAAAAAAAAAAAAAAAAAAAAAAoEAAAAAAAAAAAAAAAAAAAAAAoEAAAAAAAAAAAAAAAAAAAAAAoEAAAAAAAAAAAAAAAAAAAAAAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQKBAoECgQA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "matrices of one bfloat, added to a product",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 512,
+                            "rows": 1,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "matrices of one bfloat made of a float, added to a product",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEAAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAwEA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 512,
+                            "rows": 1,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}
