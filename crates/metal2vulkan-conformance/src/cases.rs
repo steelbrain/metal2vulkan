@@ -190,6 +190,7 @@ pub mod host_writes;
 pub mod imageblock_cells;
 pub mod imageblock_sizes;
 pub mod imageblock_slice_past_grid;
+pub mod imageblock_slices;
 pub mod indirect_command_changes;
 pub mod indirect_command_depth;
 pub mod indirect_command_states;
@@ -899,6 +900,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(extended_range_depths::all()),
         boxed(words_and_slots::all()),
         boxed(worked_words::all()),
+        boxed(imageblock_slices::all()),
         boxed(view_pairs::all()),
         boxed(counted_limits::all()),
         boxed(device_counts::all()),
