@@ -398,19 +398,18 @@ def body_brace(text: str, after: int) -> int:
 def functions(text: str, file: str) -> list[Function]:
     """Every function the (blanked) source declares, with its body's span."""
     out: list[Function] = []
-    impls: list[tuple[str, int]] = []
+    impls: list[tuple[str, int, int]] = []
     for match in re.finditer(r"\bimpl\b[^{;]*\{", text):
         header = match.group(0)[:-1].strip()
         span = block(text, match.start())
-        impls.append((header, span[1]))
-        impls[-1] = (header, span[1])
+        impls.append((header, *span))
     for match in re.finditer(r"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)", text):
         open_at = body_brace(text, match.end())
         if open_at < 0:
             # A declaration with no body (a trait's required method).
             continue
         start, end = block(text, match.end())
-        here = [h for h, stop in impls if h and match.start() < stop and start < stop]
+        here = [h for h, opens, stop in impls if opens < match.start() and start < stop]
         out.append(
             Function(
                 name=match.group(1),

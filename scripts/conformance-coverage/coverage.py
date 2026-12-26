@@ -381,16 +381,35 @@ def messaged_rows(leg: metal_leg.Leg, api: metal_leg.Api, selves) -> dict[int, s
 
     A send to a receiver typed `MTLTexture` messages `MTLTexture`, and through it every container
     `MTLTexture` inherits from, so the row of each of those containers is exercised by that one
-    call. Keyed by the call so the walk gates and attributes it with the selector it sends.
+    call. The object a call answers is one more: Metal made it and the case holds it, whether it is
+    sent a message (`MTLTexture`) or only handed to a call that takes it (`MTLFence`). Keyed by the
+    call so the walk gates and attributes it with the selector it sends.
     """
     out: dict[int, set[tuple[str, str]]] = {}
     for call in leg.calls:
         if not call.receiver:
             continue
-        keys = {selves[owner] for owner in api.chain(call.receiver) if owner in selves}
+        met = [*api.chain(call.receiver), *api.chain(api.answered(call.receiver, call.rust))]
+        keys = {selves[owner] for owner in met if owner in selves}
         if keys:
             out[id(call)] = keys
     return out
+
+
+def made_with_the_side(frees) -> set[tuple[str, str]]:
+    """The header's free functions the Metal side calls to make itself, before any case's step.
+
+    No `Side` method calls them, so the walk below never meets them; every case Metal ran did.
+    """
+    text = metal_leg.without_test_modules(metal_leg.blanked((SRC / "metal_side.rs").read_text()))
+    makes = [
+        text[fn.start : fn.end]
+        for fn in metal_leg.functions(text, "metal_side.rs")
+        if fn.name == "new" and re.search(r"\bMetalSide\b", fn.impl)
+    ]
+    if len(makes) != 1:
+        raise SystemExit(f"metal_side.rs: {len(makes)} functions make a MetalSide; this reads one")
+    return {item for name, item in frees.items() if re.search(rf"\b{name}\s*\(", makes[0])}
 
 
 def gated_items(leg: metal_leg.Leg, entry_points: set[str], keyed, messaged, frees):
@@ -791,6 +810,12 @@ def inventory():
             for item, gates in gated.get(method, {}).items():
                 if any(gate <= family["variants"] for gate in gates):
                     by_item[item][module].add(method)
+
+    for item in made_with_the_side(frees):
+        for module, family in families.items():
+            # A module the walk credits nothing is the next check's to name.
+            if family["ran"] and any(module in modules for modules in by_item.values()):
+                by_item[item][module].add("new")
 
     unseen = uncredited(families, {module for modules in by_item.values() for module in modules})
     if unseen:
