@@ -620,6 +620,7 @@ pub struct FragmentCaps {
     pub pixel_interlock: bool,
     pub barycentric: bool,
     pub stencil_export: bool,
+    pub post_depth_coverage: bool,
     pub sample_rate_shading: bool,
     pub dual_src_blend: bool,
     pub independent_blend: bool,

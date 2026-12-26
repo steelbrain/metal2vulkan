@@ -3438,8 +3438,8 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
 - `metal2vulkan-degrade-looped-sample-outputs` (precision). `PrecisionNote::LoopedSampleOutputs`: A
   fragment function that reads `[[sample_mask]]`, runs once per covered sample on Metal and writes
   an output runs once per pixel in a multisampled pipeline, its body once per covered sample, on
-  every device. The samples Metal writes are written, but each with the last
-  pass's outputs, where Metal writes each sample's from that sample's run: equal where every pass
+  every device. The samples Metal writes are written, but each with the outputs of the last pass
+  that did not discard, where Metal writes each sample's from that sample's run: equal where every pass
   computes the same outputs. Vulkan hands an invocation under sample shading only its own sample's
   bit of the coverage. Metal writes each covered sample's outputs from that sample's own run, which
   keeps the sample where its sample mask output has the sample's bit (an M3 Max under macOS 27.0.1).
@@ -4080,6 +4080,13 @@ named states the rule in full.
   `PrecisionNote::DeviceFragmentRuns` (section 9). The conformance case `a2c-off-4-alpha-50` records
   four runs of a fully covered pixel at four samples on an Apple M3 Max, and compares the runs word
   as nonzero alone.
+- **A sample's run that discarded changes no memory behind its `discard_fragment()`.** The Metal
+  Shading Language Specification, version 4.1, section 6.11.1.3: "The fragment will discard the
+  fragment output and discard all writes to buffer or texture after discard_fragment." An Apple M3 Max
+  (macOS 27.0.1) lands the atomics behind the discard of a function that reads `[[sample_id]]` and
+  `[[sample_mask]]` and does nothing across its quad after it, one for each discarded sample, and
+  drops them where a derivative follows the discard. Here they are dropped in both. The conformance
+  case `draw-facts-sample-passes` compares the second, and writes ahead of its other discards.
 - **A `Boolean` visibility result is any nonzero word.** Metal documents a
   nonzero result where a sample passed the depth and stencil tests and 0 where none did
   (`MTLVisibilityResultModeBoolean`); an Apple M3 Max writes 1. Here a `Boolean` mode writes what

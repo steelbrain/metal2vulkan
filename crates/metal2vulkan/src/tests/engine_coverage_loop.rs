@@ -18,10 +18,14 @@
 //! - `rt6_mark_sample` runs per sample without reading the coverage: no loop.
 //! - `coverage_loop`'s memory writers read `[[sample_id]]` and loop at four samples wherever the
 //!   device makes them; each of
-//!   its functions holding one thing the loop does not fit (early fragment tests, a discard, a
-//!   derivative, a simdgroup operation, a color attachment read) is refused by that thing; its
+//!   its functions holding one thing the loop does not fit (early fragment tests, a simdgroup
+//!   operation, a color attachment read) is refused by that thing; its
 //!   sample-qualified varying is interpolated at its samples (`InterpolateAtSample`, no `Sample`
 //!   decoration), or refused as needing the interpolation functions where withheld.
+//!
+//! - `coverage_passes`' functions discard or look across their quad, and loop: a discard is a store
+//!   of the loop's predicate and never ends the invocation, the stage writes `SampleMask`, and an
+//!   operation over the quad makes the loop's passes every sample's of the pipeline.
 //!
 //! - `coverage_natural`'s functions read no `[[position]]` beside a sample index or varying: each
 //!   that reads one loops, and each that reads neither runs as the device runs it.
@@ -53,9 +57,23 @@ const MASK_IN: &str = "sample_rate_mask_in";
 /// what each is refused for.
 const COV_COVER: &str = "cov_cover";
 const COV_COVER_UV: &str = "cov_cover_uv";
-const COV_FITS: [&str; 2] = ["cov_loop_record", "cov_loop_union"];
+const COV_FITS: [&str; 4] = [
+    "cov_loop_record",
+    "cov_loop_union",
+    "cov_loop_discard",
+    "cov_loop_derivative",
+];
 const COV_VARYING: &str = "cov_loop_varying";
 const COV_FETCH: &str = "cov_loop_fetch";
+/// `coverage_passes`' fragment functions, each with whether it discards and whether it looks across
+/// its quad.
+const PASSES: [(&str, bool, bool); 5] = [
+    ("cvp_discard", true, false),
+    ("cvp_discard_masked", true, false),
+    ("cvp_derivative", false, true),
+    ("cvp_neighbor", false, true),
+    ("cvp_discard_derivative", true, true),
+];
 /// `coverage_natural`'s functions, each with the `coverage_loop` vertex function that feeds it and
 /// whether it loops: those that read a sample index or a sample-qualified varying.
 const NATURAL: [(&str, &str, bool); 4] = [
@@ -64,11 +82,12 @@ const NATURAL: [(&str, &str, bool); 4] = [
     ("nat_sample", COV_COVER, true),
     ("nat_varying", COV_COVER_UV, true),
 ];
-const COV_REFUSED: [(&str, CoverageLoopRefusal); 5] = [
+const COV_REFUSED: [(&str, CoverageLoopRefusal); 3] = [
     ("cov_loop_early", CoverageLoopRefusal::EarlyFragmentTests),
-    ("cov_loop_discard", CoverageLoopRefusal::Discard),
-    ("cov_loop_derivative", CoverageLoopRefusal::QuadOperations),
-    ("cov_loop_simdgroup", CoverageLoopRefusal::QuadOperations),
+    (
+        "cov_loop_simdgroup",
+        CoverageLoopRefusal::SimdgroupOperations,
+    ),
     (COV_FETCH, CoverageLoopRefusal::Attachments),
 ];
 
@@ -425,7 +444,7 @@ fn the_interface_states_the_coverage_loop() {
             Feature::PixelCoverageAtSampleRate
         ))
     );
-    let Error::Unsupported(u) = CoverageLoopRefusal::Discard.error() else {
+    let Error::Unsupported(u) = CoverageLoopRefusal::SimdgroupOperations.error() else {
         panic!("not a refusal");
     };
     assert_eq!(
@@ -886,4 +905,142 @@ fn a_looping_function_reads_its_interpolant_at_every_sample_before_the_loop() {
         }
         assert!(checked >= 6, "{what}: {checked} profiles");
     }
+}
+
+/// On every committed profile that makes them, `coverage_passes`' functions loop at four samples
+/// without sample shading: none ends its invocation, whichever kill the device has; the stage writes
+/// `SampleMask` exactly where a function discards; and the loop's count is the pipeline's sample
+/// count (a specialization constant) exactly where the function looks across its quad.
+#[test]
+fn a_pass_discards_its_sample_and_looks_across_its_quad() {
+    use crate::spv::Op;
+    let lib = library("coverage_passes");
+    let mut made = [0; PASSES.len()];
+    for stem in stems() {
+        let dev = device(&stem);
+        for (k, (fragment, discards, quad)) in PASSES.into_iter().enumerate() {
+            let what = format!("{fragment} on {stem}");
+            let mut d = RenderPipelineDescriptor::new(function(&lib, "cvp_vertex"));
+            d.fragment = Some(function(&lib, fragment));
+            d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::R32Uint));
+            d.raster_sample_count = 4;
+            let p = match dev.compile_render_pipeline(&d, &Budget::standard()) {
+                Ok(p) => p,
+                Err(Error::Unsupported(u)) => {
+                    assert_ne!(
+                        u.feature,
+                        Feature::PixelCoverageAtSampleRate,
+                        "{what}: {u:?}"
+                    );
+                    continue;
+                }
+                Err(e) => panic!("{what}: {e}"),
+            };
+            made[k] += 1;
+            let words = fragment_words(&p);
+            let s = shape(words);
+            assert!(
+                s.loops && !s.sample_rate_shading && !s.sample_id,
+                "{what}: {s:?}"
+            );
+            let count = |ops: &[Op]| {
+                (spirv_insts(words).iter())
+                    .filter(|i| ops.iter().any(|&op| i[0] & 0xFFFF == op as u32))
+                    .count()
+            };
+            let kills = [
+                Op::Kill,
+                Op::TerminateInvocation,
+                Op::DemoteToHelperInvocation,
+            ];
+            assert_eq!(count(&kills), 0, "{what}");
+            assert_eq!(count(&[Op::SpecConstant]) > 0, quad, "{what}");
+            let masks = sample_mask_decorations(words);
+            assert_eq!(masks, 1 + usize::from(discards), "{what}");
+            assert!(noted(&p, PrecisionNote::LoopedSampleOutputs), "{what}");
+            l3(&dev, &p, &what);
+        }
+    }
+    assert!(made.iter().all(|&n| n >= 6), "{made:?}");
+}
+
+/// `[[sample_mask, post_depth_coverage]]` on every committed profile: a pixel-rate function
+/// (`pdc_post_depth_coverage`'s `pdc_after`) and one that reads its sample's index too
+/// (`coverage_passes`' `cvp_post_depth`), which loops, declare the `PostDepthCoverage` mode where
+/// the device lists `VK_EXT_post_depth_coverage`, and are refused for that extension alone where it
+/// does not.
+#[test]
+fn the_coverage_after_the_depth_test_needs_its_extension() {
+    use crate::device::requirements::VkExtension;
+    use crate::error::Capability;
+    use crate::spv::{ExecutionMode, Op};
+    let without = Unsupported::needs(
+        Feature::PostDepthCoverage,
+        Capability::Extension(VkExtension::ExtPostDepthCoverage),
+    );
+    let mut made = [0; 2];
+    let mut refused = 0;
+    for stem in stems() {
+        let dev = device(&stem);
+        let listed = dev.profile().fields().fragment.post_depth_coverage;
+        for (k, (fixture, vertex, fragment, format)) in [
+            (
+                "pdc_post_depth_coverage",
+                "pdc_vertex",
+                "pdc_after",
+                PixelFormat::RGBA8Unorm,
+            ),
+            (
+                "coverage_passes",
+                "cvp_vertex",
+                "cvp_post_depth",
+                PixelFormat::R32Uint,
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let lib = library(fixture);
+            let what = format!("{fragment} on {stem}");
+            let mut d = RenderPipelineDescriptor::new(function(&lib, vertex));
+            d.fragment = Some(function(&lib, fragment));
+            d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(format));
+            d.raster_sample_count = 4;
+            match dev.compile_render_pipeline(&d, &Budget::standard()) {
+                Ok(p) => {
+                    assert!(listed, "{what}");
+                    made[k] += 1;
+                    let words = fragment_words(&p);
+                    let modes: Vec<u32> = (spirv_insts(words).iter())
+                        .filter(|i| i[0] & 0xFFFF == Op::ExecutionMode as u32)
+                        .map(|i| i[2])
+                        .collect();
+                    for mode in [
+                        ExecutionMode::EarlyFragmentTests,
+                        ExecutionMode::PostDepthCoverage,
+                    ] {
+                        assert!(modes.contains(&(mode as u32)), "{what}: {modes:?}");
+                    }
+                    assert_eq!(shape(words).loops, k == 1, "{what}");
+                    l3(&dev, &p, &what);
+                }
+                Err(Error::Unsupported(u)) if !listed => {
+                    assert_eq!(
+                        (u.feature, u.needs),
+                        (without.feature.clone(), without.needs.clone()),
+                        "{what}"
+                    );
+                    refused += 1;
+                }
+                Err(Error::Unsupported(u)) => {
+                    assert_ne!(u.feature, Feature::PostDepthCoverage, "{what}: {u:?}");
+                }
+                Err(e) => panic!("{what}: {e}"),
+            }
+        }
+    }
+    assert!(
+        made.iter().all(|&n| n >= 6) && refused >= 1,
+        "{made:?} {refused}"
+    );
 }

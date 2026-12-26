@@ -442,7 +442,7 @@ const-value	metal2vulkan-runtime::floor::INSTANCE_EXTENSIONS	&[ash::khr::surface
 const-value	metal2vulkan-runtime::floor::LIST_RESTART_EXTENSIONS	&[ash::ext::primitive_topology_list_restart::NAME]
 const-value	metal2vulkan-runtime::floor::MAINTENANCE8	c"VK_KHR_maintenance8"
 const-value	metal2vulkan-runtime::floor::MESH_EXTENSIONS	&[ash::ext::mesh_shader::NAME]
-const-value	metal2vulkan-runtime::floor::OPTIONAL_EXTENSIONS	&[ash::khr::shader_maximal_reconvergence::NAME, ash::khr::shader_subgroup_uniform_control_flow::NAME, ash::khr::shader_quad_control::NAME, ash::ext::fragment_shader_interlock::NAME, ash::ext::shader_stencil_export::NAME, ash::khr::portability_subset::NAME, ash::khr::vertex_attribute_divisor::NAME, ash::ext::vertex_attribute_divisor::NAME, ash::ext::external_memory_host::NAME, ash::khr::external_memory_fd::NAME, ash::ext::external_memory_dma_buf::NAME, ash::khr::external_memory_win32::NAME, ash::ext::queue_family_foreign::NAME, ash::ext::image_drm_format_modifier::NAME, ash::nv::linear_color_attachment::NAME, ash::ext::device_fault::NAME, ash::ext::pipeline_robustness::NAME, ash::khr::maintenance5::NAME, MAINTENANCE8, ash::ext::extended_dynamic_state::NAME, ash::ext::sample_locations::NAME]
+const-value	metal2vulkan-runtime::floor::OPTIONAL_EXTENSIONS	&[ash::khr::shader_maximal_reconvergence::NAME, ash::khr::shader_subgroup_uniform_control_flow::NAME, ash::khr::shader_quad_control::NAME, ash::ext::fragment_shader_interlock::NAME, ash::ext::shader_stencil_export::NAME, ash::ext::post_depth_coverage::NAME, ash::khr::portability_subset::NAME, ash::khr::vertex_attribute_divisor::NAME, ash::ext::vertex_attribute_divisor::NAME, ash::ext::external_memory_host::NAME, ash::khr::external_memory_fd::NAME, ash::ext::external_memory_dma_buf::NAME, ash::khr::external_memory_win32::NAME, ash::ext::queue_family_foreign::NAME, ash::ext::image_drm_format_modifier::NAME, ash::nv::linear_color_attachment::NAME, ash::ext::device_fault::NAME, ash::ext::pipeline_robustness::NAME, ash::khr::maintenance5::NAME, MAINTENANCE8, ash::ext::extended_dynamic_state::NAME, ash::ext::sample_locations::NAME]
 const-value	metal2vulkan-runtime::floor::OPTIONAL_INSTANCE_EXTENSIONS	&[ash::khr::portability_enumeration::NAME]
 const-value	metal2vulkan-runtime::floor::PIPELINE_LIBRARY_EXTENSIONS	&[ash::khr::pipeline_library::NAME, ash::ext::graphics_pipeline_library::NAME]
 const-value	metal2vulkan-runtime::floor::PROVOKING_VERTEX_EXTENSIONS	&[ash::ext::provoking_vertex::NAME]
@@ -1940,6 +1940,7 @@ field	metal2vulkan::device::FragmentCaps.independent_blend	pub independent_blend
 field	metal2vulkan::device::FragmentCaps.output_layer	pub output_layer: bool
 field	metal2vulkan::device::FragmentCaps.output_viewport_index	pub output_viewport_index: bool
 field	metal2vulkan::device::FragmentCaps.pixel_interlock	pub pixel_interlock: bool
+field	metal2vulkan::device::FragmentCaps.post_depth_coverage	pub post_depth_coverage: bool
 field	metal2vulkan::device::FragmentCaps.sample_rate_shading	pub sample_rate_shading: bool
 field	metal2vulkan::device::FragmentCaps.stencil_export	pub stencil_export: bool
 field	metal2vulkan::device::FragmentCaps.terminate_invocation	pub terminate_invocation: bool

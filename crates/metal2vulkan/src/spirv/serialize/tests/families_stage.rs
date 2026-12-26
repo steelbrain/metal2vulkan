@@ -458,6 +458,7 @@ fn fragment_interface() {
             ExecMode::DepthGreater,
             ExecMode::StencilRefReplacing,
             ExecMode::EarlyFragmentTests,
+            ExecMode::PostDepthCoverage,
         ],
     )
     .expect("entry");

@@ -376,8 +376,9 @@ pub enum VkExtension {
     KhrFormatFeatureFlags2,
     // Appended.
     /// `VK_EXT_post_depth_coverage` (never promoted, no feature member): a fragment shader's
-    /// `SampleMask` input read after the early depth and stencil tests. The translator reads it
-    /// nowhere: `Feature::PostDepthCoverage` is refused on every device.
+    /// `SampleMask` input read after the early depth and stencil tests, Metal's
+    /// `[[sample_mask, post_depth_coverage]]`, which a device without it refuses
+    /// (`Feature::PostDepthCoverage`).
     ExtPostDepthCoverage,
     // Appended.
     /// `VK_EXT_line_rasterization` (promoted to `VK_KHR_line_rasterization`, never core):

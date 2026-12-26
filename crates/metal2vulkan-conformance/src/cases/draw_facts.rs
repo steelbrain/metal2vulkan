@@ -16,6 +16,10 @@
 //!   four bytes below their arguments' alignment.
 //! - `draw-facts-sample-coverage`: the coverage and the samples the runs of a sample-rate
 //!   fragment function read, in a pass without attachments.
+//! - `draw-facts-sample-passes`: what a fragment function that reads both the coverage and its
+//!   sample's index stores where it discards one sample's run, and what its derivative and its quad
+//!   operation answer over the quad's runs at one sample, along an edge that parts pixels' samples;
+//!   and the runs and the coverage of one that reads the coverage left after its early depth test.
 //! - `draw-facts-visibility`: a counting visibility result over two draws a memory barrier parts.
 //! - `draw-facts-patch-ids`: the fragments' `[[primitive_id]]` of patches drawn from a patch start,
 //!   through a patch index buffer and as more than one instance; and the one element a constant
@@ -44,17 +48,18 @@ use crate::case::{Abort, Case, Handle, MeshFunctions};
 use crate::degradation::Degradation;
 use crate::indirect_commands::{EncodedCommand, IcbDescriptor, RenderCommandStep};
 use crate::render::{
-    ColorState, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
-    ScissorBox, StageFunction, TargetShape, TargetSpec, TessellationState, VertexAttribute,
-    VertexBufferLayout, VertexLayout, VertexStride, ViewportRect,
+    ColorState, PassColor, PassDepth, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep,
+    RenderWork, ScissorBox, StageFunction, TargetShape, TargetSpec, TessellationState,
+    VertexAttribute, VertexBufferLayout, VertexLayout, VertexStride, ViewportRect,
 };
 use crate::scene::{draw, Bench, Scene};
 use crate::transcript::Element;
 use crate::values::VisibilityResultMode;
+use metal2vulkan::metal::state::DepthStencilDescriptor;
 use metal2vulkan::metal::{
-    BarrierScope, CullMode, IndexType, IndirectCommandType, PixelFormat, PrimitiveTopologyClass,
-    PrimitiveType, RenderStages, TessellationPartitionMode, TriangleFillMode, VertexFormat,
-    VertexStepFunction, Winding,
+    BarrierScope, CompareFunction, CullMode, IndexType, IndirectCommandType, PixelFormat,
+    PrimitiveTopologyClass, PrimitiveType, RenderStages, TessellationPartitionMode,
+    TriangleFillMode, VertexFormat, VertexStepFunction, Winding,
 };
 
 /// Every case of the family.
@@ -76,6 +81,13 @@ pub fn all() -> Vec<Box<dyn Case>> {
             Scene::new("draw-facts-sample-coverage", sample_coverage).announcing(&[
                 Degradation::ClippedCoverageSplit,
                 Degradation::DeviceFragmentRuns,
+            ]),
+        ),
+        Box::new(
+            Scene::new("draw-facts-sample-passes", sample_passes).announcing(&[
+                Degradation::ClippedCoverageSplit,
+                Degradation::DeviceFragmentRuns,
+                Degradation::LoopedSampleOutputs,
             ]),
         ),
         Box::new(Scene::new("draw-facts-visibility", visibility)),
@@ -488,6 +500,84 @@ fn sample_coverage(b: &mut Bench<'_>) {
         )])?;
         let words = b.read(words, 64)?;
         b.shows("words", words, Element::U32, 4);
+        Ok(())
+    });
+}
+
+fn sample_passes(b: &mut Bench<'_>) {
+    const FIXTURE: &str = "coverage_passes";
+    const SIZE: [u32; 2] = [4, 4];
+    const SAMPLES: u32 = 4;
+    let format = PixelFormat::R32Uint;
+    // A word and a count for each sample of each pixel, and the target's own samples.
+    let each = (SIZE[0] * SIZE[1] * SAMPLES) as usize * 4;
+    for (name, fragment) in [
+        ("a-discard", "cvp_discard"),
+        ("a-discard-beside-a-mask", "cvp_discard_masked"),
+        ("a-derivative", "cvp_derivative"),
+        ("a-neighbor", "cvp_neighbor"),
+        ("a-derivative-past-a-discard", "cvp_discard_derivative"),
+    ] {
+        b.row(name, |b| {
+            let colors = [Some(ColorState::new(format))];
+            let spec = RenderPipelineSpec::new("cvp_vertex", fragment, &colors);
+            let pipeline = b.pipeline(FIXTURE, &spec.multisampled(SAMPLES))?;
+            let target = b.target(&TargetSpec::read(format, SIZE).multisampled(SAMPLES))?;
+            let words = b.zeroed(2 * each)?;
+            b.render(&[RenderWork::Pass(
+                RenderPass::clearing(vec![PassColor::cleared(target, [0.0; 4])]).drawing(vec![
+                    RenderStep::Pipeline(pipeline),
+                    RenderStep::fragment_buffer(words, 0),
+                    RenderStep::triangle(),
+                ]),
+            )])?;
+            let mut words = b.read(words, 2 * each)?;
+            if name == "a-neighbor" {
+                // The runs whose horizontal neighbor's pixel does not cover their sample, along the
+                // triangle's edge: what a quad operation reads of it is undefined.
+                for at in [2, 3, 16, 17, 42, 43, 56, 57] {
+                    words[4 * at..][..4].fill(0);
+                }
+            }
+            b.shows("words", words, Element::U32, SAMPLES);
+            let texels = b.read_by((FIXTURE, "cvp_read"), target, SIZE, each)?;
+            b.shows("samples", texels, Element::U32, SAMPLES);
+            Ok(())
+        });
+    }
+    b.row("behind-a-nearer-draw", |b| {
+        let depths = PixelFormat::Depth32Float;
+        let colors = [Some(ColorState::new(format))];
+        let spec = |vertex, fragment| {
+            RenderPipelineSpec::new(vertex, fragment, &colors)
+                .multisampled(SAMPLES)
+                .depth_stencil(Some(depths), None)
+        };
+        let near = b.pipeline(FIXTURE, &spec("cvp_vertex_near", "cvp_plain"))?;
+        let behind = b.pipeline(FIXTURE, &spec("cvp_vertex", "cvp_post_depth"))?;
+        let mut nearer = DepthStencilDescriptor::default();
+        nearer.depth_compare_function = CompareFunction::Less;
+        nearer.depth_write_enabled = true;
+        let nearer = b.depth_state(&nearer)?;
+        let target = b.target(&TargetSpec::read(format, SIZE).multisampled(SAMPLES))?;
+        let depth = b.target(&TargetSpec::plain(depths, SIZE).multisampled(SAMPLES))?;
+        let words = b.zeroed(2 * each)?;
+        b.render(&[RenderWork::Pass(
+            RenderPass::clearing(vec![PassColor::cleared(target, [0.0; 4])])
+                .with_depth(PassDepth::cleared(depth, 1.0))
+                .drawing(vec![
+                    RenderStep::DepthStencilState(nearer),
+                    RenderStep::Pipeline(near),
+                    RenderStep::triangle(),
+                    RenderStep::Pipeline(behind),
+                    RenderStep::fragment_buffer(words, 0),
+                    RenderStep::triangle(),
+                ]),
+        )])?;
+        let words = b.read(words, 2 * each)?;
+        b.shows("words", words, Element::U32, SAMPLES);
+        let texels = b.read_by((FIXTURE, "cvp_read"), target, SIZE, each)?;
+        b.shows("samples", texels, Element::U32, SAMPLES);
         Ok(())
     });
 }

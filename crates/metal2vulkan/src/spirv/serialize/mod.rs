@@ -1024,6 +1024,7 @@ impl Ser<'_> {
         match mode {
             ExecMode::OriginUpperLeft => plain(w, M::OriginUpperLeft, &[]),
             ExecMode::EarlyFragmentTests => plain(w, M::EarlyFragmentTests, &[]),
+            ExecMode::PostDepthCoverage => plain(w, M::PostDepthCoverage, &[]),
             ExecMode::DepthReplacing => plain(w, M::DepthReplacing, &[]),
             ExecMode::DepthGreater => plain(w, M::DepthGreater, &[]),
             ExecMode::DepthLess => plain(w, M::DepthLess, &[]),

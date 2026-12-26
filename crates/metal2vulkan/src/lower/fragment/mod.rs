@@ -60,7 +60,7 @@ pub(crate) use color::{input_texel, plan_fetch, texture_decl};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::air::abi::{AbiInt, ParamBinding, ParamRole};
+use crate::air::abi::{AbiInt, Builtin, ParamBinding, ParamRole};
 use crate::air::intrinsics::{AirIntrinsic, Fragment};
 use crate::air::ir::{Callee, Inst, InstId, InstKind, Value, ValueId};
 use crate::budget::Meter;
@@ -268,9 +268,10 @@ impl FragmentPlan {
     /// The function declares `discarded`: a predicated site, or inside an interlocked body a
     /// terminate-form site (which records the discard and returns to the entry) or a depth output
     /// (whose returns record a positive NaN) or the private alpha test (whose returns record its
-    /// failure).
+    /// failure), or a loop over the covered samples with a pass that may be discarded.
     pub fn records_discards(&self) -> bool {
         self.predicated()
+            || self.coverage.is_some_and(CoveragePlan::records_discards)
             || (self.interlock.is_some()
                 && (self.depth_output
                     || self.alpha_test
@@ -496,9 +497,30 @@ pub fn loops_samples(cx: &SelectCx<'_>) -> bool {
     cx.families.fragment.coverage.is_some_and(|c| c.looped)
 }
 
+/// Whether the function reads builtin `builtin`.
+pub(crate) fn reads(cx: &SelectCx<'_>, builtin: Builtin) -> bool {
+    (cx.entry.ep.params.iter())
+        .any(|b| b.role == ParamRole::Builtin(builtin) && coverage::arg_used(cx.body, b.param))
+}
+
 /// [`loops_samples`], of the plan.
 pub(crate) fn loops(plan: &Plan) -> bool {
     plan.families.fragment.coverage.is_some_and(|c| c.looped)
+}
+
+/// Whether the function loops over its covered samples and discards, so that the loop writes the
+/// samples it keeps.
+pub(crate) fn loop_discards(cx: &SelectCx<'_>) -> bool {
+    cx.families
+        .fragment
+        .coverage
+        .is_some_and(|c| c.looped && c.discards)
+}
+
+/// Whether the body is a pass over one covered sample that may be discarded: its return then
+/// stores the outputs where it was not (`CoveragePlan::records_discards`).
+pub(crate) fn passes_may_be_discarded(plan: &Plan) -> bool {
+    (plan.families.fragment.coverage).is_some_and(CoveragePlan::records_discards)
 }
 
 /// The work before the body, in the function's first block: the reads hoisted there.
@@ -650,7 +672,7 @@ pub fn is_helper(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<S
     };
     let p = fb.module().global_value(helper)?;
     let h = fb.load(p, MemAccess::default())?;
-    if !fp.predicated() {
+    if !fp.predicated() && !passes_may_be_discarded(cx.plan) {
         return Ok(h);
     }
     let Some(discarded) = cx.decl.families.fragment.discarded else {
@@ -675,10 +697,11 @@ pub fn not_discarded(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResu
 
 /// Emit the entry's return terminator after `stage_io::emit_return` stored the outputs: a
 /// predicated discard kills a discarded invocation, which drops its outputs. An interlocked body
-/// only returns; its caller kills after the critical section.
+/// only returns; its caller kills after the critical section. A pass over one covered sample only
+/// returns too: a kill would end every sample's.
 pub fn emit_return(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<()> {
     let fp = &cx.plan.families.fragment;
-    if fp.interlock.is_none() && fp.predicated() {
+    if fp.predicated() && fp.return_kill().is_some() {
         let Some(g) = cx.decl.families.fragment.discarded else {
             return Err(cx.fail("a predicated discard without its predicate"));
         };

@@ -77,7 +77,7 @@ feature	GlobalBuiltinInFragment	metal
 feature	ProgramScopeSharedSlot	no-oracle	The Metal Shading Language lets several names of program scope share an index only where they share a type (4.1, section 5.9)
 feature	ExternalInitialization	no-oracle	Metal documents no way to give such a constant its value, so what a read of one answers is not defined
 feature	GenericPointer	case generic-pointers-of-two-spaces-left-for-another
-feature	PostDepthCoverage	case drawn-pdc-post-depth-coverage
+feature	PostDepthCoverage	lacks drawn-pdc-post-depth-coverage
 limit	InlinedInstructions	case fragment-function-of-a-million-calls
 limit	SpirvWords	cost
 limit	WorkUnits	cost

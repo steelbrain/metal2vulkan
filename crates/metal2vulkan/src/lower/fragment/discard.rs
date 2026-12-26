@@ -43,6 +43,9 @@
 //! their outputs are discarded. An atomic that is a loop skips every helper, a demoted invocation
 //! among them, for its exit's sake (`lower::access::atomic`).
 //!
+//! **A function that loops over its covered samples** (`super::coverage`) predicates every discard,
+//! which ends one sample's pass, and the loop clears the predicate before each.
+//!
 //! **A quad of helpers alone**. Metal drops a quad whose every thread is discarded from the
 //! simdgroup. Vulkan leaves that to the implementation: one whose four invocations are all helpers
 //! "may" be terminated, and under `RequireFullQuadsKHR` lavapipe keeps such a quad a lane of a
@@ -58,7 +61,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::air::abi::{LanguageVersion, Version};
 use crate::air::canon::discard_sink::{placement, Facts, Placement};
-use crate::air::intrinsics::{AirIntrinsic, GroupScope, LlvmIntrinsic, Sync, TexOp};
+use crate::air::intrinsics::{AirIntrinsic, Fragment, GroupScope, LlvmIntrinsic, Sync, TexOp};
 use crate::air::ir::{AddrSpace, BlockId, Body, Callee, Inst, InstId, InstKind, Type, Value};
 use crate::budget::Meter;
 use crate::device::requirements::VkFeature;
@@ -169,13 +172,42 @@ fn contribution(cx: &SelectCx<'_>, id: InstId, inst: &Inst) -> Reach {
     Reach(r)
 }
 
-/// Whether instruction `id` is tangled (a derivative, an implicit-LOD sample, a quad or subgroup
-/// operation, a barrier) or a non-quad subgroup operation: what tells the invocations of a quad
-/// apart from each other (the loop over the covered samples). Valid once every instruction is
-/// selected.
-pub(super) fn quad_operation(cx: &SelectCx<'_>, id: InstId, inst: &Inst) -> bool {
-    let r = contribution(cx, id, inst);
-    r.has(Reach::TANGLED) || r.has(Reach::NON_QUAD)
+/// The operations of a function over the invocations beside its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct GroupOperations {
+    /// Some instruction is tangled (a derivative, an implicit-LOD sample, a quad or subgroup
+    /// operation, a barrier): it sees the quad's other invocations.
+    pub quad: bool,
+    /// Some instruction is a non-quad subgroup operation or a barrier.
+    pub simdgroup: bool,
+}
+
+/// What `cx`'s function does over its quad and its simdgroup, for the loop over the covered
+/// samples. Valid once every instruction is selected.
+pub(super) fn group_operations(cx: &SelectCx<'_>) -> GroupOperations {
+    let all = (cx.body.insts.iter()).fold(Reach::default(), |all, (id, inst)| {
+        all.with(contribution(cx, id, inst))
+    });
+    GroupOperations {
+        quad: all.has(Reach::TANGLED),
+        simdgroup: all.has(Reach::NON_QUAD),
+    }
+}
+
+/// Whether `body` discards.
+pub(super) fn discards(body: &Body) -> bool {
+    body.insts.values().any(|inst| {
+        matches!(
+            &inst.kind,
+            InstKind::Call(call) if matches!(
+                call.callee,
+                Callee::Air {
+                    op: AirIntrinsic::Fragment(Fragment::Discard),
+                    ..
+                }
+            )
+        )
+    })
 }
 
 /// Forward reachability over the whole function, computed once: what is reachable from each
@@ -465,6 +497,27 @@ pub(super) fn plan(
     m: &mut Meter,
 ) -> Result<DiscardPlan, Error> {
     let mut planned = DiscardPlan::default();
+    // A pass of the loop over the covered samples ends one sample's run, not the invocation: its
+    // discards are predicated, whatever follows them, and a pass at a sample the pixel does not
+    // cover runs discarded from its start, so every side effect of the body is guarded there.
+    if let Some(c) = (cx.families.fragment.coverage).filter(|c| c.records_discards()) {
+        planned.forms = sites.iter().map(|&s| (s, DiscardForm::Predicate)).collect();
+        let effects = |id, inst| contribution(cx, id, inst).has(Reach::SIDE_EFFECT);
+        planned.guarded = if c.every_sample {
+            (cx.body.insts.iter())
+                .filter(|&(id, inst)| effects(id, inst))
+                .map(|(id, _)| id)
+                .collect()
+        } else {
+            let Some(placed) = blocks_of(cx.body, sites.iter().copied()) else {
+                return Err(cx.invariant("a discard site outside every block"));
+            };
+            guarded(cx, cx.body, &placed, m)?.ok_or_else(|| {
+                cx.invariant("a looping function's discard reaches an asynchronous copy")
+            })?
+        };
+        return Ok(planned);
+    }
     if sites.is_empty() {
         return Ok(planned);
     }

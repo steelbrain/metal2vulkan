@@ -8650,11 +8650,20 @@ cache is answered compile-required on both.
   function's raster order group on memory it reads and writes is refused at creation
   (`RasterOrderGroups`). Of the venues run, KosmicKrisp on the M3 Max and RADV on the RX 550 lack
   it.
-- A fragment function that reads `[[sample_mask, post_depth_coverage]]`, the coverage after the
-  early depth and stencil tests, is refused at creation on every device, an `Error::Translation`
-  naming `PostDepthCoverage` (`NotImplemented`). Vulkan's one form for it is
-  `VK_EXT_post_depth_coverage`, which the floor does not enable, and the translator keeps no
-  lowering for it.
+- In a pipeline of more than one sample, a fragment function that reads both `[[sample_mask]]` and
+  its own sample (`[[sample_id]]`, a `sample_perspective` varying or a colour attachment), which Metal runs once per
+  covered sample with the pixel's whole coverage, is refused at creation, an `Error::Translation`
+  naming `PixelCoverageAtSampleRate`, where it also reads a colour attachment, runs a simdgroup
+  operation or a barrier, or names `[[early_fragment_tests]]` without `post_depth_coverage`. Every
+  other such function runs once per pixel and loops over the pixel's samples, as one Vulkan
+  invocation sees the whole coverage only so: its outputs are then one pass's for every sample
+  (`PrecisionNote::LoopedSampleOutputs`), which a colour made of the sample's own attachment value
+  could not be; a simdgroup holds each sample's run on Metal; and under early tests the coverage
+  from before them and the samples that pass them are never both one invocation's.
+- On a device without `VK_EXT_post_depth_coverage`, a fragment function that reads
+  `[[sample_mask, post_depth_coverage]]`, the coverage after the early depth and stencil tests, is
+  refused at creation, an `Error::Translation` naming `PostDepthCoverage` and the extension. Of the
+  venues run, the RX 550 lacks it.
 - Intel's Windows driver 101.2140 on the UHD Graphics 630 runs a fragment function that interpolates
   at a sample (`interpolate_at_sample`) once for each covered sample of a pixel of four, each run's
   `[[sample_mask]]` holding that sample's bit alone, where Metal runs it once with the pixel's whole
@@ -11363,6 +11372,7 @@ Presenting runs on the runtime's own device.
 | `VK_KHR_shader_quad_control` | device, where listed | a fragment function's group operations over other lanes, through the quad-control feature below |
 | `VK_EXT_fragment_shader_interlock` | device, where listed | a fragment function's raster order groups on memory it reads and writes, through the pixel-interlock feature below |
 | `VK_EXT_shader_stencil_export` | device, where listed | a fragment function's `[[stencil]]` output as the fragment's stencil reference (`FragStencilRefEXT`); a device without it draws the output, and a blit's copy into a multisample texture's stencil, by bits (the known gaps); RADV, ANV, lavapipe, KosmicKrisp and the UHD 630's Windows driver list it, NVIDIA's 615 and 620 drivers do not |
+| `VK_EXT_post_depth_coverage` | device, where listed | a fragment function's `[[sample_mask, post_depth_coverage]]`, the coverage after the early depth and stencil tests; a device without it refuses the function (Known gaps of render pipeline states) |
 | `VK_KHR_portability_enumeration` | instance, where offered | listing portability devices, each checked against the floor as any other |
 | `VK_KHR_portability_subset` | device, where listed | Vulkan requires it enabled where a device lists it; the device is asked for the portability features below |
 | `VK_EXT_attachment_feedback_loop_layout` | device, with the feedback loop | a draw's read of an attachment of its own pass through a texture, in the feedback layout (Render encoders) |

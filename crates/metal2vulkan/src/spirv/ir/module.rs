@@ -1467,6 +1467,9 @@ pub enum ExecMode {
     /// Required on every fragment entry; `entry` adds it when absent.
     OriginUpperLeft,
     EarlyFragmentTests,
+    /// The `SampleMask` input holds the coverage left after the early depth and stencil tests
+    /// (`SPV_KHR_post_depth_coverage`), beside `EarlyFragmentTests`.
+    PostDepthCoverage,
     DepthReplacing,
     DepthGreater,
     DepthLess,

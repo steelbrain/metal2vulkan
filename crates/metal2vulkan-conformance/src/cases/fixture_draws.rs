@@ -99,7 +99,12 @@ const NOTICES: &[(Degradation, &[&str])] = &[
     ),
     (
         Degradation::ClippedCoverageSplit,
-        &["drawn-coverage-outputs", "drawn-lost-writes"],
+        &[
+            "drawn-coverage-loop",
+            "drawn-coverage-outputs",
+            "drawn-lost-writes",
+            "drawn-pdc-post-depth-coverage",
+        ],
     ),
     (
         Degradation::CubeGradientFootprint,
@@ -108,6 +113,7 @@ const NOTICES: &[(Degradation, &[&str])] = &[
     (
         Degradation::DeviceFragmentRuns,
         &[
+            "drawn-coverage-loop",
             "drawn-coverage-outputs",
             "drawn-fragment-rog",
             "drawn-lost-writes",

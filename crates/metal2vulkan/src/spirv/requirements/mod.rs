@@ -864,6 +864,11 @@ impl Deriver<'_> {
                         .extensions
                         .insert(VkExtension::ExtShaderStencilExport);
                 }
+                ExecMode::PostDepthCoverage => {
+                    self.cap(Cap::SampleMaskPostDepthCoverage);
+                    self.ext(SpirvExtension::KhrPostDepthCoverage);
+                    self.r.extensions.insert(VkExtension::ExtPostDepthCoverage);
+                }
                 ExecMode::SubgroupUniformControlFlow => {
                     self.ext(SpirvExtension::KhrSubgroupUniformControlFlow);
                     self.feat(VkFeature::ShaderSubgroupUniformControlFlow);

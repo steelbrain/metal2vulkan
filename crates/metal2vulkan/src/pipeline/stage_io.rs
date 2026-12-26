@@ -363,7 +363,9 @@ impl DepthCompares {
 /// whole coverage, and a Vulkan invocation under sample shading sees only its own sample's bit, so
 /// such a function runs once per pixel instead, reads the coverage there, and runs its body once
 /// per covered sample in a loop over the coverage's bits, each pass reading its sample's index and
-/// its sample-qualified varyings at its sample. One pixel-rate invocation writes one value per
+/// its sample-qualified varyings at its sample. A discard ends one sample's pass, and where the
+/// function takes a derivative or runs a quad operation every invocation of the quad makes a pass
+/// for each sample of the pipeline, the ones its pixel does not cover as helpers. One pixel-rate invocation writes one value per
 /// output, so its outputs are the last pass's (`PrecisionNote::LoopedSampleOutputs`). A function
 /// that writes memory and reads neither runs as any other, as many times as the device runs it
 /// (`PrecisionNote::DeviceFragmentRuns`).
@@ -397,16 +399,16 @@ pub enum CoverageLoop {
 pub enum CoverageLoopRefusal {
     /// It runs under `[[early_fragment_tests]]`: Metal then runs only the samples that pass the
     /// tests, each reading the coverage from before them, and a Vulkan invocation reads either
-    /// coverage, never both. `Unsupported{PixelCoverageAtSampleRate, NotRepresentable}`.
+    /// coverage, never both. One that reads `[[post_depth_coverage]]`, the samples that pass, loops.
+    /// `Unsupported{PixelCoverageAtSampleRate, NotRepresentable}`.
     EarlyFragmentTests,
-    /// It discards: a sample's discard would have to end only that sample's pass.
+    /// It runs a simdgroup operation or a barrier: Metal's simdgroup holds the samples' own runs,
+    /// which no pass of a pixel's loop holds.
     /// `Unsupported{PixelCoverageAtSampleRate, NotImplemented}`.
-    Discard,
-    /// It computes a derivative, samples a texture at an implicit level of detail, or runs a
-    /// quad or simdgroup operation or a barrier: the passes' counts differ between the
-    /// invocations of a quad. `Unsupported{PixelCoverageAtSampleRate, NotImplemented}`.
-    QuadOperations,
-    /// It reads a color attachment or the imageblock, or names a raster order group.
+    SimdgroupOperations,
+    /// It reads a color attachment or the imageblock, or names a raster order group: each sample's
+    /// run reads its own sample's color, and what it makes of it is that sample's alone, where the
+    /// loop's outputs are one pass's for every sample.
     /// `Unsupported{PixelCoverageAtSampleRate, NotImplemented}`.
     Attachments,
     /// It reads a sample-qualified varying on a device without interpolation functions
@@ -424,9 +426,9 @@ impl CoverageLoopRefusal {
         let f = Feature::PixelCoverageAtSampleRate;
         match self {
             CoverageLoopRefusal::EarlyFragmentTests => Unsupported::not_representable(f),
-            CoverageLoopRefusal::Discard
-            | CoverageLoopRefusal::QuadOperations
-            | CoverageLoopRefusal::Attachments => Unsupported::not_implemented(f),
+            CoverageLoopRefusal::SimdgroupOperations | CoverageLoopRefusal::Attachments => {
+                Unsupported::not_implemented(f)
+            }
             CoverageLoopRefusal::InterpolationFunctions => Unsupported::needs(
                 f,
                 Capability::Feature(VkFeature::ShaderSampleRateInterpolationFunctions),

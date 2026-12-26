@@ -41,7 +41,7 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 
 | Kind | `metal-measured` | `metal-documented` | `metal-takes` | `device` | `ours` | `unknown` | `delegated` | `-` |
 |---|---|---|---|---|---|---|---|---|
-| Translator and front-end refusals | 0 | 0 | 1 | 38 | 60 | 0 | 0 | 0 |
+| Translator and front-end refusals | 0 | 0 | 1 | 39 | 59 | 0 | 0 | 0 |
 | Translation caps | 0 | 0 | 0 | 0 | 13 | 0 | 0 | 0 |
 | Rate maps the compile layer does not compile | 0 | 0 | 0 | 0 | 5 | 0 | 0 | 0 |
 | The translation deadline | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
@@ -152,7 +152,7 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 | `ProgramScopeRead` | A read of an argument bound at program scope other than a load of the pointer or handle its global holds (`xcrun metal` 32023.928 writes every... | every device (not implemented) | `ours` | via a helper: 1: `crates/metal2vulkan-air/src/canon/global_binding.rs (left)` | `none`: a read of a program-scope argument's global that Apple's compiler is not seen to write |
 | `ExternalInitialization` | A read of a program-scope constant that takes its value from outside the module (`!air.external_initializations`) | every device (not implemented) | `ours` | 1: `crates/metal2vulkan-air/src/canon/mod.rs (external)` | `system`: a constant of a library of the system's own that takes its value from outside it |
 | `GenericPointer` | A generic pointer (MSL 4.1's `addrspace(8)`) that canonicalization cannot make a pointer of one address space, by how it comes to hold a space... | every device (not implemented) | `ours` | 2: `crates/metal2vulkan-air/src/canon/generic.rs (refuse)`, `crates/metal2vulkan-air/src/canon/generic.rs (refused)` | `system`: MSL 4.1 generic pointers held in memory or of two spaces (macOS 27 and later) |
-| `PostDepthCoverage` | The coverage after the depth and stencil tests (`[[sample_mask, post_depth_coverage]]`) | every device (not implemented) | `ours` | 1: `crates/metal2vulkan/src/lower/stage_io/plan.rs (param)` | `rare`: the coverage after early depth and stencil tests, on every device |
+| `PostDepthCoverage` | The coverage after the depth and stencil tests (`[[sample_mask, post_depth_coverage]]`) | devices without VkExtension::ExtPostDepthCoverage; every device (no Vulkan mechanism) | `device` | 2: `crates/metal2vulkan/src/lower/stage_io/plan.rs (param, 2 sites)` | `rare`: the coverage after early depth and stencil tests, on every device |
 
 ## 2. Translation caps (`Error::LimitExceeded(Limit)`)
 
@@ -496,7 +496,7 @@ Each refusal's sites, with the function that builds it.
 - `feature::ProgramScopeRead`: `crates/metal2vulkan-air/src/canon/global_binding.rs (left)`
 - `feature::ExternalInitialization`: `crates/metal2vulkan-air/src/canon/mod.rs (external)`
 - `feature::GenericPointer`: `crates/metal2vulkan-air/src/canon/generic.rs (refuse)`; `crates/metal2vulkan-air/src/canon/generic.rs (refused)`
-- `feature::PostDepthCoverage`: `crates/metal2vulkan/src/lower/stage_io/plan.rs (param)`
+- `feature::PostDepthCoverage`: `crates/metal2vulkan/src/lower/stage_io/plan.rs (param, 2 sites)`
 - `limit::InlinedInstructions`: `crates/metal2vulkan-air/src/canon/inline.rs (inline)`; `crates/metal2vulkan-air/src/canon/inline.rs (u32_of)`; `crates/metal2vulkan-air/src/canon/inline.rs (usize_of)`; `crates/metal2vulkan-air/src/canon/share.rs (choose)`
 - `limit::IrreducibleDepth`: `crates/metal2vulkan-air/src/graph/loops.rs (compute_in)`; `crates/metal2vulkan/src/structurize/structurizer_properties/mod.rs (check_within_depth)`; `crates/metal2vulkan/src/structurize/structurizer_properties/mod.rs (irreducible_nesting_beyond_the_cap_is_refused, 2 sites)`
 - `limit::SpirvWords`: `crates/metal2vulkan/src/pipeline/compile.rs (lower_bounded)`

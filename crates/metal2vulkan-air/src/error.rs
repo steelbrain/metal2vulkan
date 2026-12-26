@@ -1061,8 +1061,8 @@ pub enum Feature {
     /// of two storage classes.
     GenericPointer(GenericPointer),
     /// The coverage after the depth and stencil tests (`[[sample_mask, post_depth_coverage]]`).
-    /// Vulkan's one form reads `SampleMask` under `VK_EXT_post_depth_coverage`, which no runtime
-    /// enables; no form is built.
+    /// Vulkan's one form reads `SampleMask` under `VK_EXT_post_depth_coverage`, which a device
+    /// without it refuses.
     PostDepthCoverage,
 }
 

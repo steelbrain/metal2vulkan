@@ -1594,7 +1594,22 @@ impl CodeEmitter for Emitter<'_> {
     }
 
     fn on_return(&mut self, v: Option<ValueId>, fb: &mut FunctionBuilder<'_>) -> BResult<()> {
-        stage_io::emit_return(&mut self.cx, fb, v)?;
+        if fragment::passes_may_be_discarded(self.cx.plan) {
+            // One sample's pass that was discarded stores nothing, so the outputs the last live
+            // pass stored stand.
+            let live = fragment::not_discarded(&mut self.cx, fb)?;
+            let mark = self.cx.mark();
+            let store: ArmFn<'_, &mut Self> = Box::new(move |fb, em| {
+                em.cx.on_spine(fb);
+                stage_io::emit_return(&mut em.cx, fb, v)?;
+                Ok(ArmEnd::FallThrough(Vec::new()))
+            });
+            fb.if_(&mut &mut *self, live, store, None)?;
+            self.cx.unwind(mark);
+            self.cx.on_spine(fb);
+        } else {
+            stage_io::emit_return(&mut self.cx, fb, v)?;
+        }
         fragment::emit_return(&mut self.cx, fb)
     }
 }

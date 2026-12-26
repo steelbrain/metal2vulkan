@@ -862,11 +862,20 @@ pub fn param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
             )
             .into());
         }
-        // `[[sample_mask, post_depth_coverage]]`: Vulkan's one form, `SampleMask` read under
-        // `VK_EXT_post_depth_coverage`, is an extension no runtime enables, and no other form is
-        // built.
-        (ParamRole::Builtin(Builtin::PostDepthCoverage), _) => {
-            return Err(Unsupported::not_implemented(Feature::PostDepthCoverage).into());
+        // `[[sample_mask, post_depth_coverage]]`: `SampleMask` under the `PostDepthCoverage`
+        // execution mode, which `VK_EXT_post_depth_coverage` alone allows. The mode is the entry's,
+        // so a function that reads the coverage from before the tests too has no form.
+        (ParamRole::Builtin(Builtin::PostDepthCoverage), _) if !frag.post_depth_coverage => {
+            return Err(Unsupported::needs(
+                Feature::PostDepthCoverage,
+                Capability::Extension(VkExtension::ExtPostDepthCoverage),
+            )
+            .into());
+        }
+        (ParamRole::Builtin(Builtin::PostDepthCoverage), _)
+            if crate::lower::fragment::reads(cx, Builtin::SampleMaskIn) =>
+        {
+            return Err(Unsupported::not_representable(Feature::PostDepthCoverage).into());
         }
         (ParamRole::Builtin(bi), _) => {
             refuse_int64_interface(cx.entry, ty)?;
@@ -1524,7 +1533,7 @@ fn input_builtin(
                 None,
             )
         }
-        Bi::SampleMaskIn if !vertex => {
+        Bi::SampleMaskIn | Bi::PostDepthCoverage if !vertex => {
             int_scalar(f)?;
             (
                 B::SampleMask,
@@ -1990,11 +1999,15 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         AirStage::Fragment {
             early_fragment_tests,
         } => {
+            let post_depth = crate::lower::fragment::reads(cx, Builtin::PostDepthCoverage);
             let sp = &mut cx.families.stage_io;
             sp.modes.insert(0, ExecMode::OriginUpperLeft);
             sp.interface.early_fragment_tests = early_fragment_tests;
             if early_fragment_tests {
                 sp.modes.push(ExecMode::EarlyFragmentTests);
+            }
+            if post_depth {
+                sp.modes.push(ExecMode::PostDepthCoverage);
             }
         }
         AirStage::Kernel { .. } | AirStage::Object { .. } | AirStage::Mesh { .. } => {}
@@ -2467,6 +2480,20 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
             coord,
         });
         sp.interface.sample_mask = Some(masks);
+    }
+    // A pass of the loop over the covered samples that discards keeps its sample out of the output.
+    if cx.stage == Stage::Fragment {
+        let sp = &mut cx.families.stage_io;
+        sp.stores_sample_mask = (sp.interface.builtins).contains(&StageBuiltin::SampleMaskOut);
+        if !sp.stores_sample_mask && crate::lower::fragment::loop_discards(cx) {
+            builtin(
+                &mut cx.families.stage_io,
+                B::SampleMask,
+                IoDir::Output,
+                Shape::U32Array(1),
+                StageBuiltin::SampleMaskOut,
+            );
+        }
     }
     Ok(())
 }

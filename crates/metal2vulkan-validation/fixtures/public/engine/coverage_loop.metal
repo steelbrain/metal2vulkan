@@ -3,7 +3,7 @@
 // fullscreen triangle in a pass without attachments. Metal hands every run the coverage of the
 // piece of the primitive the pixel's fragment came from; the compile layer runs such a function
 // once per pixel and its body once per covered sample. The record and union functions fit that
-// loop; the others each hold one thing it refuses. A pixel is word-indexed as in a 2x2 area, so
+// loop, and so do the discard and the derivative; the others each hold one thing it refuses. A pixel is word-indexed as in a 2x2 area, so
 // a 1x1 pass (the oracle's without attachments) uses pixel 0 alone. Loop-free.
 #include <metal_stdlib>
 using namespace metal;
@@ -75,7 +75,7 @@ fragment void cov_loop_early(CovPoint in [[stage_in]], uint mask [[sample_mask]]
                              memory_order_relaxed);
 }
 
-// Refused by the loop: a discard, which on Metal ends one sample's run.
+// A discard, which on Metal ends one sample's run, and which no run here takes.
 fragment void cov_loop_discard(CovPoint in [[stage_in]], uint mask [[sample_mask]],
                                uint sample [[sample_id]], device atomic_uint *words [[buffer(0)]]) {
     if (((mask >> sample) & 1u) == 0u) {
@@ -85,7 +85,7 @@ fragment void cov_loop_discard(CovPoint in [[stage_in]], uint mask [[sample_mask
                              memory_order_relaxed);
 }
 
-// Refused by the loop: a derivative, whose quad is the sample's on Metal.
+// A derivative, whose quad is the sample's on Metal.
 fragment void cov_loop_derivative(CovPoint in [[stage_in]], uint mask [[sample_mask]],
                                   uint sample [[sample_id]],
                                   device atomic_uint *words [[buffer(0)]]) {

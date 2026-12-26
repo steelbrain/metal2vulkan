@@ -410,6 +410,9 @@ pub struct StageIoPlan {
     /// (`LoweringInputs::sample_mask`), which each return ANDs into the function's own
     /// `[[sample_mask]]` output or stores as it.
     pub private_mask: Option<PrivateMask>,
+    /// The function's returns store the `SampleMask` output: its own mask, or the private one. False
+    /// where the output is the loop's over the covered samples alone (`fragment::coverage`).
+    pub stores_sample_mask: bool,
     /// The render pipeline's private alpha test the fragment function runs at each return
     /// (`LoweringInputs::alpha_test`).
     pub alpha_test: Option<AlphaTest>,

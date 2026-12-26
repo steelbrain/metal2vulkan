@@ -21,6 +21,23 @@
 //!        return
 //! ```
 //!
+//! Two things a body may hold change the passes:
+//!
+//! - **A discard** ends one sample's run on Metal, and the rest of the pixel's samples keep theirs.
+//!   Every discard of a looping function is predicated (`super::discard`): it sets the `Private`
+//!   `discarded`, which the loop clears before each pass, and the pass runs on without its side
+//!   effects, as Metal's discarded thread does. A discarded pass stores no output and keeps no
+//!   sample, so the stage writes `SampleMask` whether or not the function has such an output.
+//! - **An operation over the quad** (a derivative, a texture sampled at an implicit level of
+//!   detail, a quad operation) pairs, on Metal, the runs of the quad's four pixels at one sample. So
+//!   the four invocations make the same passes: the loop runs over every sample of the pipeline
+//!   (`SpecKey::SampleCount`) in every invocation, a helper's too, and a pass at a sample the pixel
+//!   does not cover starts `discarded`. It is that sample's helper, as Metal's quad has one there: it
+//!   computes, stores no output, and writes no memory.
+//!
+//! A simdgroup operation or a barrier stays refused: Metal counts a simdgroup's lanes over the
+//! samples' runs, which no pass of a pixel's loop holds.
+//!
 //! In the body `[[sample_id]]` reads `loop_sample` (`stage_io::Source::LoopSample`), and a
 //! sample-qualified varying is interpolated at it through `InterpolateAtSample`
 //! (`stage_io::Source::AtLoopSample`), declared without `Sample`, which would turn sample shading
@@ -47,6 +64,10 @@
 //! shading only its own sample's bit of the coverage, so no form runs each sample's pass in its
 //! own invocation and reads the pixel's coverage.
 //!
+//! Under `[[early_fragment_tests]]` Metal runs only the samples that pass them, each with the coverage
+//! from before the tests, which one invocation cannot read beside the samples to run: refused. A
+//! function that reads `[[post_depth_coverage]]` reads the very samples it runs, and loops.
+//!
 //! A function the loop does not fit is refused ([`CoverageLoopRefusal`]): by link in a pipeline of
 //! more than one sample, from the reason its interface records (`StageIo::coverage_loop`), or,
 //! compiled for a multisampled pipeline once its body showed the reason, by the compile layer.
@@ -69,12 +90,12 @@ use crate::lower::emit::FamilyDecls;
 use crate::lower::select::{Plan, SelectCx};
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::stage_io::{CoverageLoop, CoverageLoopRefusal};
-use crate::pipeline::sym::Stage;
+use crate::pipeline::sym::{SpecKey, Stage};
 use crate::spirv::builder::constructs::{ArmEnd, LoopCtx, LoopSpec};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
-use crate::spirv::ids::{FuncId, GlobalId};
-use crate::spirv::ir::{BinOp, GlslOp, MemAccess, StorageClass, Type};
+use crate::spirv::ids::{FuncId, GlobalId, TypeId, Value as SValue};
+use crate::spirv::ir::{BinOp, ConstBits, GlslOp, MemAccess, StorageClass, Type};
 
 /// The fragment family's plan for a function that reads `[[sample_mask]]` and that Metal runs
 /// once per covered sample.
@@ -86,14 +107,27 @@ pub struct CoveragePlan {
     /// Why the function cannot loop, as far as its interface shows before its body is selected:
     /// its early tests, its attachments, or the device's interpolation functions.
     pub refusal: Option<CoverageLoopRefusal>,
+    /// The function discards: a looping one ends one sample's pass by it (the module docs).
+    pub discards: bool,
+    /// The function runs an operation over its quad, so a looping one makes a pass for every sample
+    /// of the pipeline (the module docs). Known once the body is selected ([`finish`]).
+    pub every_sample: bool,
     /// Where the looping function reads a sample-qualified varying, or an interpolant at a sample:
     /// the most samples a pipeline of the device may have, at each of which the entry reads every
     /// such varying and interpolant before the loop.
     pub samples_before_loop: Option<u32>,
 }
 
+impl CoveragePlan {
+    /// Whether a pass of the loop may run `discarded`: past a discard, or at a sample the pixel
+    /// does not cover.
+    pub(super) fn records_discards(self) -> bool {
+        self.looped && (self.discards || self.every_sample)
+    }
+}
+
 /// Whether the body reads argument `param`.
-fn arg_used(body: &Body, param: u32) -> bool {
+pub(super) fn arg_used(body: &Body, param: u32) -> bool {
     let arg = Value::Arg(ArgIdx::new(param));
     body.insts.values().any(|inst| {
         let mut used = false;
@@ -205,7 +239,8 @@ pub(super) fn plan(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         AirStage::Fragment {
             early_fragment_tests: true
         }
-    ) {
+    ) && !super::reads(cx, Builtin::PostDepthCoverage)
+    {
         Some(CoverageLoopRefusal::EarlyFragmentTests)
     } else if attachments {
         Some(CoverageLoopRefusal::Attachments)
@@ -223,6 +258,8 @@ pub(super) fn plan(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     cx.families.fragment.coverage = Some(CoveragePlan {
         looped,
         refusal,
+        discards: super::discard::discards(body),
+        every_sample: false,
         samples_before_loop,
     });
     Ok(())
@@ -246,29 +283,25 @@ pub(super) fn most_samples(limits: &crate::device::Limits) -> u32 {
     }
 }
 
-/// Complete the plan once every instruction is selected (`fragment::finish`): a discard, or a
-/// derivative, implicit-LOD sample, quad or simdgroup operation, or barrier, refuses the loop. A
-/// looping function is refused here; any other records in its interface how link treats it
-/// (`StageIo::coverage_loop`).
+/// Complete the plan once every instruction is selected (`fragment::finish`): an operation over
+/// the quad makes the loop's passes every sample's, and a simdgroup operation or a barrier refuses
+/// the loop. A looping function is refused here; any other records in its interface how link treats
+/// it (`StageIo::coverage_loop`).
 pub(super) fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     let Some(plan) = cx.families.fragment.coverage else {
         return Ok(());
     };
-    let late = if !cx.families.fragment.discards.is_empty() {
-        Some(CoverageLoopRefusal::Discard)
-    } else if cx
-        .body
-        .insts
-        .iter()
-        .any(|(id, inst)| super::discard::quad_operation(cx, id, inst))
-    {
-        Some(CoverageLoopRefusal::QuadOperations)
-    } else {
-        None
-    };
+    let over = super::discard::group_operations(cx);
+    let late = over
+        .simdgroup
+        .then_some(CoverageLoopRefusal::SimdgroupOperations);
     if let (true, Some(r)) = (plan.looped, late) {
         return Err(r.error());
     }
+    cx.families.fragment.coverage = Some(CoveragePlan {
+        every_sample: over.quad,
+        ..plan
+    });
     cx.families.stage_io.interface.coverage_loop = match (plan.looped, plan.refusal.or(late)) {
         (true, _) => CoverageLoop::Looped,
         (false, None) => CoverageLoop::Unlooped,
@@ -289,7 +322,8 @@ pub(super) fn declare(mb: &mut ModuleBuilder, plan: &Plan) -> BResult<Option<Glo
 }
 
 /// The entry of a looping function ([module docs](self)): a new function that runs `body` once
-/// per set bit of `SampleMask[0]`, the pixel's coverage, with that bit's index in `loop_sample`.
+/// per set bit of `SampleMask[0]`, the pixel's coverage, or once per sample of the pipeline, with
+/// that sample's index in `loop_sample`.
 pub(super) fn wrap(
     mb: &mut ModuleBuilder,
     plan: &Plan,
@@ -312,46 +346,102 @@ pub(super) fn wrap(
     crate::lower::stage_io::read_at_every_sample(&mut fb, plan, decl)?;
     // And the planes of the interpolants it reads at an offset.
     crate::lower::stage_io::read_planes(&mut fb, &plan.families.stage_io, &decl.stage_io)?;
-    let kept = match super::sample_mask_output(plan) {
+    let out = match super::sample_mask_output(plan) {
         Some(i) => Some(decl.stage_io.globals.get(i).copied().ok_or_else(|| {
             invariant("a looping fragment function's sample mask output without its variable")
         })?),
         None => None,
     };
-    emit_loop(&mut fb, u32_, covered, sample, body, kept)?;
+    let fp = &plan.families.fragment;
+    let Some(coverage) = fp.coverage else {
+        return Err(invariant("a looping fragment function without its plan"));
+    };
+    let discarded = match (coverage.records_discards(), decl.fragment.discarded) {
+        (true, Some(g)) => Some(g),
+        (false, _) => None,
+        (true, None) => {
+            return Err(invariant(
+                "a pass that may be discarded without its predicate",
+            ))
+        }
+    };
+    let passes = Passes {
+        covered,
+        every_sample: coverage.every_sample,
+        sample,
+        discarded,
+        body,
+        out: out.map(|word| MaskOut {
+            word,
+            stored: plan.families.stage_io.stores_sample_mask,
+        }),
+    };
+    emit_loop(&mut fb, u32_, passes)?;
     Ok(fb.finish()?)
 }
 
-/// `rest = covered; loop { if rest == 0 { break } sample = FindILsb(rest); call body;
-/// rest &= rest - 1 }; return`, in `fb`'s open block, `covered` the loaded `SampleMask[0]`; where
-/// the stage writes `SampleMask` (`out`, its variable), each pass's word ANDed with its sample's
-/// bit is ORed into the word stored there once the loop ends.
-fn emit_loop(
-    fb: &mut FunctionBuilder<'_>,
-    u32_: crate::spirv::ids::TypeId,
-    covered: crate::spirv::ids::Value,
+/// The loop's passes ([`emit_loop`]).
+#[derive(Clone, Copy)]
+struct Passes {
+    /// The loaded `SampleMask[0]`.
+    covered: SValue,
+    /// A pass for every sample of the pipeline, not for the covered ones alone.
+    every_sample: bool,
+    /// The `Private u32` each pass reads its sample from.
     sample: GlobalId,
+    /// The `Private bool` a pass that stores nothing holds true, where one may.
+    discarded: Option<GlobalId>,
     body: FuncId,
-    out: Option<GlobalId>,
-) -> BResult<()> {
+    out: Option<MaskOut>,
+}
+
+/// The stage's `SampleMask` output.
+#[derive(Clone, Copy)]
+struct MaskOut {
+    /// Its variable.
+    word: GlobalId,
+    /// The body stores its own word there: the function's mask, or the pipeline's private one.
+    /// Otherwise the output is the loop's alone, which keeps every sample whose pass did not
+    /// discard.
+    stored: bool,
+}
+
+/// The loop over the samples ([module docs](self)), in `fb`'s open block, and the return. `rest`
+/// holds the samples still to run, lowest first: the covered ones, or every one of the pipeline.
+/// Where the stage writes `SampleMask`, each pass that kept its sample ORs its bit (of the body's
+/// word, where the body stores one) into the word stored there once the loop ends.
+fn emit_loop(fb: &mut FunctionBuilder<'_>, u32_: TypeId, passes: Passes) -> BResult<()> {
     let zero = fb.u32_value(0)?;
     let one = fb.u32_value(1)?;
+    let covered = passes.covered;
+    let samples = if passes.every_sample {
+        let count = fb.module().spec(SpecKey::SampleCount, u32_, ConstBits(1))?;
+        let count = fb.module().const_value(count)?;
+        let past = fb.binary(BinOp::ShiftLeftLogical, one, count)?;
+        fb.binary(BinOp::ISub, past, one)?
+    } else {
+        covered
+    };
     let rest = fb.local_var(u32_, None)?;
     let rest = fb.var_ptr(rest)?;
-    fb.store(rest, covered, MemAccess::default())?;
+    fb.store(rest, samples, MemAccess::default())?;
     // The output word and the union of the samples the passes keep.
-    let out = match out {
-        Some(g) => {
-            let base = fb.module().global_value(g)?;
+    let out = match passes.out {
+        Some(m) => {
+            let base = fb.module().global_value(m.word)?;
             let word = fb.access_chain(base, &[zero])?;
             let kept = fb.local_var(u32_, None)?;
             let kept = fb.var_ptr(kept)?;
             fb.store(kept, zero, MemAccess::default())?;
-            Some((word, kept))
+            Some((word, kept, m.stored))
         }
         None => None,
     };
-    let sample = fb.module().global_value(sample)?;
+    let sample = fb.module().global_value(passes.sample)?;
+    let discarded = match passes.discarded {
+        Some(g) => Some(fb.module().global_value(g)?),
+        None => None,
+    };
     fb.loop_(
         &mut (),
         LoopSpec::default(),
@@ -370,22 +460,36 @@ fn emit_loop(
                 )?;
                 let s = fb.glsl(GlslOp::FindILsb, &[left])?;
                 fb.store(sample, s, MemAccess::default())?;
-                fb.call(body, &[])?;
-                let below = fb.binary(BinOp::ISub, left, one)?;
-                if let Some((word, kept)) = out {
-                    let bit = fb.binary(BinOp::ShiftLeftLogical, one, s)?;
-                    let written = fb.load(word, MemAccess::default())?;
-                    let written = fb.binary(BinOp::BitwiseAnd, written, bit)?;
+                let bit = fb.binary(BinOp::ShiftLeftLogical, one, s)?;
+                if let Some(p) = discarded {
+                    // A covered sample's pass starts live; one at a sample the pixel does not
+                    // cover is that sample's helper throughout.
+                    let held = fb.binary(BinOp::BitwiseAnd, covered, bit)?;
+                    let helper = fb.binary(BinOp::IEqual, held, zero)?;
+                    fb.store(p, helper, MemAccess::default())?;
+                }
+                fb.call(passes.body, &[])?;
+                if let Some((word, kept, stored)) = out {
+                    let mut written = bit;
+                    if stored {
+                        let own = fb.load(word, MemAccess::default())?;
+                        written = fb.binary(BinOp::BitwiseAnd, own, bit)?;
+                    }
+                    if let Some(p) = discarded {
+                        let gone = fb.load(p, MemAccess::default())?;
+                        written = fb.select(gone, zero, written)?;
+                    }
                     let union = fb.load(kept, MemAccess::default())?;
                     let union = fb.binary(BinOp::BitwiseOr, union, written)?;
                     fb.store(kept, union, MemAccess::default())?;
                 }
+                let below = fb.binary(BinOp::ISub, left, one)?;
                 let next = fb.binary(BinOp::BitwiseAnd, left, below)?;
                 fb.store(rest, next, MemAccess::default())
             },
         ),
     )?;
-    if let Some((word, kept)) = out {
+    if let Some((word, kept, _)) = out {
         let union = fb.load(kept, MemAccess::default())?;
         fb.store(word, union, MemAccess::default())?;
     }

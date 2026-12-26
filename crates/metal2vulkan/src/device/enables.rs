@@ -311,6 +311,7 @@ fn facts(ext: VkExtension) -> ExtensionFacts {
     match ext {
         E::ExtRobustness2
         | E::ExtShaderStencilExport
+        | E::ExtPostDepthCoverage
         | E::ExtFragmentShaderInterlock
         | E::KhrShaderMaximalReconvergence
         | E::KhrShaderSubgroupUniformControlFlow
@@ -354,9 +355,6 @@ fn facts(ext: VkExtension) -> ExtensionFacts {
         // Described, never enabled: a depth comparison records `RestrictedDepthRange` on every
         // device (`lower::texture::depth_comparison`), and Vulkan clamps a fragment depth itself.
         E::ExtDepthRangeUnrestricted => fact(false, None, &[]),
-        // Described, never enabled: the coverage after the depth and stencil tests is refused on
-        // every device (`Feature::PostDepthCoverage`), so the core reads none of it.
-        E::ExtPostDepthCoverage => fact(false, None, &[]),
         // Described, never enabled: a `ulong` texture's atomics are refused on every device
         // (`lower::texture::atomic`), so the core reads none of it.
         E::ExtShaderImageAtomicInt64 => fact(false, None, &[]),

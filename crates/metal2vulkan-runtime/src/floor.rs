@@ -54,7 +54,8 @@ pub(crate) const CALIBRATED_TIMESTAMP_EXTENSIONS: [&CStr; 2] = [
 /// reconvergence modes, each for the optional features of its own, quad control and the fragment
 /// shader interlock, for `shaderQuadControl` and `fragmentShaderPixelInterlock` where the device
 /// reports them, the shader stencil export, through which a fragment function's `[[stencil]]`
-/// output is the fragment's stencil reference (`FragStencilRefEXT`), the portability subset, which
+/// output is the fragment's stencil reference (`FragStencilRefEXT`), the coverage after the early
+/// depth and stencil tests, which has no feature, the portability subset, which
 /// Vulkan requires enabled where a device lists it, with the portability features the floor asks
 /// of such a device and those of the others the translator names that it states, the vertex attribute divisor's two extensions, for the step-rate feature
 /// of their own: the KHR, and the EXT it was promoted from, whose feature and pipeline structures
@@ -87,6 +88,7 @@ pub const OPTIONAL_EXTENSIONS: &[&CStr] = &[
     ash::khr::shader_quad_control::NAME,
     ash::ext::fragment_shader_interlock::NAME,
     ash::ext::shader_stencil_export::NAME,
+    ash::ext::post_depth_coverage::NAME,
     ash::khr::portability_subset::NAME,
     ash::khr::vertex_attribute_divisor::NAME,
     ash::ext::vertex_attribute_divisor::NAME,
@@ -426,6 +428,8 @@ pub(crate) fn shader_extension(name: &CStr) -> Option<VkExtension> {
         Some(VkExtension::KhrFragmentShaderBarycentric)
     } else if name == ash::ext::shader_stencil_export::NAME {
         Some(VkExtension::ExtShaderStencilExport)
+    } else if name == ash::ext::post_depth_coverage::NAME {
+        Some(VkExtension::ExtPostDepthCoverage)
     } else if name == ash::ext::robustness2::NAME {
         Some(VkExtension::ExtRobustness2)
     } else if name == ash::khr::portability_subset::NAME {
