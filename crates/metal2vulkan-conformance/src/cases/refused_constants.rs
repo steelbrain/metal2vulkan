@@ -17,6 +17,8 @@
 //!   threads, compared with null and with a buffer's, the distance of two, and in a library built
 //!   without optimization how far one lies past the start. Not one that another constant holds,
 //!   which an Apple M3 Max compares and measures by another number than its address.
+//! - `buffers-compared-and-never-read`: a buffer that a kernel only compares, against a pointer that
+//!   may be it, a table of the program, null, another such buffer, or one that memory holds.
 //! - `halves-of-a-constant-s-lanes`: such a constant's 32-bit lanes read as 16 and 8 bits.
 //! - `constants-worked-out-beside-one-another`: of one library, a table that a function clears whole
 //!   or starts from a list, and writes at an index worked out from a function constant, and beside
@@ -56,6 +58,7 @@ pub fn all() -> Vec<Scene> {
         Scene::new("constants-converted-from-other-types", converted),
         Scene::new("constants-divided-by-zero", divided),
         Scene::new("addresses-of-constants", addresses),
+        Scene::new("buffers-compared-and-never-read", compared),
         Scene::new("halves-of-a-constant-s-lanes", halves),
         Scene::new("constants-worked-out-beside-one-another", beside),
         Scene::new("constants-of-a-library-without-optimization", unoptimized),
@@ -199,6 +202,24 @@ fn divided(b: &mut Bench<'_>) {
             let fixture = "shader_programs/divided_constants";
             let pipeline = b.kernel_with(fixture, entry, &constants)?;
             words(b, (pipeline, 2), &[], Element::U32)
+        });
+    }
+}
+
+fn compared(b: &mut Bench<'_>) {
+    for entry in ["table", "null", "two", "held", "walk"] {
+        b.row(entry, |b| {
+            let never_read = b.words(&[1, 2, 3, 4])?;
+            // Another such buffer to `bc_two`, and to the others two null pointers.
+            let other = b.words(&[0; 4])?;
+            let pipeline = b.kernel("shader_programs/buffers_compared", &format!("bc_{entry}"))?;
+            let bound = [never_read, other];
+            let bound = &bound[..if matches!(entry, "table" | "null") {
+                1
+            } else {
+                2
+            }];
+            words(b, (pipeline, 1), bound, Element::U32)
         });
     }
 }

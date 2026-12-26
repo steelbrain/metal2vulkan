@@ -1187,12 +1187,9 @@ fn place_slots(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<Vec<Option<SlotCh
     let mut windows: Vec<Option<Window>> = Vec::with_capacity(memory.slots.len());
     for (i, plan) in memory.slots.iter().enumerate() {
         m.tick(1)?;
-        // A slot only a compare reaches is planned for its guest base.
-        let observed = cx
-            .families
-            .access
-            .observed
-            .contains(&i)
+        // A slot only a compare reaches, its own or a wide pointer's, is planned for its guest base.
+        let access = &cx.families.access;
+        let observed = (access.observed.contains(&i) || access.dynamic.slots.contains(&i))
             .then_some(Window::Whole);
         let Some(window) = plan.window.or(observed) else {
             lowering.push(None);

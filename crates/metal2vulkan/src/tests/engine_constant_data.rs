@@ -627,6 +627,22 @@ fn a_constant_whose_address_is_kept_has_one() {
     }
 }
 
+/// A buffer that a kernel compares and never reads, where the other side may be it, a table of the
+/// program, null, another such buffer or a pointer memory holds: each kernel is made on each
+/// profile, optimized or not, and the buffer has its slot. What they answer is Metal's by the
+/// conformance case `buffers-compared-and-never-read`.
+#[test]
+fn a_buffer_only_compared_is_one_side_of_a_choice() {
+    let bc = llvm_assemble(&engine_dir().join("../shader_programs/buffers_compared.ll"));
+    for (stem, p) in committed_profiles().expect("profiles") {
+        for name in ["bc_table", "bc_null", "bc_two", "bc_held", "bc_walk"] {
+            let what = format!("{stem} {name}");
+            let (a, _, _) = compile_kept(&bc, name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+        }
+    }
+}
+
 /// A constant's address compared with null or with a buffer's, and one a constant expression makes
 /// an integer (`sub i64 %p, ptrtoint (@weights to i64)`, of optimized code and of code without):
 /// each kernel is made on each profile. What they answer is Metal's by the conformance case

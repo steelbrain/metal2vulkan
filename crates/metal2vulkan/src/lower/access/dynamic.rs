@@ -389,10 +389,10 @@ pub fn table_operand(
 }
 
 /// Plan a use of wide pointer `v`, the address it holds: its static slots are reached by their
-/// device addresses. The slots are its root set's (`root_sets::SetFacts`), each with a window; a
-/// root that is neither null, dynamic, a constant of the pipeline's data, nor an accessed buffer
-/// slot (an arena, a slot the function never accesses) is refused. A set's slots join the plan's
-/// once, at its first such use.
+/// device addresses. The slots are its root set's (`root_sets::SetFacts`), one the function only
+/// compares among them, which gets a window (`access::finish_slots`); a root that is neither null,
+/// dynamic, a constant of the pipeline's data, nor a buffer slot (an arena) is refused. A set's
+/// slots join the plan's once, at its first such use.
 pub(super) fn plan_entry(cx: &mut SelectCx<'_>, v: Value) -> Result<ValueId, Error> {
     let roots = wide(cx, v).ok_or_else(|| refuse(AccessCause::PointerForm))?;
     let Some(set) = cx.root_sets.get_mut(roots) else {
