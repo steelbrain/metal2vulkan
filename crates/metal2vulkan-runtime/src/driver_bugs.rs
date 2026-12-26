@@ -194,13 +194,29 @@ const ROWS: &[Row] = rows! {
     // reached. The repro has not run on that driver, as it is expected to lose the device there; it
     // copies every texel on lavapipe. The range starts at the version met, and is open at the end,
     // as no fixed driver is known. There a blit's copy between two multisample textures is refused
-    // where their images are of two formats, whatever the texel's bytes. The runtime's own copies
-    // are of one format on every device (`Plan::passing`).
+    // where their images are of two formats of 4 bytes a texel or more, the longer ones unmeasured,
+    // and made at 1 and 2 bytes. The runtime's own copies are of one format on every device
+    // (`Plan::passing`).
     DriverBug {
         bug: DriverBug::MultisampleFormatCopy,
         driver: vk::DriverId::INTEL_PROPRIETARY_WINDOWS,
         versions: 0x0019_485c..,
         repro: "crates/metal2vulkan-devtools/examples/multisample_format_copy_repro.rs",
+    },
+    // Intel's driver for Windows: `vkCmdResolveImage` into a 3D image writes plane 0 whatever its
+    // region's `dstOffset.z`. On a UHD Graphics 630 at 101.2140, four resolves into planes 0 to 3
+    // left the last one's texels in plane 0 and the other planes as they were: in the
+    // transfer layout and the general one, by `vkCmdResolveImage2`, of one region a command and of
+    // four, and of one submission a plane. A rendering that resolves into a 2D view of each plane
+    // was right there, as was a resolve into a 2D image and a copy of it. The range starts at the
+    // version measured and is open at the end, as no fixed driver is known. There such a resolve is
+    // the rendering's own; everywhere else it is the command's, as NVIDIA's driver 615.71.09 drops
+    // the rendering's.
+    DriverBug {
+        bug: DriverBug::PlaneResolve,
+        driver: vk::DriverId::INTEL_PROPRIETARY_WINDOWS,
+        versions: 0x0019_485c..,
+        repro: "crates/metal2vulkan-devtools/examples/plane_resolve_repro.rs",
     },
     // Intel's driver for Windows on the 6th to 10th generation chips: now and then a submission, from
     // some point to its end, reads another 4 KiB page's bytes for a page, and the next one is right.

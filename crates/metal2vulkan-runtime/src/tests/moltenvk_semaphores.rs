@@ -33,12 +33,17 @@ mod on_device {
         each_device(|name, _, device| frames(name, &device, true));
     }
 
-    /// Whether `command_buffer` completed within [`STALL`].
-    fn completes(command_buffer: &CommandBuffer) -> bool {
-        let deadline = Instant::now() + STALL;
+    /// Whether `command_buffer` completed within [`STALL`]; the wait goes to `longest` where it is
+    /// the longest so far.
+    fn completes(command_buffer: &CommandBuffer, longest: &mut Duration) -> bool {
+        let asked = Instant::now();
+        let deadline = asked + STALL;
         loop {
             match command_buffer.status() {
-                CommandBufferStatus::Completed => return true,
+                CommandBufferStatus::Completed => {
+                    *longest = asked.elapsed().max(*longest);
+                    return true;
+                }
                 CommandBufferStatus::Error => return false,
                 _ if Instant::now() >= deadline => return false,
                 _ => std::thread::sleep(Duration::from_micros(200)),
@@ -77,6 +82,7 @@ mod on_device {
         let mut acquired = [0u64; 3];
         let mut rendered = [0u64; 2];
         let mut submits: Vec<CommandBuffer> = Vec::new();
+        let mut longest = Duration::ZERO;
         for frame in 0..FRAMES {
             let (a, r) = ((frame % 3) as usize, (frame % 2) as usize);
             acquired[a] += 1;
@@ -110,9 +116,9 @@ mod on_device {
             if submits.len() > 2 {
                 let old = submits.remove(0);
                 assert!(
-                    completes(&old),
-                    "{name}: frame {frame}: the submit of frame {} did not complete in {STALL:?} \
-                     (status {:?}); acquire {acquired:?} render {rendered:?}, values A {:?} R {:?}",
+                    completes(&old, &mut longest),
+                    "{name}: frame {frame}: the submit of frame {} did not complete in {STALL:?}, \
+                     the longest wait before it {longest:?} (status {:?}); acquire {acquired:?} render {rendered:?}, values A {:?} R {:?}",
                     frame - 2,
                     old.status(),
                     acquire
@@ -127,8 +133,12 @@ mod on_device {
             }
         }
         for cb in submits {
-            assert!(completes(&cb), "{name}: the last submits complete");
+            assert!(
+                completes(&cb, &mut longest),
+                "{name}: the last submits complete"
+            );
         }
+        println!("moltenvk_semaphores: {name}: {FRAMES} frames, the longest wait {longest:?}");
         stop.store(true, Ordering::Relaxed);
         if let Some(reader) = reader {
             reader.join().expect("the reader thread");

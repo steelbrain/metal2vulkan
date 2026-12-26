@@ -1612,11 +1612,18 @@ pub enum DriverBug {
     /// it was met on a UHD Graphics 630, with no fixed version known: the device is lost at a
     /// `vkCmdCopyImage` between two multisample images of different formats of 4 bytes a texel.
     /// Older versions are not measured, and nothing is refused there. A blit's copy between two
-    /// multisample textures whose images are of two formats, which takes a view of one of them in
-    /// the other's format, is refused there
-    /// ([`Gap::TextureCopy`](crate::Gap::TextureCopy)); no copy of the runtime's own is of two
-    /// formats.
+    /// multisample textures of 4 bytes a texel or more whose images are of two formats, which takes
+    /// a view of one of them in the other's format, is refused there
+    /// ([`Gap::TextureCopy`](crate::Gap::TextureCopy)): longer texels are not measured. One of
+    /// texels of 1 or 2 bytes is made, as the driver makes it right. No copy of the runtime's own
+    /// is of two formats.
     MultisampleFormatCopy,
+    /// Intel's driver for Windows (`VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS`), from 101.2140, where
+    /// it was measured on a UHD Graphics 630, with no fixed version known: `vkCmdResolveImage` into
+    /// a depth plane of a 3D image writes plane 0, whichever plane is asked for. Older versions are
+    /// not measured. There a pass that resolves into planes of a 3D texture resolves them in its
+    /// rendering, which that driver does right.
+    PlaneResolve,
     /// Intel's driver for Windows (`VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS`), from 101.2111 to below
     /// 101.3000, the branch of the 6th to 10th generation chips: now and then a submission reads
     /// another 4 KiB page's bytes for a page. Measured on one UHD Graphics 630 at 101.2140; the cause

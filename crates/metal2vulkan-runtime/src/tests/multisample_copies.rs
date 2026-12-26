@@ -222,14 +222,15 @@ fn every_device_refuses_a_multisample_stencil_s_copy_under_the_driver_bug_row() 
 
 /// Where the driver-bug row of copies between two multisample formats applies, by a stand-in for the
 /// driver's on any device, a copy between a view of a texture as another format and a texture of
-/// that format is refused each way, as their images are of two formats; one between two textures of
-/// the view's image's format is not. No copy between two formats runs here.
+/// that format is refused each way at 4 bytes a texel, as their images are of two formats; one
+/// between two textures of the view's image's format is not. At 2 bytes a texel both ways are made,
+/// each sample's bytes its own. No copy between two formats of 4 bytes runs here.
 #[test]
 fn every_device_refuses_a_copy_between_two_multisample_formats_under_the_driver_bug_row() {
     each_device(|name, _, device| {
         crate::device::lock(&device.core().stands.driver_bugs)
             .push(DriverBug::MultisampleFormatCopy);
-        let _grant = (device.grant_indices(IndexClass::Texture, 4096, 4))
+        let _grant = (device.grant_indices(IndexClass::Texture, 4096, 9))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         let of = |format, usage, index: u32| {
             let mut d =
@@ -263,6 +264,29 @@ fn every_device_refuses_a_copy_between_two_multisample_formats_under_the_driver_
             encoder.copy_from_texture_to_texture(&viewed, &same)
         })
         .unwrap_or_else(|error| panic!("{name}: one format: {error}"));
+
+        let (texels, words) = (PixelFormat::RG8Unorm, PixelFormat::R16Uint);
+        let viewed = of(texels, read | TextureUsage::PIXEL_FORMAT_VIEW, 4);
+        let view = (viewed.new_texture_view(words, ty, 0..1, 0..1, Some(4101)))
+            .unwrap_or_else(|error| panic!("{name}: the view of 2 bytes: {error}"));
+        let (own, back) = (
+            of(words, read, 6),
+            of(texels, read | TextureUsage::PIXEL_FORMAT_VIEW, 7),
+        );
+        let held = filled(name, &viewed);
+        blit(name, &device, |encoder| {
+            encoder.copy_from_texture_to_texture(&view, &own)
+        })
+        .unwrap_or_else(|error| panic!("{name}: 2 bytes, out of the view: {error}"));
+        assert_contents(name, &own, &held);
+        let into = (back.new_texture_view(words, ty, 0..1, 0..1, Some(4104)))
+            .unwrap_or_else(|error| panic!("{name}: the second view of 2 bytes: {error}"));
+        blit(name, &device, |encoder| {
+            encoder.copy_from_texture_to_texture(&own, &into)
+        })
+        .unwrap_or_else(|error| panic!("{name}: 2 bytes, into the view: {error}"));
+        assert_contents(name, &back, &held);
+        println!("{name}: the samples of 2-byte texels pass between two formats both ways");
     });
 }
 

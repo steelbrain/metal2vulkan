@@ -1391,12 +1391,15 @@ fn every_device_draws_again_past_a_swizzle_and_a_texture_no_function_reads() {
                 &kinds.find(|held| held.0 == kind).expect("the kind").1
             };
             let ok = |done: Result<(), Error>| done.unwrap_or_else(|e| panic!("{name}: {e}"));
+            // Where the device makes no image with the alias's storage usage (`texture::plan`), the
+            // texture has no alias and asks no more of a draw than an ordinary one.
+            let alias = of("a storage alias").alias().is_some();
             // The texture bound at a slot, with another state, and the draws it leaves short.
             for (kind, slot, short) in [
                 ("white", 0, 2),
                 ("a swizzle", 0, 2),
                 ("a storage alias", 2, 2),
-                ("a storage alias", 0, 1),
+                ("a storage alias", 0, 2 - u64::from(alias)),
             ] {
                 let command_buffer = scene.queue.command_buffer().expect("a command buffer");
                 let mut e = (command_buffer.render_command_encoder(&scene.pass(1)))

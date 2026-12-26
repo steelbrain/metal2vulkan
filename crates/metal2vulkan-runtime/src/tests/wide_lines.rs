@@ -199,8 +199,12 @@ mod on_device {
         each_device_and_without(Without::WideLines, |name, _, device| {
             let rig = Rig::new(name, &device, &points);
             let wide = device.core().capabilities.wide_lines;
-            // Even, so that it lies alike on both sides of the edge, or 1.
-            let most = match device.core().limits.widest_line.min(16.0) as u32 {
+            // The whole pixels the widest line covers: Bresenham lines round their width to the
+            // nearest ("wideLines", Rasterization). Even, so that it lies alike on both sides of
+            // the edge, or 1. A UHD Graphics 630's widest is below 8 and draws 8.
+            let widest = device.core().limits.widest_line;
+            println!("wide_lines: {name}: the widest line {widest}");
+            let most = match widest.min(16.0).round() as u32 {
                 1 => 1,
                 most => most / 2 * 2,
             };

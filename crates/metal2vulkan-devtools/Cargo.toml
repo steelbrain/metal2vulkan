@@ -28,7 +28,7 @@ windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage
 # and the real driver's library loaded through dlopen. The driver-bug repros
 # (`examples/pipeline_library_repro/`, `examples/linear_pitch_repro/`,
 # `examples/capture_replay_repro/`, `examples/multisample_stencil_copy_repro.rs`,
-# `examples/multisample_format_copy_repro.rs`,
+# `examples/multisample_format_copy_repro.rs`, `examples/plane_resolve_repro.rs`,
 # `examples/wrong_pages_repro/`,
 # `examples/input_attachment_layer_repro.rs`, `examples/raster_order_repro.rs`, on Android too, `examples/indirect_patch_instances_repro.rs`,
 # on macOS too, and `examples/drawless_resolve_repro.rs` on all four platforms) use Vulkan's types
@@ -103,6 +103,13 @@ name = "multisample_stencil_copy_repro"
 # and no part of this repository in it. Linux and Windows; elsewhere it says so and exits.
 [[example]]
 name = "multisample_format_copy_repro"
+
+# A program, for the driver-bug table's row of resolves into depth planes
+# (`metal2vulkan-runtime/src/driver_bugs.rs`, its `repro`): a minimal repro of a driver whose
+# `vkCmdResolveImage` into a plane of a 3D image writes plane 0, with no shader and no part of this
+# repository in it. Linux and Windows; elsewhere it says so and exits.
+[[example]]
+name = "plane_resolve_repro"
 
 # A program, for the driver-bug table's row of wrong pages
 # (`metal2vulkan-runtime/src/driver_bugs.rs`, its `repro`): a minimal repro of a GPU whose shader

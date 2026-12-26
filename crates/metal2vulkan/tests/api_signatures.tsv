@@ -9654,6 +9654,7 @@ variant	metal2vulkan-runtime::floor::DriverBug::MultisampleFormatCopy	Multisampl
 variant	metal2vulkan-runtime::floor::DriverBug::MultisampleStencilCopy	MultisampleStencilCopy
 variant	metal2vulkan-runtime::floor::DriverBug::OpaqueSurfaceCompression	OpaqueSurfaceCompression
 variant	metal2vulkan-runtime::floor::DriverBug::PipelineLibraries	PipelineLibraries
+variant	metal2vulkan-runtime::floor::DriverBug::PlaneResolve	PlaneResolve
 variant	metal2vulkan-runtime::floor::DriverBug::RasterOrderWrites	RasterOrderWrites
 variant	metal2vulkan-runtime::floor::DriverBug::WrongPages	WrongPages
 variant	metal2vulkan-runtime::floor::IndirectCommandForm::Draws	Draws { most: u32, tessellation_stages: bool }

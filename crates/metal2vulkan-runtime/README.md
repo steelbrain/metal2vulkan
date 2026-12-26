@@ -3749,17 +3749,17 @@ same colour with the larger mantissas.
   `RenderTarget` usage, or to one out of a texture made without `ShaderRead`, whose samples pass
   through a texture between (Known gaps of blit encoders). Every other copy of such a stencil to and
   from a buffer uses no such command and is whole there.
-- Intel's driver for Windows loses the device at a `vkCmdCopyImage` between two multisample images of
-  two formats of 4 bytes a texel: `R32_UINT` into `R8G8B8A8_UNORM` and into `B8G8R8A8_UNORM`, on a UHD
-  Graphics 630 at 101.2140. That it is this command is found by elimination, as a run of it alone
-  would lose the device again: the same draw before it and the same copy between two images of one
-  format are right there, and so are copies between two formats of 1 and of 2 bytes a texel; longer
-  texels were not reached. The runtime makes no such copy of its own. A program's blit makes one
-  where it copies between two multisample textures, one of them a view of a texture of another
-  format, and is `Gap::TextureCopy` there, by the driver-bug row
-  `floor::DriverBug::MultisampleFormatCopy`, whatever the texel's bytes. The row starts at 101.2140,
-  the version met, and is open at the end, as no fixed driver is known; an older driver is not
-  measured, and a copy there is not refused.
+- Intel's driver for Windows loses the device at a `vkCmdCopyImage` between two multisample images
+  of two formats of 4 bytes a texel: `R32_UINT` into `R8G8B8A8_UNORM` and into `B8G8R8A8_UNORM`, on
+  a UHD Graphics 630 at 101.2140. That it is this command is found by elimination, as a run of it
+  alone would lose the device again: the same draw before it and the same copy between two images of
+  one format are right there, and so are copies between two formats of 1 and of 2 bytes a texel;
+  longer texels were not reached. The runtime makes no such copy of its own. A program's blit makes
+  one where it copies between two multisample textures, one of them a view of a texture of another
+  format. It is `Gap::TextureCopy` there at 4 bytes a texel and more, the longer ones unmeasured, by
+  the driver-bug row `floor::DriverBug::MultisampleFormatCopy`, and is made at 1 and 2 bytes. The
+  row starts at 101.2140, the version met, and is open at the end, as no fixed driver is known; an
+  older driver is not measured, and a copy there is not refused.
 - NVIDIA's Linux driver 615.71.09 keeps the stencil that a render pass writes to a level past the
   first of a `Depth32Float_Stencil8` or `Depth24Unorm_Stencil8` texture from everything but later
   stencil tests: one driver of one card so far (an RTX 5080 Laptop GPU; an RTX 2080 and an RTX 3090
@@ -3809,9 +3809,12 @@ same colour with the larger mantissas.
   lays level 0 out linear and the others tiled, and reads them all as level 0. Other formats and
   other GFX8 cards are not measured. No query tells it.
 - A pass's colour resolve into planes of a 3D texture is the resolve command (`vkCmdResolveImage`)
-  behind its rendering, on every device: on an RTX 5080 Laptop GPU under NVIDIA's driver 615.71.09 a
-  rendering that resolves into plane 1 leaves the plane as it was, as a plain Vulkan program shows.
-  Two barriers go with it (`Metrics::other_barriers`). What the command does not take is
+  behind its rendering: on an RTX 5080 Laptop GPU under NVIDIA's driver 615.71.09 a rendering that
+  resolves into plane 1 leaves the plane as it was, as a plain Vulkan program shows. Two barriers go
+  with it (`Metrics::other_barriers`). Under Intel's driver for Windows from 101.2140 the command
+  writes plane 0 whichever plane is asked for, as another shows on a UHD Graphics 630, and a
+  rendering is right, so there the pass's rendering resolves what the command takes elsewhere
+  (`floor::DriverBug::PlaneResolve`). What the command does not take is
   `RenderPassKind::Resolve`: samples or a 3D texture seen through a view of another format, held
   through a word, or in a heap over bytes another resource holds. The samples of a `Memoryless`
   texture on transient memory resolve in the rendering: no command reads them.
@@ -8832,7 +8835,7 @@ cache is answered compile-required on both.
 - A store action that resolves (`MultisampleResolve`, `StoreAndMultisampleResolve`, and `Unknown`
   where the attachment names a resolve texture) uses Vulkan's own resolve. Except for the
   drawless colour resolve below, and a resolve into planes of a 3D texture, which the resolve
-  command makes behind the rendering (Known gaps of textures), the attachment's `VkRenderingAttachmentInfo` names a view
+  command makes behind the rendering but on one driver (Known gaps of textures), the attachment's `VkRenderingAttachmentInfo` names a view
   of the resolve texture's `resolve_level` and `resolve_slice` and a resolve mode. This adds
   no extra pass, copy or barrier. A resolve texture whose home is shader-read-only moves to
   the attachment layout and back with the pass, as an attachment does (on a device with

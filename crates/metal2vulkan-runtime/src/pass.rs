@@ -48,6 +48,7 @@
 use crate::buffer::{Buffer, BufferObject};
 use crate::device::Core;
 use crate::error::{Error, Gap, Refusal, RenderPassKind, YCbCrPlanesGap};
+use crate::floor::DriverBug;
 use crate::ring::Reserved;
 use crate::texture::{
     barrier_layers, Attachment, AttachmentView, OverCopy, ResolveCopy, ResolvedDepth, Texture,
@@ -656,7 +657,8 @@ pub(crate) struct Resolve {
 #[derive(Clone)]
 pub(crate) enum Behind {
     /// The resolve command, into planes of a 3D texture: the first of them, which the attachment's
-    /// layer does not name (a 3D level has one).
+    /// layer does not name (a 3D level has one). None where the driver's command writes another
+    /// plane ([`DriverBug::PlaneResolve`]), whose rendering resolves into each right.
     Planes(u32),
     /// A draw for each layer, which averages the samples' values
     /// (`metal2vulkan::pipeline::own_level_draw`): the samples hold sRGB codes in an image of
@@ -2348,19 +2350,22 @@ fn resolve(
         vk::ImageUsageFlags::TRANSFER_DST,
     );
     let drawn = drawn(core, texture, attachment, &into, &view)?;
-    let planes = into.plane.filter(|_| {
+    let commanded = into.plane.filter(|_| {
         drawn.is_none()
             && view.volume
             && (texture.object()).can_transfer_resolve(attachment, from, false)
             && (into.texture.object()).can_transfer_resolve(&view, to, false)
     });
-    let behind = (drawn.map(|drawn| Behind::Drawn(Arc::new(drawn)))).or(planes.map(Behind::Planes));
     // Left to the rendering, a driver can drop it without a word (the runtime's README, Known gaps
     // of textures), so only the samples no command takes stay there: a transient image's.
     let transient = vk::ImageUsageFlags::TRANSIENT_ATTACHMENT;
-    if view.volume && behind.is_none() && !attachment.view_usage.contains(transient) {
+    let made = drawn.is_some() || commanded.is_some();
+    if view.volume && !made && !attachment.view_usage.contains(transient) {
         return gap(RenderPassKind::Resolve);
     }
+    // Where the driver's command writes plane 0 whichever is asked for, the rendering, right there.
+    let planes = commanded.filter(|_| !core.has_bug(DriverBug::PlaneResolve));
+    let behind = (drawn.map(|drawn| Behind::Drawn(Arc::new(drawn)))).or(planes.map(Behind::Planes));
     // A resolve image's home is the layout its copy reads it in.
     let layout = match view.home {
         home if behind.is_some() => home,

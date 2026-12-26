@@ -555,7 +555,8 @@ impl BlitCommandEncoder {
     ///
     /// Err: [`Gap::TextureCopy`] for the stencil of a multisample texture where the driver copies
     /// part of it (`floor::DriverBug::MultisampleStencilCopy`) and for two multisample images of
-    /// two formats on one that loses the device (`floor::DriverBug::MultisampleFormatCopy`); [`Error::Vulkan`] where the command buffer
+    /// two formats of 4 bytes a texel or more on one that loses the device
+    /// (`floor::DriverBug::MultisampleFormatCopy`); [`Error::Vulkan`] where the command buffer
     /// cannot record.
     #[inline(always)]
     fn record_texture_copies(
@@ -3203,7 +3204,7 @@ pub(crate) fn buffer_copy(
 /// Whether the driver copies the samples of `source`'s image into `destination`'s: of one sample a
 /// texel always; of more, not a stencil where the device has
 /// `floor::DriverBug::MultisampleStencilCopy`, nor between images of two formats where it has
-/// `floor::DriverBug::MultisampleFormatCopy`.
+/// `floor::DriverBug::MultisampleFormatCopy`, but for texels of 1 and 2 bytes, which it copies.
 ///
 /// Err: [`Gap::TextureCopy`].
 fn samples_copied(core: &Core, source: &Texture, destination: &Texture) -> Result<(), Error> {
@@ -3215,7 +3216,11 @@ fn samples_copied(core: &Core, source: &Texture, destination: &Texture) -> Resul
         (formats::aspects(s.pixel_format).map(vk::ImageAspectFlags::from))
             .is_some_and(|aspects| aspects.contains(vk::ImageAspectFlags::STENCIL))
     };
-    let formats = || source.image_format() != destination.image_format();
+    let formats = || {
+        let held: metal2vulkan::vk::Format = source.image_format().into();
+        source.image_format() != destination.image_format()
+            && held.block().is_none_or(|texel| texel.size > 2)
+    };
     match (core.has_bug(DriverBug::MultisampleStencilCopy) && stencil())
         || (core.has_bug(DriverBug::MultisampleFormatCopy) && formats())
     {

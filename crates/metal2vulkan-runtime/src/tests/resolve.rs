@@ -63,7 +63,9 @@
 //!   without: two 4-sample colours of one pass resolve into planes 1 and 3 of a 3D texture's level
 //!   0, and another into plane 1 of its level 1; every other plane keeps its texels, and a plane
 //!   past the depth is refused, as are a texture only read (`ResolveUsage`) and one resolved into
-//!   through a view of another format (`Resolve`).
+//!   through a view of another format (`Resolve`). The resolve command makes them behind the
+//!   rendering, but where the row `DriverBug::PlaneResolve` stands, whose driver's command writes
+//!   plane 0 alone, and there, as on a CPU device opened with it, the rendering does.
 //! - With transient memory available and the attachment feedback loop hidden, only an uninterrupted
 //!   `MultisampleResolve` of a transient colour discards the source. Check both store operations
 //!   and the resolved pixels, including after a late change of the store action.
@@ -2070,7 +2072,13 @@ pub(crate) mod on_device {
             };
             let two = cleared(0, &[(0, 1), (1, 3)]);
             let one = cleared(1, &[(2, 1)]);
+            let barriers = || device.counters().metrics().other_barriers;
+            let before_them = barriers();
             passes(name, device, &[&two, &one]);
+            let around = barriers() - before_them;
+            let command = !device.core().has_bug(DriverBug::PlaneResolve);
+            println!("{name}: planes resolved by the command {command}: {around} barriers");
+            assert_eq!(around, if command { 4 } else { 0 }, "{name}: two a pass");
             for (level, resolved) in [
                 (0, [None, Some(0), None, Some(1)]),
                 (1, [None, Some(2), None, None]),
@@ -2134,6 +2142,19 @@ pub(crate) mod on_device {
         };
         each_device(body);
         each_device_with(transient_options, body);
+        // The rendering's own resolve, where the row stands: NVIDIA's rendering can drop one, so
+        // where the driver is not the row's own it is asked of a CPU device alone.
+        if cfg!(m2v_cpu_icd) {
+            each_device_with(plane_row, body);
+        }
+    }
+
+    /// The options of a device that takes the driver-bug row `DriverBug::PlaneResolve`.
+    fn plane_row() -> crate::DeviceOptions {
+        crate::DeviceOptions {
+            driver_bugs: &[DriverBug::PlaneResolve],
+            ..Default::default()
+        }
     }
 
     /// Use render pass objects even where the device offers the attachment feedback loop.
