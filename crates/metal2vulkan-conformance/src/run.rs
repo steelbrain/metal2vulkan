@@ -2,12 +2,15 @@
 //!
 //! One function per leg, so the command, a test and a device lane all drive the same code.
 
-use crate::case::Case;
+use crate::case::{Case, Venue};
 use crate::device::Venues;
+use crate::known_gaps::{ending, KnownGap};
 use crate::lost_writes;
-use crate::replay::replay;
+use crate::replay::{replay, Allowances, Replayed};
 use crate::report::Report;
 use crate::stability::Stability;
+use crate::transcript::Transcript;
+use crate::verdict::Verdict;
 
 /// The runs record mode takes a case's answer over by default, so a case whose behaviour varies
 /// records its outcomes with their frequencies rather than whichever run came last.
@@ -43,7 +46,8 @@ pub fn selected(names: &[String]) -> Result<Vec<Box<dyn Case>>, String> {
 /// whole, too.
 ///
 /// Each case is named on the standard error stream before it starts, so a run that hangs or dies
-/// in a case names it.
+/// in a case names it. A case the known-gaps ledger says the venue's driver ends the process in
+/// ([`ending`]) does not run there.
 ///
 /// A case that made exported surfaces prints how many of each form it made
 /// (`Metrics::surfaces_in_place`, `Metrics::surfaces_copied`), which is the evidence of the form a
@@ -68,10 +72,15 @@ pub fn replay_rt_on_under(
     let device = crate::rt_side::RtDevice::open(venues)?;
     let opened = std::time::Instant::now();
     let counters = device.device().counters();
+    let ledger = crate::known_gaps::ledger()?;
     let pass = || {
         let mut report = Report::new();
         let start = counters.metrics();
         for case in cases {
+            if let Some(row) = ending(&ledger, case.name(), device.venue()) {
+                report.add(kept_off(row, device.venue()));
+                continue;
+            }
             // Before the case's first call, on the unbuffered stream: where the case hangs the
             // device or ends the process, this line is the last and names it.
             eprintln!("replaying {}", case.name());
@@ -194,6 +203,23 @@ pub fn alone(venues: Venues, cases: &[Box<dyn Case>]) -> Result<bool, String> {
         whole &= stopped.is_ok();
     }
     Ok(whole)
+}
+
+/// The row of a case that did not run on `venue`, whose driver ends the process in it.
+fn kept_off(row: &KnownGap, venue: &Venue) -> Replayed {
+    Replayed {
+        case: row.case.clone(),
+        venue: venue.clone(),
+        verdict: Verdict::LacksFeature {
+            needs: format!(
+                "a driver the case does not end the process in ({})",
+                row.answer
+            ),
+        },
+        allowances: Allowances::default(),
+        measured_on: None,
+        ours: Transcript::new(Vec::new()),
+    }
 }
 
 /// Take `cases`' Metal answers on this Mac and write their recordings, answering where each

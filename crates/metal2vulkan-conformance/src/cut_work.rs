@@ -23,7 +23,7 @@
 //! The cases are spread over [`PARTS`] tests a way, each with a device of its own. A test names, on
 //! its output, each case it cut with how often, and each it kept whole with why.
 
-use crate::case::{Answer, Failure};
+use crate::case::{Answer, Case, Failure};
 use crate::device::Venues;
 use crate::known_gaps::{self, Expectation, KnownGap};
 use crate::render::RenderStep;
@@ -313,6 +313,27 @@ fn draws(step: &RenderStep) -> bool {
 /// How many tests a way the cases are spread over.
 pub(crate) const PARTS: usize = 8;
 
+/// Every [`PARTS`]th case from the place `part` on, with its place of all, but for each that `ledger`
+/// keeps off `device`, whose driver ends the process in it ([`known_gaps::ending`]).
+pub(crate) fn cases_of<'a>(
+    part: usize,
+    ledger: &'a [KnownGap],
+    device: &'a RtDevice,
+) -> impl Iterator<Item = (usize, Box<dyn Case>)> + 'a {
+    let kept_off = move |case: &dyn Case| {
+        let row = known_gaps::ending(ledger, case.name(), device.venue());
+        if let Some(row) = row {
+            println!("{} is left out: {}", row.case, row.answer);
+        }
+        row.is_some()
+    };
+    let cases = crate::cases::all().into_iter().enumerate();
+    cases
+        .skip(part)
+        .step_by(PARTS)
+        .filter(move |(_, case)| !kept_off(case.as_ref()))
+}
+
 /// What the replay of one case came to.
 #[derive(Default)]
 struct Outcome {
@@ -336,9 +357,7 @@ const HANGS: Duration = Duration::from_secs(150);
 fn replays(ahead: Ahead, part: usize, from: usize, tell: &mpsc::Sender<Told>) {
     let device = RtDevice::open(VENUE).unwrap_or_else(|why| panic!("{why}"));
     let ledger = known_gaps::ledger().unwrap_or_else(|why| panic!("{why}"));
-    let cases = crate::cases::all();
-    let cases = (cases.iter().enumerate()).filter(|(at, _)| *at >= from && at % PARTS == part);
-    for (at, case) in cases {
+    for (at, case) in cases_of(part, &ledger, &device).filter(|(at, _)| *at >= from) {
         let _ = tell.send(Told::Begins(at, case.name()));
         let mut side = RtSide::new(&device);
         side.cuts = Some(Cuts::new(ahead));

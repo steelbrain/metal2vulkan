@@ -4456,11 +4456,42 @@ fn a_ledger_row_missing_a_field_is_refused() {
     // venue pattern matching nothing.
     let why = parse("a-case\t\trefused\tcase/map\tErr(Error::Invalid)\tsome gap").unwrap_err();
     assert!(why.contains("names no venue"), "{why}");
+    // A case kept off a driver that ends the process names the driver's version.
+    let why = parse("a-case\tllvmpipe\tends\tcase/*\tLLVM ERROR\ta driver's bug").unwrap_err();
+    assert!(why.contains("names the version"), "{why}");
     let row = parse("a-case\tllvmpipe\tdivergent\tcase/out\tMetal 1, ours 2\ta gap of ours")
         .unwrap()
         .remove(0);
     assert_eq!(row.expects, crate::known_gaps::Expects::Divergent);
     assert_eq!(row.venue, "llvmpipe");
+}
+
+/// A row of a driver that ends the process keeps its case off that version of the driver and no
+/// other, and holds while the case does not run there: a run that ran it reads the row as gone.
+#[test]
+fn a_case_a_driver_ends_the_process_in_is_kept_off_that_version() {
+    use crate::known_gaps::{against, ending, parse, Expectation};
+    let rows = parse(
+        "program-step-refusal\tdriver 23.1\tends\tcase/*\tLLVM ERROR\tdriver: the compiler aborts",
+    )
+    .unwrap();
+    let ends = venue_named("a driver 23.1.1");
+    assert!(ending(&rows, "program-step-refusal", &ends).is_some());
+    assert!(ending(&rows, "another-case", &ends).is_none());
+    assert!(ending(&rows, "program-step-refusal", &venue_named("a driver 24.0")).is_none());
+
+    let case = ProgramCase::new("program-step-refusal");
+    let recording = recording_of(&case, case.metal(), 3);
+    let mut side = StubSide::new(Vec::new());
+    let mut row = replay_against(&case, &mut side, &recording).unwrap();
+    row.venue = ends;
+    let [Expectation::NoLongerHeld { .. }] = against(std::slice::from_ref(&row), &rows)[..] else {
+        panic!("the case ran, and the row still holds");
+    };
+    row.verdict = Verdict::LacksFeature {
+        needs: "a driver the case does not end the process in (LLVM ERROR)".to_owned(),
+    };
+    assert_eq!(against(std::slice::from_ref(&row), &rows), Vec::new());
 }
 
 /// Whether `want` is the path of `node` or of anything under it, with `node` sitting at `at`.

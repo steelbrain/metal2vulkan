@@ -30,6 +30,12 @@
 //! same two-direction discipline, so they share one file and one mechanism: `AGENTS.md` forbids
 //! parallel string lists, and two ledgers would be exactly that.
 //!
+//! A third word is no verdict. **A case that ends the process** on a venue ([`Expects::Ends`]) is one
+//! the venue's driver does not survive: the whole run would end in it, and every case after it would
+//! read as nothing. Replay does not run the case there ([`ending`]) and counts it with the cases the
+//! venue lacks a feature for. Such a row names the version of the driver that ends, so the next
+//! version runs the case again, and the row goes or is written anew.
+//!
 //! # Per venue
 //!
 //! A row may name the venue it is expected on ([`KnownGap::venue`]), because a gap can be one
@@ -96,9 +102,10 @@ pub const ANSWER_SEPARATOR: &str = " | ";
 
 /// The verdict a row expects at its site, or that its driver loses a colour write now and then.
 ///
-/// Only these. A case with no Metal answer, a stale recording and a case the venue could not
-/// run are never written down: the first two must fail loudly rather than be expected, and the
-/// third is not a gap of ours at all.
+/// Two verdicts, a write a driver loses, and a driver that ends the process before there is a
+/// verdict. A case with no Metal answer, a stale recording and a case whose feature the venue lacks
+/// are never written down: the first two must fail loudly rather than be expected, and the third is
+/// not a gap of ours at all.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Expects {
     /// We returned a typed error where plain Metal answered the call.
@@ -108,18 +115,23 @@ pub enum Expects {
     /// The venue's driver loses a colour write of the case now and then
     /// ([`crate::lost_writes`]). The row's answer is the driver version it was written on.
     Loses,
+    /// The venue's driver ends the process in the case, which replay does not run there
+    /// ([`ending`]). The row's answer is the driver's last words.
+    Ends,
 }
 
-/// The site field of a row of [`Expects::Loses`], which stands for whichever site a loss shows at.
+/// The site field of a row that is of no site: of [`Expects::Loses`], whose loss shows at any, and of
+/// [`Expects::Ends`], whose case does not run.
 pub const ANY_SITE: &str = "case/*";
 
 impl Expects {
-    /// The word the ledger's third field holds, which is also the verdict's own word.
+    /// The word the ledger's third field holds, which is the verdict's own word where there is one.
     pub fn word(self) -> &'static str {
         match self {
             Expects::Refused => "refused",
             Expects::Divergent => "divergent",
             Expects::Loses => "loses",
+            Expects::Ends => "ends",
         }
     }
 
@@ -129,6 +141,7 @@ impl Expects {
             Expects::Refused => "refuses",
             Expects::Divergent => "diverges at",
             Expects::Loses => "loses a write at",
+            Expects::Ends => "ends the process in",
         }
     }
 
@@ -138,6 +151,7 @@ impl Expects {
             "refused" => Some(Expects::Refused),
             "divergent" => Some(Expects::Divergent),
             "loses" => Some(Expects::Loses),
+            "ends" => Some(Expects::Ends),
             _ => None,
         }
     }
@@ -632,7 +646,8 @@ pub fn parse(text: &str) -> Result<Vec<KnownGap>, String> {
             return Err(format!(
                 "known-gaps-rt.tsv line {at}: {} tab-separated fields, and a row has six: the \
                  case, the venue ({EVERY_VENUE} for every venue), the verdict it expects \
-                 (refused, divergent or loses), the site, our answer there and the gap it waits on",
+                 (refused, divergent, loses or ends), the site, our answer there and the gap it \
+                 waits on",
                 fields.len()
             ));
         };
@@ -640,10 +655,18 @@ pub fn parse(text: &str) -> Result<Vec<KnownGap>, String> {
             return Err(format!(
                 "known-gaps-rt.tsv line {at}: {case} expects {expects:?}, and a row expects \
                  refused, a call plain Metal answered and we did not; divergent, a field that \
-                 differs with nothing announced to justify it; or loses, a driver that loses a \
-                 colour write now and then"
+                 differs with nothing announced to justify it; loses, a driver that loses a \
+                 colour write now and then; or ends, a case the venue's driver ends the process in"
             ));
         };
+        let versioned = venue.contains(|c: char| c.is_ascii_digit());
+        if expects == Expects::Ends && (!versioned || site.trim() != ANY_SITE) {
+            return Err(format!(
+                "known-gaps-rt.tsv line {at}: {case} ends the process on {venue:?}. The row holds \
+                 the case off that venue, so it names the version of the driver that ends, and the \
+                 next one runs the case, and its site is {ANY_SITE}"
+            ));
+        }
         if venue.trim().is_empty() {
             return Err(format!(
                 "known-gaps-rt.tsv line {at}: {case} names no venue. A row that holds everywhere \
@@ -674,6 +697,13 @@ pub fn parse(text: &str) -> Result<Vec<KnownGap>, String> {
         });
     }
     Ok(rows)
+}
+
+/// The row of `ledger` that keeps `case` off `venue`, because the venue's driver ends the process in
+/// it ([`Expects::Ends`]).
+pub fn ending<'a>(ledger: &'a [KnownGap], case: &str, venue: &Venue) -> Option<&'a KnownGap> {
+    let mut rows = ledger.iter();
+    rows.find(|gap| gap.expects == Expects::Ends && gap.case == case && gap.covers_venue(venue))
 }
 
 /// One gap a run held, as a ledger row is written: the case, the verdict, the site and the answer.
@@ -738,9 +768,15 @@ pub fn against(rows: &[Replayed], ledger: &[KnownGap]) -> Vec<Expectation> {
             if row.case != gap.case || !gap.covers_venue(&row.venue) || !compared(row) {
                 continue;
             }
-            let still = gaps.iter().any(|(case, expects, site, answer)| {
-                gap.covers((case, *expects, site.as_str(), answer.as_str()))
-            });
+            let still = match gap.expects {
+                // The case did not run, which is all the row states.
+                Expects::Ends => matches!(row.verdict, Verdict::LacksFeature { .. }),
+                Expects::Refused | Expects::Divergent | Expects::Loses => {
+                    gaps.iter().any(|(case, expects, site, answer)| {
+                        gap.covers((case, *expects, site.as_str(), answer.as_str()))
+                    })
+                }
+            };
             if !still {
                 let now = if matches!(row.verdict, Verdict::LacksFeature { .. }) {
                     Now::LacksFeature

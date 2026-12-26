@@ -158,7 +158,14 @@ A row names the verdict it expects:
 - **`divergent`** — a field that differs with nothing we announced to justify it.
 
 Both are bugs of ours by the owner's standing rule, both have to stay visible, and both need the
-same discipline, so they share one file and one mechanism. Nothing else is ever written down: an
+same discipline, so they share one file and one mechanism.
+
+A third word stands for no verdict. **`ends`** is a case in which the venue's driver ends the
+process, so that no case after it would run: `replay` does not run it there, and counts it with the
+cases the venue lacks a feature for. Its answer is the driver's last words, and its venue names the
+driver's version, so the next version runs the case again.
+
+Nothing else is ever written down: an
 unrecorded case and a stale recording must fail loudly, and a venue that honestly lacks a feature
 the case needs is not a gap of ours at all — that is its own verdict, per site.
 

@@ -8,7 +8,7 @@
 //! ledger of known gaps. The second lowers nothing the first kept: a run that read nothing from the
 //! directory fails.
 
-use crate::cut_work::{differs, PARTS, VENUE};
+use crate::cut_work::{cases_of, differs, PARTS, VENUE};
 use crate::known_gaps;
 use crate::replay::replay;
 use crate::rt_side::{RtDevice, RtSide};
@@ -23,7 +23,7 @@ fn replayed_over(directory: &Path, part: usize) -> (u64, Vec<String>) {
     let device = RtDevice::open_over(VENUE, Some(directory)).unwrap_or_else(|why| panic!("{why}"));
     let ledger = known_gaps::ledger().unwrap_or_else(|why| panic!("{why}"));
     let mut wrong = Vec::new();
-    for case in crate::cases::all().iter().skip(part).step_by(PARTS) {
+    for (_, case) in cases_of(part, &ledger, &device) {
         match replay(case.as_ref(), &mut RtSide::new(&device)) {
             Ok(replayed) => wrong.extend(differs(&replayed, &ledger)),
             Err(why) => wrong.push(why.to_string()),

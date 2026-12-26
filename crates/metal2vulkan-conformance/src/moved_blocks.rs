@@ -13,7 +13,7 @@
 //! dma-buf into a sparse buffer, or whose host makes none, is skipped by name.
 
 use crate::case::{Answer, Failure};
-use crate::cut_work::{differs, PARTS, VENUE};
+use crate::cut_work::{cases_of, differs, PARTS, VENUE};
 use crate::known_gaps;
 use crate::replay::replay;
 use crate::rt_side::{RtDevice, RtSide};
@@ -285,7 +285,7 @@ fn replayed_moved(part: usize) {
     let ledger = known_gaps::ledger().unwrap_or_else(|why| panic!("{why}"));
     let mut wrong = Vec::new();
     let mut all = 0;
-    for case in crate::cases::all().iter().skip(part).step_by(PARTS) {
+    for (_, case) in cases_of(part, &ledger, &device) {
         if LEFT_OUT.contains(&case.name()) {
             println!(
                 "{} is left out: the CPU reaches a texture in it",
