@@ -5860,6 +5860,15 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   records, below), a Vulkan command buffer holds at most 256 of those, and at the next one the pass
   ends, stores, and goes on in another, loading what it stored. The bounds are the same on every
   device.
+- A `Serial` encoder whose dispatches come in pairs, the second of each reading what the first
+  wrote, takes a barrier a pair, and the pairs run one after another where two that share nothing
+  could run together. Recording later dispatches that wait for nothing ahead of those that wait,
+  so that many pairs share one barrier, was built and is left out: it is slower for some kernels
+  on some GPUs, and nothing Vulkan reports tells which. In untimed runs of a program's own
+  encoder, whose second kernels are large and hold threadgroup memory, the RTX 5080 Laptop was
+  slower with it and the RTX 2080, the RX 7900 XTX, the Radeon 780M and the Iris Xe were faster;
+  with small kernels of a test program the RTX 5080 was faster too, and the Radeon 780M was slower
+  where the second kernel indexes arrays in its thread memory by a value. Why is not known.
 - An indirect dispatch's threadgroup counts are the GPU's to read, so a count above the device's
   `maxComputeWorkGroupCount` is not refused; Vulkan leaves such a dispatch undefined. A direct
   dispatch past it is split into dispatches of at most that many, each told its first
