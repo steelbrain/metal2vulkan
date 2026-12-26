@@ -12,6 +12,7 @@
 //! | [`READ_BUFFERS`] | a draw whose counts the kernel reads from the very buffers it binds to it |
 //! | [`READ_INDICES`] | indexed triangles and patches whose counts the kernel reads from the buffers of their indices and factors |
 //! | [`EXTRAS`] | resets of commands the host encoded; and what a host's command binds: a buffer read before its address, and fourteen buffers |
+//! | [`HOST_LINES`] | resets of two commands of a buffer in which the host encoded draws of lines too |
 //! | [`ARGUMENTS`], [`INHERITED_ARGUMENTS`] | indexed draws whose fragment function reads an argument buffer, over buffers of their own and over the encoder's |
 //! | [`ATTRIBUTES`] | draws whose vertex function fetches its attributes: lists, a strip, indexed lists and a stride of the command's own |
 //! | [`PATCH_SCALE`] | patch draws, each at a tessellation factor scale of its own |
@@ -30,6 +31,7 @@
 //! GPU writes counts at most the buffer's commands. No fixture loops.
 
 use crate::case::{Abort, ArgumentSlot, Case, Handle, STAGE_FRAGMENT, STAGE_VERTEX};
+use crate::compute_pass::{ComputeStep, PassResource, USAGE_WRITE};
 use crate::degradation::Degradation;
 use crate::indirect_commands::{
     ComputeCommandStep, EncodedCommand, IcbDescriptor, RenderCommandStep,
@@ -55,6 +57,7 @@ pub const DEPTH_PREPASS: &str = "kernel-commands-depth-prepass";
 pub const READ_BUFFERS: &str = "kernel-commands-of-read-buffers";
 pub const READ_INDICES: &str = "kernel-commands-of-read-indices";
 pub const EXTRAS: &str = "kernel-commands-resets-and-slots";
+pub const HOST_LINES: &str = "kernel-commands-beside-the-hosts-lines";
 pub const ARGUMENTS: &str = "kernel-commands-argument-buffers";
 pub const INHERITED_ARGUMENTS: &str = "kernel-commands-inherited-argument-buffers";
 pub const ATTRIBUTES: &str = "kernel-commands-vertex-attributes";
@@ -77,6 +80,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         Box::new(Scene::new(READ_BUFFERS, read_buffers)),
         Box::new(Scene::new(READ_INDICES, read_indices).announcing(&TESSELLATED)),
         Box::new(Scene::new(EXTRAS, extras)),
+        Box::new(Scene::new(HOST_LINES, host_lines)),
         Box::new(Scene::new(ARGUMENTS, |b| arguments(b, "ica_own"))),
         Box::new(Scene::new(INHERITED_ARGUMENTS, |b| {
             arguments(b, "ica_inherited")
@@ -1086,6 +1090,72 @@ fn corners(at: &[[f32; 2]]) -> Vec<f32> {
     (at.iter())
         .flat_map(|[x, y]| [x / 4.0 - 1.0, 1.0 - y / 4.0, 0.0, 1.0])
         .collect()
+}
+
+/// Four draws of the host's, the even ones a line of two pixels' centres and the odd ones a
+/// triangle, of which a kernel resets the two in the middle.
+fn host_lines(b: &mut Bench<'_>) {
+    const FIXTURE: &str = "icb_indexed_extras";
+    b.row("drawn", |b| {
+        let reset = b.kernel(FIXTURE, "icb_extras_reset")?;
+        let merged = b.library("icb_merged_indexed")?;
+        let spec = RenderPipelineSpec::of(
+            StageFunction::of(merged, "icb_indexed_vertex"),
+            Some(StageFunction::of(merged, "icb_indexed_fragment")),
+            &WORDS,
+        )
+        .for_indirect_commands();
+        let pipeline = b.pipeline(FIXTURE, &spec)?;
+        let [mark, tint] = [b.words(&[10])?, b.words(&[20])?];
+        let (frame, xy) = (b.floats(&FRAME)?, b.floats(&cells())?);
+        let encoded: Vec<EncodedCommand> = (0..N)
+            .map(|i| {
+                let (primitive, count) = match i % 2 {
+                    0 => (PrimitiveType::Line, 2),
+                    _ => (PrimitiveType::Triangle, 3),
+                };
+                EncodedCommand::Render(vec![RenderCommandStep::Draw {
+                    primitive,
+                    first: 3 * i,
+                    count,
+                    instances: 1,
+                    base_instance: 0,
+                }])
+            })
+            .collect();
+        let commands = b.commands(&inherited(IndirectCommandType::DRAW), &encoded)?;
+        let table = b.arguments(&[ArgumentSlot::Commands(commands)])?;
+        let params = b.words(&[1])?;
+        let (target, pass) = words_target(b)?;
+        let steps = vec![
+            RenderStep::Pipeline(pipeline),
+            RenderStep::vertex_buffer(mark, 0),
+            RenderStep::vertex_buffer(frame, 1),
+            RenderStep::vertex_buffer(xy, 2),
+            RenderStep::fragment_buffer(tint, 0),
+            executing(commands, 0, N),
+        ];
+        let bound = |buffer, index| ComputeStep::Buffer {
+            buffer,
+            offset: 0,
+            index,
+        };
+        b.compute(&[
+            ComputeStep::Pipeline(reset),
+            bound(table, 0),
+            bound(params, 1),
+            ComputeStep::UseResource {
+                resource: PassResource::Commands(commands),
+                usage: USAGE_WRITE,
+            },
+            ComputeStep::DispatchThreads {
+                grid: [2, 1, 1],
+                threads: [1; 3],
+            },
+        ])?;
+        b.render(&[RenderWork::Pass(pass.drawing(steps))])?;
+        b.shows_texels("words", target, SIZE, Element::U32, 4)
+    });
 }
 
 fn typed(b: &mut Bench<'_>) {
