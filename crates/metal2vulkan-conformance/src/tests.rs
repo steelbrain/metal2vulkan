@@ -4065,17 +4065,19 @@ const RX_550_ALONE: [&str; 28] = [
     "shader-packed-words",
 ];
 
-/// Each case that one card of a family of [`ALIKE`] answers as Metal and another of it does not, with
-/// that card. The RTX 5080 (NVIDIA 615.71.09) rounds the `half` of a 4:2:2 texel read at a slot, where
-/// the RTX 3090 (NVIDIA 620.85.02) does not, in the same modules: jobs 121654 and 121619. So it does
-/// the `half` unpacked from an 8-bit code, jobs 123648 and 123903, and from a ten-bit one, which the
-/// RTX 2080 (NVIDIA 620.85.02) does not: job 136608. It alone loses stencil beside a
-/// depth level that was written: jobs 130078, 130220 and 130439. In six more
-/// cases it keeps the rounding of a conversion to `half` and back, sums a dot product as Metal does,
-/// and packs Metal's sRGB code, where the RTX 2080 does not: jobs 132191 and 131757. The Radeon 780M
+/// Each case that one card of a family of [`ALIKE`] answers as Metal and another of it does not,
+/// with that card. The RTX 5080 (NVIDIA 615.71.09) rounds the `half` of a 4:2:2 texel read at a
+/// slot, where the RTX 3090 (NVIDIA 620.85.02) does not, in the same modules: jobs 121654 and
+/// 121619. So it does the `half` unpacked from an 8-bit code, jobs 123648 and 123903, and from a
+/// ten-bit one, which the RTX 2080 (NVIDIA 620.85.02) does not: job 136608. It alone loses stencil
+/// beside a depth level that was written: jobs 130078, 130220 and 130439. Two cases of the option
+/// pairs show that fault again (148100), and the RTX 2080 answers them as Metal (148099); the RTX
+/// 3090 stands beside it by the first three jobs and has not run the two. In six more cases it
+/// keeps the rounding of a conversion to `half` and back, sums a dot product as Metal does, and
+/// packs Metal's sRGB code, where the RTX 2080 does not: jobs 132191 and 131757. The Radeon 780M
 /// has unified memory as Metal's GPU has, and the RX 7900 XTX has not; and it takes a heap's depth
 /// texture at an offset of 64 KiB, where the RX 7900 XTX asks for 128: jobs 146727 and 146728.
-const AS_METAL: [(&str, &str); 15] = [
+const AS_METAL: [(&str, &str); 19] = [
     ("texture-routes-slots", "RTX 5080"),
     ("program-kernel-pixel-types-narrow-wide", "RTX 5080"),
     ("program-hlf-half-buffer", "RTX 5080"),
@@ -4087,6 +4089,10 @@ const AS_METAL: [(&str, &str); 15] = [
     ("ten-bit-codes-unpacked", "RTX 5080"),
     (STENCIL_BESIDE_DEPTH, "RTX 3090"),
     (STENCIL_BESIDE_DEPTH, "RTX 2080"),
+    ("option-pairs-transfer-into", "RTX 3090"),
+    ("option-pairs-transfer-into", "RTX 2080"),
+    ("option-pairs-transfer-out", "RTX 3090"),
+    ("option-pairs-transfer-out", "RTX 2080"),
     ("device-answers-and-types", "780M"),
     ("option-pairs-transfer-into", "780M"),
     ("option-pairs-transfer-out", "780M"),
