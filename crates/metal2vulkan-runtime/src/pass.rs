@@ -1302,17 +1302,19 @@ impl Pass {
                 && matches!(resolving(store, resolve.is_some()), Ok(false))
         };
         let (z, s) = (&d.depth_attachment, &d.stencil_attachment);
+        // The last of this pass's colour attachments names a texture ([`check`](Self::check)).
+        let (colors, past) = d.color_attachments.split_at(self.colors.len());
         layers == self.layers
             && [d.render_target_width, d.render_target_height] == self.size
             && d.visibility_result_buffer.is_none()
             && d.sample_positions.is_empty()
             && d.open_gl_mode_enabled == self.open_gl
-            && (d.color_attachments.iter().enumerate()).all(|(at, c)| {
-                let target = self.colors.get(at).and_then(Option::as_ref);
-                same(&c.texture, target, [c.level, c.slice])
+            && colors.iter().zip(&self.colors).all(|(c, target)| {
+                same(&c.texture, target.as_ref(), [c.level, c.slice])
                     && (c.texture.is_none()
                         || keeps(c.load_action, c.store_action, &c.resolve_texture))
             })
+            && past.iter().all(|c| c.texture.is_none())
             && same(&z.texture, self.depth.as_ref(), [z.level, z.slice])
             && (z.texture.is_none() || keeps(z.load_action, z.store_action, &z.resolve_texture))
             && same(&s.texture, self.stencil.as_ref(), [s.level, s.slice])
