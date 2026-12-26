@@ -9,6 +9,7 @@
 //! | `indirect-dispatches-over-held-ranges` | no command: the range a buffer holds, which another range, a copy or a command of the same command buffer writes or follows |
 //! | `indirect-dispatches-between-gpu-changes` | commands a blit copies over or resets between two executions of one command buffer, commands that read what the ones before them wrote, and grids of no threadgroups along one axis |
 //! | `indirect-dispatches-of-many-threadgroups` | no command: each dispatches 65,535 threadgroups in a row, the least a Vulkan device takes, or one more |
+//! | `indirect-dispatches-around-many-threadgroups` | three commands encoded behind the three executions that run them, the second of 65,536 threadgroups in a row, which not every Vulkan device takes |
 //! | `indirect-dispatches-that-inherit` | no command: the pipeline and the buffers are the encoder's, both or either |
 //! | `indirect-dispatches-of-a-long-private-array` | no command: each thread of its kernel keeps 36 KiB |
 //! | `indirect-commands-of-every-buffer-slot` | no command: each binds a buffer at all of Metal's 31 indices |
@@ -17,13 +18,13 @@
 //! runs, also of a command executed by a call encoded before the change.
 //!
 //! No command changes behind a commit, which is a race. Every dispatch is of at most 24 threads,
-//! but for two of 65,536 at the most, every command binds inside its buffers, every range names
+//! but for three of 65,536 at the most, every command binds inside its buffers, every range names
 //! commands of its buffer, and no fixture loops but one, over the 9,216 words of a thread's own
 //! array. Every pipeline is made with
 //! `supportIndirectCommandBuffers`.
 
 use super::surface_composites::{FIXTURE as RECTS, FORMAT, SIZE};
-use crate::case::{Abort, Handle, STAGE_FRAGMENT, STAGE_VERTEX};
+use crate::case::{Abort, Failure, Handle, STAGE_FRAGMENT, STAGE_VERTEX};
 use crate::indirect_commands::{
     ComputeCommandStep, EncodedCommand, IcbDescriptor, RenderCommandStep,
 };
@@ -46,6 +47,7 @@ pub fn all() -> Vec<Scene> {
             "indirect-dispatches-of-many-threadgroups",
             many_threadgroups,
         ),
+        Scene::new("indirect-dispatches-around-many-threadgroups", around_many),
         Scene::new("indirect-dispatches-that-inherit", inheriting),
         Scene::new("indirect-dispatches-of-a-long-private-array", private_array),
         Scene::new("indirect-commands-of-every-buffer-slot", every_slot),
@@ -532,6 +534,56 @@ fn many_threadgroups(b: &mut Bench<'_>) {
             ran(b, &[executed(held, commands, 0, 1)], held.out, 1)
         });
     }
+}
+
+fn around_many(b: &mut Bench<'_>) {
+    // The output, or why the command buffer did not run whole: a side that refuses the second
+    // execution refuses it as it commits, and runs the other two all the same.
+    let mut ran = None;
+    b.row("around", |b| {
+        let pipeline = b.kernel_for_commands(LINE, LINE)?;
+        let regions = b.kernel_for_commands(REGIONS, REGIONS_ENTRY)?;
+        let held = Lines {
+            params: b.words(&[3, 200, 0, 0, 100, WORDS, 0, 0, 5, 300, 0, 0])?,
+            out: b.zeroed((3 * WORDS * 4) as usize)?,
+        };
+        let commands = buffer(b, held, pipeline, 0)?;
+        let mut work: Vec<RenderWork> = (0..3).map(|at| executed(held, commands, at, 1)).collect();
+        let mut many = line(held, regions, 1, 1);
+        many.push(threads(65_536, 1));
+        let encoded = [line(held, pipeline, 0, 0), many, line(held, pipeline, 2, 2)];
+        work.extend(
+            (0..)
+                .zip(encoded)
+                .map(|(at, steps)| RenderWork::EncodeCommand {
+                    commands,
+                    at,
+                    command: EncodedCommand::Compute(steps),
+                }),
+        );
+        ran = Some(b.render(&work).map(|()| held.out));
+        for (name, segment) in [("first", 0), ("third", 2)] {
+            let words = segment_of(b, held.out, segment)?;
+            b.shows(name, words, Element::U32, WORDS);
+        }
+        Ok(())
+    });
+    b.row("between", |b| {
+        let missing = || Abort {
+            at: "between".to_owned(),
+            failure: Failure::named("NotRun", "nothing was committed"),
+        };
+        let out = ran.take().unwrap_or_else(|| Err(missing()))?;
+        let words = segment_of(b, out, 1)?;
+        b.shows("words", words, Element::U32, WORDS);
+        Ok(())
+    });
+}
+
+/// The bytes of segment `segment` of `out`.
+fn segment_of(b: &mut Bench<'_>, out: Handle, segment: u32) -> Result<Vec<u8>, Abort> {
+    let [first, end] = [segment, segment + 1].map(|at| (at * WORDS * 4) as usize);
+    Ok(b.read(out, end)?.split_off(first))
 }
 
 fn gpu_changes(b: &mut Bench<'_>) {

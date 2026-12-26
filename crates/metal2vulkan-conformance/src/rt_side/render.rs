@@ -61,8 +61,11 @@ fn written_by_the_host(piece: &RenderWork) -> bool {
     )
 }
 
-/// What a committed command buffer ended with, waited for within [`WAIT`].
-fn ended(command_buffer: &rt::CommandBuffer, refused: Vec<Option<Failure>>) -> PassOutcome {
+/// What a committed command buffer ended with, waited for within [`WAIT`]. Behind the pieces'
+/// refusals come those of the executions it left for its commit, which had answered `Ok`.
+fn ended(command_buffer: &rt::CommandBuffer, mut refused: Vec<Option<Failure>>) -> PassOutcome {
+    let late = command_buffer.take_refused_executions();
+    refused.extend(late.iter().map(|error| Some(Failure::of_rt(error))));
     let Some(word) = waited_for(command_buffer, WAIT) else {
         return PassOutcome {
             refused,
