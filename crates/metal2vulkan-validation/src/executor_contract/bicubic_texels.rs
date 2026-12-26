@@ -2,8 +2,8 @@
 //!
 //! The translator emulates Metal's bicubic filter by fetches and reads the bound format's treatment
 //! from the texture slot's pushed word, which the runtime writes from the bound texture
-//! (`metal2vulkan::metal::format::bicubic_texels_word`). A format with no such word (one of 8-bit
-//! sRGB codes, or one of no measured family) is refused at the dispatch or draw that binds it:
+//! (`metal2vulkan::metal::format::bicubic_texels_word`). A format with no such word (one of no
+//! measured family, as the integer formats are) is refused at the dispatch or draw that binds it:
 //! `metal2vulkan_runtime::Gap::BicubicTexels`, naming the slot and the format. So a case that binds
 //! such a texture at a slot its function samples through a bicubic sampler is the runtime's limit
 //! ([`ToolingRequirement::BicubicTexels`]), and the Metal oracle runs it.
@@ -272,21 +272,24 @@ mod tests {
         );
     }
 
-    /// A bicubic sample of an `RGBA8Unorm_sRGB` texture raises the requirement, at a 2D slot and
-    /// at a 1D one; of an `RGBA8Unorm` texture, whose word the runtime writes, it does not.
+    /// A bicubic sample of an integer texture raises the requirement, at a 2D slot and at a 1D
+    /// one; of an `RGBA8Unorm` or `RGBA8Unorm_sRGB` texture, whose word the runtime writes, it does
+    /// not.
     #[test]
-    fn an_srgb_texture_raises_it_and_a_unorm_one_does_not() {
+    fn an_integer_texture_raises_it_and_a_normalized_one_does_not() {
         let reflection = reflection(BCX_RULES);
         let unorm = case(TextureFormat::Rgba8Unorm);
-        assert_eq!(
-            bicubic_texels_requirement(&unorm, BCX_RULES, &reflection),
-            None
-        );
-        for slot in [4, 13] {
-            let mut srgb = unorm.clone();
-            srgb.textures[slot].format = TextureFormat::Rgba8UnormSrgb;
+        for normalized in [&unorm, &case(TextureFormat::Rgba8UnormSrgb)] {
             assert_eq!(
-                bicubic_texels_requirement(&srgb, BCX_RULES, &reflection),
+                bicubic_texels_requirement(normalized, BCX_RULES, &reflection),
+                None
+            );
+        }
+        for slot in [4, 13] {
+            let mut integer = unorm.clone();
+            integer.textures[slot].format = TextureFormat::Rgba8Uint;
+            assert_eq!(
+                bicubic_texels_requirement(&integer, BCX_RULES, &reflection),
                 Some(ToolingRequirement::BicubicTexels),
                 "slot {slot}"
             );
@@ -297,7 +300,7 @@ mod tests {
             binding: 4,
             role: crate::case::ResourceRole::Input,
             texture_type: TextureType::D2,
-            format: TextureFormat::Rgba8UnormSrgb,
+            format: TextureFormat::Rgba8Uint,
             sample_count: 1,
             overrides_texture_at_base: true,
             elements: vec![TextureArrayElement {
@@ -326,8 +329,8 @@ mod tests {
         use super::super::{checked_requirements, evidence_gap, require_executor};
         use crate::requirement::Executor;
         let reflection = reflection(BCX_RULES);
-        let srgb = case(TextureFormat::Rgba8UnormSrgb);
-        let requirements = checked_requirements(&srgb, BCX_RULES, &reflection);
+        let integer = case(TextureFormat::Rgba8Uint);
+        let requirements = checked_requirements(&integer, BCX_RULES, &reflection);
         assert!(requirements.contains(&ToolingRequirement::BicubicTexels));
         assert_eq!(evidence_gap(&requirements), None);
         assert_eq!(
@@ -344,13 +347,13 @@ mod tests {
     }
 
     /// The sampler decides it: the same module under a linear sampler, or with its samples
-    /// spelled as gathers, raises nothing for an sRGB texture.
+    /// spelled as gathers, raises nothing for an integer texture.
     #[test]
     fn only_a_bicubic_sample_raises_it() {
-        let srgb = case(TextureFormat::Rgba8UnormSrgb);
+        let integer = case(TextureFormat::Rgba8Uint);
         let reflection = reflection(BCX_RULES);
         assert_eq!(
-            bicubic_texels_requirement(&srgb, BCX_RULES, &reflection),
+            bicubic_texels_requirement(&integer, BCX_RULES, &reflection),
             Some(ToolingRequirement::BicubicTexels)
         );
         // Both filters linear (code 1 at bits 9-10 and 11-12), every other field kept.
@@ -359,7 +362,7 @@ mod tests {
         let linear = BCX_RULES.replace(&format!("i64 {bicubic}"), &format!("i64 {linear}"));
         assert_ne!(linear, BCX_RULES);
         assert_eq!(
-            bicubic_texels_requirement(&srgb, &linear, &reflection),
+            bicubic_texels_requirement(&integer, &linear, &reflection),
             None
         );
     }
