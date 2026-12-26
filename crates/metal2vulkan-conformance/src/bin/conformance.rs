@@ -139,8 +139,11 @@ fn command() -> Result<bool, String> {
             // kept apart from the ledger: it is not a difference from Metal, and a one-shot gate
             // cannot tell it from one.
             let steady = stability.is_stable();
-            let lost =
-                metal2vulkan_conformance::lost_writes::lines(report.rows(), report.lost(), &ledger);
+            let lost = metal2vulkan_conformance::lost_writes::lines(
+                report.rows(),
+                report.suspects(),
+                &ledger,
+            );
             if !steady {
                 println!(
                     "\n{} reading(s) moved between runs of the same selection; they are listed \

@@ -60,7 +60,7 @@
 //! # A write a driver loses now and then
 //!
 //! One word names no gap of a site: `loses`, of a case, a device and the driver's version, for a driver
-//! that loses a colour write in some replays and in none after ([`crate::lost_writes`] says which
+//! that loses a colour write in some replays, never the same one ([`crate::lost_writes`] says which
 //! difference such a row takes, and what it cannot tell). Its site is `case/*`, and neither direction
 //! above holds it: a replay that loses nothing is the usual one.
 //!

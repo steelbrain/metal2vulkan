@@ -4087,12 +4087,14 @@ fn a_case_with_rows_for_one_card_has_rows_for_the_cards_like_it() {
 }
 
 /// A driver that loses a colour write now and then has a `loses` row for the case and the device: a
-/// word or two that differ once and answer as Metal in both replays after are counted, and do not fail
-/// the run. Three words, a later replay that differs, another venue and a third such case each do.
+/// word or two that differ once are counted, and do not fail the run, where two of the four replays
+/// after answer as Metal and the others differ in other words. Three words, another venue and a third
+/// such case fail it, and what a fault of ours would answer, which repeats, does: one that differs at
+/// one word every time, one that does every other time, and one that differs in another shape.
 #[test]
 fn a_lost_colour_write_is_counted_and_nothing_else_passes_for_one() {
     use crate::known_gaps::{parse, Expectation};
-    use crate::lost_writes::{confirmed, lines, suspected};
+    use crate::lost_writes::{lines, suspected, AGAIN};
     use crate::replay::Replayed;
     let names = ["lost-one", "lost-two", "lost-three"];
     let row =
@@ -4110,17 +4112,20 @@ fn a_lost_colour_write_is_counted_and_nothing_else_passes_for_one() {
             &recording,
         )
     };
-    let right = |name: &'static str| replayed(name, [0; 4], DEVICE);
+    const RIGHT: [u32; 4] = [0; 4];
     // Each case's first answer and the replays after it, as a replay judges them.
-    let judged = |first: Vec<Replayed>, later: [u32; 4]| {
+    let judged = |first: Vec<Replayed>, later: [[u32; 4]; AGAIN]| {
         let mut report = Report::new();
         for row in first {
-            let lost = suspected(&row, &ledger);
+            let suspect = suspected(&row, &ledger);
             let name = names.into_iter().find(|name| *name == row.case).unwrap();
-            let again = [right(name), replayed(name, later, DEVICE)];
             report.add(row);
-            if let Some(lost) = lost.filter(|_| confirmed(&again)) {
-                report.lose(lost);
+            if let Some(mut suspect) = suspect {
+                let mut later = later.into_iter();
+                while suspect.is_open() {
+                    suspect.answered(&replayed(name, later.next().unwrap(), DEVICE));
+                }
+                report.suspect(suspect);
             }
         }
         report
@@ -4137,23 +4142,86 @@ fn a_lost_colour_write_is_counted_and_nothing_else_passes_for_one() {
         |ours: [u32; 4], device: &'static str| vec![replayed("lost-one", ours, device).unwrap()];
 
     for ours in [[7, 0, 0, 0], [7, 0, 0, 9]] {
-        let report = judged(one(ours, DEVICE), [0; 4]);
+        let report = judged(one(ours, DEVICE), [RIGHT; AGAIN]);
         assert_eq!(gaps(&report), 0, "{ours:?}");
         // It stays a divergent row, and is not compliant.
         assert_eq!(report.counts().get("divergent"), Some(&1));
         assert!(!report.is_compliant());
-        let printed = lines(report.rows(), report.lost(), &ledger);
+        let printed = lines(report.rows(), report.suspects(), &ledger);
         assert!(
-            printed.contains("lost colour write: lost-one on "),
+            printed.contains("\nlost colour write: lost-one on "),
             "{printed}"
         );
         assert!(printed.ends_with("\n1 lost colour write\n"), "{printed}");
     }
-    let three = judged(one([7, 8, 9, 0], DEVICE), [0; 4]);
+    let three = judged(one([7, 8, 9, 0], DEVICE), [RIGHT; AGAIN]);
     assert_eq!(gaps(&three), 1);
-    let printed = lines(three.rows(), three.lost(), &ledger);
+    let printed = lines(three.rows(), three.suspects(), &ledger);
     assert!(printed.ends_with("\n0 lost colour writes\n"), "{printed}");
-    assert_eq!(gaps(&judged(one([7, 0, 0, 0], DEVICE), [0, 0, 1, 0])), 1);
+
+    // The first replay loses a write in word 0; what the four after it answer, how many gaps that is
+    // and what the log says. A loss moves, and two of the four are right.
+    const FIRST: [u32; 4] = [7, 0, 0, 0];
+    let (moved, elsewhere) = ([0, 0, 1, 0], [0, 5, 0, 0]);
+    let repeats = "a later replay differs at an element that differed before";
+    for (later, count, says) in [
+        (
+            [RIGHT, moved, RIGHT, RIGHT],
+            0,
+            "right in 3 of 4 replays after",
+        ),
+        (
+            [moved, RIGHT, elsewhere, RIGHT],
+            0,
+            "right in 2 of 4 replays after",
+        ),
+        // A fault that hits one word every time, and one that does every other time.
+        ([FIRST; AGAIN], 1, repeats),
+        ([RIGHT, FIRST, RIGHT, FIRST], 1, repeats),
+        // The word's value need not repeat, and nor need the first replay's word.
+        ([RIGHT, [9, 0, 0, 0], RIGHT, RIGHT], 1, repeats),
+        ([moved, RIGHT, moved, RIGHT], 1, repeats),
+        // The last of two words counts as the first does.
+        ([RIGHT, [0, 3, 0, 4], RIGHT, [0, 0, 0, 5]], 1, repeats),
+        (
+            [RIGHT, [0, 1, 2, 3], RIGHT, RIGHT],
+            1,
+            "a later replay differs as no lost write does",
+        ),
+        (
+            [RIGHT, moved, elsewhere, [0, 0, 0, 2]],
+            1,
+            "too few later replays answer as Metal",
+        ),
+    ] {
+        let report = judged(one(FIRST, DEVICE), later);
+        let printed = lines(report.rows(), report.suspects(), &ledger);
+        assert_eq!(gaps(&report), count, "{later:?}: {printed}");
+        assert!(printed.contains(says), "{later:?}: {printed}");
+        let named = if count == 0 {
+            "\nlost colour"
+        } else {
+            "\nnot a lost colour"
+        };
+        assert!(printed.contains(named), "{later:?}: {printed}");
+        let end = if count == 0 {
+            "\n1 lost colour write\n"
+        } else {
+            "\n0 lost colour writes\n"
+        };
+        assert!(printed.ends_with(end), "{later:?}: {printed}");
+    }
+    // The log alone holds what each replay answered, by site and element with both values.
+    let report = judged(one(FIRST, DEVICE), [RIGHT, moved, FIRST, RIGHT]);
+    let printed = lines(report.rows(), report.suspects(), &ledger);
+    for answer in [
+        "[image 0, row 0, 0] Metal 0 (0x0), ours 7 (0x7) | replay 1 after it: as Metal | ",
+        " | replay 2 after it: case/",
+        "1 element: [image 0, row 1, 0] Metal 0 (0x0), ours 1 (0x1) | replay 3 after it: ",
+    ] {
+        assert!(printed.contains(answer), "{printed}");
+    }
+    assert!(!printed.contains("replay 4"), "{printed}");
 
     // The words are counted a look, and two looks that differ at one element are one write.
     let twice = |ours: [u32; 4]| {
@@ -4165,8 +4233,8 @@ fn a_lost_colour_write_is_counted_and_nothing_else_passes_for_one() {
             panic!("each differs from Metal");
         };
         found.extend(more);
-        let report = judged(rows, [0; 4]);
-        let printed = lines(report.rows(), report.lost(), &ledger);
+        let report = judged(rows, [RIGHT; AGAIN]);
+        let printed = lines(report.rows(), report.suspects(), &ledger);
         (gaps(&report), printed)
     };
     for (later, seen, count) in [
@@ -4188,26 +4256,26 @@ fn a_lost_colour_write_is_counted_and_nothing_else_passes_for_one() {
     }
     assert!(twice([7, 8, 9, 0]).0 > 0);
 
-    let elsewhere = judged(one([7, 0, 0, 0], "another card"), [0; 4]);
+    let elsewhere = judged(one([7, 0, 0, 0], "another card"), [RIGHT; AGAIN]);
     assert_eq!(gaps(&elsewhere), 1);
-    assert_eq!(lines(elsewhere.rows(), elsewhere.lost(), &ledger), "");
+    assert_eq!(lines(elsewhere.rows(), elsewhere.suspects(), &ledger), "");
 
     let each = |names: &[&'static str]| -> Vec<Replayed> {
         (names.iter().copied())
             .map(|name| replayed(name, [7, 0, 0, 0], DEVICE).unwrap())
             .collect()
     };
-    assert_eq!(gaps(&judged(each(&names[..2]), [0; 4])), 0);
-    let all = judged(each(&names), [0; 4]);
+    assert_eq!(gaps(&judged(each(&names[..2]), [RIGHT; AGAIN])), 0);
+    let all = judged(each(&names), [RIGHT; AGAIN]);
     assert_eq!(gaps(&all), 3);
-    let printed = lines(all.rows(), all.lost(), &ledger);
+    let printed = lines(all.rows(), all.suspects(), &ledger);
     assert!(printed.ends_with("\n3 lost colour writes\n"), "{printed}");
     assert!(printed.contains("so each fails the run"), "{printed}");
 
     // A case that lost nothing holds its row, and a replay on another driver says so.
-    let right = judged(one([0; 4], DEVICE), [0; 4]);
+    let right = judged(one([0; 4], DEVICE), [RIGHT; AGAIN]);
     assert_eq!(gaps(&right), 0);
-    let printed = lines(right.rows(), right.lost(), &ledger);
+    let printed = lines(right.rows(), right.suspects(), &ledger);
     assert!(printed.contains("see whether it still loses"), "{printed}");
     // One venue, and no site of its own.
     assert!(parse("a-case\t*\tloses\tcase/*\tMesa 26.3.2\tthe driver's own").is_err());

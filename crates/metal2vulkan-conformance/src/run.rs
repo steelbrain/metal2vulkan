@@ -38,9 +38,9 @@ pub fn selected(names: &[String]) -> Result<Vec<Box<dyn Case>>, String> {
 /// `runs` of 1 is the default replay: one pass, nothing compared.
 ///
 /// A case that differs as a lost colour write does, on a venue the ledger names for it, is replayed
-/// [`lost_writes::AGAIN`] times more behind the first pass, and the report holds what it lost where
-/// those answer as Metal ([`lost_writes`]). What each of them answered goes to the standard error
-/// stream.
+/// up to [`lost_writes::AGAIN`] times more behind the first pass, and the report holds whether it lost
+/// one and what each replay answered ([`lost_writes`]). Each answer goes to the standard error stream
+/// whole, too.
 ///
 /// Each case is named on the standard error stream before it starts, so a run that hangs or dies
 /// in a case names it.
@@ -151,22 +151,18 @@ pub fn replay_rt_on_under(
     let suspects: Vec<_> = (report.rows().iter())
         .filter_map(|row| lost_writes::suspected(row, &ledger))
         .collect();
-    for lost in suspects {
-        let case = crate::cases::named(&lost.case).ok_or("a replayed case has no name")?;
-        let again: Vec<_> = (0..lost_writes::AGAIN)
-            .map(|_| {
-                eprintln!("replaying {} again", lost.case);
-                let again = replay(case.as_ref(), &mut crate::rt_side::RtSide::new(&device));
-                match &again {
-                    Ok(row) => eprintln!("{} again: {}", lost.case, row.verdict),
-                    Err(why) => eprintln!("{} again: {why}", lost.case),
-                }
-                again
-            })
-            .collect();
-        if lost_writes::confirmed(&again) {
-            report.lose(lost);
+    for mut suspect in suspects {
+        let case = crate::cases::named(&suspect.case).ok_or("a replayed case has no name")?;
+        while suspect.is_open() {
+            eprintln!("replaying {} again", suspect.case);
+            let again = replay(case.as_ref(), &mut crate::rt_side::RtSide::new(&device));
+            match &again {
+                Ok(row) => eprintln!("{} again: {}", suspect.case, row.verdict),
+                Err(why) => eprintln!("{} again: {why}", suspect.case),
+            }
+            suspect.answered(&again);
         }
+        report.suspect(suspect);
     }
     let mut stability = Stability::new(runs);
     for at in 2..=runs {

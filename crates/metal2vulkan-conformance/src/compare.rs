@@ -613,7 +613,7 @@ impl Walk<'_> {
         // past it, so stopping early would have reported a bound that is not one.
         let mut count = 0usize;
         let mut largest: Option<f64> = None;
-        let mut first: Option<ElementAt> = None;
+        let mut ends: Option<(ElementAt, ElementAt)> = None;
         for image in 0..layout.images {
             for row in 0..layout.rows {
                 for index in 0..layout.row_elements {
@@ -643,18 +643,22 @@ impl Walk<'_> {
                         (Some(held), Some(found)) => Some(held.max(found)),
                         (held, found) => held.or(found),
                     };
-                    first = first.or(Some(ElementAt {
+                    let here = ElementAt {
                         image,
                         row,
                         index,
                         at,
                         metal: expected,
                         ours: actual,
-                    }));
+                    };
+                    ends = Some(match ends {
+                        None => (here.clone(), here),
+                        Some((first, _)) => (first, here),
+                    });
                 }
             }
         }
-        if let Some(first) = first {
+        if let Some((first, last)) = ends {
             self.found.divergences.push(Divergence::new(
                 path,
                 DivergenceKind::Element {
@@ -662,6 +666,7 @@ impl Walk<'_> {
                     count,
                     largest,
                     first,
+                    last,
                 },
             ));
             return;

@@ -29,7 +29,7 @@
 #
 # A driver that loses a colour write now and then (RADV on RDNA3): `loses` in place of a verdict, `case/*` in
 # place of a site, and the driver version the row was written on in place of an answer. The replay runs
-# such a case twice more where it differs in one or two words of a look (src/lost_writes.rs). The recordings hold a sum
+# such a case up to four times more where it differs in one or two words of a look (src/lost_writes.rs). The recordings hold a sum
 # for each tile of a picture, so whether the tile's texels held the clear colour or an older one is not told.
 # The row's end is open: on another version the replay asks to look again.
 #

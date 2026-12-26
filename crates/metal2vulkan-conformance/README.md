@@ -155,9 +155,11 @@ the case needs is not a gap of ours at all — that is its own verdict, per site
 
 A third word is no verdict: **`loses`** names a case, a device and a driver version where the driver
 loses a colour write now and then (RADV on RDNA3; the runtime's README, Known gaps of textures). Where
-such a case differs there in one or two words of a look and in no other way, `replay` runs it twice more, and
-where both answer as Metal it prints `lost colour write`, the case, at how many places of its pictures
-and in how many looks at them, and the words, and does not fail for it. A third such case in one replay fails all three, and so does the case on any other venue. A picture's word
+such a case differs there in one or two words of a look and in no other way, `replay` runs it up to four times
+more. Where at least two of those answer as Metal and each other one differs in the same small way, at words
+no replay before it differed at, it prints `lost colour write`, the case, at how many places of its pictures
+and in how many looks at them, and the words, and does not fail for it. A word that differs twice, or a
+difference of another shape, is a gap at once, and `replay` prints what each run answered. A third such case in one replay fails all three, and so does the case on any other venue. A picture's word
 is a sum over a tile, so nothing here judges which colour its texels held; `lost_writes` says what that
 could hide. The replay's last line on such a venue is the count, 0 included, and a venue whose driver is of
 another version than the rows' is named above it, so that somebody looks again.

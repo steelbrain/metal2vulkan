@@ -5,7 +5,7 @@
 
 use crate::compare::Unfired;
 use crate::known_gaps::{against, Expectation, Expects, KnownGap};
-use crate::lost_writes::{Lost, MOST_CASES};
+use crate::lost_writes::{Suspect, MOST_CASES};
 use crate::replay::{ReplayError, Replayed};
 use crate::verdict::Verdict;
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,8 +18,8 @@ pub struct Report {
     /// What the replay holds of each divergent case beyond its transcript, by the case's name
     /// ([`crate::diagnosis::divergent`]), for [`Report::divergences`].
     held: Vec<(String, Vec<String>)>,
-    /// The cases whose driver lost a colour write in this replay ([`crate::lost_writes`]).
-    lost: Vec<Lost>,
+    /// The cases that differed as a lost colour write does, a loss or not ([`crate::lost_writes`]).
+    suspects: Vec<Suspect>,
 }
 
 impl Report {
@@ -52,15 +52,15 @@ impl Report {
         self.held.push((case.to_owned(), lines));
     }
 
-    /// Add a case whose driver lost a colour write: its divergence stays a row, and the ledger's
-    /// reading passes it ([`Report::unexpected`]).
-    pub fn lose(&mut self, lost: Lost) {
-        self.lost.push(lost);
+    /// Add a case that differed as a lost colour write does, replayed again: its divergence stays a
+    /// row, and where it was a loss the ledger's reading passes it ([`Report::unexpected`]).
+    pub fn suspect(&mut self, suspect: Suspect) {
+        self.suspects.push(suspect);
     }
 
-    /// The cases whose driver lost a colour write.
-    pub fn lost(&self) -> &[Lost] {
-        &self.lost
+    /// The cases that differed as a lost colour write does, a loss or not.
+    pub fn suspects(&self) -> &[Suspect] {
+        &self.suspects
     }
 
     /// What the replay held of each case whose divergence the ledger does not expect (an
@@ -139,12 +139,13 @@ impl Report {
     /// This is what the command exits by. It does not touch a verdict: a refusal the ledger
     /// expects is still a `Refused` row in the counts and is still printed in full, because the
     /// ledger's rows are open bugs rather than accepted differences. Neither is a colour write its
-    /// driver lost ([`Report::lose`]), of [`MOST_CASES`] cases at most.
+    /// driver lost ([`Report::suspect`]), of [`MOST_CASES`] cases at most.
     pub fn unexpected(&self, ledger: &[KnownGap]) -> Vec<Expectation> {
         let mut found = against(&self.rows, ledger);
-        if self.lost.len() <= MOST_CASES {
+        let lost = || self.suspects.iter().filter(|suspect| suspect.is_loss());
+        if lost().count() <= MOST_CASES {
             found.retain(|why| {
-                let lost = |at: &str| self.lost.iter().any(|lost| lost.case == at);
+                let lost = |at: &str| lost().any(|lost| lost.case == at);
                 !matches!(why, Expectation::Unlisted { case, .. } if lost(case))
             });
         }

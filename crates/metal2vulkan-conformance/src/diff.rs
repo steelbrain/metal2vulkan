@@ -69,6 +69,24 @@ pub struct ElementAt {
     pub ours: Value,
 }
 
+impl std::fmt::Display for ElementAt {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self {
+            image,
+            row,
+            index,
+            at: _,
+            metal,
+            ours,
+        } = self;
+        let (metal, ours) = (print(metal), print(ours));
+        write!(
+            out,
+            "[image {image}, row {row}, {index}] Metal {metal}, ours {ours}"
+        )
+    }
+}
+
 /// Where one differing byte between the rows sits, and what the two sides read there.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GapAt {
@@ -101,6 +119,9 @@ pub enum DivergenceKind {
         /// The first of them, for a reader who wants somewhere to start. **Not** part of what the
         /// kind prints, and so not part of a ledger row's identity.
         first: ElementAt,
+        /// The last of them, which is the first where one alone differs: what a lost write is told
+        /// from a repeated fault by ([`crate::lost_writes`]).
+        last: ElementAt,
     },
     /// Bytes between the rows or the images of a region differ, where the case compares the gaps.
     Gap {
@@ -262,6 +283,7 @@ impl std::fmt::Display for DivergenceKind {
                 count,
                 largest,
                 first,
+                last: _,
             } => {
                 // One element: its two values are the whole fact, and they are stable. More: the
                 // count and the largest difference, because a bound read off one element is not a
