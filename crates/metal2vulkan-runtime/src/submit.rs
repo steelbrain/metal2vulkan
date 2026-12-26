@@ -1082,7 +1082,10 @@ struct Flushes {
 pub(crate) struct Staged {
     pub(crate) waits: Vec<vk::SemaphoreSubmitInfo<'static>>,
     pub(crate) command: Option<vk::CommandBufferSubmitInfo<'static>>,
-    /// The segment's copies that go ahead of `command` (`crate::joined`), with it or not at all.
+    /// The segment's command buffers before `command` (`Segment::before`), with it or not at all.
+    pub(crate) before: Vec<vk::CommandBufferSubmitInfo<'static>>,
+    /// The segment's copies that go ahead of `before` and `command` (`crate::joined`), with them or
+    /// not at all.
     pub(crate) ahead: Option<vk::CommandBufferSubmitInfo<'static>>,
     /// The segment copies into a texture with a depth aspect (`Segment::depth_copied`).
     pub(crate) depth_copied: bool,
@@ -1106,8 +1109,9 @@ impl Staged {
     }
 
     /// Its command buffers, in the order they go.
-    fn commands(&self) -> impl Iterator<Item = vk::CommandBufferSubmitInfo<'static>> {
-        self.ahead.into_iter().chain(self.command)
+    fn commands(&self) -> impl Iterator<Item = vk::CommandBufferSubmitInfo<'static>> + '_ {
+        let before = self.before.iter().copied();
+        (self.ahead.into_iter()).chain(before).chain(self.command)
     }
 
     /// Whether it leaves a submission nothing: no commands, waits, signals or events signalled,
@@ -4007,6 +4011,7 @@ pub(crate) fn stage(
     let info = |command| vk::CommandBufferSubmitInfo::default().command_buffer(command);
     let mut staged = Staged {
         command: segment.command.map(info),
+        before: segment.before.iter().copied().map(info).collect(),
         ahead: segment.ahead.map(info),
         depth_copied: segment.depth_copied,
         segment: Some(at),
@@ -5170,6 +5175,7 @@ fn withdraw(
         }
         counted.append(&mut staged.counted);
         (staged.command, staged.ahead) = (None, None);
+        staged.before.clear();
         if staged.moves.is_empty() || ok.is_err() {
             continue;
         }

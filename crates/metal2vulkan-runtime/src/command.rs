@@ -863,6 +863,20 @@ impl Gpu {
     }
 }
 
+/// The most indirect dispatches in one Vulkan command buffer: past them the segment goes on in its
+/// next ([`Segment::before`]). Vulkan states no such limit. Intel's driver for Windows keeps the
+/// indirect dispatches of a command buffer in a block of 64 KiB, and writes past its end without
+/// asking whether there is room, which ends the process: on a UHD Graphics 630 at 101.2140 the
+/// 2,724th did, and the 1,361st in a command buffer that holds a direct dispatch too. The bound is
+/// the same on every device (the runtime's README, Queues, command buffers and events).
+pub(crate) const INDIRECT_DISPATCHES: u32 = 1_024;
+
+/// The most multi-draws whose counts a buffer holds (`vkCmdDrawIndirectCount`) in one Vulkan command
+/// buffer: past them the pass goes on in the next segment's. That driver keeps those in a block of
+/// their own, and ended the process at the 410th. The bound is the same on every device that draws
+/// an execution's commands over their records.
+pub(crate) const COUNTED_DRAWS: u32 = 256;
+
 /// One submission's part of a command buffer: its waits, its commands and its signals.
 #[derive(Default)]
 pub(crate) struct Segment {
@@ -871,9 +885,18 @@ pub(crate) struct Segment {
     /// ([`CommandBuffer::acquire_drawable`]), each with its wait stage mask.
     pub(crate) binary_waits: Vec<(vk::Semaphore, vk::PipelineStageFlags2)>,
     pub(crate) command: Option<vk::CommandBuffer>,
+    /// The Vulkan command buffers of its commands before those of `command`, in order, each ended
+    /// at its [`INDIRECT_DISPATCHES`]th indirect dispatch: they go right ahead of `command` in its
+    /// submission, with it or not at all. None ends with a barrier: a barrier in `command` orders
+    /// the commands of these too, as Vulkan's submission order runs over them all.
+    pub(crate) before: Vec<vk::CommandBuffer>,
+    /// The indirect dispatches in `command`.
+    indirect_dispatches: u32,
+    /// The multi-draws in `command` whose counts a buffer holds.
+    counted_draws: u32,
     /// The copies between buffers whose order among its commands does not matter, in a command
-    /// buffer that goes right ahead of `command` in its submission, with it or not at all
-    /// (`crate::joined`).
+    /// buffer that goes right ahead of `before` and `command` in its submission, with them or not
+    /// at all (`crate::joined`).
     pub(crate) ahead: Option<vk::CommandBuffer>,
     /// At most one per event, the highest value.
     pub(crate) signals: Vec<(Arc<EventInner>, u64)>,
@@ -2123,6 +2146,15 @@ impl CommandBuffer {
         (self.building(|building| Ok(building.draws_again))).expect("a command buffer that records")
     }
 
+    /// For the device tests: the Vulkan command buffers its commands so far are in, with no encoder
+    /// open.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn vulkan_command_buffers_for_test(&self) -> usize {
+        let held = |segment: &Segment| segment.before.len() + segment.command.iter().len();
+        (self.building(|building| Ok(building.gpu.segments.iter().map(held).sum())))
+            .expect("a command buffer that records")
+    }
+
     /// For the device tests: what its commands so far counted ([`Tally::counts`]), with no encoder
     /// open.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -2540,12 +2572,13 @@ impl Building {
     }
 
     /// The end of a command buffer of the last segment failed with `result`: what the commit
-    /// answers. The segment holds neither of its command buffers any more, so nothing records into
+    /// answers. The segment holds none of its command buffers any more, so nothing records into
     /// them or ends them again; what a program still encodes goes into others.
     pub(crate) fn unended(&mut self, result: vk::Result) -> Error {
         self.end_error.get_or_insert(result);
         let last = self.last();
         (last.command, last.ahead) = (None, None);
+        last.before.clear();
         Error::vulkan("vkEndCommandBuffer")(result)
     }
 
@@ -2696,6 +2729,63 @@ impl Building {
         }
         self.wrote_memory();
         Ok(command)
+    }
+
+    /// [`command`](Self::command) for an indirect dispatch, which the caller records next, with
+    /// room for it ([`room_for_indirect`](Self::room_for_indirect)).
+    pub(crate) fn indirect_command(&mut self) -> Result<vk::CommandBuffer, Error> {
+        self.room_for_indirect(1)?;
+        let command = self.command(Reach::Dispatches { indirect: true })?;
+        self.last().indirect_dispatches += 1;
+        Ok(command)
+    }
+
+    /// Room for `more` indirect dispatches in the current segment's Vulkan command buffer, at most
+    /// [`INDIRECT_DISPATCHES`] in all: where it has none, the segment goes on in its next. What is
+    /// owed, and what the segment's commands marked, stays: only what the Vulkan command buffer had
+    /// bound is lost.
+    ///
+    /// Err: [`Error::Vulkan`] where the next cannot begin, with the current one still recording, or
+    /// where the current one's end fails, which the commit answers too.
+    pub(crate) fn room_for_indirect(&mut self, more: u32) -> Result<(), Error> {
+        match self.last().indirect_dispatches + more > INDIRECT_DISPATCHES {
+            true => self.go_on(more),
+            false => Ok(()),
+        }
+    }
+
+    /// Counts a multi-draw whose count a buffer holds in the current segment's Vulkan command
+    /// buffer, which the caller records.
+    pub(crate) fn count_counted_draw(&mut self) {
+        self.last().counted_draws += 1;
+    }
+
+    /// Whether the current segment's Vulkan command buffer has room for `draws` more multi-draws
+    /// whose counts a buffer holds, at most [`COUNTED_DRAWS`] in all, or outside a rendering, where
+    /// the segment ends at no cost to a pass, only where it holds half of them or fewer.
+    pub(crate) fn has_room_for_counted(&mut self, draws: u32, rendering: bool) -> bool {
+        let held = self.last().counted_draws;
+        held + draws <= COUNTED_DRAWS && (rendering || held <= COUNTED_DRAWS / 2)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn go_on(&mut self, more: u32) -> Result<(), Error> {
+        // A segment that signals ends here, and the next one's is empty.
+        let command = self.current()?;
+        if self.last().indirect_dispatches + more <= INDIRECT_DISPATCHES {
+            return Ok(());
+        }
+        let next = self.next_command()?;
+        // SAFETY: the command buffer is the segment's, recording outside any render pass.
+        unsafe { self.device.core().device.end_command_buffer(command) }
+            .map_err(|result| self.unended(result))?;
+        let last = self.last();
+        last.before.push(command);
+        last.command = Some(next);
+        (last.indirect_dispatches, last.counted_draws) = (0, 0);
+        self.forget_bindings();
+        Ok(())
     }
 
     /// The barrier owed before the next command, by the first of its causes; `None` where none

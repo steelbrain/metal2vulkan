@@ -3,7 +3,8 @@
 //! through the ring, indirect dispatch, indirect arguments read only at a multiple of 4 of their
 //! block, barriers only at hazards in a serial encoder and only on
 //! request in a concurrent one, end barriers that reach the host only after Shared writes and
-//! signals, a `set_bytes` copy in a ring chunk an earlier command buffer filled that reads as its
+//! signals, a dispatch after another over the seams between Vulkan command buffers of as many
+//! indirect dispatches as one takes, a `set_bytes` copy in a ring chunk an earlier command buffer filled that reads as its
 //! bytes, then zeros up to its bound (its length rounded up to a multiple of 4), then zeros, through
 //! a storage view, a uniform view and its address, a dispatch of a kernel without effects that
 //! records nothing, 2,000 dispatches whose
@@ -17,6 +18,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
+    use crate::command::INDIRECT_DISPATCHES;
     use crate::command_functions::Types;
     use crate::hazard::{Access, SPANS};
     use crate::pipeline::{Constant, Field, FieldValue, Interface, Memory, OwnMemory, Place};
@@ -2892,6 +2894,67 @@ entry:
             };
             let expected: Vec<u32> = (0..WORDS as u32).map(sum).collect();
             assert_eq!(words(&o), expected, "{name}");
+        });
+    }
+
+    /// An encoder's indirect dispatches past [`INDIRECT_DISPATCHES`] go on in a second Vulkan
+    /// command buffer, and past twice as many in a third, alone and behind a direct dispatch: each
+    /// dispatch adds to what the one before it wrote, over the seam too, with the state and the
+    /// buffers the encoder set before it. A command buffer of several Vulkan ones has GPU times. The
+    /// last counts end the process on Intel's driver for Windows in one Vulkan command buffer.
+    #[test]
+    fn every_device_goes_on_in_another_command_buffer_past_its_most_indirect_dispatches() {
+        const MOST: u32 = INDIRECT_DISPATCHES;
+        each_device(|name, _, device| {
+            let mut arena = Arena::new(&device);
+            let [each, x, y, arguments] = std::array::from_fn(|_| arena.buffer());
+            write_words(&each, |index| index + 1);
+            write_words(&arguments, |index| if index == 0 { 4 } else { 1 });
+            let state = add(&device);
+            let queue = device.new_command_queue(1).expect("a queue");
+            let counts = [(MOST - 1, 1), (MOST, 1), (MOST + 1, 2), (2 * MOST + 1, 3)];
+            let alone = counts.into_iter().chain([(3_000, 3_000u32.div_ceil(MOST))]);
+            let cases = (alone.map(|of| (0, of))).chain(counts.map(|of| (1, of)));
+            for (direct, (indirect, buffers)) in cases {
+                let what = format!("{name}: {indirect} indirect dispatches behind {direct}");
+                for sum in [&x, &y] {
+                    write_words(sum, |_| 0);
+                }
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
+                    .expect("an encoder");
+                (encoder.set_compute_pipeline_state(&state)).expect("the state");
+                (encoder.set_buffer(Some(&each), 0, 1)).expect("a buffer");
+                let mut sums = [&x, &y];
+                for at in 0..direct + indirect {
+                    (encoder.set_buffer(Some(sums[0]), 0, 0)).expect("a buffer");
+                    (encoder.set_buffer(Some(sums[1]), 0, 2)).expect("a buffer");
+                    match at < direct {
+                        true => encoder.dispatch_threadgroups([4, 1, 1], [16, 1, 1]),
+                        false => encoder.dispatch_threadgroups_with_indirect_buffer(
+                            &arguments,
+                            0,
+                            [16, 1, 1],
+                        ),
+                    }
+                    .expect("a dispatch");
+                    sums.swap(0, 1);
+                }
+                encoder.end_encoding();
+                let held = command_buffer.vulkan_command_buffers_for_test();
+                assert_eq!(held, buffers as usize, "{what}: the Vulkan command buffers");
+                ran(name, &command_buffer);
+                let sum: Vec<u32> = (1..=WORDS as u32)
+                    .map(|each| each * (direct + indirect))
+                    .collect();
+                assert_eq!(words(sums[0]), sum, "{what}");
+                let times = [
+                    command_buffer.gpu_start_time(),
+                    command_buffer.gpu_end_time(),
+                ];
+                assert!(times[0] <= times[1], "{what}: {times:?}");
+            }
+            println!("{name}: 3,000 indirect dispatches in an encoder");
         });
     }
 

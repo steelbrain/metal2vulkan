@@ -104,7 +104,7 @@ impl Tests {
 pub(crate) const EVERY_FRAGMENT: u32 = 8;
 
 /// The most draws one draw takes: its first, one per stencil bit, and its depth's.
-const MOST_DRAWS: usize = 10;
+pub(crate) const MOST_DRAWS: usize = 10;
 
 /// One of the draws a draw takes through a pipeline whose fragment function's stencil output is
 /// drawn by bits (`RuntimeFact::StencilBitDraws`, on a device without

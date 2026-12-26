@@ -67,11 +67,11 @@
 use crate::alias;
 use crate::away::{self, Away};
 use crate::buffer::{Buffer, BufferInner, BufferObject};
-use crate::command::{Building, CommandBuffer, LastDraw};
+use crate::command::{Building, CommandBuffer, LastDraw, COUNTED_DRAWS};
 use crate::command_states::{Primitives, Run, StripIndices};
 use crate::counters::{home_moves, Gauge, Metric};
 use crate::declared::{self, declared_through, Declared, DeclaredResources};
-use crate::depth_stencil::{BitDraws, DepthStencilState, Face, Tests, EVERY_FRAGMENT};
+use crate::depth_stencil::{BitDraws, DepthStencilState, Face, Tests, EVERY_FRAGMENT, MOST_DRAWS};
 use crate::device::Core;
 use crate::dynamic::{line_width, needed, MAX_VIEWPORTS};
 use crate::encoder::{
@@ -7677,6 +7677,9 @@ impl RenderCommandEncoder {
             let types = std::slice::from_ref(&run.primitives);
             return self.draw_each((buffer, start..end, range), types, Some(counts));
         }
+        if let (Counted::Range(_), true) = (counts, self.executes_over_records()) {
+            return self.draw_counted(buffer, run, range, counts);
+        }
         let whole = Call::Commands {
             buffer,
             first: start,
@@ -7688,6 +7691,74 @@ impl RenderCommandEncoder {
         };
         let topology = self.executed_topology(run.primitives.primitive_type);
         self.draw::<false>(topology, whole, Some([1, 0]))
+    }
+
+    /// Whether the device draws an execution's commands as multi-draws over their records
+    /// ([`Indirect::reads_records`](crate::indirect::Indirect::reads_records)).
+    fn executes_over_records(&self) -> bool {
+        (self.core.indirect.as_ref()).is_some_and(|indirect| indirect.reads_records())
+    }
+
+    /// Draws the commands of `run`, of `buffer`, over the `range` a buffer holds, as multi-draws over
+    /// their records of as many commands as the parts' `counts` say: in one execution, or, where its
+    /// parts are more than a Vulkan command buffer takes such multi-draws, in several, one after
+    /// another, each of whole parts ([`room_for_counted`](Self::room_for_counted)).
+    ///
+    /// Err: as [`execute_commands_in_buffer`](Self::execute_commands_in_buffer).
+    #[inline(never)]
+    fn draw_counted(
+        &mut self,
+        buffer: &IndirectCommandBuffer,
+        run: &Run,
+        range: Option<(&Buffer, u64)>,
+        counts: Counted,
+    ) -> Result<(), Error> {
+        let part = self.execution_part(buffer, &run.primitives)?;
+        let parts = COUNTED_DRAWS / self.counted_draws();
+        let most = part.saturating_mul(parts);
+        let topology = self.executed_topology(run.primitives.primitive_type);
+        let Range { start, end } = run.commands;
+        for (at, first) in (0..).zip((start..end).step_by(most as usize)) {
+            let sequences = (end - first).min(most);
+            self.room_for_counted(sequences.div_ceil(part))?;
+            let some = Call::Commands {
+                buffer,
+                first,
+                sequences,
+                indices: run.primitives.indices.as_ref(),
+                range,
+                counts: counts.past(at * parts),
+                apart: None,
+            };
+            self.draw::<false>(topology, some, Some([1, 0]))?;
+        }
+        Ok(())
+    }
+
+    /// The most multi-draws one part of an execution over the records takes with the encoder's
+    /// pipeline state: one for each of the two kinds of command, and each as many as a stencil
+    /// output drawn by bits takes.
+    fn counted_draws(&self) -> u32 {
+        let by_bits = (self.base.as_ref())
+            .is_some_and(|state| state.inner.compiled.draws.stencil_bit.is_some());
+        match by_bits {
+            true => 2 * MOST_DRAWS as u32,
+            false => 2,
+        }
+    }
+
+    /// Before a draw of `parts` parts of commands whose counts a buffer holds, on a device that
+    /// draws over the records: room for their multi-draws in the Vulkan command buffer, at most
+    /// [`COUNTED_DRAWS`] in all. Where it has none, the pass goes on in the next segment's
+    /// ([`split_pass`](Self::split_pass)).
+    ///
+    /// Err: as `split_pass`.
+    fn room_for_counted(&mut self, parts: u32) -> Result<(), Error> {
+        let (draws, begun) = (parts * self.counted_draws(), self.begun);
+        match self.building().has_room_for_counted(draws, begun) {
+            true => Ok(()),
+            false => self.split_pass(),
+        }
     }
 
     /// Draws the commands of `run`, of `buffer`, over the range the CPU gave or that a buffer holds
@@ -7723,9 +7794,13 @@ impl RenderCommandEncoder {
     ) -> Result<(), Error> {
         let Range { start, end } = commands;
         let executions: Vec<OnceCell<Execution>> = types.iter().map(|_| OnceCell::new()).collect();
+        let counted = self.executes_over_records() && !matches!(counts, Some(Counted::Whole));
         let drew = (start..end).try_for_each(|first| {
             let at = first - start;
             (types.iter().zip(&executions)).try_for_each(|(primitives, execution)| {
+                if counted {
+                    self.room_for_counted(1)?;
+                }
                 let one = Call::Commands {
                     buffer,
                     first,
@@ -8548,7 +8623,7 @@ impl RenderCommandEncoder {
 
     /// A draw's uses of heap placements with links (`crate::alias`): its marks, the segment ended
     /// first where the move of a texture it is the first to use would go ahead of an earlier
-    /// command that used the same bytes ([`split_alias_pass`](Self::split_alias_pass)), and the
+    /// command that used the same bytes ([`split_pass`](Self::split_pass)), and the
     /// moves of the heap textures it writes that an alias's write left stale, recorded between the
     /// rendering's end and its new beginning. Beside its functions' slots and the encoder's
     /// declarations it reads the buffers of `reads`, those its call names (its indices', its
@@ -8596,7 +8671,7 @@ impl RenderCommandEncoder {
                 )
             {
                 drop(uses);
-                self.split_alias_pass()?;
+                self.split_pass()?;
                 // Rebuild with the new segment number. Overlap within this draw cannot
                 // require another split.
                 split = true;
@@ -9001,9 +9076,9 @@ impl RenderCommandEncoder {
 
     /// A `useHeap:` of the heaps in block `heap`: a read of each texture there not yet moved from
     /// the undefined layout it is made in, whose check leads the segment, a new one where an
-    /// earlier command of this one used the same bytes ([`split_alias_pass`](Self::split_alias_pass)).
+    /// earlier command of this one used the same bytes ([`split_pass`](Self::split_pass)).
     ///
-    /// Err: as `split_alias_pass`.
+    /// Err: as `split_pass`.
     fn read_heap(&mut self, heap: BlockId) -> Result<(), Error> {
         let unmoved = self.building().reads_unmoved(heap);
         if !unmoved.is_empty() {
@@ -9018,23 +9093,24 @@ impl RenderCommandEncoder {
                 &self.pass,
                 self.fresh_pass && !self.pass_drew,
             ) {
-                self.split_alias_pass()?;
+                self.split_pass()?;
             }
             self.building().alias_marks(&uses);
         }
         Ok(())
     }
 
-    /// Ends the segment inside the pass, for a heap texture's first use, whose move goes at the
-    /// head of a segment, where an earlier command of this one used the same bytes: the rendering
-    /// ends, its samples and attachments stored, and goes on in the next segment's command buffer,
-    /// loading them ([`interrupt`](Self::interrupt)). Before the rendering began, the segment alone
-    /// ends.
+    /// Ends the segment inside the pass: for a heap texture's first use, whose move goes at the
+    /// head of a segment, where an earlier command of this one used the same bytes, and where the
+    /// segment's command buffer has no room for a multi-draw whose count a buffer holds
+    /// ([`room_for_counted`](Self::room_for_counted)). The rendering ends, its samples and
+    /// attachments stored, and goes on in the next segment's command buffer, loading them
+    /// ([`interrupt`](Self::interrupt)). Before the rendering began, the segment alone ends.
     ///
     /// Err: as `interrupt`, and [`Error::Vulkan`] where the next command buffer cannot begin, the
     /// pass then as it was, or the ended one's end fails, which the commit answers too.
     #[cold]
-    fn split_alias_pass(&mut self) -> Result<(), Error> {
+    fn split_pass(&mut self) -> Result<(), Error> {
         // Begun first: a failure leaves the rendering open in the command buffer it is in.
         let next = self.building().next_command()?;
         self.shadows_written();

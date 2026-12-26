@@ -408,6 +408,7 @@ fn an_executions_tokens_are_a_token_per_slot_word() {
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
+    use crate::command::COUNTED_DRAWS;
     use crate::command_states::Primitives;
     use crate::device::lock;
     use crate::indirect::{
@@ -1695,6 +1696,22 @@ pub(crate) mod on_device {
                 )
             });
             assert_eq!(held, direct(2..N, each), "{name}: the range a buffer holds");
+            // Over the commands' records each command is a counted multi-draw under each of its five
+            // types: more in one pass than two Vulkan command buffers take. The pass goes on in the
+            // next with what it drew, which command 0 did in the first alone.
+            let times = 2 * COUNTED_DRAWS / (5 * (N - 1)) + 1;
+            let cuts = || device.counters().metrics().rendering_interrupts;
+            let before = cuts();
+            let many = drawn(name, &device, &state, |e| {
+                ok(name, e.execute_commands_in_buffer(&commands, 0..1));
+                for _ in 0..times {
+                    ok(name, e.execute_commands_in_buffer(&commands, 1..N));
+                }
+            });
+            assert_eq!(many, direct(0..N, each), "{name}: {times} executions");
+            let over_records = !generates(name, &device);
+            let want = if over_records { 2 } else { 0 };
+            assert_eq!(cuts() - before, want, "{name}: {times} executions' cuts");
             let strip = |_: u32| PrimitiveType::TriangleStrip;
             encode(&strips);
             let (drew, _) = executed(0..N);
@@ -1708,6 +1725,67 @@ pub(crate) mod on_device {
                 "{name}: strips alone, in one execution"
             );
             println!("{name}: commands draw the primitive types a kernel gives them");
+        });
+    }
+
+    /// Executions over ranges a buffer holds draw as their draws direct where they are more
+    /// multi-draws than a Vulkan command buffer takes over the commands' records: one execution of
+    /// commands of two kinds, each a multi-draw a kind, and many of one kind in a pass.
+    #[test]
+    fn every_device_draws_past_the_most_counted_draws_of_a_command_buffer() {
+        const COMMANDS: u32 = COUNTED_DRAWS + 45;
+        let plain = library(&engine_dir().join("icb_merged_draws.ll"));
+        let one = IndirectCommandType::DRAW;
+        each_form(|name, _, device| {
+            let state = flagged(
+                name,
+                &device,
+                &plain,
+                ("icb_merged_vertex", "icb_merged_fragment"),
+            );
+            let mut buffers = Buffers::new(&device);
+            for (types, count, times) in [
+                (one | IndirectCommandType::DRAW_INDEXED, COMMANDS, 1),
+                (one, N, 2 * COUNTED_DRAWS),
+            ] {
+                let mut d = descriptor(3, 0);
+                d.command_types = types;
+                let Some(commands) = commands(name, &device, &d, count) else {
+                    return;
+                };
+                let s = PlainScene::new(&device, &mut buffers, &commands);
+                // The last commands alone draw the scene's; those before them draw one band.
+                let scene = |i: u32| (i + N).saturating_sub(count);
+                for i in 0..count {
+                    let command = ok(name, commands.indirect_render_command(i));
+                    let mark = 4 * u64::from(scene(i));
+                    ok(name, command.set_vertex_buffer(Some(&s.marks), mark, 0));
+                    ok(name, command.set_vertex_buffer(Some(&s.frame), 0, 1));
+                    ok(name, command.set_vertex_buffer(Some(&s.xy), 0, 2));
+                    let [start, vertices, instances, base] = plain_draw(scene(i));
+                    let triangles = PrimitiveType::Triangle;
+                    ok(
+                        name,
+                        command.draw_primitives(triangles, start, vertices, instances, base),
+                    );
+                }
+                let range = buffers.of(&device, &words(&[0, count]));
+                let held = drawn(name, &device, &state, |e| {
+                    for _ in 0..times {
+                        ok(
+                            name,
+                            e.execute_commands_in_buffer_with_range(&commands, &range, 0),
+                        );
+                    }
+                });
+                let direct = drawn(name, &device, &state, |e| {
+                    (0..N).for_each(|i| s.direct(name, e, i))
+                });
+                assert_eq!(
+                    held, direct,
+                    "{name}: {times} executions of {count} commands"
+                );
+            }
         });
     }
 

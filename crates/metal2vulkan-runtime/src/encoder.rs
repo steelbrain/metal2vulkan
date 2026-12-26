@@ -4001,9 +4001,11 @@ impl Building {
     ) -> Result<(), Error> {
         let either = self.either(&groups, 0)?;
         let [plain, words] = either.placed();
+        // The twin's dispatch goes with what the plain one's Vulkan command buffer has bound.
+        self.room_for_indirect(2)?;
         let launch = Launch::Indirect(plain.buffer, plain.offset);
         self.record_dispatch(core, pipeline, parameters, &launch)?;
-        let command = self.command(Reach::Dispatches { indirect: true })?;
+        let command = self.indirect_command()?;
         // SAFETY: as the dispatch recorded: the twin is a pipeline of the same layout and interface,
         // so it takes the sets and the window bound; its arguments lie in the ring.
         unsafe {
@@ -4034,9 +4036,10 @@ impl Building {
         }
         let Parameters { push, views, .. } = parameters;
         debug_assert!(push.len() <= core.translator.profile().push_window() as usize);
-        let command = self.command(Reach::Dispatches {
-            indirect: matches!(launch, Launch::Indirect(..)),
-        })?;
+        let command = match launch {
+            Launch::Direct(_) => self.command(Reach::Dispatches { indirect: false }),
+            Launch::Indirect(..) => self.indirect_command(),
+        }?;
         // SAFETY: the command buffer is the current segment's, recording outside any render pass;
         // the pipeline is the device's, of its layout, and the window lies in the layout's one
         // push range, of `PUSH_STAGES`; every buffer a view names is bound in the encoder's slots,

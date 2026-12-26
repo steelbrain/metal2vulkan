@@ -1870,6 +1870,9 @@ impl Execution {
                                     ),
                             }
                         }
+                        if counted.is_some() {
+                            building.count_counted_draw();
+                        }
                         building.count(Metric::IndirectRecordDraws);
                     }
                 }

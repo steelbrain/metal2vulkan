@@ -80,6 +80,27 @@ fn segments_share_a_submit_info_until_an_event_wait_or_signal() {
     assert!(shape(&[]).is_empty());
 }
 
+/// A segment's command buffers go in one info, in the order recorded: the copies ahead of all its
+/// commands, those that came before its last, and that one.
+#[test]
+fn a_segment_of_several_command_buffers_goes_in_one_submit_info() {
+    let of = |raws: &[u64]| raws.iter().filter_map(|&raw| command(raw)).collect();
+    let segments = [
+        Staged {
+            command: command(1),
+            ..Staged::default()
+        },
+        Staged {
+            ahead: command(2),
+            before: of(&[3, 4]),
+            command: command(5),
+            signals: vec![semaphore(9, 1)],
+            ..Staged::default()
+        },
+    ];
+    assert_eq!(shape(&segments), [(vec![], vec![1, 2, 3, 4, 5], vec![9])]);
+}
+
 /// A segment that copies into a depth texture begins an info where a command buffer goes before
 /// it, and only there: the waits stay with the first info, the signals with the last, and the
 /// segments behind it join it.

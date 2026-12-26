@@ -5807,6 +5807,18 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   sampler) otherwise, so a bad ID reads an element of the arrays, never one past them. Metal leaves
   a resource ID that names no live resource of the access undefined: an index within an array that
   no live object owns reads its null descriptor or default sampler, with no fault.
+- A Vulkan command buffer holds at most 1,024 indirect dispatches, a program's own and the commands
+  of indirect command buffers together: at the next one the recording goes on in another Vulkan
+  command buffer of the same submission, with no barrier between the two, and binds its state again.
+  Vulkan states no limit there. Intel's driver for Windows keeps the indirect dispatches of a command
+  buffer in a block of 64 KiB and writes past its end without a check, which ends the process: on a
+  UHD Graphics 630 at 101.2140, in a program of plain Vulkan calls, 2,723 ran and the 2,724th did
+  not, 1,360 and the 1,361st in a command buffer that holds a direct dispatch too, and 65,536 direct
+  ones ran. It keeps the multi-draws whose counts a buffer holds in another such block, and 409 ran:
+  where an execution of an indirect command buffer draws over the commands' records (Draws over the
+  records, below), a Vulkan command buffer holds at most 256 of those, and at the next one the pass
+  ends, stores, and goes on in another, loading what it stored. The bounds are the same on every
+  device.
 - An indirect dispatch's threadgroup counts are the GPU's to read, so a count above the device's
   `maxComputeWorkGroupCount` is not refused; Vulkan leaves such a dispatch undefined. A direct
   dispatch past it is split into dispatches of at most that many, each told its first
@@ -9979,7 +9991,8 @@ cache is answered compile-required on both.
   the mode's next draw begins another in the rendering begun again, counted in
   `Metrics::visibility_queries_split`: a memory barrier after a draw that wrote memory; an
   execution of an indirect command buffer over a range a buffer holds, whose count kernel runs
-  outside the rendering; a draw that moves an attachment to the feedback layout, pays the barrier
+  outside the rendering; the cut of a pass at its command buffer's 256th multi-draw whose count a
+  buffer holds (Queues, command buffers and events); a draw that moves an attachment to the feedback layout, pays the barrier
   owed before an attachment read, or copies into an attachment's shadow what it reads; and a draw
   that looks at textures over a buffer in images of their own, or reaches a Managed buffer with
   textures over its device copy. A query that counts ends inside the rendering too before a
