@@ -5412,15 +5412,18 @@ fn usage_taken(d: &TextureDescriptor) -> TextureUsage {
     }
 }
 
-/// The checks a texture's own descriptor takes: [`checked`]'s, and no shader-write usage with a
-/// swizzle (render targets store unswizzled through identity attachment views). A 4:2:2 texture's
+/// The checks a texture's own descriptor takes: [`checked`]'s, and no shader-write usage stated with
+/// a swizzle (render targets store unswizzled through identity attachment views). Metal makes a
+/// swizzled texture of its unknown usage, which states none, and it takes every use as a swizzled
+/// view of an unswizzled one does. A 4:2:2 texture's
 /// usage is of its reads alone: Metal makes one of any usage and reads it as one made to be read,
 /// and its image, which holds its bytes, takes no storage or attachment use. A function's write of
 /// it finds no storage element ([`Gap::StorageElement`]), and a pass that attaches it is refused
 /// where it does ([`ChromaPairsGap::RenderTarget`]).
 fn own_checks(d: &TextureDescriptor) -> Result<(Shape, TextureUsage), Error> {
     let (shape, usage) = checked(d)?;
-    if d.swizzle != TextureSwizzleChannels::DEFAULT && usage.contains(TextureUsage::SHADER_WRITE) {
+    let writes = usage.contains(TextureUsage::SHADER_WRITE) && !d.usage.is_empty();
+    if d.swizzle != TextureSwizzleChannels::DEFAULT && writes {
         return Err(Error::Refused(Refusal::TextureSwizzleWithWrites));
     }
     let taken = match d.pixel_format {

@@ -207,12 +207,16 @@ fn swizzled_render_target_passes_own_checks_while_shader_write_stays_refused() {
         U::SHADER_READ | U::RENDER_TARGET
     );
     assert_eq!(r8(U::RENDER_TARGET).unwrap().1, U::RENDER_TARGET);
+    // Metal's unknown usage states no write, and is every usage.
+    assert_eq!(
+        r8(U::empty()).unwrap().1,
+        U::SHADER_READ | U::SHADER_WRITE | U::RENDER_TARGET | U::PIXEL_FORMAT_VIEW
+    );
     for denied_usage in [
         U::SHADER_WRITE,
         U::SHADER_READ | U::SHADER_WRITE,
         U::SHADER_READ | U::RENDER_TARGET | U::SHADER_WRITE,
         U::SHADER_READ | U::RENDER_TARGET | U::BLOCK_WRITES_ONLY,
-        U::empty(),
     ] {
         assert!(refused(r8(denied_usage)), "{denied_usage:?}");
     }

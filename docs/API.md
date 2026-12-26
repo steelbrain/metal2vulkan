@@ -4630,7 +4630,8 @@ named states the rule in full.
   an Apple M3 Max (macOS 27.0.1) stores it through the swizzle (a write of `(0x33, 0x66, 0xb3,
   0xcc)` through an `RGBA8Unorm` view of `(Blue, Green, Red, Alpha)` leaves `(0xb3, 0x66, 0x33,
   0xcc)`, `crates/metal2vulkan-conformance/probes/swizzled_view_stores.m`) and Metal's validation
-  refuses the write, the view reporting no `ShaderWrite` usage.
+  refuses the write, the view reporting no `ShaderWrite` usage. A write of a texture made with such a
+  swizzle, of Metal's unknown usage, is the same.
 - **A kernel's or vertex function's `calculate_clamped_lod` through a sampler argument answers
   from the sampler's resource ID word** under the identity domains (the runtime): 0 where the
   sampler has no mip filter, else the level a nearest mip filter reads at its `lodMinClamp`,

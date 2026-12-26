@@ -228,7 +228,8 @@ pub fn write_rule(s: TextureSwizzleChannels, v: [u32; 4]) -> [u32; 4] {
     )
 }
 
-/// The accepted difference of a write through a swizzled view, by its slug.
+/// The accepted difference of a write through a swizzled view, by its slug: a texture made with the
+/// swizzle is written as a view is.
 const STORED_AS_WRITTEN: &str =
     "a-kernel-s-write-through-a-texture-view-whose-swizzle-permutes-its-format-s-channels-is-stored-as-written";
 
@@ -323,7 +324,7 @@ impl SwizzledStorage {
     /// The channels the runtime stores as written, where Metal stores them through the swizzle.
     fn stored_as_written(&self) -> Vec<Allowance> {
         let mut each = Vec::new();
-        if self.with || self.asks != Asks::ReadsAndWrites {
+        if self.asks != Asks::ReadsAndWrites {
             return each;
         }
         let channels = self.format.channels();

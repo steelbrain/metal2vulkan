@@ -4667,7 +4667,8 @@ same colour with the larger mantissas.
   `Gap::SwizzledReadWrite`, found when the pipeline state or a binding changes. Metal's validation
   layer refuses every one of these binds, as a swizzled texture has no shader-write usage. A texture's
   own descriptor takes a swizzle without shader-write usage (`Refusal::TextureSwizzleWithWrites`;
-  texture buffers also refuse render-target usage with a swizzle). A render pass stores a swizzled
+  texture buffers also refuse render-target usage with a swizzle); one of Metal's unknown usage is
+  made, as Metal makes it, and takes every use as such a view does. A render pass stores a swizzled
   render target unswizzled; in-place input-attachment and tile-image reads use identity attachment
   views, while feedback-loop and shadow `[[color(n)]]` attachment fetches use set 1's optional
   fetch tail (Set 1 and index grants) when the swizzle changes the format's read (reusing the
