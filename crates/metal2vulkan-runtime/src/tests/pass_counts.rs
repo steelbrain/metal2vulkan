@@ -1347,11 +1347,12 @@ mod on_device {
 
     /// The walks of a pass's attachments ([`Pass::targets`](crate::pass::Pass::targets)) that an
     /// encoder of one draw makes from its making to its end, over a target the pass holds in its
-    /// home layout, on a device where no texture over a Managed buffer's device copy lives: two of
-    /// the pass's checks (its samples and its extent), four of the encoder's making (the copies
-    /// owed before the pass, what the command buffer keeps, the marks of what the pass writes, the
-    /// copies back it owes) and its end's.
-    const WALKS: u64 = 7;
+    /// home layout, on a device where no texture over a Managed buffer's device copy lives: one of
+    /// the pass's checks (its samples and its extent), one of the encoder's making (what the
+    /// command buffer keeps) and its end's. A target over a buffer or in a Shared heap's block
+    /// takes one more, for the marks of what the pass writes, and while a texture over a buffer in
+    /// an image of its own lives two more look for the copies it owes.
+    const WALKS: u64 = 3;
 
     /// An encoder of one draw walks its pass's attachments [`WALKS`] times: its first barrier walks
     /// them only where one has to leave its home layout (`Metrics::home_moves`), one time more,

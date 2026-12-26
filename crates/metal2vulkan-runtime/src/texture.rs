@@ -299,7 +299,7 @@ pub(crate) struct TextureInner {
     /// The image views render passes rendered into, one for each level, first layer and layer
     /// count of the image a pass rendered into (`Texture::attachment`), kept until the texture is
     /// gone or, past [`attachment_bound`], evicted while idle ([`AttachmentViews`]).
-    attachments: Mutex<AttachmentViews>,
+    attachments: AttachmentViews,
     /// Its view of its image's shadow, where a draw may read an attachment through it on a device
     /// without the attachment feedback loop (`crate::shadow`): the sampled view's own type,
     /// mapping and range, and the view once a draw read through it, which its second element
@@ -1066,11 +1066,24 @@ impl AttachmentView {
     }
 }
 
-/// A texture's attachment views, the least recently taken first. At most [`attachment_bound`] of
-/// them: a view made past it first evicts the least recently taken views no command buffer holds,
-/// to the reaper, until the bound has room for it; where command buffers in flight hold every one,
-/// it evicts none, so the list holds the bound and what work not yet retired holds past it.
-type AttachmentViews = Vec<Arc<AttachmentView>>;
+/// A texture's attachment views.
+#[derive(Default)]
+struct AttachmentViews {
+    /// The least recently taken first. At most [`attachment_bound`] of them: a view made past it
+    /// first evicts the least recently taken views no command buffer holds, to the reaper, until
+    /// the bound has room for it; where command buffers in flight hold every one, it evicts none,
+    /// so the list holds the bound and what work not yet retired holds past it.
+    kept: Mutex<Vec<Arc<AttachmentView>>>,
+    /// The first attachment asked of the texture that rendered, with the place it was asked for:
+    /// a later ask for that place, as most textures are only ever asked for one, finds it here,
+    /// with no lock and no look through `kept`. Its hold of its view keeps `kept` from evicting
+    /// it, so the view lives as long as the texture ([`Attachment::stays`]).
+    first: OnceLock<Box<(AttachmentPlace, Attachment)>>,
+}
+
+/// The level, the slice, a 3D texture's depth plane and the layers an attachment is asked for
+/// ([`TextureObject::attachment_view`]).
+type AttachmentPlace = (u32, u32, Option<u32>, u32);
 
 /// A YCbCr texture's chroma plane, and where in it the pairs of a region start and how many they
 /// are ([`Texture::chroma_place`]).
@@ -1105,6 +1118,12 @@ pub(crate) struct Attachment {
     /// as its resolve image does: the pass's command buffer keeps it until it retires
     /// ([`AttachmentView`]). `None` where there is no view ([`TextureObject::plane_part`]).
     pub(crate) held: Option<Arc<AttachmentView>>,
+    /// The view lives as long as the texture, which the command buffer keeps: it keeps no hold of
+    /// the view (`crate::command`'s `hold_attachment_view`).
+    pub(crate) stays: bool,
+    /// A pass that writes the texture has more to note of it than an image's layout: it lies over
+    /// a buffer or in a Shared heap's block (`crate::render_encoder`'s `begin`).
+    pub(crate) noted: bool,
     pub(crate) image: vk::Image,
     /// The level and first layer in the image.
     pub(crate) level: u32,
@@ -2426,7 +2445,7 @@ impl Drop for TextureInner {
     fn drop(&mut self) {
         let core = &self.core;
         let attachments =
-            (self.attachments.get_mut()).unwrap_or_else(std::sync::PoisonError::into_inner);
+            (self.attachments.kept.get_mut()).unwrap_or_else(std::sync::PoisonError::into_inner);
         if !attachments.is_empty() {
             let views = attachments.drain(..).map(|a| a.view).collect();
             core.reaper.give(Job::Free(Free::AttachmentViews(views)));
@@ -3356,7 +3375,7 @@ impl Device {
             emulation: plan.emulation,
             unasked: None,
             declared: AtomicBool::new(false),
-            attachments: Mutex::default(),
+            attachments: AttachmentViews::default(),
             shadow: None,
             levels: Made::default(),
             two_plane: false,
@@ -3945,7 +3964,7 @@ impl Device {
             emulation: plan.emulation,
             unasked,
             declared: AtomicBool::new(false),
-            attachments: Mutex::default(),
+            attachments: AttachmentViews::default(),
             shadow,
             levels: Made::default(),
             two_plane,
@@ -8871,7 +8890,7 @@ impl TextureInner {
         (level, layer, layers): (u32, u32, u32),
         of: AttachmentOf,
     ) -> Result<Arc<AttachmentView>, Error> {
-        let mut kept = lock(&self.attachments);
+        let mut kept = lock(&self.attachments.kept);
         let found = (kept.iter())
             .position(|a| a.level == level && a.layer == layer && a.layers == layers && a.of == of);
         if let Some(at) = found {
@@ -9754,7 +9773,7 @@ impl Texture {
                 emulation: plan.emulation,
                 unasked,
                 declared: AtomicBool::new(false),
-                attachments: Mutex::default(),
+                attachments: AttachmentViews::default(),
                 shadow,
                 levels: Made::default(),
                 two_plane,
@@ -9874,7 +9893,7 @@ impl Texture {
             emulation: inner.emulation,
             unasked: inner.unasked,
             declared: AtomicBool::new(false),
-            attachments: Mutex::default(),
+            attachments: AttachmentViews::default(),
             shadow: None,
             levels: Made::default(),
             two_plane,
@@ -10876,6 +10895,8 @@ pub(crate) trait TextureObject {
         Ok(Some(Attachment {
             view: held.view,
             held: Some(held),
+            stays: false,
+            noted: self.notes_writes(),
             image: image.image,
             level,
             layer,
@@ -11251,6 +11272,8 @@ pub(crate) trait TextureObject {
         Attachment {
             view: vk::ImageView::null(),
             held: None,
+            stays: false,
+            noted: self.notes_writes(),
             image: image.image,
             level: 0,
             layer: 0,
@@ -11335,6 +11358,8 @@ pub(crate) trait TextureObject {
         let attachment = Attachment {
             view: view.view,
             held: Some(view),
+            stays: false,
+            noted: true,
             image,
             level: 0,
             layer: 0,
@@ -11403,6 +11428,8 @@ pub(crate) trait TextureObject {
         let attachment = Attachment {
             view: view.view,
             held: Some(Arc::clone(view)),
+            stays: false,
+            noted: self.notes_writes(),
             image: made.image,
             level: 0,
             layer: 0,
@@ -11521,6 +11548,11 @@ pub(crate) trait TextureObject {
         plane: Option<u32>,
         layers: u32,
     ) -> Result<Attachment, Error> {
+        let place = (level, slice, plane, layers);
+        let kept = &self.object().attachments.first;
+        if let Some((_, first)) = kept.get().map(|f| &**f).filter(|(at, _)| *at == place) {
+            return Ok(first.clone());
+        }
         let d = &self.object().descriptor;
         let gap = |kind| Err(Error::Unsupported(Gap::RenderPass { kind }));
         let plane = match (d.texture_type, plane) {
@@ -11624,9 +11656,11 @@ pub(crate) trait TextureObject {
                 AttachmentOf::Texels,
             )
         }?;
-        Ok(Attachment {
+        let attachment = Attachment {
             view: held.view,
             held: Some(held),
+            stays: false,
+            noted: self.notes_writes(),
             image: image.image,
             level: level_in_image,
             layer,
@@ -11640,7 +11674,22 @@ pub(crate) trait TextureObject {
             samples: vk::SampleCountFlags::from_raw(d.sample_count),
             linear: image.stand_ins.is_some(),
             view_usage: usage.unwrap_or(image.usage),
-        })
+        };
+        if kept.get().is_none() {
+            let stays = Attachment {
+                stays: true,
+                ..attachment.clone()
+            };
+            // Of two threads the first sets it; the other's view stays in the list alone.
+            let _ = kept.set(Box::new((place, stays)));
+        }
+        Ok(attachment)
+    }
+
+    /// Whether a command that writes it has memory to note beside its image: a buffer it lies
+    /// over, or the block of the Shared heap it is placed in.
+    fn notes_writes(&self) -> bool {
+        self.over_buffer().is_some() || self.shared_block().is_some()
     }
 
     /// The second plane ([`Image`]'s `plane`) of `attachment`, this texture's attachment
@@ -11667,6 +11716,7 @@ pub(crate) trait TextureObject {
         Ok(Some(Attachment {
             view: held.view,
             held: Some(held),
+            stays: false,
             image: plane.image,
             aspects: plane.aspects,
             home: plane.home,
@@ -12439,7 +12489,7 @@ pub(crate) trait TextureObject {
     /// image and its layer count, in no order.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     fn attachment_views(&self) -> Vec<(u32, u32, u32)> {
-        (lock(&self.object().attachments).iter())
+        (lock(&self.object().attachments.kept).iter())
             .map(|a| (a.level, a.layer, a.layers))
             .collect()
     }
@@ -12447,7 +12497,7 @@ pub(crate) trait TextureObject {
     /// For the device tests: the `VkImageView`s of the attachment views it keeps, in no order.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     fn attachment_view_handles(&self) -> Vec<vk::ImageView> {
-        (lock(&self.object().attachments).iter())
+        (lock(&self.object().attachments.kept).iter())
             .map(|a| a.view)
             .collect()
     }
@@ -13744,7 +13794,7 @@ impl Device {
             emulation: FormatEmulation::Direct,
             unasked: None,
             declared: AtomicBool::new(false),
-            attachments: Mutex::default(),
+            attachments: AttachmentViews::default(),
             shadow: None,
             levels: Made::default(),
             two_plane: false,
@@ -14041,7 +14091,7 @@ impl Device {
             emulation: plan.emulation,
             unasked,
             declared: AtomicBool::new(false),
-            attachments: Mutex::default(),
+            attachments: AttachmentViews::default(),
             shadow,
             levels: Made::default(),
             two_plane: false,

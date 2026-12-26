@@ -2002,10 +2002,14 @@ fn begin(
             }
         }
     }
+    // Whether the pass notes a write of one of them below, beside its image's.
+    let mut noted = false;
     for t in pass.targets() {
         building.keep_texture(&t.texture);
         building.hold_attachment_view(&t.attachment);
+        noted |= t.attachment.noted;
         if let Some(y) = &t.ycbcr {
+            noted = true;
             if let Some(floats) = &y.floats {
                 building.keep_texture(floats);
             }
@@ -2019,6 +2023,7 @@ fn begin(
         for r in pass.resolves() {
             building.keep_texture(&r.texture);
             building.hold_attachment_view(&r.attachment);
+            noted |= r.attachment.noted;
         }
         // A resolve into a texture of `Memoryless` storage: plain Metal fails the command
         // buffer. The pass runs, resolving into the texture's image.
@@ -2046,7 +2051,9 @@ fn begin(
                 && (t.attachment.image == image || planes.iter().any(|p| p.image == image))
         })
     };
-    building.overs_before_pass(overs_before(), whole)?;
+    if building.copies_over() {
+        building.overs_before_pass(overs_before(), whole)?;
+    }
     // Set 2, which the load reads, bound before what is owed is paid and before anything is marked
     // or moved: nothing after fails, so the barrier that pays it is recorded.
     if planes_in {
@@ -2099,28 +2106,33 @@ fn begin(
     // (`crate::over::ManagedOvers`, but for YCbCr planes, marked in `end()` after the store
     // draws). Each in Shared memory, a chroma plane too, is the pass's to write
     // (`crate::coherence`), and the host reads one in place over a Shared buffer in the buffer.
-    // One in no Shared memory takes nothing.
-    let mut host_reads = false;
-    let mut written = |texture: &Texture, managed: bool| {
-        if managed {
-            building.wrote_texture_managed(texture);
+    // One over no buffer and in no Shared memory takes nothing, and a pass of such alone walks none.
+    if noted {
+        let mut host_reads = false;
+        let mut written = |texture: &Texture, managed: bool| {
+            if managed {
+                building.wrote_texture_managed(texture);
+            }
+            host_reads |= texture.host_reads();
+            building.wrote_texture(texture);
+        };
+        for t in pass.targets() {
+            written(&t.texture, t.ycbcr.is_none());
+            if let Some(y) = &t.ycbcr {
+                written(&y.chroma, false);
+            }
         }
-        host_reads |= texture.host_reads();
-        building.wrote_texture(texture);
-    };
-    for t in pass.targets() {
-        written(&t.texture, t.ycbcr.is_none());
-        if let Some(y) = &t.ycbcr {
-            written(&y.chroma, false);
+        for r in resolves() {
+            written(&r.texture, true);
+        }
+        if host_reads {
+            building.wrote_host();
         }
     }
-    for r in resolves() {
-        written(&r.texture, true);
+    match building.copies_over() {
+        true => building.overs_attached(overs_after()),
+        false => building.overs_untracked(),
     }
-    if host_reads {
-        building.wrote_host();
-    }
-    building.overs_attached(overs_after());
     building.count(Metric::Passes);
     if !planes_in && !wider_clear && !pass.stands_in {
         let mut leaves = false;

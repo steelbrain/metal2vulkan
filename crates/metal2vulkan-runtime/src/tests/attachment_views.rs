@@ -101,12 +101,13 @@ mod on_device {
     }
 
     /// A 2D array of four slices, whose bound is five views (each slice alone, and one layered
-    /// view), rendered at each of its ten first slices and layer counts. The first, one layer from
-    /// slice 0, is rendered by a command buffer that then waits at an event, in flight, while the
-    /// other nine render on another queue, each retired before the next: past the bound each new
-    /// view evicts the least recently rendered idle one, so the texture keeps five, the held one
-    /// among them, though it is the least recently rendered. Once the held command buffer retires,
-    /// a view rendered again after its eviction evicts the held one, now idle.
+    /// view), rendered at each of its ten first slices and layer counts. The first, all four from
+    /// slice 0, stays with the texture. The second, one layer from slice 0, is rendered by a command
+    /// buffer that then waits at an event, in flight, while the other eight render on another
+    /// queue, each retired before the next: past the bound each new view evicts the least recently
+    /// rendered idle one, so the texture keeps five, the first and the held one among them, though
+    /// they are the least recently rendered. Once the held command buffer retires, a view rendered
+    /// again after its eviction evicts the held one, now idle, and never the first.
     #[test]
     fn every_device_bounds_an_arrays_views_and_keeps_a_held_one_until_it_retires() {
         each_device(|name, _, device| {
@@ -118,6 +119,9 @@ mod on_device {
             let before = counters.gauges().attachment_views;
             let array = target(&device, TextureType::Type2DArray, SLICES);
             let (ran, release) = (shared_event(&device), shared_event(&device));
+
+            let first = (0, SLICES);
+            run(name, &other, &array, first.0, first.1);
 
             // Held: its pass renders one layer from slice 0 and runs, then it waits for `release`.
             let held = queue.command_buffer().expect("a command buffer");
@@ -132,15 +136,15 @@ mod on_device {
 
             let others: Vec<(u32, u32)> = (0..SLICES)
                 .flat_map(|slice| (1..=SLICES - slice).map(move |layers| (slice, layers)))
-                .filter(|&pass| pass != (0, 1))
+                .filter(|&pass| pass != (0, 1) && pass != first)
                 .collect();
-            assert_eq!(others.len(), 9, "{name}: every first slice and layer count");
+            assert_eq!(others.len(), 8, "{name}: every first slice and layer count");
             for (n, &(slice, layers)) in others.iter().enumerate() {
                 run(name, &other, &array, slice, layers);
                 let kept = views(&array);
                 assert!(
-                    kept.contains(&(0, 0, 1)),
-                    "{name}: the held view, {} views later: {kept:?}",
+                    kept.contains(&(0, 0, 1)) && kept.contains(&(0, 0, SLICES)),
+                    "{name}: the held view and the first, {} views later: {kept:?}",
                     n + 1
                 );
                 assert!(
@@ -150,12 +154,12 @@ mod on_device {
                     n + 1
                 );
             }
-            let mut kept = others[others.len() - (BOUND - 1)..].to_vec();
-            kept.push((0, 1));
+            let mut kept = others[others.len() - (BOUND - 2)..].to_vec();
+            kept.extend([first, (0, 1)]);
             assert_eq!(
                 views(&array),
                 of(&kept),
-                "{name}: the held view and the four rendered last"
+                "{name}: the first view, the held one and the three rendered last"
             );
             within("the evicted views freed", || {
                 counters.gauges().attachment_views == before + BOUND as u64
@@ -166,14 +170,14 @@ mod on_device {
                 "{name}: in flight throughout"
             );
 
-            // Retired, the held view is idle and the least recently rendered.
+            // Retired, the held view is idle and, but for the first, the least recently rendered.
             release.set_signaled_value(1);
             finished(name, &held);
             assert_eq!(held.error(), None, "{name}");
             let again = others[0];
             run(name, &other, &array, again.0, again.1);
-            let mut kept = others[others.len() - (BOUND - 1)..].to_vec();
-            kept.push(again);
+            let mut kept = others[others.len() - (BOUND - 2)..].to_vec();
+            kept.extend([first, again]);
             assert_eq!(
                 views(&array),
                 of(&kept),

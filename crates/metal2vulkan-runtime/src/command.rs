@@ -4155,9 +4155,10 @@ impl Building {
 
     /// Keeps the texture's view of `attachment`, which a pass renders through, until the command
     /// buffer retires: one count at the recording's first pass through it, none at a later one.
-    /// A texture evicts only a view no command buffer keeps (`crate::texture::AttachmentView`).
+    /// A texture evicts only a view no command buffer keeps (`crate::texture::AttachmentView`), and
+    /// never one that stays with it, whose texture, which the caller keeps, keeps it.
     pub(crate) fn hold_attachment_view(&mut self, attachment: &Attachment) {
-        if let Some(view) = &attachment.held {
+        if let (Some(view), false) = (&attachment.held, attachment.stays) {
             self.gpu.kept.attachment_views.hold(view);
         }
     }

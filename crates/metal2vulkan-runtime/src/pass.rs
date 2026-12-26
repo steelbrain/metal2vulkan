@@ -2138,18 +2138,16 @@ impl Pass {
         // Vulkan renders one sample count into every attachment of a pass
         // (VUID-VkRenderingInfo-multisampledRenderToSingleSampled-06857).
         let mut samples = vk::SampleCountFlags::empty();
+        let mut level = [u32::MAX; 2];
         for target in self.targets() {
-            let own = target.attachment.samples;
+            let (own, extent) = (target.attachment.samples, target.attachment.extent);
             if !samples.is_empty() && samples != own {
                 return Err(gap(RenderPassKind::SampleCounts));
             }
             samples = own;
+            level = [level[0].min(extent[0]), level[1].min(extent[1])];
         }
         self.samples = samples;
-        let mut level = self.targets().fold([u32::MAX; 2], |level, t| {
-            let extent = t.attachment.extent;
-            [level[0].min(extent[0]), level[1].min(extent[1])]
-        });
         if level[0] == u32::MAX {
             // No attachment: Metal's area is `renderTargetWidth` by `renderTargetHeight`, and its
             // samples `defaultRasterSampleCount`, which a draw's pipeline state matches; Vulkan's
