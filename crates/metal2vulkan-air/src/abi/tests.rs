@@ -421,6 +421,31 @@ fn an_unknown_key_names_what_it_read() {
     );
 }
 
+/// The names of MSL's `[[function_groups]]` (`!air.function_groups`) are a hint: they decode to
+/// nothing, and a node of another form is refused.
+#[test]
+fn the_names_of_function_groups_decode_to_nothing() {
+    let groups = |ops: &'static [O<'static>]| {
+        module_with(|b| {
+            let first = node(b, &[S("air.function_group"), S("sums")]);
+            let second = node(b, ops);
+            b.named_md("air.function_groups", &[first, second]);
+        })
+    };
+    let none = module_with(|_| {}).expect("a module of no list");
+    let two = groups(&[S("air.function_group"), S("products")]).expect("two groups");
+    assert_eq!(two, none);
+    let site = Location::metadata(None, None, Some("air.function_group"));
+    assert_eq!(
+        unknown_at(groups(&[S("air.function_table"), S("products")])),
+        (site, Some(DiagName::new("air.function_table")))
+    );
+    let more = groups(&[S("air.function_group"), S("products"), S("sums")]);
+    let (_, saw) = unknown_at(more);
+    assert_eq!(saw, Some(DiagName::new("sums")));
+    groups(&[S("air.function_group"), I(1)]).expect_err("a group without a name");
+}
+
 /// The global Apple's compiler writes for a program-scope binding: a constant of the constant
 /// space holding a pointer, externally initialized (`external`) and `undef`.
 fn bound_global(b: &mut ModuleBuilder, external: bool) -> GlobalId {

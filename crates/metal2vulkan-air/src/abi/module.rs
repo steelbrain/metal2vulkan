@@ -37,6 +37,7 @@ enum Named {
     Visible,
     Intersection,
     CoreImage,
+    FunctionGroups,
     Signature,
     SourceFileName,
     ModuleFlags,
@@ -70,6 +71,7 @@ const NAMED: &[(&str, Named)] = &[
     ("air.visible", Named::Visible),
     (super::intersection::LIST, Named::Intersection),
     (super::core_image::LIST, Named::CoreImage),
+    ("air.function_groups", Named::FunctionGroups),
     ("air.signature", Named::Signature),
     ("air.source_file_name", Named::SourceFileName),
     ("llvm.module.flags", Named::ModuleFlags),
@@ -285,6 +287,21 @@ pub(super) fn decode(
                 for &id in ops {
                     abi.core_image_kernels
                         .push(super::core_image::kernel(&mut cx, id)?);
+                }
+            }
+            // The names MSL's `[[function_groups]]` gives the functions a call through a pointer may
+            // reach: a hint, which the translation has no use for.
+            Named::FunctionGroups => {
+                let key = Some("air.function_group");
+                for &id in ops {
+                    cx.meter.tick(1)?;
+                    let mut n = Ops::node(m, id, site.clone())?;
+                    let tag = n.string(key)?;
+                    if tag != b"air.function_group" {
+                        return Err(site.unknown(key, saw_str(tag)));
+                    }
+                    n.string(key)?;
+                    n.finish()?;
                 }
             }
             Named::Signature => {
