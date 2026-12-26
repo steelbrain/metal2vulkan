@@ -1290,6 +1290,17 @@ pub enum Refusal {
         /// The buffer's storage mode.
         storage_mode: StorageMode,
     },
+    /// A call on a tiled texture made with its bytes to come
+    /// ([`Device::new_tiled_texture`](crate::Device::new_tiled_texture)), or a naming of bytes for
+    /// a texture that takes none: `cause` says which. The consumer's own order of calls, never a
+    /// Metal program's.
+    ///
+    /// Basis: ours (Metal makes the texture over a buffer whose bytes it holds; the consumer that
+    /// names them later holds them itself).
+    TiledTextureSource {
+        /// Which call, and why.
+        cause: TiledSourceCause,
+    },
     /// A texture in place over host memory's import whose make the caller's
     /// [`RestoreFence`](crate::RestoreFence) refused: its `before` answered `reason`, on the make's
     /// thread, before anything of the restore was recorded. Nothing is saved, moved or written
@@ -2158,6 +2169,26 @@ pub enum StageGap {
     /// A render pipeline's vertex or fragment stage past the render stages' bound, 99,109: no
     /// helper compiles render stages.
     RenderStage,
+}
+
+/// Which call of a tiled texture whose bytes are named later is refused, and why
+/// ([`Refusal::TiledTextureSource`]).
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TiledSourceCause {
+    /// A commit of a command buffer whose encoders name such a texture before it was given bytes
+    /// ([`Texture::set_tiled_source`](crate::Texture::set_tiled_source)) or contents
+    /// ([`Texture::import_contents`](crate::Texture::import_contents)): its first use would read
+    /// nothing. `tiled_textures_without_source` of the [`CommandBuffer`](crate::CommandBuffer)
+    /// lists them.
+    Never,
+    /// `replace_region` or `get_bytes` of its first level, which Metal makes in the buffer: those
+    /// bytes are the consumer's to write and read.
+    Bytes,
+    /// `did_modify_data` of it, where the consumer names the bytes again.
+    Modified,
+    /// `set_tiled_source` of a texture made otherwise, which takes no bytes so.
+    Texture,
 }
 
 /// Why a texture's contents are not saved or restored ([`Refusal::NoTextureContents`]).
@@ -4342,6 +4373,24 @@ impl fmt::Display for Refusal {
                 "a tiled texture over a {storage_mode:?} buffer, where Metal makes one only over a \
                  Shared buffer, or a Managed buffer with unified memory"
             ),
+            Refusal::TiledTextureSource { cause } => f.write_str(match cause {
+                TiledSourceCause::Never => {
+                    "the command buffer uses a tiled texture whose bytes were never named \
+                     (Texture::set_tiled_source)"
+                }
+                TiledSourceCause::Bytes => {
+                    "the first level's bytes of a tiled texture made with them to come are the \
+                     consumer's to reach"
+                }
+                TiledSourceCause::Modified => {
+                    "a tiled texture made with its bytes to come is told of a change by naming \
+                     them again (Texture::set_tiled_source)"
+                }
+                TiledSourceCause::Texture => {
+                    "only a tiled texture made with its bytes to come (Device::new_tiled_texture) \
+                     takes them named"
+                }
+            }),
             Refusal::RestoreFenceRefused { reason } => write!(
                 f,
                 "the caller's restore fence refused the make of a texture in place over host \

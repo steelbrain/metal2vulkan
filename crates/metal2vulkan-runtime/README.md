@@ -3525,6 +3525,24 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   copy. A command buffer that keeps a tiled texture owing no fill costs its thread what one keeping
   a plain texture does, within a tenth (test `tiled_copies`,
   `every_device_keeps_a_tiled_texture_owing_nothing_at_no_cost`).
+- `Device::new_tiled_texture(descriptor, index)` makes the same texture before its bytes are at hand
+  on the device, and `Texture::set_tiled_source(buffer, offset, bytes_per_row)` names them, before
+  the commit of the first command buffer that uses it and again after each change
+  (`didModifyData`). A guest makes many small tiled textures at once, each over a buffer of a page
+  or two of its own memory; with these calls a consumer imports nothing as they are made, and at
+  the commit that first uses them maps the pages of all of them side by side and imports that view
+  once: one import and one free where a page each would take as many as there are pages. The naming
+  owes the fill, which runs as every tiled texture's does; the runtime holds the buffer from the
+  naming until the command buffer that took the fill has retired, and a naming that replaces one no
+  submission took lets that one go at once. A commit is refused while a tiled texture its encoders
+  name was given no bytes (`Refusal::TiledTextureSource`), and leaves the command buffer as it was:
+  `CommandBuffer::tiled_textures_without_source` lists them. What Metal reads and writes in the
+  texture's buffer is the consumer's to do: `Texture::get_bytes` and `Texture::replace_region` of
+  its first level and `Texture::did_modify_data` are refused, each by its cause
+  (`TiledSourceCause`). A fill sees every write of the command buffers that went before
+  it, also one through another import of the same pages, as each ends with a barrier over all
+  memory. A texture reached by its resource ID alone, which no encoder names, is not listed, and
+  takes no fill, as no tiled texture does.
 - The staging regions are 16 MiB each of the Shared type, each in an allocation of its own, at
   most four, 64 MiB in all. The first is made by the device's first copy that needs it, on that
   copy's thread (a copy that comes during a make waits for it, so one region is made at a time),
@@ -3715,7 +3733,8 @@ of theirs exists before the first call.
   then each texture's contents, or `Texture::import_nothing` for one whose answer was `None`. A
   texture's making and its import may write its bytes in the block, so neither may follow the bytes
   of a live buffer it lies under. `import_nothing` makes the restored texture answer `None` as the
-  first did, and a tiled one owe its fill.
+  first did, and a tiled one owe its fill (one of `Device::new_tiled_texture` needs its bytes named
+  again; after an import of contents it needs none).
 - **After an import** the texture is as after a `replace_region` of it: the same copy commands wrote
   it, its image is at home, and nothing is owed that would write over it later.
 - **How.** A texture of one sample goes through `vkCmdCopyImageToBuffer` and

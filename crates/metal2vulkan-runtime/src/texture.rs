@@ -50,7 +50,8 @@ use crate::device::{lock, Core, Device};
 use crate::error::{
     AttachmentReadCause, AttachmentUsageCause, BufferTextureClass, ChromaPairsGap, ChromaPairsRule,
     Error, Gap, Limit, Refusal, RenderPassKind, StorageElementCase, TextureBacking,
-    TextureBytesCause, TextureFormatCause, TextureViewKind, TwoPlaneGap, YCbCrPlanesGap,
+    TextureBytesCause, TextureFormatCause, TextureViewKind, TiledSourceCause, TwoPlaneGap,
+    YCbCrPlanesGap,
 };
 use crate::handed::Aliases;
 use crate::hazard::{Access, HeapId};
@@ -287,6 +288,9 @@ pub(crate) struct TextureInner {
     place: Option<Arc<Placement>>,
     /// The bytes the host reaches in a buffer: a texture over a buffer's.
     named: Option<Named>,
+    /// Of a tiled texture made before its bytes were at hand ([`Device::new_tiled_texture`]),
+    /// shared by its views: the bytes its next fill takes. `None` for any other texture.
+    fed: Option<Arc<Fed>>,
     /// A view's parent and place in the image ([`Texture::new_texture_view`]); `None` for a
     /// texture with an image of its own.
     view: Option<View>,
@@ -1197,6 +1201,57 @@ struct Named {
     /// Metal's does a surface's, though its block is Private: through the staging regions
     /// ([`TextureInner::plane_rows`]).
     surface: bool,
+}
+
+/// The bytes a tiled texture made before they were at hand ([`Device::new_tiled_texture`]) takes,
+/// as [`Texture::set_tiled_source`] names them.
+#[derive(Default)]
+struct Fed(Mutex<Feed>);
+
+#[derive(Default)]
+struct Feed {
+    /// The bytes named last, held until a submission takes the fill they owe (`crate::tiled`).
+    owed: Option<Named>,
+    /// Bytes were named since its make, or contents given it ([`Texture::import_contents`]).
+    given: bool,
+}
+
+impl Fed {
+    /// Names `named` the bytes of the next fill, in place of those named before it that no
+    /// submission took, which go here.
+    fn name(&self, named: Named) {
+        self.set(Some(named), true);
+    }
+
+    /// Owes the fill of `owed`, or none, and is `given` bytes or contents, or as from its make.
+    fn set(&self, owed: Option<Named>, given: bool) {
+        let before = {
+            let mut feed = lock(&self.0);
+            feed.given = given;
+            match owed {
+                Some(named) => feed.owed.replace(named),
+                None => feed.owed.take(),
+            }
+        };
+        // Its buffer's last handle may go here, outside the lock.
+        drop(before);
+    }
+
+    /// The bytes of the fill it owes, taken; `None` where it owes none.
+    fn take(&self) -> Option<Named> {
+        lock(&self.0).owed.take()
+    }
+
+    /// Whether it never was given bytes or contents.
+    fn unfed(&self) -> bool {
+        !lock(&self.0).given
+    }
+
+    /// Whether its image holds nothing, or bytes the next fill writes over.
+    fn owes(&self) -> bool {
+        let feed = lock(&self.0);
+        feed.owed.is_some() || !feed.given
+    }
 }
 
 impl Named {
@@ -2764,6 +2819,50 @@ impl Device {
         self.texture(descriptor, Reach::Views, Source::Plain, None)
     }
 
+    /// `newTiledTextureWithDescriptor:offset:bytesPerRow:`, as [`Buffer::new_tiled_texture`]
+    /// makes it, before the buffer's bytes are at hand on the device: a tiled texture of
+    /// `descriptor` at `index` whose bytes [`Texture::set_tiled_source`] names later, before the
+    /// commit of the first command buffer that uses it. A consumer that imports a guest's memory
+    /// makes the texture when its guest does, and imports the pages of every texture a command
+    /// buffer uses first at that commit, together. Its storage mode is Shared, as a tiled texture's
+    /// over a Shared buffer is, whatever the descriptor's; its image, its levels and its fills are
+    /// those of [`Buffer::new_tiled_texture`].
+    ///
+    /// What Metal reads and writes in the texture's buffer lies in the consumer's memory, not the
+    /// runtime's: [`Texture::get_bytes`] and [`Texture::replace_region`] of the first level, and
+    /// [`Texture::did_modify_data`], are refused ([`Refusal::TiledTextureSource`]). The consumer
+    /// reads the guest's bytes itself; for a write it writes them, then names them again. A
+    /// level past the first is the image's, as [`Buffer::new_tiled_texture`]'s is.
+    /// [`Texture::import_contents`] and [`Texture::import_nothing`] serve it as any tiled texture:
+    /// after the first it owes nothing and needs no bytes named, after the second it is as from
+    /// its make.
+    ///
+    /// A commit of a command buffer whose encoders name the texture, or a view of it, before any
+    /// bytes were named or contents given is refused, naming [`TiledSourceCause::Never`], and
+    /// leaves the command buffer as it was: its
+    /// [`tiled_textures_without_source`](crate::CommandBuffer::tiled_textures_without_source)
+    /// lists them, and a commit after their naming goes. A texture given bytes once is never
+    /// refused so. No Metal program causes it; it is the consumer's own order of calls.
+    /// Encoders name a texture by binding it, by an attachment, by a copy or by a declaration
+    /// ([`ResourceUsage`](crate::ResourceUsage)); a program that reaches one through its
+    /// [`Texture::gpu_resource_id`] alone, with no declaration, which Metal asks for, is
+    /// not listed, and as for every tiled texture its fill is not taken.
+    ///
+    /// Err: as [`Buffer::new_tiled_texture`], but for the buffer's and the rows' refusals, which
+    /// [`Texture::set_tiled_source`] makes; as [`Device::new_texture`] for the image.
+    pub fn new_tiled_texture(
+        &self,
+        descriptor: &TextureDescriptor,
+        index: Option<u32>,
+    ) -> Result<Texture, Error> {
+        over_format(descriptor)?;
+        let d = TextureDescriptor {
+            storage_mode: StorageMode::Shared,
+            ..*descriptor
+        };
+        self.texture(&d, Reach::Index(index), Source::Fed, None)
+    }
+
     /// `heapTextureSizeAndAlignWithDescriptor:`: the bytes and alignment a texture of
     /// `descriptor` takes in a heap ([`Device::new_heap_texture`]) on this device. They are the
     /// device's image's own memory requirements, not Metal's, so they differ by device: the size
@@ -3489,6 +3588,7 @@ impl Device {
             heap: None,
             place: None,
             named: None,
+            fed: None,
             view: None,
             emulation: plan.emulation,
             unasked: None,
@@ -3600,7 +3700,7 @@ impl Device {
         plane_read(&d, &plan)?;
         let plane = match plan.second_of(&d) {
             Some(_) if answered.is_some() => None,
-            Some(_) if matches!(source, Source::Over(..)) => {
+            Some(_) if matches!(source, Source::Over(..) | Source::Fed) => {
                 return Err(Error::Unsupported(Gap::TextureOverBuffer {
                     pixel_format: d.pixel_format,
                 }));
@@ -3647,8 +3747,21 @@ impl Device {
             Source::Over(.., unplaced) => *unplaced,
             _ => Unplaced::Copy,
         };
+        let fed = matches!(source, Source::Fed).then(Arc::<Fed>::default);
         let (named, first, home) = match &source {
             Source::Plain | Source::Passing(..) | Source::Heap(..) | Source::HeapOwn(..) => {
+                (None, vk::ImageLayout::UNDEFINED, plan.home())
+            }
+            // As a tiled texture over a buffer, but for its rows, which its bytes' naming checks.
+            Source::Fed => {
+                let first = TextureDescriptor {
+                    mipmap_level_count: 1,
+                    ..d
+                };
+                over_texel(&first, &plan)?;
+                if d.mipmap_level_count > 1 {
+                    tiled_levels(core, &d, &plan)?;
+                }
                 (None, vk::ImageLayout::UNDEFINED, plan.home())
             }
             Source::Over(buffer, offset, bytes_per_row, _) => {
@@ -3705,7 +3818,7 @@ impl Device {
         let mut acquired = None;
         let mut span = None;
         let (bind, mut block) = match (source, laid.zip(found.as_ref())) {
-            (Source::Plain | Source::Passing(..), _) => (Bind::Pooled, None),
+            (Source::Plain | Source::Passing(..) | Source::Fed, _) => (Bind::Pooled, None),
             (Source::Heap(block, heap, offset), _) => {
                 let bind = Bind::Heap {
                     memory: block.memory.device_memory(),
@@ -3999,6 +4112,7 @@ impl Device {
         // Its image is an encoder's to move and move home where nothing else uses it between the
         // encoder's commands. A texture with no index has none for its views.
         let own = image.imported.is_none()
+            && fed.is_none()
             && (named.as_ref())
                 .is_none_or(|named| named.owed.is_none() && !matches!(named.form, Form::Copied(_)));
         let unasked = sampled.and_then(|_| self::unasked(&plan, &d, home, (own, plane.is_some())));
@@ -4081,6 +4195,7 @@ impl Device {
             heap: heap_id,
             place,
             named,
+            fed,
             view: None,
             emulation: plan.emulation,
             unasked,
@@ -4836,6 +4951,11 @@ fn tiled_levels(core: &Core, d: &TextureDescriptor, plan: &Plan) -> Result<(), E
     Ok(())
 }
 
+/// The refusal of a call on a tiled texture whose bytes are named later, or of a naming of them.
+fn tiled_source(cause: TiledSourceCause) -> Error {
+    Error::Refused(Refusal::TiledTextureSource { cause })
+}
+
 /// [`check_over`]'s checks of a texture over a buffer: of `d`, 2D of one level, sample and slice,
 /// of a color format of one texel an element, whose rows `bytes_per_row` apart from `offset` lie in
 /// whole texels inside the buffer, its first texel a whole number of texels into the bytes shaders
@@ -4850,12 +4970,24 @@ fn over_rows(
     ground: &Ground,
     (offset, bytes_per_row): (u64, u64),
 ) -> Result<u64, Error> {
-    let gap = || {
-        Error::Unsupported(Gap::TextureOverBuffer {
-            pixel_format: d.pixel_format,
-        })
-    };
     let texel = over_texel(d, plan)?;
+    rows_within(
+        d,
+        texel,
+        (ground.base + ground.at, ground.length),
+        (offset, bytes_per_row),
+    )?;
+    Ok(texel)
+}
+
+/// [`over_rows`]'s checks of the rows of `d`, of texels of `texel` bytes, in a buffer of `length`
+/// bytes whose first byte shaders reach lies `at` bytes into their memory.
+fn rows_within(
+    d: &TextureDescriptor,
+    texel: u64,
+    (at, length): (u64, u64),
+    (offset, bytes_per_row): (u64, u64),
+) -> Result<(), Error> {
     let row = u64::from(d.width) * texel;
     let end = u64::from(d.height - 1)
         .checked_mul(bytes_per_row)
@@ -4864,19 +4996,21 @@ fn over_rows(
     let laid = bytes_per_row.is_multiple_of(texel)
         && bytes_per_row >= row
         && offset.is_multiple_of(texel)
-        && end.is_some_and(|end| end <= ground.length);
+        && end.is_some_and(|end| end <= length);
     if !laid {
         return Err(Error::Refused(Refusal::BufferTextureLayout {
             offset,
             bytes_per_row,
-            len: ground.length,
+            len: length,
         }));
     }
     // The copy's offset in the bytes shaders reach is a whole number of texels.
-    if !(ground.base + ground.at + offset).is_multiple_of(texel) {
-        return Err(gap());
+    if !(at + offset).is_multiple_of(texel) {
+        return Err(Error::Unsupported(Gap::TextureOverBuffer {
+            pixel_format: d.pixel_format,
+        }));
     }
-    Ok(texel)
+    Ok(())
 }
 
 /// Whether a linear image of `plan` keeps, in each format it lists for its views (its own where
@@ -7537,6 +7671,9 @@ enum Source<'a> {
     /// of the image pass through ([`Plan::passing`]), into that texture where the flag says so,
     /// else out of it ([`Texture::samples_between`]).
     Passing(&'a Image, SampleAspect, bool),
+    /// As [`Source::Plain`], of a tiled texture whose bytes are named later
+    /// ([`Device::new_tiled_texture`]): its first use's fill writes every texel.
+    Fed,
     /// A block, a heap's range of it, and the texture's offset in the heap.
     Heap(Arc<Block>, HeapRange, u64),
     /// A heap's block and range, for an image of its own in device memory: a Shared heap's on a
@@ -8569,8 +8706,13 @@ impl TextureInner {
     /// its first, which lies in its image alone ([`Buffer::new_tiled_texture`]).
     ///
     /// Err: [`Refusal::TextureBytesPrivate`] for a buffer the host does not reach: the texture
-    /// takes the buffer's storage mode, so the copy's check refuses it first.
+    /// takes the buffer's storage mode, so the copy's check refuses it first;
+    /// [`Refusal::TiledTextureSource`] for the first level of a tiled texture whose bytes are the
+    /// consumer's to reach ([`Device::new_tiled_texture`]).
     fn named_host(&self, copy: &Transfer) -> Result<Option<(*mut u8, &Named)>, Error> {
+        if self.fed.is_some() && copy.placed.level == 0 {
+            return Err(tiled_source(TiledSourceCause::Bytes));
+        }
         let Some(named) = self.named.as_ref().filter(|named| !named.surface) else {
             return Ok(None);
         };
@@ -8776,6 +8918,7 @@ impl TextureInner {
             && self.alias.is_none()
             && self.unasked.is_none()
             && self.named.is_none()
+            && self.fed.is_none()
             && self.rows.is_none()
             && !self.two_plane
             && self.surface_plane().is_none()
@@ -8938,6 +9081,30 @@ impl TextureInner {
     pub(crate) fn handed_block(&self) -> Option<&Arc<Block>> {
         let (block, _) = self.over()?.held();
         block.memory.handed_family().is_some().then_some(block)
+    }
+
+    /// Of a tiled texture, or a view of one: the copy of the bytes `named` into its image's whole
+    /// first level, and the levels past it (`crate::tiled`).
+    fn fill(&self, named: &Named) -> Option<Fill> {
+        // A view's is its parent's: the image's every level, from the first.
+        let inner = self.root();
+        let unit = inner.unit?;
+        let d = &inner.descriptor;
+        let (buffer, region) = named.region(unit, d)?;
+        let image = inner.imaged();
+        Some(Fill {
+            image: image.image,
+            aspects: image.aspects,
+            home: image.home,
+            into_layout: image.copy_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL),
+            from_layout: image.copy_layout(vk::ImageLayout::TRANSFER_SRC_OPTIMAL),
+            buffer,
+            region,
+            extent: [d.width, d.height],
+            levels: d.mipmap_level_count,
+            lower: crate::tiled::Lower::of(d.pixel_format),
+            bytes: u64::from(d.width) * u64::from(d.height) * u64::from(unit.bytes),
+        })
     }
 
     /// The texture itself, or a view's parent, which a view of a view has too.
@@ -9475,9 +9642,14 @@ impl Texture {
     /// A handle, with this one's device, of a texture its own holds: a surface's second plane or
     /// an image of floats, which are held without one ([`Planes`]).
     pub(crate) fn beside(&self, inner: &Arc<TextureInner>) -> Texture {
+        Texture::again(inner, &self.device)
+    }
+
+    /// A handle of `inner`, a texture of `device`.
+    pub(crate) fn again(inner: &Arc<TextureInner>, device: &Device) -> Texture {
         Texture {
             inner: Arc::clone(inner),
-            device: self.device.clone(),
+            device: device.clone(),
         }
     }
 
@@ -10092,6 +10264,7 @@ impl Texture {
         };
         // A view names its parent's bytes: a texture over a buffer's, of one level and slice.
         let named = (inner.named.as_ref()).map(Named::again);
+        let fed = inner.fed.clone();
         let clear_converted = formats::clear_converted(d.pixel_format);
         let (core, image) = (Arc::clone(core), Arc::clone(image));
         let (id, heap, place) = (inner.id, inner.heap.clone(), inner.place.clone());
@@ -10120,6 +10293,7 @@ impl Texture {
                 heap,
                 place,
                 named,
+                fed,
                 view: Some(View {
                     parent,
                     base,
@@ -10256,6 +10430,7 @@ impl Texture {
             heap: inner.heap.clone(),
             place: inner.place.clone(),
             named: (inner.named.as_ref()).map(Named::again),
+            fed: inner.fed.clone(),
             view: Some(view),
             emulation: inner.emulation,
             unasked: inner.unasked,
@@ -10558,7 +10733,9 @@ impl Texture {
     ///
     /// Err: [`Refusal::TextureBytesPrivate`]; [`Refusal::TextureRegion`] for a level, slice or
     /// region outside the texture or off its format's block grid;
-    /// [`Refusal::TextureBytesLayout`]; [`Gap::TextureBytes`]; [`Limit::MemoryAllocations`] where
+    /// [`Refusal::TextureBytesLayout`]; [`Refusal::TiledTextureSource`] for the first level of a
+    /// tiled texture made with its bytes to come ([`Device::new_tiled_texture`]);
+    /// [`Gap::TextureBytes`]; [`Limit::MemoryAllocations`] where
     /// a staging region's memory would take the device past its count; [`Error::Vulkan`] where
     /// it cannot be made, and with `VK_ERROR_DEVICE_LOST` where the device is lost while the call
     /// waits; [`Error::Quiesced`]; over a Managed buffer, what [`Buffer::did_modify_range`]
@@ -10698,11 +10875,97 @@ impl Texture {
     /// ([`Buffer::new_ycbcr_texture`]) of each plane's rows' span; of any other texture it does
     /// nothing.
     ///
-    /// Err: over a Managed buffer, what [`Buffer::did_modify_range_only`] returns.
+    /// A tiled texture made with its bytes to come ([`Device::new_tiled_texture`]) is told by
+    /// [`Texture::set_tiled_source`] instead, which names the bytes again.
+    ///
+    /// Err: over a Managed buffer, what [`Buffer::did_modify_range_only`] returns;
+    /// [`Refusal::TiledTextureSource`] for a tiled texture made with its bytes to come.
     pub fn did_modify_data(&self) -> Result<(), Error> {
+        if self.inner.fed.is_some() {
+            return Err(tiled_source(TiledSourceCause::Modified));
+        }
         for plane in self.surface_planes() {
             plane.modified()?;
         }
+        Ok(())
+    }
+
+    /// No Metal counterpart of its own: names the bytes a tiled texture made with them to come
+    /// ([`Device::new_tiled_texture`]), or a view of one, takes: those of `buffer` from `offset`,
+    /// its first level's rows `bytes_per_row` apart, as [`Buffer::new_tiled_texture`] takes them.
+    /// The call owes the fill, as that call does at the make and [`Texture::did_modify_data`]
+    /// after a change, so it is also this texture's `didModifyData`: the consumer names the bytes
+    /// again, in the same buffer or another. It may come at any time and from any thread; it makes
+    /// no Vulkan call and copies nothing.
+    ///
+    /// The fill is the one every tiled texture's is: taken by the first command buffer in the
+    /// device's queue order that keeps the texture, ahead of the commands since its last event wait
+    /// before the use, after that wait. All the fills of one such stretch go into one command
+    /// buffer, so many textures may name one buffer: a view of scattered pages imported once
+    /// ([`Device::import_host_memory`], or on Unix `Device::import_dma_bufs`), of which each names
+    /// its own rows. The runtime holds `buffer` from the call until the command buffer that took
+    /// the fill has retired, and then lets it go: the consumer may drop its own handles, its
+    /// block's too, as the call returns, and the import's release runs once the last holder went.
+    ///
+    /// Bytes named again before a submission took the last ones replace them: those are let go at
+    /// the call, unread. A command buffer committed earlier that still waits for an event takes the
+    /// bytes named last, by whichever call, so every call for one texture names the bytes of the
+    /// guest's one buffer, as Metal has one, wherever they are mapped.
+    ///
+    /// The bytes may lie in more than one buffer of the consumer's, two imports of the same pages
+    /// say. The fill sees every write to them by a command buffer that went before it, whichever
+    /// buffer it wrote them through, as each ends with a barrier over all memory. The writes of
+    /// the fill's own command buffer are not in it, as on Metal, but for those ahead of an event
+    /// wait before the use. `VK_EXT_external_memory_host` leaves it to the device whether it takes
+    /// two imports of one host address range at once; a block the consumer holds takes further
+    /// buffers of its own ([`Device::new_buffer`]), with no second import.
+    ///
+    /// Err: [`Refusal::TiledTextureSource`] for any other texture, one made over a buffer
+    /// among them; [`Refusal::OtherDevice`] for another device's buffer;
+    /// [`Refusal::TiledTextureNotShared`] for a Private buffer or a Managed one with a device copy;
+    /// [`Refusal::BufferTextureLayout`] and [`Gap::TextureOverBuffer`] as
+    /// [`Buffer::new_tiled_texture`] for the rows. A refused call names nothing: what was named
+    /// before stays.
+    pub fn set_tiled_source(
+        &self,
+        buffer: &Buffer,
+        offset: u64,
+        bytes_per_row: u64,
+    ) -> Result<(), Error> {
+        let inner = self.inner.root();
+        let (Some(fed), Some(unit)) = (&inner.fed, inner.unit) else {
+            return Err(tiled_source(TiledSourceCause::Texture));
+        };
+        if !buffer.is_of(&inner.core) {
+            return Err(Error::Refused(Refusal::OtherDevice));
+        }
+        // Shared, or Managed with unified memory: never in an exported block, which is Private, so
+        // no submission owes its memory's hand-over (`crate::handed`), which only encodes note.
+        buffer.shared_for_tiled()?;
+        let d = &inner.descriptor;
+        let (_, at) = buffer.object().device_range();
+        let length = buffer.length();
+        rows_within(d, unit.bytes.into(), (at, length), (offset, bytes_per_row))?;
+        let named = Named {
+            buffer: Arc::clone(buffer.object()),
+            place: BytesPlace {
+                offset,
+                bytes_per_row,
+                bytes_per_image: 0,
+            },
+            form: Form::Tiled,
+            owed: None,
+            surface: false,
+        };
+        // A pitch no copy's region holds, which one row alone may have.
+        if named.region(unit, d).is_none() {
+            return Err(Error::Refused(Refusal::BufferTextureLayout {
+                offset,
+                bytes_per_row,
+                len: length,
+            }));
+        }
+        fed.name(named);
         Ok(())
     }
 
@@ -12901,9 +13164,25 @@ pub(crate) trait TextureObject {
         Some((&named.buffer, copy))
     }
 
-    /// Whether it is a tiled texture ([`Buffer::new_tiled_texture`]), or a view of one.
+    /// Whether it is a tiled texture ([`Buffer::new_tiled_texture`],
+    /// [`Device::new_tiled_texture`]), or a view of one.
     fn tiled(&self) -> bool {
-        (self.object().named.as_ref()).is_some_and(|named| named.owed.is_some())
+        let inner = self.object();
+        inner.fed.is_some() || (inner.named.as_ref()).is_some_and(|named| named.owed.is_some())
+    }
+
+    /// Whether it is a tiled texture made with its bytes to come ([`Device::new_tiled_texture`]),
+    /// or a view of one, and was never given any.
+    fn unfed(&self) -> bool {
+        (self.object().fed.as_ref()).is_some_and(|fed| fed.unfed())
+    }
+
+    /// Whether it and `other` are tiled textures of the same bytes to come: one, and its views.
+    fn fed_with(&self, other: &TextureInner) -> bool {
+        match (&self.object().fed, &other.fed) {
+            (Some(fed), Some(other)) => Arc::ptr_eq(fed, other),
+            _ => false,
+        }
     }
 
     /// Of a tiled texture: it owes a fill from its buffer again, which the next submission that
@@ -12916,38 +13195,19 @@ pub(crate) trait TextureObject {
 
     /// Of a tiled texture that owes a fill, the fill, taken: the first caller gets it, and every
     /// later one `None` until the texture owes one again (`crate::tiled::stage`). On the submit
-    /// thread, in the device's queue order. `None` for any other texture.
-    fn take_fill(&self) -> Option<Fill> {
-        let named = self.object().named.as_ref()?;
+    /// thread, in the device's queue order. With it the buffer of its bytes where they were named
+    /// for it alone ([`Texture::set_tiled_source`]), which the texture holds no more. `None` for
+    /// any other texture.
+    fn take_fill(&self) -> Option<(Fill, Option<Arc<BufferInner>>)> {
+        let inner = self.object();
+        if let Some(fed) = &inner.fed {
+            let named = fed.take()?;
+            return Some((inner.fill(&named)?, Some(named.buffer)));
+        }
+        let named = inner.named.as_ref()?;
         let owed = named.owed.as_ref()?;
-        owed.swap(false, Ordering::AcqRel)
-            .then(|| self.fill())
-            .flatten()
-    }
-
-    /// Of a tiled texture: the copy of its buffer's bytes into its image's whole level
-    /// (`crate::tiled`). `None` for any other texture.
-    fn fill(&self) -> Option<Fill> {
-        // A view's is its parent's: the image's every level, from the first.
-        let inner = self.object().root();
-        let named = (inner.named.as_ref()).filter(|named| named.form == Form::Tiled)?;
-        let unit = inner.unit?;
-        let d = &inner.descriptor;
-        let (buffer, region) = named.region(unit, d)?;
-        let image = inner.imaged();
-        Some(Fill {
-            image: image.image,
-            aspects: image.aspects,
-            home: image.home,
-            into_layout: image.copy_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL),
-            from_layout: image.copy_layout(vk::ImageLayout::TRANSFER_SRC_OPTIMAL),
-            buffer,
-            region,
-            extent: [d.width, d.height],
-            levels: d.mipmap_level_count,
-            lower: crate::tiled::Lower::of(d.pixel_format),
-            bytes: u64::from(d.width) * u64::from(d.height) * u64::from(unit.bytes),
-        })
+        let taken = owed.swap(false, Ordering::AcqRel);
+        taken.then(|| Some((inner.fill(named)?, None))).flatten()
     }
 
     /// For the device tests: the attachment views it keeps, each its level and first layer in the
@@ -13354,19 +13614,7 @@ impl Buffer {
     ) -> Result<Texture, Error> {
         over_format(descriptor)?;
         let d = self.over_descriptor(descriptor);
-        // Metal makes one over a Shared buffer, and over a Managed one with unified memory, whose
-        // bytes the GPU reads as a Shared buffer's.
-        let made = match d.storage_mode {
-            StorageMode::Shared => true,
-            StorageMode::Managed => self.held().1.is_none(),
-            _ => false,
-        };
-        if !made {
-            let storage_mode = d.storage_mode;
-            return Err(Error::Refused(Refusal::TiledTextureNotShared {
-                storage_mode,
-            }));
-        }
+        self.shared_for_tiled()?;
         let tiled = Source::Over(self, offset, bytes_per_row, Unplaced::Tiled);
         self.device().texture(&d, Reach::Index(index), tiled, None)
     }
@@ -13788,13 +14036,33 @@ impl Buffer {
     /// descriptor's, as Metal's texture over a buffer takes the buffer's: Managed over a Managed
     /// buffer, with a device copy or, with unified memory, none.
     fn over_descriptor(&self, descriptor: &TextureDescriptor) -> TextureDescriptor {
-        let mut d = *descriptor;
-        d.storage_mode = match (BufferObject::managed(self), self.held().0.memory.class) {
+        TextureDescriptor {
+            storage_mode: self.over_mode(),
+            ..*descriptor
+        }
+    }
+
+    /// The buffer's storage mode, which a texture over it takes.
+    fn over_mode(&self) -> StorageMode {
+        match (BufferObject::managed(self), self.held().0.memory.class) {
             (true, _) => StorageMode::Managed,
             (false, MemoryClass::Shared) => StorageMode::Shared,
             (false, MemoryClass::Private) => StorageMode::Private,
-        };
-        d
+        }
+    }
+
+    /// Err: [`Refusal::TiledTextureNotShared`] where Metal makes no tiled texture over it. It makes
+    /// one over a Shared buffer, and over a Managed one with unified memory, whose bytes the GPU
+    /// reads as a Shared buffer's.
+    fn shared_for_tiled(&self) -> Result<(), Error> {
+        let storage_mode = self.over_mode();
+        match storage_mode {
+            StorageMode::Shared => Ok(()),
+            StorageMode::Managed if self.held().1.is_none() => Ok(()),
+            _ => Err(Error::Refused(Refusal::TiledTextureNotShared {
+                storage_mode,
+            })),
+        }
     }
 }
 
@@ -14257,6 +14525,7 @@ impl Device {
             heap,
             place,
             named: Some(named),
+            fed: None,
             view: None,
             emulation: FormatEmulation::Direct,
             unasked: None,
@@ -14560,6 +14829,7 @@ impl Device {
             heap: Some(unit),
             place: None,
             named: None,
+            fed: None,
             view: None,
             emulation: plan.emulation,
             unasked,

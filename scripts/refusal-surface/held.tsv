@@ -130,6 +130,7 @@ rt:Refusal	TextureContentsPiece	consumer
 rt:Refusal	ContentsInFlight	consumer
 rt:Refusal	BufferTextureLayout	case buffer-tails-blits
 rt:Refusal	TextureNotInPlace	consumer
+rt:Refusal	TiledTextureSource	consumer
 rt:Refusal	RestoreFenceRefused	consumer
 rt:Refusal	TextureBufferNotOverBuffer	consumer
 rt:Refusal	HeapTexturePlace	case two-plane-heap-blits

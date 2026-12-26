@@ -139,7 +139,8 @@ pub use error::{
     PartialThreadgroupsSite, Refusal, RefusalBasis, RenderPassKind, RenderPipelineKind,
     ReplayDiffers, ReplayGap, SamplePositionsKind, StageGap, StorageElementCase, TextureBacking,
     TextureBytesCause, TextureContentsCause, TextureContentsDiffers, TextureFormatCause,
-    TextureViewKind, TwoPlaneGap, Unreplayable, WorkGroupLimit, YCbCrPlanesGap, ZerosRefused,
+    TextureViewKind, TiledSourceCause, TwoPlaneGap, Unreplayable, WorkGroupLimit, YCbCrPlanesGap,
+    ZerosRefused,
 };
 pub use event::{Event, SharedEvent};
 pub use export::{Export, ExportHandle};

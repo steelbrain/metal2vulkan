@@ -3422,6 +3422,7 @@ impl WorkState {
             group.lead(tiled::stage(
                 core,
                 &mut pending.gpu.recorder,
+                &mut pending.gpu.kept.buffers,
                 &segment.fills,
             ));
         }

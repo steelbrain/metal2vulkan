@@ -100,6 +100,7 @@ impl Refusal {
             Refusal::BufferTextureFormat { .. } => RefusalBasis::MetalDocumented,
             Refusal::TextureNotInPlace { .. } => RefusalBasis::Ours,
             Refusal::TiledTextureNotShared { .. } => RefusalBasis::MetalMeasured,
+            Refusal::TiledTextureSource { .. } => RefusalBasis::Ours,
             Refusal::RestoreFenceRefused { .. } => RefusalBasis::Ours,
             Refusal::TextureBufferAlignment { .. } => RefusalBasis::MetalDocumented,
             Refusal::TextureBufferNotOverBuffer => RefusalBasis::Ours,

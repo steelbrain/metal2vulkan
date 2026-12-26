@@ -346,6 +346,7 @@ mod texture_rows;
 mod threadgroup_past;
 mod threadgroup_step;
 mod tiled_copies;
+mod tiled_sources;
 mod times;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod transient_resolve;

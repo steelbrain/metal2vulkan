@@ -15,7 +15,7 @@ use crate::deferred::{self, Deferred};
 use crate::device::{lock, Core, Device};
 use crate::dynamic::Dynamic;
 use crate::either::Either;
-use crate::error::{Error, Refusal};
+use crate::error::{Error, Refusal, TiledSourceCause};
 use crate::event::{Event, EventInner};
 use crate::fault::{Binds, DeviceFault};
 use crate::fence::Fences;
@@ -1622,6 +1622,25 @@ impl CommandBuffer {
             .map_or_else(Vec::new, |errors| std::mem::take(&mut *lock(errors)))
     }
 
+    /// No Metal counterpart: the tiled textures made with their bytes to come
+    /// ([`Device::new_tiled_texture`](crate::Device::new_tiled_texture)) that its encoders name so
+    /// far and that were never given any, each once, itself or a view of it: those
+    /// [`CommandBuffer::commit`] refuses it for. The consumer names their bytes
+    /// ([`Texture::set_tiled_source`]) and commits.
+    ///
+    /// Err: [`Refusal::Committed`]; [`Refusal::EncoderOpen`].
+    pub fn tiled_textures_without_source(&self) -> Result<Vec<Texture>, Error> {
+        self.building(|building| {
+            let mut unfed: Vec<Texture> = Vec::new();
+            for texture in building.unfed() {
+                if !unfed.iter().any(|listed| listed.fed_with(texture)) {
+                    unfed.push(Texture::again(texture, &building.device));
+                }
+            }
+            Ok(unfed)
+        })
+    }
+
     /// `commit`: hands the command buffer to the submit thread and returns. Where nothing is held,
     /// submission follows the device's commit order, and whatever is ready goes in one
     /// `vkQueueSubmit2`. A commit after a loss ends at once with
@@ -1640,8 +1659,11 @@ impl CommandBuffer {
     /// answers its error. One that fails otherwise does ([`Error::Vulkan`], [`Error::Limit`] of the
     /// memory's limits, and [`Error::StageUnfilled`], after whose fill the commit is made again).
     ///
-    /// Err: [`Refusal::Committed`]; [`Error::Quiesced`]; [`Error::Vulkan`] where ending the last
-    /// segment's commands fails.
+    /// Err: [`Refusal::Committed`]; [`Refusal::EncoderOpen`]; [`Refusal::TiledTextureSource`] while
+    /// a tiled texture its encoders name was never given bytes
+    /// ([`Device::new_tiled_texture`](crate::Device::new_tiled_texture)), which leaves it as it
+    /// was: it encodes on, and a commit after the naming goes; [`Error::Quiesced`];
+    /// [`Error::Vulkan`] where ending the last segment's commands fails.
     pub fn commit(&self) -> Result<(), Error> {
         // Out of its state until it is committed or sealed: an encoder call or a second commit
         // meanwhile is refused as one after the commit is.
@@ -1649,6 +1671,11 @@ impl CommandBuffer {
             let mut state = self.state();
             if state.encoding {
                 return Err(Error::Refused(Refusal::EncoderOpen));
+            }
+            if (state.building.as_ref()).is_some_and(|building| building.unfed().next().is_some()) {
+                return Err(Error::Refused(Refusal::TiledTextureSource {
+                    cause: TiledSourceCause::Never,
+                }));
             }
             let building = (state.building.take()).ok_or(Error::Refused(Refusal::Committed))?;
             (building, state.sealed)
@@ -4363,6 +4390,13 @@ impl Building {
         // SAFETY: the borrow ends here, before the commit.
         let _: Lent<Texture> = unsafe { self.hold_texture(TextureObject::object(texture)) };
         self.imaged_managed(texture);
+    }
+
+    /// The tiled textures its encoders name that were never given bytes
+    /// ([`Device::new_tiled_texture`](crate::Device::new_tiled_texture)).
+    fn unfed(&self) -> impl Iterator<Item = &Arc<TextureInner>> {
+        let named = self.gpu.segments.iter().flat_map(|segment| &segment.fills);
+        named.filter(|texture| texture.unfed())
     }
 
     /// Keeps `texture` as [`keep_texture`](Self::keep_texture) does and lends it, by one lookup of
