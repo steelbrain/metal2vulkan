@@ -3,7 +3,7 @@
 //!
 //! | case | what it holds |
 //! |---|---|
-//! | [`VIEWS`] | a kernel's `read()` of every texel through a view of the converted format in its `_sRGB` twin and of the twin in it, of a `420f`, an `xf20` and a `444f` surface; and through a view of the converted one as a 2D array of its slice |
+//! | [`VIEWS`] | a kernel's `read()` of every texel through a view of the converted format in its `_sRGB` twin and of the twin in it, of a `420f`, an `xf20` and a `444f` surface; and through a view of each of the surface's formats, in itself or in the converted one its `_sRGB` twin is of, as a 2D array of its slice, which reads the luma plane's codes alone |
 //! | [`BYTES`] | of a texture of each surface, and of one that reads the codes: what `getBytes:` gives, and a blit into a buffer; what a kernel reads after `replaceRegion:` and after a blit out of a buffer; and what it reads of another such 4:2:0 texture after a blit between the two, of the whole texture and of some of its columns |
 //!
 //! Metal moves the chroma plane of a blit between two by the luma region's own bytes and rows, not
@@ -14,7 +14,9 @@
 //! section 10 names the difference.
 //!
 //! Metal ends the process for a view of a converted texture in the format whose texels are the
-//! codes ("not castable", macOS 27.0.1), so none is asked for.
+//! codes ("not castable", macOS 27.0.1), so none is asked for. Nor is a 2D array in an `_sRGB`
+//! format: its red is the luma code, not decoded, and its green and blue are stray values, others
+//! in each run (three runs on an Apple M3 Max, macOS 27.0.1).
 //!
 //! Each row makes what it needs itself, and a call that does not answer is recorded at its row,
 //! with the rest of the case after it.
@@ -230,17 +232,28 @@ fn view_row(
     read(side, sites, &at, view, reads)
 }
 
-/// A view of a surface's texture as a 2D array of its one slice, read by [`ARRAY_READER`].
+/// The views of a surface's textures as a 2D array: each format's in itself, and the twin's in the
+/// converted one.
+fn array_formats(planes: &Planes) -> [[(&'static str, PixelFormat); 2]; 3] {
+    let [converted, twin, coded] = planes.formats;
+    [[converted, converted], [coded, coded], [twin, converted]]
+}
+
+/// A view in `view` of a texture in `format`, as a 2D array of its one slice, read by
+/// [`ARRAY_READER`].
 fn array_view(
     side: &mut dyn Side,
     sites: &mut Sites,
     planes: &Planes,
+    [format, view]: [(&str, PixelFormat); 2],
     pipeline: Handle,
 ) -> Option<()> {
-    let (name, format) = planes.formats[0];
-    let at = format!("{name}-as-an-array");
-    let texture = textured(side, sites, &at, (planes, format, 5), VIEWED)?;
-    let mut request = TextureRequest::read_2d(format.as_raw(), W, H).viewing(texture);
+    let at = match format.0 == view.0 {
+        true => format!("{}-as-an-array", format.0),
+        false => format!("{}-as-an-array-of-{}", format.0, view.0),
+    };
+    let texture = textured(side, sites, &at, (planes, format.1, 5), VIEWED)?;
+    let mut request = TextureRequest::read_2d(view.1.as_raw(), W, H).viewing(texture);
     request.texture_type = TextureType::Type2DArray;
     let view = probe(sites, &format!("{at}/view"), side.texture(&request), absent)?;
     let slice = probe(sites, &format!("{at}/slice"), side.buffer(&slice()), absent)?;
@@ -459,7 +472,9 @@ impl Case for YCbCrBytes {
             match self {
                 YCbCrBytes::Views => {
                     if let Some(pipeline) = arrays {
-                        let _ = array_view(side, sites, planes, pipeline);
+                        for formats in array_formats(planes) {
+                            let _ = array_view(side, sites, planes, formats, pipeline);
+                        }
                     }
                     let [converted, twin, _] = planes.formats;
                     for formats in [[converted, twin], [twin, converted]] {

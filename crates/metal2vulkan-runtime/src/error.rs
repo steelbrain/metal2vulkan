@@ -3056,7 +3056,8 @@ pub enum YCbCrPlanesGap {
     RenderTarget,
     /// A swizzle other than each channel from itself, which would apply to the converted texel.
     Swizzle,
-    /// A view of the texture of another type than its own, and any that
+    /// A view of the texture of a type that is neither its own nor, of 8-bit codes, a 2D array of
+    /// its slice, and one of its own type that
     /// [`Texture::retarget_views`](crate::Texture::retarget_views) would move onto it.
     View,
     /// A render pass into a two-plane RGB or converted texture whose index a later texture took

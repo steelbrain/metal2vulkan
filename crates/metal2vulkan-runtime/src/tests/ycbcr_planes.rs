@@ -601,15 +601,33 @@ mod on_device {
                 .is_some_and(|plane| std::sync::Arc::ptr_eq(plane, chroma_texture));
             assert!(shared, "{name}: {pf:?} as {other:?}: its chroma plane");
         }
-        let view = view(TextureType::Type2DArray);
-        let refused = matches!(
-            view,
-            Err(Error::Unsupported(Gap::YCbCrPlanes {
-                cause: YCbCrPlanesGap::View,
-                ..
-            }))
-        );
-        assert!(refused, "{name}: its view: {:?}", view.err());
+        // A 2D array of the slice answers the texture's format and reads its luma plane alone, of
+        // 8-bit codes; one of 10-bit codes is refused, as is a view of any other type.
+        let mut refused = vec![TextureType::Type2DMultisample];
+        if metal2vulkan::metal::format::plane_formats(pf)
+            .is_some_and(|[luma, _]| luma == PixelFormat::R8Unorm)
+        {
+            let array = view(TextureType::Type2DArray)
+                .unwrap_or_else(|error| panic!("{name}: {pf:?}: as an array: {error}"));
+            assert_eq!(array.descriptor().pixel_format, pf, "{name}: its array");
+            assert!(array.object().plane_texture().is_none(), "{name}: {pf:?}");
+            let word = TextureWord(array.gpu_resource_id().word);
+            let conversion = word.ycbcr_conversion().ok().flatten();
+            assert_eq!(conversion, None, "{name}: {pf:?}");
+        } else {
+            refused.push(TextureType::Type2DArray);
+        }
+        for ty in refused {
+            let view = view(ty);
+            let refused = matches!(
+                view,
+                Err(Error::Unsupported(Gap::YCbCrPlanes {
+                    cause: YCbCrPlanesGap::View,
+                    ..
+                }))
+            );
+            assert!(refused, "{name}: {pf:?} as {ty:?}: {:?}", view.err());
+        }
         println!(
             "PROBE ycbcr-make {name} {pf:?}: {}",
             match in_place {

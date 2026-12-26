@@ -1303,6 +1303,9 @@ struct View {
     /// The view has a storage element through the storage usage its image took for the view's
     /// format alone ([`Plan`]'s `extended`): the image holds no storage view of its own format.
     extended: bool,
+    /// Of a 2D array of a two-plane YCbCr texture's slice, the descriptor it answers, whose texels
+    /// are its luma plane's ([`luma_codes`]): the texture's own descriptor is of those.
+    luma: Option<Box<TextureDescriptor>>,
 }
 
 /// What a texture view places at its index once its image views are made
@@ -6336,6 +6339,29 @@ fn views_ycbcr(pf: PixelFormat, view: PixelFormat) -> bool {
     pf == view || converted(pf).is_some_and(|codes| converted(view) == Some(codes))
 }
 
+/// The format whose texels a 2D array of the slice of a two-plane YCbCr texture of `pf` reads: its
+/// luma plane's codes, with the swizzle that reads them in their channel: `(Y, 0, 0, 1)`, and of an
+/// `RGB8_*` format, whose codes are not converted and whose luma is its green, `(0, Y, 0, 1)`, as
+/// Metal reads them on an Apple M3 Max (macOS 27.0.1, the conformance case `ycbcr-plane-views`), a
+/// 4:2:0 and a 4:4:4 texture's alike; an `_sRGB` format's too, whose luma Metal does not decode
+/// there, its green and blue then stray. `None` for a texture of 10-bit codes, which a function
+/// decodes from their words in a 2D texture alone (`form`), and for a format that is not one of
+/// [`Buffer::new_ycbcr_texture`]'s.
+fn luma_codes(pf: PixelFormat) -> Option<(PixelFormat, TextureSwizzleChannels)> {
+    use TextureSwizzle::{One, Red, Zero};
+    let [luma, _] = formats::plane_formats(pf)?;
+    let reads = match pf {
+        PixelFormat::RGB84202P | PixelFormat::RGB84442P => TextureSwizzleChannels {
+            red: Zero,
+            green: Red,
+            blue: Zero,
+            alpha: One,
+        },
+        _ => TextureSwizzleChannels::DEFAULT,
+    };
+    (luma == PixelFormat::R8Unorm).then_some((luma, reads))
+}
+
 /// The view type of the storage element of a texture viewed as `view_type`: a cube's or a cube
 /// array's is the 2D array of its faces, layer `6 · cube + face`, the image the translator's
 /// identity domains declare a storage cube as and read and write by face; any other texture's is
@@ -8990,6 +9016,11 @@ impl Texture {
     /// [`Device::new_texture`] takes it; its usage, storage mode, sample count and swizzle are the
     /// texture's.
     ///
+    /// Of a two-plane YCbCr texture ([`Buffer::new_ycbcr_texture`]), a view of its own type is in its
+    /// own format or its sRGB twin, over both planes, and one as a 2D array of its slice reads the
+    /// luma plane's codes alone, as Metal's does: `(Y, 0, 0, 1)`, and `(0, Y, 0, 1)` of an `RGB8_*`
+    /// format.
+    ///
     /// Of a texture buffer (`MTLTextureTypeTextureBuffer`, [`Buffer::new_texture`]), Metal makes a
     /// view as a texture buffer, its one level and slice, of its own pixel format or another of the
     /// same bytes a texel, whatever its usage, though its validation layer asks for
@@ -9108,7 +9139,7 @@ impl Texture {
             let Some(of) = &inner.view else {
                 return Err(Error::Refused(Refusal::NotATextureView));
             };
-            let d = &inner.descriptor;
+            let d = view.descriptor();
             let [level, layer] = of.base;
             let levels = level..level + d.mipmap_level_count;
             let slices = layer..layer + self::slices(d);
@@ -9149,17 +9180,30 @@ impl Texture {
         }
     }
 
+    /// Whether it is a 2D array of a two-plane YCbCr texture's slice, a view of its luma plane's
+    /// codes alone ([`luma_codes`]).
+    pub(crate) fn views_luma(&self) -> bool {
+        (self.inner.view.as_ref()).is_some_and(|view| view.luma.is_some())
+    }
+
     /// Of a two-plane YCbCr texture held as its planes ([`Buffer::new_ycbcr_texture`]), its chroma
     /// plane and the pairs of `size` texels at `at`: where the pairs start and how many they are.
     /// `None` for any other texture.
     ///
     /// Err: [`Gap::TextureBytes`] of [`TextureBytesCause::YCbCrPlanes`] for a region that covers a
-    /// part of a pair's texels.
+    /// part of a pair's texels, and for a view of the luma plane alone
+    /// ([`views_luma`](Self::views_luma)).
     pub(crate) fn chroma_place(
         &self,
         at: [u32; 3],
         size: [u32; 3],
     ) -> Result<Option<ChromaPlace>, Error> {
+        if self.views_luma() {
+            return Err(Error::Unsupported(Gap::TextureBytes {
+                pixel_format: self.descriptor().pixel_format,
+                cause: TextureBytesCause::YCbCrPlanes,
+            }));
+        }
         let Some(chroma) = (self.inner.surface_plane()).filter(|_| self.inner.held_as_planes())
         else {
             return Ok(None);
@@ -9321,7 +9365,10 @@ impl Texture {
     ) -> Result<Texture, Error> {
         self.view_range(&levels, &slices)?;
         let inner = &self.inner;
-        if inner.held_as_planes() {
+        let luma = texture_type == TextureType::Type2DArray && luma_codes(pixel_format).is_some();
+        if inner.held_as_planes()
+            && !(luma && views_ycbcr(inner.descriptor.pixel_format, pixel_format))
+        {
             return self.planes_view((pixel_format, texture_type), swizzle, index);
         }
         if let Body::Texels(_) = inner.body {
@@ -9374,15 +9421,25 @@ impl Texture {
     ) -> Result<MadeView<impl FnOnce(PlacedIndex) -> Texture + use<>>, Error> {
         use TextureType as T;
         let inner = &self.inner;
-        let p = &inner.descriptor;
+        let mut own = inner.descriptor;
+        let mut pixel_format = pixel_format;
         let gap = |kind| Err(Error::Unsupported(Gap::TextureView { kind }));
-        // A YCbCr texture held as its planes takes no view of one image ([`Self::planes_view`]).
-        if inner.held_as_planes() {
+        // Of a two-plane YCbCr texture's image, or a view of its luma plane's codes, Metal's view
+        // is a 2D array of the slice, in the texture's own format or its sRGB twin, over the luma
+        // plane alone ([`luma_codes`]); its views as itself are [`Self::planes_view`]'s.
+        let answers = pixel_format;
+        let planes = self.descriptor().pixel_format;
+        let luma = (luma_codes(answers))
+            .filter(|_| texture_type == T::Type2DArray && views_ycbcr(planes, answers));
+        if let Some((codes, _)) = luma {
+            (own.pixel_format, pixel_format) = (codes, codes);
+        } else if formats::plane_formats(planes).is_some() {
             return Err(Error::Unsupported(Gap::YCbCrPlanes {
-                pixel_format: p.pixel_format,
+                pixel_format: planes,
                 cause: YCbCrPlanesGap::View,
             }));
         }
+        let p = &own;
         let (level_count, slice_count) = (levels.end - levels.start, slices.end - slices.start);
         if let Body::Texels(_) = inner.body {
             return gap(TextureViewKind::TextureBuffer);
@@ -9448,7 +9505,11 @@ impl Texture {
             _ => slice_count,
         };
         d.pixel_format = pixel_format;
-        let reads = combined(inner.root().descriptor.swizzle, over);
+        let parent = match luma {
+            Some((_, reads)) => reads,
+            None => inner.root().descriptor.swizzle,
+        };
+        let reads = combined(parent, over);
         d.swizzle = reads;
         // A view takes its descriptor's checks but the swizzle's with its usage, which Metal
         // makes of a texture's own descriptor alone.
@@ -9676,6 +9737,13 @@ impl Texture {
                     views,
                     unextended,
                     extended,
+                    luma: luma.map(|_| {
+                        Box::new(TextureDescriptor {
+                            pixel_format: answers,
+                            swizzle,
+                            ..d
+                        })
+                    }),
                 }),
                 emulation: plan.emulation,
                 unasked,
@@ -9779,6 +9847,7 @@ impl Texture {
             },
             unextended: false,
             extended: false,
+            luma: None,
         };
         let mut made = TextureInner {
             descriptor: TextureDescriptor { pixel_format, ..d },
@@ -9991,7 +10060,9 @@ impl Texture {
     /// `ShaderRead` and `PixelFormatView` of a base of those, `ShaderWrite` and `RenderTarget`,
     /// for a view made with a swizzle other than the identity and for every view of such a view.
     pub fn descriptor(&self) -> &TextureDescriptor {
-        TextureObject::descriptor(self)
+        (self.inner.view.as_ref())
+            .and_then(|view| view.luma.as_deref())
+            .unwrap_or(&self.inner.descriptor)
     }
 
     /// Whether the device converts a render pass's clear of its pixel format, a view's own, as

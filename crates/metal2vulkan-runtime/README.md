@@ -4746,9 +4746,15 @@ same colour with the larger mantissas.
   exactly, under each format's own addressing (a read outside it, docs/API.md section 10); a linear
   sample is the device's sample of each plane converted or taken as it is, under `PrecisionNote::PlaneSampleConversion`; a gather is Metal's texel at each of its
   footprint's four texels, exactly; a bicubic sample is refused (`Feature::TwoPlaneBicubic`), as is,
-  by `Gap::YCbCrPlanes`, a device whose limits hold no set 2, a swizzle, a view of another type than
-  its own, and a pass into any view. A view in the sRGB twin of a converted texture, or in the format
-  the twin is of, reads the same planes; one in any other format is refused as Metal refuses it.
+  by `Gap::YCbCrPlanes`, a device whose limits hold no set 2, a swizzle, a view that
+  is neither 2D nor a 2D array of 8-bit codes, and a pass into any view. A view in the sRGB twin of a converted
+  texture, or in the format the twin is of, reads the same planes; one in any other format is refused
+  as Metal refuses it. A view as a 2D array of the texture's slice reads its luma plane's codes alone,
+  `(Y, 0, 0, 1)`, and `(0, Y, 0, 1)` of an `RGB8_*` format, as Metal's does (the conformance case
+  `ycbcr-plane-views`; in an `_sRGB` format
+  Metal's luma is the same and its green and blue are stray, here 0); one of 10-bit codes, which a
+  function decodes from their words in a 2D texture alone, is refused, where Metal makes it. It is a
+  view of that plane's image, and a blit between it and another texture is refused (`TextureBytesCause::YCbCrPlanes`).
   `Texture::get_bytes`, `Texture::replace_region` and a blit between the texture and a buffer
   move the luma plane's bytes, a code a texel, as Metal's do (the conformance case
   `ycbcr-plane-bytes`), and a blit between two such textures both planes'

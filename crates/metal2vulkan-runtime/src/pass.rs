@@ -1767,7 +1767,7 @@ impl Pass {
                 None if texture.object().planes_unstored() => {
                     return planes_gap(YCbCrPlanesGap::LinearStorage)
                 }
-                None if texture.object().held_as_planes() => {
+                None if texture.object().held_as_planes() || texture.views_luma() => {
                     return planes_gap(YCbCrPlanesGap::RenderTarget)
                 }
                 ycbcr => ycbcr,
