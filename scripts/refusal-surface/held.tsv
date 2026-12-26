@@ -68,7 +68,7 @@ feature	AlphaToOne	host	Every test device has `alphaToOne`
 feature	StageStoresAndAtomics	host	The runtime's floor requires `fragmentStoresAndAtomics` and `vertexPipelineStoresAndAtomics`
 feature	FunctionConstantArgument	no-oracle
 feature	SamplerBicubicFilter	case bicubic-samples-mirrored-and-held
-feature	IntersectionFunctionTable	owed
+feature	IntersectionFunctionTable	none	The runtime asks no device for ray queries, so every function that traces a ray is `RayTracing` first
 feature	IndependentBlending	host	The runtime's floor requires `independentBlend`
 feature	RasterSampleCount	lacks sample-positions-8x-default
 feature	TriangleFillLines	host	Every test device has `fillModeNonSolid`
@@ -81,7 +81,7 @@ feature	IndirectRenderState	host	Metal makes such a pipeline on the Apple10 fami
 feature	GlobalBuiltinInFragment	metal
 feature	ProgramScopeSharedSlot	no-oracle	The Metal Shading Language lets several names of program scope share an index only where they share a type (4.1, section 5.9)
 feature	ExternalInitialization	no-oracle	Metal documents no way to give such a constant its value, so what a read of one answers is not defined
-feature	GenericPointer	owed
+feature	GenericPointer	case generic-pointers-of-two-spaces-left-for-another
 feature	PostDepthCoverage	case drawn-pdc-post-depth-coverage
 limit	InlinedInstructions	case fragment-function-of-a-million-calls
 limit	OutputBlocks	none	400 nested loops left from every level are `ConstructNesting`'s first

@@ -5,6 +5,8 @@
 //!   another name.
 //! - `a-function-of-a-program-scope-buffer`: one that reads a buffer bound at program scope.
 //! - `generic-pointers-kept-in-an-array`: generic pointers, of a buffer and of threadgroup memory.
+//! - `generic-pointers-of-two-spaces-left-for-another`: generic pointers of a buffer or of threadgroup
+//!   memory, as the thread's place picks, that threads leave one another in threadgroup memory.
 //! - `seldom-forms-that-run`: a `switch` over a 64-bit word, a dozen steps of the same long code each
 //!   behind a gate read before all of them, and generic pointers threads leave one another in
 //!   threadgroup memory.
@@ -70,7 +72,7 @@ fn thread_pointers() -> Vec<Allowance> {
 /// A case's name and its rows.
 type Program = (&'static str, fn() -> Vec<Row>);
 
-const PROGRAMS: [Program; 5] = [
+const PROGRAMS: [Program; 6] = [
     ("functions-kept-in-an-array", || {
         let kept = calling("kept", CALLEES, &["rk_kept"], &["rk_twice", "rk_square"]);
         vec![kept.buffers([given(0, [0, 1, 1, 0, 2, 0, 3, 1]), answer(1, 8, U32)])]
@@ -93,6 +95,14 @@ const PROGRAMS: [Program; 5] = [
             given(0, [3, 5, 7, 11]),
             given(1, [0, 1, 0, 0]),
             answer(2, 4, U32),
+        ])]
+    }),
+    ("generic-pointers-of-two-spaces-left-for-another", || {
+        let left = Row::new("left", "shader_programs/seldom_spaces", &["sp_left"], 8);
+        vec![left.buffers([
+            given(0, (0..8).map(|at| 11 * at + 1)),
+            given(1, [0, 1, 1, 0, 1, 0, 0, 1]),
+            answer(2, 8, U32),
         ])]
     }),
     ("seldom-forms-that-run", || {
