@@ -18,7 +18,8 @@
 //! and so does one whose commands can be of one size alone. Any other run is recorded once for each
 //! size, each over every command, with counts the range kernel writes: the record's, or none where
 //! the record holds another size. Where a function may have given a command a barrier, one goes
-//! before every command.
+//! before every command. Commands a kernel copied run under the one pipeline state the commands it
+//! may have copied have.
 //!
 //! The commands of an execution may run at once, as Metal's do: a command with a barrier
 //! (`setBarrier`) records one before it, and nothing else does. The execution as a whole waits, in
@@ -248,7 +249,9 @@ impl ComputeCommandEncoder {
     /// without `supportIndirectCommandBuffers` or of a kernel the consumer compiled, and of
     /// [`IndirectCommandsKind::DispatchInput`] for a kernel with a texture or a sampler argument
     /// whose commands bind their own buffers, and of [`IndirectCommandsKind::EncodedSizes`] for
-    /// commands a function may have given a size, or a threadgroup memory length, it did not name.
+    /// commands a function may have given a size, or a threadgroup memory length, it did not name,
+    /// and of [`IndirectCommandsKind::CommandCopies`] for commands a kernel may have copied from
+    /// ones of several states.
     /// Err, leaving the runs before it recorded:
     /// [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::DispatchCounts`] for a dispatch
     /// of more workgroups along an axis than the device takes, by the CPU's encoding: what a
@@ -377,6 +380,17 @@ impl ComputeCommandEncoder {
                 continue;
             };
             let own = &dispatches.dispatched;
+            let resolved;
+            let own = match &dispatches.encoded {
+                Some(encoded) => {
+                    resolved = Dispatched {
+                        state: encoded.state_of(own, &dispatches.strides)?,
+                        ..own.clone()
+                    };
+                    &resolved
+                }
+                None => own,
+            };
             let state = (own.state.as_ref()).or(self.pipeline.as_deref());
             let Some(state) = state else {
                 return Err(Error::Refused(Refusal::NoPipeline));

@@ -10801,6 +10801,7 @@ variant	metal2vulkan::pipeline::RuntimeFact::AccelerationStructureInstanceCount	
 variant	metal2vulkan::pipeline::RuntimeFact::AddressAlignment	AddressAlignment { slot: SlotRef, align: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::CallStackDepth	CallStackDepth { depth: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::CommandCopies	CommandCopies
+variant	metal2vulkan::pipeline::RuntimeFact::DispatchCopies	DispatchCopies
 variant	metal2vulkan::pipeline::RuntimeFact::EncodedBarrier	EncodedBarrier
 variant	metal2vulkan::pipeline::RuntimeFact::EncodedDispatch	EncodedDispatch { size: Option<[u32; 3]>, threads: bool }
 variant	metal2vulkan::pipeline::RuntimeFact::EncodedDraw	EncodedDraw { primitive_type: Option<PrimitiveType>, indexed: bool }

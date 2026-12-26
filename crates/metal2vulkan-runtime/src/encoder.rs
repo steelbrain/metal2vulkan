@@ -1292,7 +1292,9 @@ impl ComputeCommandEncoder {
     /// slots, which orders against every write since the last barrier. One declared with a usage
     /// that writes takes what the encoder's kernels encode of its commands that no command's record
     /// holds, a dispatch's threadgroup size and a draw's primitive type among it, for every
-    /// execution encoded after it.
+    /// execution encoded after it. A kernel that copies dispatches
+    /// (`compute_command::copy_command`) copies what the commands of every buffer the encoder
+    /// declares hold of it, whatever the usage: declare the buffers it copies from.
     ///
     /// A texture of `Memoryless` storage, of any usage, declares nothing, answers `Ok`, and fails
     /// the command buffer with
@@ -1308,9 +1310,11 @@ impl ComputeCommandEncoder {
         usage: ResourceUsage,
     ) -> Result<(), Error> {
         if let Resource::IndirectCommandBuffer(commands) = resource {
-            if usage.access().is_some_and(|access| access.writes()) {
-                let written = self.declared.commands_written();
-                written.declare(recording(&mut self.building), commands)?;
+            let building = recording(&mut self.building);
+            let written = self.declared.commands_written();
+            match usage.access().is_some_and(|access| access.writes()) {
+                true => written.declare(building, commands)?,
+                false => written.declare_read(building, commands)?,
             }
         }
         let building = recording(&mut self.building);
@@ -2015,6 +2019,10 @@ impl ComputeCommandEncoder {
                     let building = recording(&mut self.building);
                     let written = self.declared.commands_written();
                     written.encode(building, interface.encodes.as_ref(), interface.draws)?;
+                }
+                if interface.copies_dispatches {
+                    let building = recording(&mut self.building);
+                    self.declared.commands_written().copies(building)?;
                 }
             }
             // Whether its bound slots reach a device copy or write Shared memory, and what they

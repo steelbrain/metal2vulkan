@@ -77,6 +77,7 @@ pub(crate) mod on_device {
             constexprs: Vec::new(),
             reads_unbound: false,
             copies_commands: false,
+            copies_dispatches: false,
             encodes: None,
             draws: Types::default(),
             reaches_commands: false,

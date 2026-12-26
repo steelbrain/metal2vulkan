@@ -162,6 +162,11 @@ pub enum RuntimeFact {
     /// states of the commands of buffers made without `inheritPipelineState` beside their records
     /// keeps the destination command's, where Metal copies the source's.
     CommandCopies,
+    /// The kernel copies a compute command onto another (`compute_command::copy_command`): it
+    /// copies the command's record, which holds the dispatch and the buffers. The consumer gives
+    /// the destination command what it keeps of the source beside it: the pipeline state, the
+    /// threadgroup sizes and memory lengths, and the barrier.
+    DispatchCopies,
     /// The kernel encodes a dispatch (`compute_command::concurrent_dispatch_threadgroups`, or
     /// `concurrent_dispatch_threads` where `threads`) at a threadgroup size of `size`, one fact for
     /// each size it names as a constant, or of one it finds as it runs (`None`). A command's record
@@ -221,6 +226,7 @@ impl RuntimeFact {
             RuntimeFact::StencilBitDraws => "StencilBitDraws",
             RuntimeFact::RobustStorageBuffers => "RobustStorageBuffers",
             RuntimeFact::CommandCopies => "CommandCopies",
+            RuntimeFact::DispatchCopies => "DispatchCopies",
             RuntimeFact::EncodedDispatch { .. } => "EncodedDispatch",
             RuntimeFact::EncodedThreadgroupMemory { .. } => "EncodedThreadgroupMemory",
             RuntimeFact::EncodedDraw { .. } => "EncodedDraw",

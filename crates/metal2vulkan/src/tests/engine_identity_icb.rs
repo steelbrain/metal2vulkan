@@ -825,24 +825,6 @@ fn a_kernels_command_names_a_buffer_the_kernel_reads_past_its_first_byte() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// A kernel's copy of a compute command is refused: what its pipeline is made for, the consumer
-/// keeps, and no record holds it.
-#[test]
-fn a_kernels_copy_of_a_compute_command_is_refused() {
-    let bc = engine_fixture("icb_command_copies");
-    for stem in PROFILES {
-        let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
-        match compile(&bc, "icb_copies_compute", &p) {
-            Err(Error::Unsupported(u)) => assert_eq!(
-                (u.feature, u.needs),
-                (Feature::GpuEncodedIndirectCommands, Needs::NotImplemented),
-                "{stem}"
-            ),
-            other => panic!("{stem}: {other:?}"),
-        }
-    }
-}
-
 /// A kernel's copy of a render command, run on the CPU interpreter: command 2 of three over
 /// command 0 writes command 0's every byte as command 2's, its strips' words among them, and no
 /// other byte; a copy from or to a

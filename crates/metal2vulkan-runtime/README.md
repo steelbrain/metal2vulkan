@@ -11128,11 +11128,17 @@ of the record's address, on every device: no extension, and no kernel beside the
   the push bytes (above), a fixed-function vertex binding, or a
   vertex layout that must draw from base instance 0 (`DrawInput`).
 - Commands draw with the executing encoder's render states, their pipeline state apart, whatever the
-  descriptor's other `inherit*` properties say. Not built: a function's copies of compute commands, its
-  `set_compute_pipeline_state` and `set_imageblock_width_and_height`, and compute commands encoded by a
-  vertex or fragment function: that is the translator's
+  descriptor's other `inherit*` properties say. Not built: a function's
+  `set_imageblock_width_and_height`, whose size a command's record does not hold, and compute commands
+  encoded by a vertex or fragment function: that is the translator's
   refusal (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`), as every other operation of a
   command is.
+- A function's `set_compute_pipeline_state` and `set_render_pipeline_state` are the same refusal. Which
+  state a command takes only the GPU knows, and an execution binds each pipeline before it, so N commands
+  that may be of S states would run S times N times (1,024 commands of 2 kinds take 24 ms of the GPU on an
+  RTX 2080 as generated commands and 0.70 ms as draws over the records, above, where one kind takes 0.06
+  and 0.02). The other form, a set of pipelines the commands index (`VkIndirectExecutionSetEXT`), is one
+  few drivers offer, takes only pipelines made for it, and would leave every other device the first.
 - What a kernel gives the commands of a dispatch is refused (`EncodedSizes`) where the runtime
   cannot know it as it encodes: at an execution, a threadgroup size the kernel finds as it runs,
   for a state whose kernel observes its threadgroups, and such a threadgroup memory length or index
@@ -11140,7 +11146,18 @@ of the record's address, on every device: no extension, and no kernel beside the
   N - 1 of them with no workgroups, behind one dispatch of the range kernel, where Metal runs each
   once. Of several sizes, those past the state's `maxTotalThreadsPerThreadgroup` are left out: Metal
   defines no command of such a size under that state.
-- A kernel that encodes dispatches must have its buffer declared: its dispatch by an encoder that
+- A kernel's `compute_command::copy_command` copies the command's record, its dispatch and the buffers
+  of the slots both commands hold. Which command it copies only the GPU knows, so at the kernel's
+  dispatch every buffer of dispatches its encoder declares written takes what the commands of all
+  the encoder declares hold beside their records: the threadgroup sizes, the memory lengths, a
+  barrier and the pipeline state. They must have one pipeline state between them, the commands
+  copied over among them, and none of them a kernel buffer's stride, an imageblock size other than 1 by 1 or
+  more workgroups than the device dispatches: an execution of the copies, and their copy into a
+  buffer, are refused otherwise (`CommandCopies`). Commands that inherit the encoder's state take
+  none. From the dispatch to its commit the CPU changes no command of those buffers
+  (`StateAfterExecution`). Where the encoder does not declare a buffer the kernel copies from, which
+  Metal does not allow, a command of a size no other holds runs nothing.
+- A kernel that encodes or copies dispatches must have its buffer declared: its dispatch by an encoder that
   declares no buffer of dispatches written is refused (`UndeclaredCommands`), one a residency set
   alone makes resident included, since the runtime has no residency set. Where the encoder declares
   one buffer and the kernel writes another, which Metal does not allow, a command whose size that
@@ -11174,7 +11191,7 @@ of the record's address, on every device: no extension, and no kernel beside the
   `command-pipelines-linked-arguments`, which record Metal's answer on an M3 Max). No program that
   ran on Metal can hold such a state.
 - A function's `set_vertex_buffer` with an attribute stride other than the pipeline's own is the
-  translator's refusal, as is its `set_render_pipeline_state`.
+  translator's refusal.
 - Mesh draw commands (`MTLIndirectCommandTypeDrawMeshThreadgroups` and
   `MTLIndirectCommandTypeDrawMeshThreads`, alone or beside other types) are refused as
   `CommandTypes`. They need a record of their own (each draw's group counts, threadgroup sizes,

@@ -14,9 +14,12 @@
 //! - `set_stage_in_region` writes the region. `set_threadgroup_memory_length` and `set_barrier` are
 //!   facts alone. `clear_barrier` is nothing: a consumer that orders a command no program
 //!   ordered runs it right.
+//! - `copy_command` writes the dispatch over the command's, and the words of the slots both
+//!   buffers' commands hold. What no record holds of the copied command, its pipeline state among
+//!   it, the consumer gives the other ([`RuntimeFact::DispatchCopies`]).
 //! - `reset` writes counts of 0 and a stage-in region of zeros; the command's slot words stay.
 
-use super::{put_words, value};
+use super::{command_at, copy_bytes, headers, put_words, value, wide};
 use crate::air::ir::{InstKind, Value, ValueId};
 use crate::error::Error;
 use crate::lower::arith::LoweredConst;
@@ -24,6 +27,7 @@ use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::{IndirectDispatchLayout as Records, GRID_TILE_THREADS, NONUNIFORM};
+use crate::spirv::builder::constructs::{ArmEnd, ArmFn};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::Value as SValue;
@@ -318,4 +322,43 @@ pub(super) fn put_reset(
     put_words(fb, stores, counts, &none)?;
     let region = (past_slots, Records::STAGE_IN_REGION_PAST_SLOTS);
     put_words(fb, stores, region, &none[..6])
+}
+
+/// Emit the copy of command `source` over command `target` (each a buffer's word and a command's
+/// index), where both indices lie below their buffer's capacity.
+pub(super) fn emit_copy(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    target: (SValue, SValue),
+    source: (SValue, SValue),
+) -> BResult<()> {
+    let to = headers(fb, target.0, None)?;
+    let from = headers(fb, source.0, None)?;
+    let (&[written, to_slots, _, to_stride], &[read, from_slots, _, from_stride]) =
+        (to.as_slice(), from.as_slice())
+    else {
+        return Err(cx.fail("an indirect command buffer's header without its words"));
+    };
+    let writes = fb.binary(BinOp::ULessThan, target.1, written)?;
+    let reads = fb.binary(BinOp::ULessThan, source.1, read)?;
+    let valid = fb.binary(BinOp::LogicalAnd, writes, reads)?;
+    let copy: ArmFn<'_, ()> = Box::new(move |fb, _| {
+        let to = command_at(fb, target.0, target.1, to_stride)?;
+        let from = command_at(fb, source.0, source.1, from_stride)?;
+        let each = fb.u32_value(Records::SLOT_BYTES)?;
+        let to_bytes = fb.binary(BinOp::IMul, to_slots, each)?;
+        let from_bytes = fb.binary(BinOp::IMul, from_slots, each)?;
+        let fewer = fb.binary(BinOp::ULessThan, to_bytes, from_bytes)?;
+        let bytes = fb.select(fewer, to_bytes, from_bytes)?;
+        copy_bytes(fb, from, to, bytes)?;
+        let past = wide(fb, to_bytes)?;
+        let to = fb.binary(BinOp::IAdd, to, past)?;
+        let past = wide(fb, from_bytes)?;
+        let from = fb.binary(BinOp::IAdd, from, past)?;
+        let bytes = fb.u32_value(Records::PAST_SLOTS)?;
+        copy_bytes(fb, from, to, bytes)?;
+        Ok(ArmEnd::FallThrough(Vec::new()))
+    });
+    fb.if_(&mut (), valid, copy, None)?;
+    Ok(())
 }

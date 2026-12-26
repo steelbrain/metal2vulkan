@@ -222,6 +222,9 @@ pub(crate) struct Dispatched {
     pub(crate) beyond: [bool; 2],
 }
 
+/// What the commands nothing was set of dispatch.
+static NOTHING: Dispatched = Dispatched::NONE;
+
 impl Dispatched {
     /// That of a command nothing was set of.
     const NONE: Dispatched = Dispatched {
@@ -444,10 +447,13 @@ impl Look<'_> {
     /// pipeline state: one with no state of its own where each sets its own, and one no dispatch
     /// was encoded of.
     ///
-    /// Where functions may have `encoded` dispatches, any command may hold one.
-    fn runs_nothing(&self, inherits: bool, encoded: bool) -> bool {
+    /// Where functions may have `encoded` dispatches, any command may hold one, and the pipeline
+    /// state of one a kernel copied.
+    fn runs_nothing(&self, inherits: bool, encoded: Option<&Encoded>) -> bool {
         match self.dispatched {
-            Some(dispatched) if encoded => !inherits && dispatched.state.is_none(),
+            Some(dispatched) if encoded.is_some() => {
+                !inherits && dispatched.state.is_none() && !encoded.is_some_and(Encoded::has_state)
+            }
             Some(dispatched) => dispatched.runs_nothing(inherits),
             None => !inherits && self.state.is_none(),
         }
@@ -938,7 +944,29 @@ impl CommandStates {
     /// executes or copies the commands: it was encoded without, and the GPU may reach it after the
     /// function.
     pub(crate) fn join(&self, by: &Arc<Uncommitted>, encoded: &Encoded) -> Result<(), Error> {
-        lock(&self.states).join(by, encoded)
+        let mut states = lock(&self.states);
+        match self.inherits && encoded.has_state() {
+            true => states.join(by, &encoded.without_states()),
+            false => states.join(by, encoded),
+        }
+    }
+
+    /// What a kernel that `by` runs may copy with one of these, dispatches: what the CPU encoded
+    /// of each and what functions may have. `by` reads them all: none changes until it commits.
+    pub(crate) fn copied_from(&self, by: &Arc<Uncommitted>) -> Encoded {
+        let mut states = lock(&self.states);
+        let own = Encoded::copied((0..states.commands).map(|command| {
+            let look = states.look(command);
+            let own = look.dispatched.unwrap_or(&NOTHING);
+            (own, look.barrier, !look.strides.is_empty())
+        }));
+        let held = match &states.encoded {
+            Some(encoded) => own.joined(encoded),
+            None => own,
+        };
+        let every = 0..states.commands as u32;
+        states.reads(by, every);
+        held
     }
 
     /// The runs of commands `range` that `by` executes, in order. A command with no state, of a
@@ -1028,7 +1056,7 @@ impl CommandStates {
         // Commands with a state of their own and nothing else differ in that alone.
         let states_alone = states.states_alone();
         let encoded = states.encoded.clone();
-        let dispatches = encoded.as_ref().is_some_and(|encoded| encoded.dispatches());
+        let dispatches = encoded.as_deref().filter(|encoded| encoded.dispatches());
         let (mut barrier, mut awaits) = (false, false);
         for command in range.clone() {
             if let (true, Some(run)) = (states_alone, runs.last_mut()) {
@@ -1043,7 +1071,7 @@ impl CommandStates {
             let mut look = states.look(command as usize);
             if !all && look.runs_nothing(self.inherits, dispatches) {
                 barrier |= look.dispatched.is_some() && look.barrier;
-                awaits |= !dispatches;
+                awaits |= dispatches.is_none();
                 continue;
             }
             look.barrier |= barrier;

@@ -73,14 +73,16 @@
 //!   leaves a copy undefined.
 //!
 //! A kernel's encoding of a buffer of dispatches ([`dispatch`]) writes the same way: a kernel
-//! buffer's address at its slot's word, and the dispatch past the slots.
+//! buffer's address at its slot's word, and the dispatch past the slots. Its copy of a command
+//! writes the dispatch over the command's, and the words of the slots both buffers' commands hold:
+//! a command that inherits its buffers holds none.
 //!
 //! `command_buffer::size` reads the header's capacity, the commands the buffer was made to hold, 0
 //! for a nil command buffer. It writes nothing, so it needs no stage's store feature.
 //!
 //! Every other indirect-command operation (mesh draws, pipeline and render state setters, a
-//! dispatch's imageblock size, a render command's barrier, compute commands' copies, and a compute
-//! command of a vertex or fragment function) is
+//! dispatch's imageblock size, a render command's barrier, and a compute command of a vertex or
+//! fragment function) is
 //! `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`. A vertex or fragment function on a
 //! device without its stage's store feature, and a device without device addresses, refuse every
 //! operation, naming what they lack.
@@ -176,8 +178,13 @@ pub enum Write {
     ResetDispatch,
     /// Nothing: the kernel's facts state it ([`dispatch`]).
     Stated,
-    /// A copy of command `index` (`i32`, read as unsigned) of the buffer of word `records`.
-    Copy { records: Addr, index: ValueId },
+    /// A copy of command `index` (`i32`, read as unsigned) of the buffer of word `records`: a
+    /// dispatch where `dispatch`, else a draw.
+    Copy {
+        records: Addr,
+        index: ValueId,
+        dispatch: bool,
+    },
 }
 
 /// The primitive type a draw names.
@@ -495,6 +502,15 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst, m: &mut Meter) -> Result<Optio
             Write::Copy {
                 records: word(cx, arg(2)?)?,
                 index: value(cx, arg(3)?)?,
+                dispatch: false,
+            }
+        }
+        IndirectCommand::CopyComputeCommand if kernel => {
+            cx.facts.insert(RuntimeFact::DispatchCopies);
+            Write::Copy {
+                records: word(cx, arg(2)?)?,
+                index: value(cx, arg(3)?)?,
+                dispatch: true,
             }
         }
         IndirectCommand::Dispatch { exact_threads } if kernel => {
@@ -689,6 +705,47 @@ fn strips_at(
     fb.binary(BinOp::IAdd, past, own)
 }
 
+/// Emit the copy of `bytes` (a `u32`, a multiple of 8) bytes, eight at a time, from the address
+/// `from` to the address `to` (each a `u64`, a multiple of 8).
+fn copy_bytes(
+    fb: &mut FunctionBuilder<'_>,
+    from: SValue,
+    to: SValue,
+    bytes: SValue,
+) -> BResult<()> {
+    let u32_ = fb.uint_ty(32)?;
+    let u64_ = fb.uint_ty(64)?;
+    let at = fb.local_var(u32_, None)?;
+    let at = fb.var_ptr(at)?;
+    let zero = fb.u32_value(0)?;
+    fb.store(at, zero, MemAccess::default())?;
+    let word = MemAccess {
+        aligned: Some(8),
+        ..MemAccess::default()
+    };
+    let body: LoopFn<'_, ()> = Box::new(move |fb, cx, lc| {
+        let byte = fb.load(at, MemAccess::default())?;
+        let done = fb.binary(BinOp::UGreaterThanEqual, byte, bytes)?;
+        let exit: ArmFn<'_, ()> = Box::new(move |fb, _| {
+            lc.break_(fb)?;
+            Ok(ArmEnd::Exits)
+        });
+        fb.if_(cx, done, exit, None)?;
+        let offset = wide(fb, byte)?;
+        let read = fb.binary(BinOp::IAdd, from, offset)?;
+        let read = fb.device_place(read, u64_)?;
+        let held = fb.load(read, word)?;
+        let write = fb.binary(BinOp::IAdd, to, offset)?;
+        let write = fb.device_place(write, u64_)?;
+        fb.store(write, held, word)?;
+        let eight = fb.u32_value(8)?;
+        let next = fb.binary(BinOp::IAdd, byte, eight)?;
+        fb.store(at, next, MemAccess::default())
+    });
+    fb.loop_(&mut (), LoopSpec::default(), body)?;
+    Ok(())
+}
+
 /// Emit the copy of command `source` over command `target` (each a buffer's word and a command's
 /// index): `stride` bytes and the strips' words, eight at a time, where both indices lie below their buffer's capacity
 /// and the two buffers' commands hold as many vertex slots and bytes, so the same fields.
@@ -713,38 +770,14 @@ fn emit_copy(
         valid = fb.binary(BinOp::LogicalAnd, valid, same)?;
     }
     let copy: ArmFn<'_, ()> = Box::new(move |fb, _| {
-        let u32_ = fb.uint_ty(32)?;
         let u64_ = fb.uint_ty(64)?;
         let to = command_at(fb, target.0, target.1, stride)?;
         let from = command_at(fb, source.0, source.1, stride)?;
-        let at = fb.local_var(u32_, None)?;
-        let at = fb.var_ptr(at)?;
-        let zero = fb.u32_value(0)?;
-        fb.store(at, zero, MemAccess::default())?;
+        copy_bytes(fb, from, to, stride)?;
         let word = MemAccess {
             aligned: Some(8),
             ..MemAccess::default()
         };
-        let body: LoopFn<'_, ()> = Box::new(move |fb, cx, lc| {
-            let byte = fb.load(at, MemAccess::default())?;
-            let done = fb.binary(BinOp::UGreaterThanEqual, byte, stride)?;
-            let exit: ArmFn<'_, ()> = Box::new(move |fb, _| {
-                lc.break_(fb)?;
-                Ok(ArmEnd::Exits)
-            });
-            fb.if_(cx, done, exit, None)?;
-            let offset = wide(fb, byte)?;
-            let read = fb.binary(BinOp::IAdd, from, offset)?;
-            let read = fb.device_place(read, u64_)?;
-            let bytes = fb.load(read, word)?;
-            let write = fb.binary(BinOp::IAdd, to, offset)?;
-            let write = fb.device_place(write, u64_)?;
-            fb.store(write, bytes, word)?;
-            let eight = fb.u32_value(8)?;
-            let next = fb.binary(BinOp::IAdd, byte, eight)?;
-            fb.store(at, next, MemAccess::default())
-        });
-        fb.loop_(&mut (), LoopSpec::default(), body)?;
         let from = strips_at(fb, source.0, source.1, (read, from_stride))?;
         let to = strips_at(fb, target.0, target.1, (written, stride))?;
         let from = fb.device_place(from, u64_)?;
@@ -815,11 +848,15 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
     if let Write::Copy {
         records: source,
         index,
+        dispatch,
     } = &c.write
     {
         let target = (records, cx.operand(fb, c.index)?);
         let source = (emit_address(cx, fb, source)?, cx.operand(fb, *index)?);
-        return emit_copy(cx, fb, target, source);
+        return match dispatch {
+            true => dispatch::emit_copy(cx, fb, target, source),
+            false => emit_copy(cx, fb, target, source),
+        };
     }
     let address = match &c.write {
         Write::Reset | Write::Plain { .. } => Some(Records::RESET_INDEX_AT),

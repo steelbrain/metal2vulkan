@@ -20,6 +20,10 @@
 //!   commands.
 //! - what no execution can run is refused by its type: a size read by a kernel for one that
 //!   observes it, and a dispatch of a kernel that encodes and declares no buffer.
+//! - commands a kernel copies run with the buffers, the dispatch, the size and the one pipeline state
+//!   of their sources, whatever the CPU encoded of them before; of sources of two states, or beside
+//!   one, their execution and their reading back are refused, and so is a source's change before the
+//!   commit.
 //! - commands a kernel encoded, read back through a buffer, hold what it encoded, their lengths and
 //!   barriers those an execution runs them with; a second buffer the CPU encodes from the reading
 //!   alone has the same records but for the tiles a grid is covered by, and runs alike.
@@ -28,17 +32,17 @@ use std::sync::Arc;
 
 use metal2vulkan::pipeline::RuntimeFact;
 
-use crate::command_functions::Encoded;
+use crate::command_functions::{Encoded, Named};
 use crate::command_states::{CommandStates, Uncommitted};
 use crate::{Error, Gap, IndirectCommandsKind};
 
 /// What a kernel of these facts encodes.
 fn encoded(facts: &[RuntimeFact]) -> Encoded {
-    let mut encoded = Encoded::default();
+    let mut named = Named::default();
     for &fact in facts {
-        assert!(encoded.state(fact), "{fact:?}");
+        assert!(named.state(fact), "{fact:?}");
     }
-    encoded
+    Encoded::of(&named)
 }
 
 /// A dispatch of threadgroups of `x` threads in a row, in threads where `threads`.
@@ -69,10 +73,10 @@ fn what_two_kernels_encode_joins_by_size_and_index() {
     let one = encoded(&[sized(8, false), sized(4, false), memory(16)]);
     let two = encoded(&[sized(4, true), memory(64), RuntimeFact::EncodedBarrier]);
     let both = one.joined(&two);
-    assert_eq!(two.joined(&one), both);
-    assert_eq!(both.joined(&one), both);
+    assert!(two.joined(&one) == both);
+    assert!(both.joined(&one) == both);
     assert!(both.barrier() && !one.barrier());
-    assert!(!Encoded::default().state(RuntimeFact::CommandCopies));
+    assert!(!Named::default().state(RuntimeFact::CommandCopies));
 
     let states = CommandStates::of_dispatches(2, 1, true);
     let by = Uncommitted::of(0);
@@ -222,14 +226,15 @@ fn the_list_of_command_buffers_that_run_is_swept() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use super::kind;
-    use crate::tests::command::on_device::{dispatched_on, each_device};
+    use crate::tests::command::on_device::{dispatched_on, each_device, ran};
     use crate::tests::command_dispatch::on_device::{alike, encoded_from, read_back};
     use crate::tests::draw::on_device::{library, stage, Buffers};
     use crate::tests::indirect::on_device::{commands, ok, words};
     use crate::{
-        Buffer, CommandQueue, ComputePipelineDescriptor, ComputePipelineState, Device,
-        DispatchType, IndirectCommandBuffer, IndirectCommandBufferDescriptor, IndirectCommandType,
-        IndirectCommandsKind, Library, Metrics, RecordedDispatch, Resource, ResourceUsage,
+        Buffer, CommandBuffer, CommandQueue, ComputePipelineDescriptor, ComputePipelineState,
+        Device, DispatchType, Error, IndirectCommandBuffer, IndirectCommandBufferDescriptor,
+        IndirectCommandType, IndirectCommandsKind, Library, Metrics, RecordedDispatch, Resource,
+        ResourceUsage,
     };
     use metal2vulkan::pipeline::IndirectDispatchLayout;
     use metal2vulkan_devtools::engine_dir;
@@ -661,6 +666,147 @@ mod on_device {
             ok(name, e.use_resource(commands, ResourceUsage::WRITE));
             e.end_encoding();
             println!("{name}: what a kernel encodes that no execution can run is refused");
+        });
+    }
+
+    /// The command buffer of a kernel that copies command `copies[t][1]` of `from` over command
+    /// `copies[t][0]` of `into`, not yet committed; `into` is declared where `declares`.
+    fn copying(
+        scene: &mut Scene,
+        (into, from): (&IndirectCommandBuffer, &IndirectCommandBuffer),
+        copies: &[[u32; 2]],
+        declares: bool,
+    ) -> (CommandBuffer, Result<(), Error>) {
+        let copier = library(&engine_dir().join("icb_command_copies.ll"));
+        let state = ok(
+            "the copying kernel",
+            scene.device.new_compute_pipeline_state(
+                &ComputePipelineDescriptor::new(stage(&copier, "icb_copies_compute")),
+                |samplers| Ok(vec![0; samplers.len()]),
+            ),
+        );
+        let ids = [into, from]
+            .map(|of| of.gpu_resource_id().to_le_bytes())
+            .concat();
+        let ids = scene.buffers.of(&scene.device, &ids);
+        let plan = scene
+            .buffers
+            .of(&scene.device, &words(copies.as_flattened()));
+        let command_buffer = ok("a copy", scene.queue.command_buffer());
+        let mut e = ok(
+            "a copy",
+            command_buffer.compute_command_encoder(DispatchType::Serial),
+        );
+        let made = (|| {
+            e.set_compute_pipeline_state(&state)?;
+            e.use_resource(Resource::IndirectCommandBuffer(from), ResourceUsage::READ)?;
+            if declares {
+                e.use_resource(Resource::IndirectCommandBuffer(into), ResourceUsage::WRITE)?;
+            }
+            e.set_buffer(Some(&ids), 0, 0)?;
+            e.set_buffer(Some(&plan), 0, 1)?;
+            e.dispatch_threads([copies.len() as u32, 1, 1], [1, 1, 1])
+        })();
+        e.end_encoding();
+        (command_buffer, made)
+    }
+
+    #[test]
+    fn every_device_runs_the_commands_a_kernel_copies() {
+        const PLANS: [(Plan, u32); 4] = [
+            ([3, 0, GROUPS], 4),
+            ([13, 0, THREADS], 5),
+            ([2, 0, GROUPS], 6),
+            ([9, 0, THREADS], 3),
+        ];
+        each_device(|name, _, device| {
+            let mut d = descriptor();
+            d.inherit_pipeline_state = false;
+            let Some(mut scene) = Scene::new(name, &device, 4) else {
+                return;
+            };
+            let states = [(); 2].map(|()| scene.state("isd_sizes"));
+            let Some(from) = commands(name, &device, &d, 4) else {
+                return;
+            };
+            let Some(into) = commands(name, &device, &d, 3) else {
+                return;
+            };
+            let place = |commands: &IndirectCommandBuffer, at: u32, own: &ComputePipelineState| {
+                let ([x, _, kind], side) = PLANS[at as usize];
+                let command = commands.indirect_compute_command(at)?;
+                command.set_compute_pipeline_state(own)?;
+                command.set_kernel_buffer(Some(&scene.out), u64::from(at) * 4 * WORDS as u64, 0)?;
+                match kind {
+                    GROUPS => command.concurrent_dispatch_threadgroups([x, 1, 1], [side, 1, 1]),
+                    _ => command.concurrent_dispatch_threads([x, 1, 1], [side, 1, 1]),
+                }
+            };
+            for at in 0..4 {
+                ok(name, place(&from, at, &states[0]));
+            }
+            // One the copy writes over, of a size and a place of its own.
+            ok(name, place(&into, 2, &states[0]));
+
+            // No buffer to write declared.
+            let (_, made) = copying(&mut scene, (&into, &from), &[[0, 3]], false);
+            assert_eq!(
+                kind(made),
+                IndirectCommandsKind::UndeclaredCommands,
+                "{name}"
+            );
+
+            let (command_buffer, made) =
+                copying(&mut scene, (&into, &from), &[[0, 3], [2, 1]], true);
+            ok(name, made);
+            // The copy reads its sources as they were: another size is refused until its commit.
+            let command = ok(name, from.indirect_compute_command(1));
+            let changed = kind(command.concurrent_dispatch_threads([1, 1, 1], [7, 1, 1]));
+            assert_eq!(changed, IndirectCommandsKind::StateAfterExecution, "{name}");
+            ran(name, &command_buffer);
+            ok(
+                name,
+                command.concurrent_dispatch_threads([1, 1, 1], [7, 1, 1]),
+            );
+
+            let execute = |scene: &Scene| {
+                let command_buffer = ok(name, scene.queue.command_buffer());
+                let mut e = ok(
+                    name,
+                    command_buffer.compute_command_encoder(DispatchType::Serial),
+                );
+                let out = Resource::Buffer(&scene.out);
+                ok(name, e.use_resource(out, ResourceUsage::WRITE));
+                let made = e.execute_commands_in_buffer(&into, 0..3);
+                e.end_encoding();
+                ran(name, &command_buffer);
+                made
+            };
+            ok(name, execute(&scene));
+            let want = (0..4).map(|at| match PLANS[at] {
+                (plan, side) if at == 1 || at == 3 => row(plan, side),
+                _ => vec![UNWRITTEN; WORDS],
+            });
+            let want: Vec<u32> = want.flatten().collect();
+            assert_eq!(scene.take(), want, "{name}: the copies");
+            let (_, read) = read_back(name, &device, &into);
+            for at in [0, 2] {
+                let state = read[at].compute_pipeline_state.as_ref();
+                assert!(
+                    state.is_some_and(|state| state.is(&states[0])),
+                    "{name}: {at}"
+                );
+            }
+
+            // A source of another state beside them: which one a command took only the GPU knows.
+            let command = ok(name, from.indirect_compute_command(0));
+            ok(name, command.set_compute_pipeline_state(&states[1]));
+            let (command_buffer, made) = copying(&mut scene, (&into, &from), &[[1, 2]], true);
+            ok(name, made);
+            ran(name, &command_buffer);
+            let several = kind(execute(&scene));
+            assert_eq!(several, IndirectCommandsKind::CommandCopies, "{name}");
+            println!("{name}: a kernel's copies of commands run as their sources do");
         });
     }
 }

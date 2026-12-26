@@ -2331,6 +2331,13 @@ pub enum IndirectCommandsKind {
     /// commands set their own pipeline state (`inheritPipelineState` false), or of which one has a
     /// barrier or was given a primitive type other than triangles: the
     /// runtime keeps those on the CPU, and which command the function copies only the GPU reads.
+    ///
+    /// An execution of dispatches a kernel may have copied
+    /// (`compute_command::copy_command`), or their copy out
+    /// ([`BlitCommandEncoder::copy_indirect_commands_to_buffer`](crate::BlitCommandEncoder::copy_indirect_commands_to_buffer)),
+    /// where the commands it may have copied, and the one it copied over, have more than one
+    /// pipeline state between them, or one of them has a kernel buffer's stride, an imageblock size
+    /// or more workgroups than the device dispatches: no record holds those.
     CommandCopies,
     /// More than 31 vertex, fragment or kernel buffers a command binds (`maxVertexBufferBindCount`,
     /// `maxFragmentBufferBindCount` or `maxKernelBufferBindCount`).
@@ -2370,7 +2377,7 @@ pub enum IndirectCommandsKind {
     /// out
     /// ([`BlitCommandEncoder::copy_indirect_commands_to_buffer`](crate::BlitCommandEncoder::copy_indirect_commands_to_buffer)).
     EncodedSizes,
-    /// A dispatch of a kernel that encodes dispatches, or a dispatch or draw of a function that
+    /// A dispatch of a kernel that encodes or copies dispatches, or a dispatch or draw of a function that
     /// encodes draws of another primitive type than triangles, by an encoder that declares no
     /// indirect command buffer of that kind with a write (`useResource:usage:`): which buffer it
     /// writes only the GPU reads, and an execution of it would leave out a size or a type the

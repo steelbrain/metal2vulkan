@@ -1779,11 +1779,11 @@ impl BlitCommandEncoder {
         let [of_records, of_strips] = copies;
         let copies = [of_records?, of_strips?];
         let runs = (commands.states()).snapshot(building.uncommitted(), range.clone());
-        if let Some(encoded) = runs
-            .first()
-            .and_then(|run| run.dispatches()?.encoded.as_deref())
-        {
-            encoded.known_lengths()?;
+        for dispatches in runs.iter().filter_map(|run| run.dispatches()) {
+            if let Some(encoded) = dispatches.encoded.as_deref() {
+                encoded.known_lengths()?;
+                encoded.state_of(&dispatches.dispatched, &dispatches.strides)?;
+            }
         }
         let read = CommandRecords::new(
             (commands.layout(), commands.draws(), commands.nil()),

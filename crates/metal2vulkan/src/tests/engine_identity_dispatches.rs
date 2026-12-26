@@ -186,6 +186,83 @@ fn a_kernels_dispatch_of_a_read_size_holds_it_and_names_none() {
     }
 }
 
+/// A kernel's copy of a command, within one buffer: command 0 takes every byte of command 2, and no
+/// other byte changes; a copy from or to a command past the capacity, or of a command buffer whose
+/// word is 0 on either side, writes nothing. The kernel states that it copies.
+#[test]
+fn a_kernels_copy_of_a_dispatch_writes_the_whole_command_alone() {
+    let layout = IndirectDispatchLayout::new(2).expect("a layout");
+    let mut records: Vec<u8> = (0..layout.bytes(3)).map(|i| (i % 251) as u8).collect();
+    let header = layout.header(3, NIL);
+    records[..header.len()].copy_from_slice(&header);
+    let command = |i: u32| {
+        let at = layout.command(i) as usize;
+        at..at + layout.stride() as usize
+    };
+    let mut copied = records.clone();
+    copied.copy_within(command(2), command(0).start);
+    assert_ne!(copied, records);
+    for stem in PROFILES {
+        for (into, from, [to, of], after) in [
+            (RECORDS, RECORDS, [0u32, 2], &copied),
+            (RECORDS, RECORDS, [3, 2], &records),
+            (RECORDS, RECORDS, [0, 3], &records),
+            (0, RECORDS, [0, 2], &records),
+            (RECORDS, 0, [0, 2], &records),
+        ] {
+            let (held, facts) = encoded(
+                ("icb_command_copies", "icb_copies_compute"),
+                stem,
+                (&[into, from], &[bytes(&[to, of])]),
+                &records,
+            );
+            let what = format!("{stem}: {of} of {from:#x} over {to} of {into:#x}");
+            assert!(held == *after, "{what}");
+            assert!(facts.contains(&RuntimeFact::DispatchCopies), "{what}");
+        }
+    }
+}
+
+/// The same between two buffers of other counts of slots: the dispatch is copied, and the words of
+/// the slots both commands hold.
+#[test]
+fn a_kernels_copy_between_dispatches_of_other_slots_copies_the_dispatch() {
+    for (into_slots, from_slots) in [(0, 2), (2, 0), (1, 3), (3, 1)] {
+        let of = |slots, first: u32| {
+            let layout = IndirectDispatchLayout::new(slots).expect("a layout");
+            let mut records: Vec<u8> = (0..layout.bytes(2) as u32)
+                .map(|i| ((i + first) % 251) as u8)
+                .collect();
+            let header = layout.header(2, NIL);
+            records[..header.len()].copy_from_slice(&header);
+            (layout, records)
+        };
+        let ((into, mut both), (from, held)) = (of(into_slots, 0), of(from_slots, 100));
+        both.resize(both.len().next_multiple_of(16), 0);
+        let second = both.len();
+        both.extend_from_slice(&held);
+        let mut after = both.clone();
+        let (to, source) = (into.command(1) as usize, second + from.command(0) as usize);
+        let shared = 8 * into_slots.min(from_slots) as usize;
+        after.copy_within(source..source + shared, to);
+        let tail = source + 8 * from_slots as usize..source + from.stride() as usize;
+        after.copy_within(tail, to + 8 * into_slots as usize);
+        assert_ne!(after, both);
+        for stem in PROFILES {
+            let (words, _) = encoded(
+                ("icb_command_copies", "icb_copies_compute"),
+                stem,
+                (&[RECORDS, RECORDS + second as u64], &[bytes(&[1, 0])]),
+                &both,
+            );
+            assert!(
+                words == after,
+                "{stem}: {from_slots} slots over {into_slots}"
+            );
+        }
+    }
+}
+
 /// Two kernel buffers a kernel binds of a command: their addresses, less the bias every slot word
 /// has, at their slots, and nothing else.
 #[test]

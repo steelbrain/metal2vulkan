@@ -341,7 +341,14 @@ impl CommandRecords {
                 .map(|slot| dispatches.and_then(|own| own.strides.get(slot as usize).copied()))
                 .map(Option::unwrap_or_default)
                 .collect(),
-            compute_pipeline_state: own.and_then(|own| own.state.clone()),
+            compute_pipeline_state: dispatches.and_then(|dispatches| match encoded {
+                // Asked as the copy was encoded.
+                Some(encoded) => {
+                    let of = encoded.state_of(&dispatches.dispatched, &dispatches.strides);
+                    of.ok().flatten()
+                }
+                None => dispatches.dispatched.state.clone(),
+            }),
             threadgroup_memory_lengths: lengths,
             imageblock_size: own.map_or([1, 1], |own| own.imageblock),
             stage_in_region: Region {

@@ -39,6 +39,8 @@ impl IndirectDispatchLayout {
     /// The most buffer slots a command holds: Metal's buffer indices below 31.
     pub const MAX_SLOTS: u32 = IndirectDrawLayout::MAX_SLOTS;
 
+    /// The bytes of a command past its slots' words.
+    pub(crate) const PAST_SLOTS: u32 = TAIL_BYTES;
     /// The offset past a command's slot words of the tiles' counts, the threadgroups' after them.
     pub(crate) const TILES_PAST_SLOTS: u32 = 0;
     /// The offset past a command's slot words of the threadgroups' counts.

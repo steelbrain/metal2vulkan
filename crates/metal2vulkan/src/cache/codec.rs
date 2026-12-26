@@ -1156,6 +1156,7 @@ codec_enum! {
         StencilBitDraws,
         RobustStorageBuffers,
         CommandCopies,
+        DispatchCopies,
         EncodedDispatch { size, threads },
         EncodedThreadgroupMemory { index, length },
         EncodedBarrier,
