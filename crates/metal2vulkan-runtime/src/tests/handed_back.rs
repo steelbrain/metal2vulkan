@@ -154,8 +154,10 @@ mod on_device {
 
         fn free(self, what: &str) {
             assert!(self.released(), "{what}: not released");
-            if let Pages::Host(Host(pointer, layout)) = self.pages {
-                free((pointer, layout));
+            match self.pages {
+                Pages::Host(Host(pointer, layout)) => free((pointer, layout)),
+                #[cfg(target_os = "linux")]
+                Pages::File(_) => {}
             }
         }
     }
