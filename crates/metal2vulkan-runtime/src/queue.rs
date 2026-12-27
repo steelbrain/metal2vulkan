@@ -161,7 +161,8 @@ impl CommandQueue {
             if live.count < self.inner.max {
                 break;
             }
-            if crate::complete::inside_one_of(&self.inner) {
+            if crate::complete::inside_one_of(&self.inner) || crate::device::on_submit_thread(core)
+            {
                 return Err(Error::Refused(Refusal::WaitOnOwnThread));
             }
             if !std::mem::replace(&mut waits, true) {

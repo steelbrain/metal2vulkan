@@ -210,7 +210,7 @@ pub(crate) struct Done {
 }
 
 struct DoneState {
-    /// Scheduled and submitted handlers to run, in the order the submit thread came to them.
+    /// Scheduled handlers to run, in the order the submit thread came to them.
     told: Vec<Told>,
     /// Work submitted, by progress value: each retires once the progress semaphore reaches it.
     flight: VecDeque<Retiree>,
@@ -255,14 +255,9 @@ struct DoneState {
     waits_for: u64,
 }
 
-/// Handlers the submit thread hands to the completion side ([`Done::tell`]).
-pub(crate) enum Told {
-    /// A command buffer scheduled whose status or handlers its queue's line gives
-    /// (`command::run_scheduled`).
-    Scheduled(Arc<CbInner>, Vec<Handler>),
-    /// Its submitted handlers.
-    Submitted(Arc<CbInner>, Vec<Handler>),
-}
+/// A command buffer scheduled whose status and scheduled handlers the submit thread hands to the
+/// completion side ([`Done::tell`]), for its queue's line to give (`command::run_scheduled`).
+pub(crate) struct Told(pub(crate) Arc<CbInner>, pub(crate) Vec<Handler>);
 
 /// Where the thread that leads waits.
 #[derive(Clone, Copy)]
@@ -405,14 +400,20 @@ impl Done {
     /// that reads as a lost device's ([`Done::read`]) ends the wait as the loss.
     ///
     /// It needs the submit thread and the GPU alone, no round of the completion side: inside a
-    /// handler it ends with the lead kept ([`waits_inside`] is for the waits that need one).
+    /// handler it ends with the lead kept ([`waits_inside`] is for the waits that need one). On the
+    /// submit thread, in a submitted handler, it waits for nothing.
     ///
     /// Err: [`Error::Vulkan`] (`VK_ERROR_DEVICE_LOST`) where the device is lost first;
-    /// [`Error::Quiesced`] where it stopped first, not lost, and the batch was never submitted.
+    /// [`Error::Quiesced`] where it stopped first, not lost, and the batch was never submitted;
+    /// [`Refusal::WaitOnOwnThread`](crate::Refusal::WaitOnOwnThread) on the submit thread for a
+    /// value the GPU has not reached.
     ///
     /// [`Work::flush`]: crate::submit::Work::flush
     /// [`WorkState::never_signals`]: crate::submit::WorkState::never_signals
     pub(crate) fn wait(&self, core: &Core, value: u64) -> Result<(), Error> {
+        if crate::device::on_submit_thread(core) && !self.passed(core, value) {
+            return Err(Error::Refused(crate::Refusal::WaitOnOwnThread));
+        }
         let semaphores = [self.progress];
         let values = [value];
         let wait = vk::SemaphoreWaitInfo::default()
@@ -1668,8 +1669,7 @@ enum Due {
 
 impl Told {
     fn of(&self) -> Of {
-        let (Told::Scheduled(cb, _) | Told::Submitted(cb, _)) = self;
-        Of::queue(cb)
+        Of::queue(&self.0)
     }
 }
 
@@ -1700,7 +1700,7 @@ impl Hand {
     /// The queue whose line it is in; None for a listener.
     fn queue(&self) -> Option<Arc<QueueInner>> {
         match self {
-            Hand::Told(Told::Scheduled(cb, _) | Told::Submitted(cb, _)) => Some(cb.queue.clone()),
+            Hand::Told(Told(cb, _)) => Some(cb.queue.clone()),
             Hand::Retired(retired) => Some(retired.queue().clone()),
             Hand::Listener(..) => None,
         }
@@ -1710,13 +1710,7 @@ impl Hand {
     /// return once the caller holds the rounds again.
     fn run(self, core: &Core) -> (Recycle, Option<Returned>) {
         let (recorder, returned) = match self {
-            Hand::Told(Told::Scheduled(cb, handlers)) => {
-                (None, Some(command::run_scheduled(cb, handlers)))
-            }
-            Hand::Told(Told::Submitted(cb, handlers)) => {
-                command::run_submit_handlers(cb, handlers);
-                (None, None)
-            }
+            Hand::Told(Told(cb, handlers)) => (None, Some(command::run_scheduled(cb, handlers))),
             Hand::Retired(retired) => {
                 let (recorder, returned) = retired.hand_over(core);
                 (recorder, Some(returned))
@@ -1866,13 +1860,11 @@ impl Rounds {
 
     /// Handlers told; a command buffer scheduled without one is told here, for its status alone.
     fn tell(&mut self, told: Told) -> Option<Hand> {
-        match told {
-            Told::Scheduled(cb, handlers) if handlers.is_empty() => {
-                command::run_scheduled(cb, handlers).release();
-                None
-            }
-            told => Some(Hand::Told(told)),
+        if told.1.is_empty() {
+            command::run_scheduled(told.0, told.1).release();
+            return None;
         }
+        Some(Hand::Told(told))
     }
 
     /// A listener due. The GPU's writes before the signals the listeners see are the host's first:
@@ -2338,7 +2330,7 @@ fn due<'a>(
             match seen {
                 Ok((reached, behind)) => {
                     // The GPU may have completed a submission the submit thread has not yet
-                    // handed over: its call returned, and its scheduled and submitted handlers
+                    // handed over: its call returned, and its submitted handlers
                     // run first. It is a later round's, its signals and its mark too: seen
                     // complete here, it would leave its queue with nothing in flight, and a
                     // command buffer with no GPU work committed next would complete before it.

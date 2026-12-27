@@ -5310,9 +5310,15 @@ same colour with the larger mantissas.
   barrier that orders all it wrote before every later command of that queue. A scheduled
   writer can still be held for room. A submitted writer may still be running, so host reads
   still need completion.
-  Submitted handlers run after the scheduled handlers and before the completed handlers, in the
-  same line (below), and may make the same calls. A buffer without GPU work runs these handlers at
-  scheduling. One that ends before its final segment is submitted drops them uncalled.
+  The submit thread runs submitted handlers itself, as the call returns, before the completed
+  handlers and in no line (below): a handler of the queue that stays holds back none of them, and
+  the command buffer's scheduled handlers may run before, beside or after them. Nothing of the
+  device is submitted before one returns, so it does little: a signal, a wake, a commit. It may
+  commit to any queue. A call of the device's in it that would wait, for any queue, is
+  `Refusal::WaitOnOwnThread`, and one with nothing to wait for answers as elsewhere. An upload waits
+  only where the uploads not yet submitted are full, a readback always. A buffer without GPU work
+  runs these handlers as the submit thread reaches it, or as the group its queue holds goes. One
+  that ends before its final segment is submitted drops them uncalled.
 - What a program may count on of a command buffer's scheduled handlers: they run once it is
   scheduled, in the queue's commit order, one at a time, before its completed handlers; its status
   is `Scheduled` in them and its kernel times are set; and `wait_until_scheduled` returns once they
@@ -5340,8 +5346,8 @@ same colour with the larger mantissas.
   meanwhile (a scheduled handler, a listener a host value reaches, a command buffer with nothing for
   the GPU and nothing ahead of it, a loss) a standby, at first the host thread `m2v-host`, runs at
   once in its place.
-- Handlers of one queue, of every kind, run one at a time, in one line, as on Metal: a scheduled
-  handler where the command buffer is scheduled, a completed one where it completed. A handler that
+- Scheduled and completed handlers of one queue run one at a time, in one line, as on Metal: a
+  scheduled handler where the command buffer is scheduled, a completed one where it completed. A handler that
   does not return holds back its own queue alone: the queue's later command buffers still run on the
   GPU, keep their status (`Committed` for one not yet scheduled as the handler began), run no
   handler, and give nothing back, their places in the queue included, until it returns; every other
@@ -5364,8 +5370,8 @@ same colour with the larger mantissas.
   (`complete::COMPLETION_THREADS`), so with 64 handlers inside at once that do not return nothing of
   the device completes until one does: a known gap. In this section "the completion thread" is
   whichever thread runs the round.
-- A handler of any kind, and a listener, may make every call a program makes elsewhere, as on Metal
-  (the conformance cases `calls-inside-a-scheduled-handler`, `calls-inside-a-completed-handler` and
+- A scheduled or a completed handler, and a listener, may make every call a program makes elsewhere,
+  as on Metal (the conformance cases `calls-inside-a-scheduled-handler`, `calls-inside-a-completed-handler` and
   `calls-inside-a-listener-block`): a commit on any queue, an upload, a readback, and a wait for what
   another queue does or for a shared event's value, a signal of its own queue's later command buffer
   included. As such a wait begins, a standby leads at once, not 10 to 20 ms later.

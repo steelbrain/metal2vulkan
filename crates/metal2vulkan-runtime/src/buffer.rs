@@ -546,7 +546,7 @@ impl Device {
     /// with the loss's call and result where the device is lost; [`Error::Quiesced`].
     pub fn settle_managed_copies(&self) -> Result<(), Error> {
         let core = self.core();
-        if crate::device::on_completion_thread(core) {
+        if crate::device::on_completion_thread(core) || crate::device::on_submit_thread(core) {
             return Err(Error::Refused(Refusal::WaitOnOwnThread));
         }
         let command_buffers = core.pool.in_flight();

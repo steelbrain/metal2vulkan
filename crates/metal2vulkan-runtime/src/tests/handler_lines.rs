@@ -1,6 +1,8 @@
 //! Handlers that do not return (`crate::complete`'s lines), under a device cfg on every device of
-//! the cfg's kind: a scheduled, a completed or a submitted handler that stays holds back its own
-//! queue's handlers alone, and a listener that stays the other listeners alone; as many as the
+//! the cfg's kind: a scheduled or a completed handler that stays holds back its own queue's
+//! scheduled and completed handlers alone, and a listener that stays the other listeners alone; a
+//! submitted handler, on the submit thread, is in no such line, comes before its command buffer's
+//! completed ones, commits, and is refused what it would wait for; as many as the
 //! completion side has threads but one may stay at once, and past that nothing completes until one
 //! returns; the device's last handle dropped while a handler stays waits for it; handlers of several
 //! queues that block at random run each queue's in order, one at a time; one handed over as its
@@ -20,8 +22,8 @@ use crate::tests::completion_threads::done;
 use crate::tests::devices_of_the_cfgs_kind;
 use crate::tests::surface::on_device::exports;
 use crate::{
-    CommandBuffer, CommandBufferStatus, CommandQueue, Device, DeviceOptions, ExportHandle, Gauges,
-    HostBytes, IndexClass, PixelFormat, Region, TextureDescriptor, TextureType,
+    CommandBuffer, CommandBufferStatus, CommandQueue, Device, DeviceOptions, Error, ExportHandle,
+    Gauges, HostBytes, IndexClass, PixelFormat, Refusal, Region, TextureDescriptor, TextureType,
 };
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::{mpsc, Arc, Mutex};
@@ -30,15 +32,14 @@ use std::time::{Duration, Instant};
 /// How long a test looks for what must not come.
 const NOT_COMING: Duration = Duration::from_millis(200);
 
-/// A handler's kind.
+/// The kind of a handler in its queue's line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     Scheduled,
-    Submitted,
     Completed,
 }
 
-const KINDS: [Kind; 3] = [Kind::Scheduled, Kind::Submitted, Kind::Completed];
+const KINDS: [Kind; 2] = [Kind::Scheduled, Kind::Completed];
 
 fn queue(device: &Device) -> CommandQueue {
     device.new_command_queue(64).expect("a queue")
@@ -52,7 +53,6 @@ fn add(
 ) {
     match kind {
         Kind::Scheduled => command_buffer.add_scheduled_handler(handler),
-        Kind::Submitted => command_buffer.add_submitted_handler(handler),
         Kind::Completed => command_buffer.add_completed_handler(handler),
     }
     .expect("a handler");
@@ -153,6 +153,291 @@ fn a_handler_that_stays_holds_back_its_own_queue_alone() {
             assert!(done(&first), "{name}: {kind:?}");
         }
     });
+}
+
+/// While a handler of each kind stays, the submitted handler of the queue's next command buffer
+/// runs, and that of an empty one behind it: the submit thread runs them, in no line.
+#[test]
+fn a_submitted_handler_runs_beside_a_handler_that_stays() {
+    each_device(|name, _, device| {
+        let mut arena = Arena::new(&device);
+        let (target, beside) = (arena.buffer(), arena.buffer());
+        for kind in KINDS {
+            let work = queue(&device);
+            let first = work.command_buffer().expect("a command buffer");
+            fill(&first, &beside, 1);
+            let stays = Stays::commit(&first, kind);
+            let (tells, told) = mpsc::channel();
+            let later = [false, true].map(|empty| {
+                let command_buffer = work.command_buffer().expect("a command buffer");
+                if !empty {
+                    fill(&command_buffer, &target, 7);
+                }
+                let tells = tells.clone();
+                (command_buffer.add_submitted_handler(move |own| {
+                    let _ = tells.send((empty, own.status()));
+                }))
+                .expect("a handler");
+                command_buffer.commit().expect("a commit");
+                command_buffer
+            });
+            for empty in [false, true] {
+                assert_eq!(
+                    told.recv_timeout(PATIENCE),
+                    Ok((empty, CommandBufferStatus::Committed)),
+                    "{name}: {kind:?}: beside the handler that stays"
+                );
+            }
+            stays.let_go();
+            for command_buffer in &later {
+                finished(name, command_buffer);
+            }
+            assert!(done(&first), "{name}: {kind:?}");
+        }
+    });
+}
+
+/// 300 command buffers of two queues, committed in bursts, one in three empty: the submitted
+/// handlers of each run once, in the order added, before its completed one.
+#[test]
+fn a_submitted_handler_runs_before_the_completed_ones() {
+    each_device(|name, _, device| {
+        let mut arena = Arena::new(&device);
+        let (target, queues) = (arena.buffer(), [(); 2].map(|()| queue(&device)));
+        for burst in 0..50 {
+            let committed: Vec<_> = (0..6)
+                .map(|at: usize| {
+                    let command_buffer = queues[at % 2].command_buffer().expect("a command buffer");
+                    if at % 3 != 2 {
+                        fill(&command_buffer, &target, at as u32);
+                    }
+                    let ran = Arc::new(Mutex::new(Vec::new()));
+                    let logs = |word: &'static str| {
+                        let ran = ran.clone();
+                        move |_: &CommandBuffer| ran.lock().expect("the log").push(word)
+                    };
+                    let added = [
+                        command_buffer.add_submitted_handler(logs("first")),
+                        command_buffer.add_completed_handler(logs("completed")),
+                        command_buffer.add_submitted_handler(logs("second")),
+                    ];
+                    assert!(added.iter().all(Result::is_ok), "{name}: {added:?}");
+                    command_buffer.commit().expect("a commit");
+                    (command_buffer, ran)
+                })
+                .collect();
+            for (at, (command_buffer, ran)) in committed.iter().enumerate() {
+                finished(name, command_buffer);
+                let ran = ran.lock().expect("the log");
+                assert_eq!(
+                    *ran,
+                    ["first", "second", "completed"],
+                    "{name}: {burst} {at}"
+                );
+            }
+        }
+    });
+}
+
+/// A submitted handler commits to its own queue and to another, whose copy sees what its command
+/// buffer wrote, and gives a texture its bytes; a handler of one of those commits again.
+#[test]
+fn a_submitted_handler_commits() {
+    each_device(|name, _, device| {
+        let mut arena = Arena::new(&device);
+        let [written, read, own, last] = [(); 4].map(|()| arena.buffer());
+        let texture = device
+            .new_texture_for_views(&TextureDescriptor::new(
+                TextureType::Type2D,
+                PixelFormat::RGBA8Unorm,
+                1,
+                1,
+            ))
+            .expect("a texture");
+        let (writer, reader) = (queue(&device), queue(&device));
+        for empty in [false, true] {
+            let first = writer.command_buffer().expect("a command buffer");
+            let before = writer.command_buffer().expect("a command buffer");
+            let word_of = 0x5a5a_0001 + u32::from(empty);
+            fill(if empty { &before } else { &first }, &written, word_of);
+            if empty {
+                before.commit().expect("a commit");
+            }
+            let (tells, told) = mpsc::channel();
+            let given = (writer.clone(), reader.clone(), texture.clone());
+            let buffers = (written.clone(), read.clone(), own.clone(), last.clone());
+            (first.add_submitted_handler(move |_| {
+                let (writer, reader, texture) = given;
+                let (written, read, own, last) = buffers;
+                let copy = reader.command_buffer().expect("a command buffer");
+                let mut blit = copy.blit_command_encoder().expect("an encoder");
+                (blit.copy_from_buffer_to_buffer(&written, 0, &read, 0, 256)).expect("a copy");
+                blit.end_encoding();
+                let next = writer.command_buffer().expect("a command buffer");
+                fill(&next, &own, word_of);
+                let again = tells.clone();
+                (copy.add_submitted_handler(move |_| {
+                    let then = writer.command_buffer().expect("a command buffer");
+                    fill(&then, &last, word_of);
+                    let committed = then.commit();
+                    let _ = again.send((then, committed));
+                }))
+                .expect("a handler");
+                let region = Region {
+                    origin: [0; 3],
+                    size: [1; 3],
+                };
+                let bytes = word_of.to_le_bytes();
+                (texture.replace_region(region, 0, 0, HostBytes::from(&bytes[..]), 4, 4))
+                    .expect("its bytes");
+                for command_buffer in [copy, next] {
+                    let committed = command_buffer.commit();
+                    let _ = tells.send((command_buffer, committed));
+                }
+            }))
+            .expect("a handler");
+            first.commit().expect("a commit");
+            for _ in 0..3 {
+                let (command_buffer, committed) =
+                    (told.recv_timeout(PATIENCE)).expect("a commit of a handler's");
+                assert_eq!(committed.ok(), Some(()), "{name}: empty {empty}");
+                finished(name, &command_buffer);
+                assert_eq!(command_buffer.error(), None, "{name}: empty {empty}");
+            }
+            finished(name, &first);
+            let words = [&read, &own, &last].map(word);
+            assert_eq!(words, [word_of; 3], "{name}: empty {empty}");
+            let mut bytes = [0; 4];
+            let region = Region {
+                origin: [0; 3],
+                size: [1; 3],
+            };
+            (texture.get_bytes(&mut bytes, 4, 4, region, 0, 0)).expect("its bytes");
+            assert_eq!(bytes, word_of.to_le_bytes(), "{name}: empty {empty}");
+        }
+    });
+}
+
+/// In a submitted handler each call that would wait is refused at once, whichever queue it waits
+/// for, and one with nothing to wait for answers.
+#[test]
+fn a_wait_in_a_submitted_handler_is_refused() {
+    each_device(|name, _, device| {
+        let mut arena = Arena::new(&device);
+        let target = arena.buffer();
+        let texture = device
+            .new_texture_for_views(&TextureDescriptor::new(
+                TextureType::Type2D,
+                PixelFormat::RGBA8Unorm,
+                1,
+                1,
+            ))
+            .expect("a texture");
+        let (work, other, full) = (
+            queue(&device),
+            queue(&device),
+            device.new_command_queue(1).expect("a queue"),
+        );
+        let taken = full.command_buffer().expect("a command buffer");
+        let event = shared_event(&device);
+        event.set_signaled_value(1);
+        let ran = other.command_buffer().expect("a command buffer");
+        fill(&ran, &target, 1);
+        ran.commit().expect("a commit");
+        finished(name, &ran);
+        for empty in [false, true] {
+            let command_buffer = work.command_buffer().expect("a command buffer");
+            if !empty {
+                fill(&command_buffer, &target, 2);
+            }
+            let (answers, answered) = mpsc::channel();
+            let (device_in, event_in, ran_in) = (device.clone(), event.clone(), ran.clone());
+            let (other_in, full_in, texture_in) = (other.clone(), full.clone(), texture.clone());
+            (command_buffer.add_submitted_handler(move |own| {
+                let beside = other_in.command_buffer().expect("a command buffer");
+                let mut bytes = [0; 4];
+                let region = Region {
+                    origin: [0; 3],
+                    size: [1; 3],
+                };
+                let signaled = |value, timeout| {
+                    (event_in.wait_until_signaled_value(value, timeout)).map(|met| met as u8)
+                };
+                let done = |answer: Result<(), Error>| answer.map(|()| 2);
+                let _ = answers.send([
+                    ("its own", done(own.wait_until_completed())),
+                    ("one enqueued", done(beside.wait_until_scheduled())),
+                    ("another's commit", done(beside.commit())),
+                    ("another's", done(beside.wait_until_completed())),
+                    ("a place", full_in.command_buffer().map(|_| 2)),
+                    ("idle", (device_in.wait_idle(PATIENCE)).map(u8::from)),
+                    ("the copies", done(device_in.settle_managed_copies())),
+                    ("a value", signaled(2, PATIENCE)),
+                    (
+                        "a readback",
+                        done(texture_in.get_bytes(&mut bytes, 4, 4, region, 0, 0)),
+                    ),
+                    ("one completed", done(ran_in.wait_until_completed())),
+                    ("one scheduled", done(ran_in.wait_until_scheduled())),
+                    ("a value met", signaled(1, PATIENCE)),
+                    ("a value, no time", signaled(2, Duration::ZERO)),
+                ]);
+            }))
+            .expect("a handler");
+            command_buffer.commit().expect("a commit");
+            let answers = answered.recv_timeout(PATIENCE).expect("the answers");
+            for (at, (call, answer)) in answers.iter().enumerate() {
+                let refused = matches!(answer, Err(Error::Refused(Refusal::WaitOnOwnThread)));
+                let expected = match at {
+                    2 | 9 | 10 => Some(2),
+                    11 => Some(1),
+                    12 => Some(0),
+                    _ => None,
+                };
+                let met = match expected {
+                    Some(expected) => matches!(answer, Ok(got) if *got == expected),
+                    None => refused,
+                };
+                assert!(met, "{name}: empty {empty}: {call}: {answer:?}");
+            }
+            finished(name, &command_buffer);
+        }
+        drop(taken);
+    });
+}
+
+/// A device ends behind a submitted handler of its own: one that quiesces it is told false at once,
+/// and one that drops its last handle returns before the teardown, which the reaper runs.
+#[test]
+fn a_device_ends_behind_its_submitted_handler() {
+    for quiesces in [true, false] {
+        each_device(|name, _, device| {
+            let counters = device.counters();
+            let command_buffer = queue(&device).command_buffer().expect("a command buffer");
+            let (answers, answered) = mpsc::channel();
+            let (go, goes) = mpsc::channel::<()>();
+            let held = device.clone();
+            (command_buffer.add_submitted_handler(move |_| {
+                let _ = goes.recv_timeout(PATIENCE);
+                let answer = quiesces.then(|| held.quiesce(PATIENCE * 10));
+                drop(held);
+                let _ = answers.send(answer);
+            }))
+            .expect("a handler");
+            command_buffer.commit().expect("a commit");
+            if quiesces {
+                go.send(()).expect("the handler waits");
+                assert_eq!(answered.recv_timeout(PATIENCE), Ok(Some(false)), "{name}");
+                finished(name, &command_buffer);
+                drop((command_buffer, device));
+            } else {
+                drop((command_buffer, device));
+                go.send(()).expect("the handler waits");
+                assert_eq!(answered.recv_timeout(PATIENCE), Ok(None), "{name}");
+            }
+            within("the teardown", || counters.gauges() == Gauges::default());
+        });
+    }
 }
 
 /// A command buffer's scheduled handler runs where the handler before it, which held its queue's
@@ -460,7 +745,7 @@ fn a_device_dropped_with_a_handler_that_stays_waits_for_it() {
     }
 }
 
-/// 200 rounds of six queues, each committing two command buffers of three handlers that block for
+/// 200 rounds of six queues, each committing two command buffers of two handlers that block for
 /// 0 to 25 ms by a fixed sequence: every queue's handlers run in its order, never two at once, a
 /// wait returns after its command buffer's handlers, and nothing is left: the threads are those
 /// there were, and the gauges of rounds 100 and 200 are the same.
@@ -488,7 +773,8 @@ fn handlers_that_block_at_random_run_each_queue_s_in_order() {
                         // One in eight blocks, for up to two and a half of the standby's waits.
                         let nanos = u64::from(random >> 3) % 25_000_000;
                         let blocks = Duration::from_nanos(nanos * u64::from(random % 8 == 0));
-                        let place = (buffer * KINDS.len() + at) + (round as usize * 6);
+                        let place =
+                            (buffer * KINDS.len() + at) + (round as usize * 2 * KINDS.len());
                         ends = place + 1;
                         let ran = ran.clone();
                         add(&command_buffer, kind, move |_| ran.inside(place, blocks));
@@ -533,8 +819,8 @@ struct Ran {
 }
 
 impl Ran {
-    /// The queue's handler of place `place`, which blocks for `blocks`. The scheduled and submitted
-    /// handlers of a command buffer may run before or after the completed handler of the one before
+    /// The queue's handler of place `place`, which blocks for `blocks`. The scheduled handler
+    /// of a command buffer may run before or after the completed handler of the one before
     /// it, so a place counts as wrong where it is one a command buffer apart.
     fn inside(&self, place: usize, blocks: Duration) {
         if self.inside.swap(true, SeqCst) {

@@ -276,7 +276,11 @@ impl SharedEvent {
     /// listener of the device that runs meanwhile, and may be made in one, for a signal of that
     /// handler's own queue too, as on Metal.
     ///
-    /// Never `Err`: a wait whose value cannot be reached any more answers false.
+    /// A wait whose value cannot be reached any more answers false.
+    ///
+    /// Err: [`Refusal::WaitOnOwnThread`] in a submitted handler of the device's
+    /// ([`CommandBuffer::add_submitted_handler`](crate::CommandBuffer::add_submitted_handler)) for a
+    /// value not reached, with a `timeout` past zero.
     pub fn wait_until_signaled_value(&self, value: u64, timeout: Duration) -> Result<bool, Error> {
         let inner = &self.event.inner;
         let mut waits = false;
@@ -306,6 +310,9 @@ impl SharedEvent {
             }
             if !std::mem::replace(&mut waits, true) {
                 drop(state);
+                if crate::device::on_submit_thread(&inner.core) {
+                    return Err(Error::Refused(Refusal::WaitOnOwnThread));
+                }
                 complete::waits_inside();
                 state = lock(&inner.state);
                 continue;

@@ -143,8 +143,9 @@ surfaces".
 To order a read on another runtime queue after a writer, register
 `CommandBuffer::add_submitted_handler` before committing the writer. A scheduled handler may
 run while work is still held for room. A submitted handler runs once the last segment has
-passed `vkQueueSubmit2`. Wake the consumer's thread to commit the read. A commit from the
-handler itself would wait on the submit thread and is refused.
+passed `vkQueueSubmit2`, on the submit thread: commit the read in the handler, or wake the
+consumer's thread to commit it. Keep the handler short, as nothing more is submitted before it
+returns. A call in it that would wait for the device is refused (`Refusal::WaitOnOwnThread`).
 
 Handle an early end in a completed handler too. A command buffer that ends before its last
 submission never calls its submitted handlers. For a host read, wait for completion and check

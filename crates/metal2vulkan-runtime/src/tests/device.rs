@@ -53,7 +53,8 @@ fn the_threads_that_may_compile_have_the_compile_stack() {
     let handlers = (device.split_once("fn spawn(name"))
         .and_then(|(_, rest)| rest.split_once("start(builder"))
         .expect("a runtime thread's start");
-    let stacked = (handlers.0.split_once("if role.completes() {")).expect("the handlers' threads");
+    let which = "let hands_on = role == Role::Submit || role.completes();\n    if hands_on {";
+    let stacked = (handlers.0.split_once(which)).expect("the handlers' threads");
     assert!(stacked.1.contains("stack_size(COMPILE_STACK)"));
 }
 

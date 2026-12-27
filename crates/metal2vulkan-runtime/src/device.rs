@@ -118,9 +118,9 @@ enum Role {
     /// Not a runtime thread.
     None,
     Blocks,
-    /// The submit thread, which runs none of the consumer's code.
+    /// The submit thread: it runs the consumer's submitted handlers.
     Submit,
-    /// The completion thread: it runs the consumer's handlers and listeners.
+    /// The completion thread: it runs the consumer's other handlers and its listeners.
     Complete,
     /// The host thread: it runs them while the completion thread waits on the GPU or is inside one
     /// that stays.
@@ -236,7 +236,8 @@ thread_local! {
 
 impl Role {
     /// Whether the thread is one of the completion side's (`crate::complete`), which run the
-    /// consumer's handlers and listeners: none of them ends before each has returned from its own.
+    /// consumer's scheduled and completed handlers and its listeners: none of them ends before each
+    /// has returned from its own.
     fn completes(self) -> bool {
         matches!(self, Role::Complete | Role::Host | Role::Standby)
     }
@@ -247,15 +248,22 @@ pub(crate) fn on_completion_thread(core: &Arc<Core>) -> bool {
     role(core).completes()
 }
 
+/// Whether this thread is `core`'s submit thread: for a call the consumer makes, whether it is in a
+/// submitted handler of the device's, where nothing the call waits for could come.
+pub(crate) fn on_submit_thread(core: &Core) -> bool {
+    role(core) == Role::Submit
+}
+
 /// Whether this thread runs the handlers or listeners of any device.
 fn runs_handlers() -> bool {
-    SERVES.get().1.completes()
+    let role = SERVES.get().1;
+    role == Role::Submit || role.completes()
 }
 
 /// The role of this thread for `core`.
-fn role(core: &Arc<Core>) -> Role {
+fn role(core: &Core) -> Role {
     let (serves, role) = SERVES.get();
-    if serves == Arc::as_ptr(core) as usize {
+    if serves == std::ptr::from_ref(core) as usize {
         role
     } else {
         Role::None
@@ -1574,7 +1582,7 @@ impl Device {
         }
         let deadline = Instant::now().checked_add(timeout);
         let uploads = core.work.flush();
-        let own = on_completion_thread(core);
+        let own = on_completion_thread(core) || on_submit_thread(core);
         let idle = core.pool.await_retired(deadline, own)?
             && core.wait_progress(core.work.progress().max(uploads), deadline);
         match self.loss() {
@@ -1710,7 +1718,8 @@ impl Device {
     /// No Metal counterpart: stops the runtime's threads and its GPU work, for a process that must
     /// end while a handle of the device is still out. True once the GPU went idle and every thread
     /// ended within `timeout`; false where the timeout passed first, or the call ran in a handler
-    /// or a listener (the completion side, whose threads run them, ends after they return).
+    /// or a listener (the completion side, whose threads run them, ends after they return, and so
+    /// does the submit thread, which runs the submitted ones).
     ///
     /// In order, each wait bounded by `timeout`: the submit thread submits what is ready, ends
     /// every command buffer it holds or has not yet submitted with
@@ -1900,24 +1909,22 @@ pub(crate) fn stand_by(core: &Arc<Core>) {
 }
 
 /// Starts a runtime thread that serves `core` in `role`. One that runs the consumer's handlers or
-/// listeners has [`COMPILE_STACK`], as a handler may make a pipeline state. On macOS those and the
-/// submit thread have the user-initiated class (`user_initiated`): a commit and the handlers that
-/// follow it wait for them.
+/// listeners has [`COMPILE_STACK`], as a handler may make a pipeline state, and on macOS the
+/// user-initiated class (`user_initiated`): a commit and the handlers that follow it wait for it.
 fn spawn(name: &str, core: &Arc<Core>, role: Role, body: fn(Arc<Core>)) -> Result<Runner, Error> {
     let ended = Arc::new(Ended::default());
     let ending = Ending(Arc::clone(&ended));
     let core = Arc::clone(core);
     let counters = core.counters.clone();
     let mut builder = thread::Builder::new().name(name.to_string());
-    if role.completes() {
+    let hands_on = role == Role::Submit || role.completes();
+    if hands_on {
         builder = builder.stack_size(COMPILE_STACK);
     }
-    #[cfg(target_os = "macos")]
-    let awaited = role == Role::Submit || role.completes();
     let handle = start(builder, &counters, move || {
         let _ending = ending;
         #[cfg(target_os = "macos")]
-        if awaited {
+        if hands_on {
             user_initiated();
         }
         SERVES.set((Arc::as_ptr(&core) as usize, role));
@@ -2028,7 +2035,8 @@ fn halt(
     idle &= finish(blocks, core, deadline, &mut left.blocks);
     // A scheduled or a submitted handler's quiesce answers false at once: what runs on the GPU may
     // wait for what the program does once that handler returned.
-    let ahead = role(core).completes() && crate::command::in_scheduled_handler();
+    let ahead =
+        on_submit_thread(core) || role(core).completes() && crate::command::in_scheduled_handler();
     if quiesce && !ahead {
         idle &= core.wait_progress(core.work.progress(), deadline);
     }
@@ -2061,8 +2069,9 @@ fn halt(
 /// Waits for a thread to end, up to `deadline`, and joins it once it has: true. A thread past the
 /// deadline is left running, not joined, its handle put in `left` for the teardown to join; so is
 /// this thread's own, which is never waited for by itself (every thread of the completion side where
-/// a handler or a listener quiesces on one, as none ends before it returns, and the reaper where it
-/// runs a teardown) and ends once the call returns.
+/// a handler or a listener quiesces on one, as none ends before it returns, the submit thread and
+/// those behind it, which it ends, where a submitted handler does, and the reaper where it runs a
+/// teardown) and ends once the call returns.
 fn finish(
     runner: Option<Runner>,
     core: &Arc<Core>,
@@ -2073,7 +2082,7 @@ fn finish(
         return true;
     };
     let own = role(core);
-    let behind = own.completes() && runner.role.completes();
+    let behind = (own.completes() || own == Role::Submit) && runner.role.completes();
     if own == runner.role || behind || !runner.ended.wait(deadline) {
         *left = Some(runner);
         return false;

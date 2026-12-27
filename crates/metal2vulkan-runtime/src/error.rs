@@ -327,7 +327,11 @@ pub enum Refusal {
     /// [`CommandBuffer::wait_until_scheduled`](crate::CommandBuffer::wait_until_scheduled) for one
     /// whose scheduled handlers have not run, and
     /// [`CommandQueue::command_buffer`](crate::CommandQueue::command_buffer) where the queue's
-    /// maximum count are made and not yet completed. In any handler or listener, also
+    /// maximum count are made and not yet completed. In a submitted handler
+    /// ([`CommandBuffer::add_submitted_handler`](crate::CommandBuffer::add_submitted_handler)),
+    /// which the submit thread runs, any call of the device's that would wait, for any queue: those
+    /// three, a wait for an event's value, a readback, a new texture in place over an import whose
+    /// bytes it keeps, an upload with no room left for it. In any handler or listener, also
     /// [`Device::wait_idle`](crate::Device::wait_idle) and
     /// [`Device::settle_managed_copies`](crate::Device::settle_managed_copies), which wait for
     /// every queue. A wait already met answers at once there, and one for what another queue does

@@ -1051,8 +1051,11 @@ pub(crate) mod on_device {
                     .expect("a completed handler");
                 command_buffer.commit().expect("a commit");
                 finished(name, &command_buffer);
+                // The scheduled handler and the submitted one run on two threads.
+                let mut lines = log.lines();
+                lines[..2].sort_unstable();
                 assert_eq!(
-                    log.lines(),
+                    lines,
                     [
                         "open scheduled Scheduled",
                         "open submitted",
@@ -2986,7 +2989,7 @@ pub(crate) mod on_device {
                             cb.wait_until_completed(),
                             Err(Error::Refused(Refusal::WaitOnOwnThread))
                         );
-                        log.push(format!("{label} {:?} {refused}", cb.status()));
+                        log.push(format!("{label} {refused}"));
                     })
                     .unwrap();
                 }
@@ -2994,8 +2997,8 @@ pub(crate) mod on_device {
             };
             let expected = [
                 "cb scheduled Scheduled",
-                "first Scheduled true",
-                "second Scheduled true",
+                "first true",
+                "second true",
                 "cb completed Completed None",
             ];
             behind_busy(name, &device, &writer, |busy, _, _| {
@@ -3036,7 +3039,11 @@ pub(crate) mod on_device {
                 let log = noted(&cb);
                 cb.commit().unwrap();
                 finished(name, &cb);
-                assert_eq!(log.lines(), expected, "{name}: empty {empty}");
+                // Its scheduled handler, on another thread, may run beside them.
+                let mut lines = log.lines();
+                let scheduled = (lines.iter()).position(|line| line == expected[0]);
+                lines.remove(scheduled.expect("its scheduled handler ran"));
+                assert_eq!(lines, expected[1..], "{name}: empty {empty}");
             }
         });
     }

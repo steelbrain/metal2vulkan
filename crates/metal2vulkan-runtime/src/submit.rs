@@ -63,7 +63,7 @@ use crate::complete::{self, Told};
 use crate::counters::{home_moves, Counters, Gauge, Metric};
 use crate::device::{lock, Core};
 use crate::either;
-use crate::error::Error;
+use crate::error::{Error, Refusal};
 use crate::event::EventInner;
 use crate::fault::{self, LossMetBy, Timed};
 use crate::fill;
@@ -1246,7 +1246,7 @@ fn scheduled(
         cb.queue.in_line.store(true, Ordering::Release);
     }
     cb.scheduled(now, told, cause);
-    told.then(|| Told::Scheduled(Arc::clone(cb), handlers))
+    told.then(|| Told(Arc::clone(cb), handlers))
 }
 
 /// [`scheduled`] as `cb` joins a submission or a held group, `spent` being what its queue and the
@@ -1635,7 +1635,7 @@ impl Work {
     /// the lock.
     ///
     /// Err: [`Error::Quiesced`]; [`Error::Vulkan`] with `VK_ERROR_DEVICE_LOST` where the device is
-    /// lost while the call waits.
+    /// lost while the call waits; [`Refusal::WaitOnOwnThread`] on the submit thread, for the wait.
     fn room(&self, core: &Core) -> Result<MutexGuard<'_, WorkState>, Error> {
         let mut state = self.lock();
         loop {
@@ -1819,7 +1819,8 @@ impl Work {
     /// caller passes the stage to [`upload`](Self::upload).
     ///
     /// Err: [`Error::Quiesced`]; what making the first region can return; [`Error::Vulkan`] with
-    /// `VK_ERROR_DEVICE_LOST` where the device is lost while the call waits.
+    /// `VK_ERROR_DEVICE_LOST` where the device is lost while the call waits;
+    /// [`Refusal::WaitOnOwnThread`] on the submit thread where the call would wait.
     pub(crate) fn stage(&self, core: &Core, len: u64, read: bool) -> Result<Stage, Error> {
         debug_assert!(len <= BAND_LEN, "a band of {len} bytes");
         // Counted, at the time now, before the staging lock is taken (the lock order,
@@ -1901,6 +1902,9 @@ impl Work {
                 // Other calls finish writing or reading every region's oldest span: a release
                 // wakes this one.
                 (None, false) => {
+                    if crate::device::on_submit_thread(core) {
+                        return Err(Error::Refused(Refusal::WaitOnOwnThread));
+                    }
                     if staging.lost {
                         return Err(Error::Vulkan {
                             call: "vkWaitSemaphores",
@@ -3304,10 +3308,6 @@ impl WorkState {
             {
                 let spent = (&fifo.spent, &self.spent);
                 joined.extend(schedules(&cb, &mut pending, now, spent));
-                if !pending.handlers.submitted.is_empty() {
-                    let submitted = std::mem::take(&mut pending.handlers.submitted);
-                    joined.push(Told::Submitted(Arc::clone(&cb), submitted));
-                }
                 // Another queue's submission took the pieces that a group was to take ahead of it.
                 fifo.group.take_if(|group| group.pieces);
                 fifo.behind_held(cb, pending, ended);
@@ -4282,6 +4282,7 @@ fn pass<'a>(core: &'a Core, mut state: MutexGuard<'a, WorkState>) -> MutexGuard<
         drop(state);
         // Before the submission is handed over, so its completed handlers come behind these.
         core.done.tell(&mut joined);
+        run_submitted(&mut ended);
         core.done.end_all(core, std::mem::take(&mut ended));
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         (core.pool).meet(|at| matches!(at, crate::memory::GateAt::Submitting));
@@ -4310,6 +4311,7 @@ fn pass<'a>(core: &'a Core, mut state: MutexGuard<'a, WorkState>) -> MutexGuard<
     if !joined.is_empty() || !ended.is_empty() {
         drop(state);
         core.done.tell(&mut joined);
+        run_submitted(&mut ended);
         core.done.end_all(core, ended);
         state = work.lock();
     }
@@ -4936,6 +4938,8 @@ fn submit(
     for (_, pending) in &mut finished {
         pending.withdrawn = first_withdrawn(&withdrawn, pending.seq);
     }
+    // Whether the calls returned `VK_SUCCESS`.
+    let mut went = true;
     match ok {
         Ok(()) => {
             // A command buffer that presents a drawable is scheduled now that the submission that
@@ -4962,18 +4966,13 @@ fn submit(
                         unsubmitted::cause(called.saturating_sub(committed), &since, &spent)
                     }));
                 }
-                // Only a submission containing the final segment carries its handlers.
-                // A withdrawal or a command buffer that ended earlier submitted no such work.
-                if pending.error.is_none() && !pending.handlers.submitted.is_empty() {
-                    let submitted = std::mem::take(&mut pending.handlers.submitted);
-                    told.push(Told::Submitted(Arc::clone(cb), submitted));
-                }
             }
             core.done.tell(&mut told);
         }
         // A loss ends every command buffer of the submission, the withdrawn ones too, as lost.
         Err(loss) => {
             withdrawn.clear();
+            went = false;
             complete::lose(core, LossMetBy::SubmitThread, timed, || {
                 fault::report(core, loss)
             });
@@ -5020,6 +5019,12 @@ fn submit(
             buffer.over_entries().owe_into(texture.id());
         }
     }
+    // Here, with no lock held: behind the calls, and ahead of the hand-over below, so of its
+    // completed handlers. What the submission leaves its textures and buffers is settled, so a
+    // command buffer a handler commits finds it.
+    if went {
+        run_submitted(&mut finished);
+    }
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     (core.pool).meet(|at| matches!(at, crate::memory::GateAt::HandOver));
     core.done.submitted(
@@ -5037,6 +5042,17 @@ fn submit(
         leans,
         called,
         met,
+    }
+}
+
+/// Runs the submitted handlers of `commands`, whose last segment passed `vkQueueSubmit2` or that
+/// had none, on this thread with no lock held (`command::run_handlers`). One that ended, or was
+/// withdrawn, keeps its own, dropped uncalled as it retires.
+fn run_submitted(commands: &mut [Finished]) {
+    for (cb, pending) in commands {
+        if pending.error.is_none() && !pending.handlers.submitted.is_empty() {
+            crate::command::run_handlers(Arc::clone(cb), pending.handlers.submitted.drain(..));
+        }
     }
 }
 

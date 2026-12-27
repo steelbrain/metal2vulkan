@@ -4302,6 +4302,10 @@ impl Device {
             _ => None,
         };
         let restored = shared.is_some();
+        // The waits below, whose making restores the bytes only once they ended, never would.
+        if restored && crate::device::on_submit_thread(core) {
+            return Err(Error::Refused(Refusal::WaitOnOwnThread));
+        }
         // The caller's fence, on a restored make alone ([`RestoreFence`]): once the GPU work
         // already submitted completed, its `before`, ahead of the move home, since a commit from
         // another thread may carry the upload out as soon as the move is in it; its `after` as
