@@ -5276,6 +5276,10 @@ fn a_row_of_bytes_nothing_wrote_covers_any_of_them_and_dies_with_the_fault() {
     for ours in [0, 9, u32::MAX] {
         assert_eq!(against(&[answering(ours)], &row), Vec::new(), "{ours}");
     }
+    // Nor may `repeat` hold one run's bytes against another's there, as it does at any other row's site.
+    assert!(row[0].answer_may_change());
+    let named = rows("a card", "divergent", answer, gap).unwrap();
+    assert!(!named[0].answer_may_change());
 
     // The right bytes: the row must go.
     let found = against(&[answering(7)], &row);

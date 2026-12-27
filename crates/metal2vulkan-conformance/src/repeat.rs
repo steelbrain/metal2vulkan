@@ -11,8 +11,9 @@
 //! rendering, blending, resolves, sampling, copies of texels and visibility counts. A case whose
 //! answers vary by design ([`Case::answers_vary`]) is left out. So is a site whose known-gaps row
 //! lists several answers for the venue: the device may give either within one process, as an RTX
-//! 5080 did for the bits of a NaN widened from `half`. The texels a case leaves unchecked
-//! ([`Loosening::Unchecked`]) are not compared here either.
+//! 5080 did for the bits of a NaN widened from `half`. So is one where the row says the driver reads
+//! bytes nothing wrote. The texels a case leaves unchecked ([`Loosening::Unchecked`]) are not
+//! compared here either.
 //!
 //! A driver may lose a colour write now and then ([`crate::lost_writes`]). Where a `loses` row of the
 //! known gaps names the case and the venue, an answer that differs as such a loss does is printed and
@@ -79,7 +80,7 @@ struct Answered {
 struct Held {
     case: &'static str,
     first: Answered,
-    /// The sites not compared: the venue's known gaps list several answers there.
+    /// The sites not compared: a row of the venue's known gaps says its answer may change.
     several: Vec<String>,
     /// What the case leaves unchecked.
     unchecked: Vec<Allowance>,
@@ -381,7 +382,7 @@ fn on_devices(
             }
             let several = (ledger.iter())
                 .filter(|row| row.case == case.name() && row.covers_venue(device.venue()))
-                .filter(|row| row.answers().count() > 1)
+                .filter(|row| row.answer_may_change())
                 .map(|row| row.site.clone())
                 .collect();
             let loses = lost_writes::names(case.name(), device.venue(), &ledger).is_some();

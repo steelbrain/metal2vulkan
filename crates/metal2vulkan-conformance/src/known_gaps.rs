@@ -251,6 +251,12 @@ impl KnownGap {
         self.answer.split(ANSWER_SEPARATOR).map(str::trim)
     }
 
+    /// Whether two runs on one device may answer the row's site otherwise: it lists several answers,
+    /// or the driver reads there [bytes nothing wrote](BYTES_NOTHING_WROTE).
+    pub fn answer_may_change(&self) -> bool {
+        self.answers().count() > 1 || self.answer.ends_with(BYTES_NOTHING_WROTE)
+    }
+
     /// Whether the row, within a venue it covers, is the gap a run held: the same case, verdict
     /// and site, and one of its answers.
     fn covers(&self, (case, expects, site, answer): (&str, Expects, &str, &str)) -> bool {

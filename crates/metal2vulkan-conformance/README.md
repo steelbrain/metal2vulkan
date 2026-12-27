@@ -124,8 +124,8 @@ on each device, and repeats them until the device is 10 seconds old, eight devic
 answer that is not the case's first on that device fails the command and is printed with its site
 and the device's age. It compares with no recording, so a case that answers wrongly every time is
 the replay's to find, and it leaves out the sites whose known-gaps row lists several answers for
-the venue, the values a case leaves unchecked, and the cases whose answers vary by design
-(`Case::answers_vary`).
+the venue or says that the driver reads bytes nothing wrote, the values a case leaves unchecked, and
+the cases whose answers vary by design (`Case::answers_vary`).
 
 Where a `loses` row of the known gaps names the case and the device (below), an answer that differs in one
 or two words of a look is printed as `lost colour write`, counted, and does not fail the command. More than
