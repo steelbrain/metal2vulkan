@@ -762,13 +762,12 @@ pub struct AccessPlan {
     pub index_extensions: BTreeSet<InstId>,
     /// The function's index words ([`index`]): planned with the index extensions.
     pub index_words: BTreeSet<InstId>,
-    /// The function's handle words ([`handle`]): integer loads of a handle-array element or of an
-    /// argument-buffer member's resource id that only `inttoptr`s back to the handle read, and the
-    /// members of the word webs that hold one class's handles (`memory::provenance::WordWebs`),
-    /// held as the handle index.
-    pub handle_words: BTreeMap<InstId, handle::HandleWord>,
-    /// The constant handles ([`handle`]): each `ptrtoint` constant a planned word web merges, and
-    /// each non-null pointer constant a handle phi takes in, with its handle index.
+    /// The function's handle words ([`handle`]), each with its handle's class: integer loads of an
+    /// argument-buffer member's resource id that only `inttoptr`s back to the handle read, held as
+    /// the handle.
+    pub handle_words: BTreeMap<InstId, crate::memory::provenance::HandleClass>,
+    /// The constant handles ([`handle`]): each non-null pointer constant a handle phi takes in, with
+    /// its handle index.
     pub handle_constants: BTreeMap<crate::air::ir::ConstId, u32>,
     /// The handle phis whose every constant incoming value is a handle: null, or one of
     /// `handle_constants` ([`handle`]).

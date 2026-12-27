@@ -2089,7 +2089,7 @@ fn a_heap_texel_write_is_the_devices_write() {
 /// A kernel that reads, and queries the width of, the texture one of two adjacent argument-buffer
 /// members names (`cond ? r.a : r.b`), in the frontend's form: a `select` of the two members'
 /// addresses, a plain `i64` load of the resource id there, and its `inttoptr`. The second member's
-/// access is `second`; with `escapes` the integer is also stored, so observed.
+/// access is `second`; with `escapes` the integer is also stored.
 fn member_word_module(second: &str, escapes: bool) -> Vec<u8> {
     let access = second
         .split(", ")
@@ -2153,9 +2153,9 @@ declare i32 @air.get_width_texture_2d(ptr addrspace(1), i32)
 /// of their addresses and turned back into the handle, is the heap handle a load of the selected
 /// member reads: one handle-table lookup of the id (either member's slot holds a `sample` texture,
 /// so the class is the sampled one), read and queried as a heap texture. A profile without the
-/// sampled heap refuses it naming the features. A pair of members of different accesses, whose
-/// handle has no one class, and an integer the kernel also stores (the guest's bits observed) stay
-/// refused.
+/// sampled heap refuses it naming the features. An integer the kernel also stores in a buffer is the
+/// same handle, whose resource ID the store writes. A pair of members of different accesses, whose
+/// handle has no one class, stays refused.
 #[test]
 fn a_selected_member_resource_id_is_a_heap_lookup() {
     let bc = member_word_module("texture2d<half, sample>", false);
@@ -2184,9 +2184,12 @@ fn a_selected_member_resource_id_is_a_heap_lookup() {
     let u = unsupported(compile(&mixed, "heap_word", &moltenvk()).expect_err("mixed accesses"));
     assert_eq!(u.feature, Feature::ArgumentBufferTextures);
     assert_eq!(u.needs, Needs::NotImplemented);
-    let observed = member_word_module("texture2d<half, sample>", true);
-    let e = compile(&observed, "heap_word", &moltenvk()).expect_err("observed integer");
-    assert!(matches!(&e, Error::Unsupported(_)), "observed integer: {e}");
+    let stored = member_word_module("texture2d<half, sample>", true);
+    let p = moltenvk();
+    let a = compile(&stored, "heap_word", &p).unwrap_or_else(|e| panic!("stored: {e}"));
+    link_and_validate(&a, &p).unwrap_or_else(|e| panic!("stored: L3: {e}"));
+    assert_eq!(lookups(&a, "access.handle.lookup"), 1, "stored");
+    assert_eq!(lookups(&a, "access.handle.store"), 1, "stored");
 }
 
 /// The census name of a heap element's read on `p`: checked in the shader where the profile has no

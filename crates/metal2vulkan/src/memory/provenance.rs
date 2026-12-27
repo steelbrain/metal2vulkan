@@ -58,12 +58,10 @@ use crate::memory::union_find::UnionFind;
 
 mod cells;
 mod objects;
-mod words;
 
 pub use cells::CellFacts;
 use cells::{Cells, Slot, SlotGroups};
 use objects::is_object;
-pub use words::{Member as WordMember, Source as WordSource, WordWebs};
 
 // ---- Roots and root sets ----
 
@@ -647,8 +645,6 @@ pub struct Provenance {
     pub abi: AbiIndex,
     /// The GEPs into array fields, sorted, each with its extent ([`array_geps`]).
     pub array_geps: Vec<(InstId, i64)>,
-    /// The handle words merged at a join ([`WordWebs`]).
-    pub words: WordWebs,
 }
 
 /// Make room for `need` more elements of `v`, charging the ledger for any growth before it is
@@ -1071,8 +1067,6 @@ struct Cx<'a> {
     abi: AbiIndex,
     /// The GEPs into array fields ([`array_geps`]), with each one's extent, sorted.
     array_geps: Vec<(InstId, i64)>,
-    /// The handle words merged at a join ([`WordWebs`]).
-    words: WordWebs,
 }
 
 impl Cx<'_> {
@@ -1621,68 +1615,6 @@ impl<'a> Cx<'a> {
         Ok(PtrFact { range, ..f })
     }
 
-    /// Whether a handle of `fact` is one a word web may hold the bits of, read from `source`:
-    /// a load's address must be an element of a handle array; a `ptrtoint`'s pointer one of
-    /// handle parameters (removed ones included), constexpr samplers, and null. A handle loaded
-    /// from an array has the array's roots, which a `ptrtoint` of an element's address has too, so
-    /// a `ptrtoint` reaching an array's roots holds no known handle.
-    fn web_handle(&self, source: WordSource, fact: PtrFact) -> bool {
-        let roots = self.sets.get(fact.roots);
-        match source {
-            WordSource::Element(_) => self.abi.handle_arrays(roots).is_some(),
-            WordSource::Bits { .. } => roots.iter().all(|r| match r {
-                Root::Null => true,
-                Root::Param(p) => {
-                    self.abi.handle_array(*p).is_none()
-                        && (self.abi.absent(*p).is_some()
-                            || self
-                                .abi
-                                .binding(self.e, *p)
-                                .is_some_and(|b| b.role.handle().is_some()))
-                }
-                Root::Global(g) => self.e.static_samplers.iter().any(|(s, _)| s == g),
-                _ => false,
-            }),
-        }
-    }
-
-    /// The fact of a sink of word web `w` ([`WordWebs`]): the join of its sources' pointers'
-    /// facts while each is a handle ([`Cx::web_handle`]), else a pointer made from an integer.
-    /// A source not reached yet joins nothing; its flow edge revisits the sink once it is.
-    fn web_fact(&mut self, w: u32, m: &mut Meter) -> Result<PtrFact, Error> {
-        let mut f = PtrFact::BOTTOM;
-        let mut k = 0;
-        while let Some(&(_, s)) = self.words.sources(w).get(k) {
-            k += 1;
-            m.tick(1)?;
-            let o = self.get(s.ptr(), m)?;
-            if o == PtrFact::BOTTOM {
-                continue;
-            }
-            if !self.web_handle(s, o) {
-                let d = self.sets.single(Root::Dynamic, m)?;
-                return Ok(PtrFact::unknown(d));
-            }
-            f = self.join(f, o, m)?;
-        }
-        Ok(f)
-    }
-
-    /// Whether word web `w` holds handles once the facts are final: each of its sources is a
-    /// handle ([`Cx::web_handle`]).
-    fn web_holds_handles(&mut self, w: u32, m: &mut Meter) -> Result<bool, Error> {
-        let mut k = 0;
-        while let Some(&(_, s)) = self.words.sources(w).get(k) {
-            k += 1;
-            m.tick(1)?;
-            let o = self.get(s.ptr(), m)?;
-            if o != PtrFact::BOTTOM && !self.web_handle(s, o) {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    }
-
     /// The fact of a pointer loaded through device or constant pointer `ptr` of fact `f` when `f`'s
     /// only root is null: the null pointer, at offset 0. Such a load reads zero (a buffer or
     /// argument buffer a function constant removes is the null reference, `canon::interface`), so
@@ -1738,8 +1670,7 @@ impl<'a> Cx<'a> {
                 }
             }
         }
-        // An integer round trip of a handle-array element is that element's handle, as a
-        // pointer load of it is.
+        // The integer round trip of a pointer loaded is that pointer.
         if let InstKind::Cast {
             op: CastOp::IntToPtr,
             v,
@@ -1757,9 +1688,6 @@ impl<'a> Cx<'a> {
                 if let Some(null) = self.loaded_through_null(ptr, f, m)? {
                     return Ok(null);
                 }
-                if self.abi.handle_arrays(self.sets.get(f.roots)).is_some() {
-                    return Ok(f);
-                }
                 // A pointer word read from a forwarding cell is one of the pointers stored at
                 // its slot, as a pointer load of it is.
                 let word = matches!(v, Value::Inst(l) if self.cells.word_loads.contains_key(l));
@@ -1768,9 +1696,6 @@ impl<'a> Cx<'a> {
                         return Ok(x);
                     }
                 }
-            } else if let Some((w, WordMember::Sink)) = self.words.member(id) {
-                // A sink of a word web is one of the handles its sources hold.
-                return self.web_fact(w, m);
             }
         }
         Ok(match &inst.kind {
@@ -2363,7 +2288,6 @@ pub fn analyze(e: &Entry, layouts: &TypeLayouts, m: &mut Meter) -> Result<Proven
         words_of_threadgroup: Vec::new(),
         abi: AbiIndex::of(e, m)?,
         array_geps: array_geps(e, layouts, body, m)?,
-        words: words::webs(e, layouts, body, m)?,
     };
     for &t in &param_tys {
         cx.check_ty(t)?;
@@ -2414,7 +2338,7 @@ pub fn analyze(e: &Entry, layouts: &TypeLayouts, m: &mut Meter) -> Result<Proven
             cx.words_of_threadgroup.push(v);
         }
     }
-    let (extracts, webs) = (&cx.extracts, &cx.words);
+    let extracts = &cx.extracts;
     let of_threadgroup = &cx.words_of_threadgroup;
     let flow = |id: InstId, inst: &Inst, f: &mut dyn FnMut(Value)| match &inst.kind {
         InstKind::ExtractValue { .. } => {
@@ -2424,7 +2348,7 @@ pub fn analyze(e: &Entry, layouts: &TypeLayouts, m: &mut Meter) -> Result<Proven
         }
         InstKind::Gep { base, .. } => f(*base),
         // A load through a handle-array parameter reads its operand's fact (`transfer`), and so
-        // does an integer round trip of one, and a sink of a word web its sources' pointers'.
+        // does an integer round trip of one.
         InstKind::Load { ptr, .. } => f(*ptr),
         InstKind::Cast {
             op: CastOp::IntToPtr,
@@ -2432,8 +2356,6 @@ pub fn analyze(e: &Entry, layouts: &TypeLayouts, m: &mut Meter) -> Result<Proven
         } => {
             if let Some(ptr) = round_trip(e, layouts, body, *v, inst.ty) {
                 f(ptr)
-            } else if let Some((w, WordMember::Sink)) = webs.member(id) {
-                webs.sources(w).iter().for_each(|(_, s)| f(s.ptr()));
             }
             // One made of an integer in a function that makes integers of others is any of them.
             if cx.space_of(inst.ty) == Some(AddrSpace::Threadgroup) {
@@ -2592,13 +2514,6 @@ fn classify(
     let static_sampler = |g: GlobalId| e.static_samplers.iter().any(|(s, _)| *s == g);
     let encoded = objects::encoded(&e.structs, body, m)?;
 
-    // Which word webs hold handles, read once from the final facts.
-    let webs = cx.words.count();
-    let mut handle_webs: Vec<bool> = Vec::new();
-    m.reserve_exact(&mut handle_webs, webs as usize)?;
-    for web in 0..webs {
-        handle_webs.push(cx.web_holds_handles(web, m)?);
-    }
     let mut w = Walk {
         cx: &mut cx,
         classes,
@@ -2607,7 +2522,6 @@ fn classify(
         slots: Vec::new(),
         encoded,
         marked: HashMap::new(),
-        handle_webs,
     };
     let mut operands = Vec::new();
     for (b, block) in body.blocks.iter() {
@@ -2624,7 +2538,6 @@ fn classify(
     // A cell slot's loads are the pointers stored there: one class.
     w.join_slot_classes(m)?;
     m.release(w.marked.len().saturating_mul(MARKED_ENTRY_BYTES));
-    m.release(w.handle_webs.len() * std::mem::size_of::<bool>());
     // Merges: every root of a multi-root set is merged. Each set is walked once, however many
     // pointers name it, one work unit per pointer and per root.
     let sets = w.cx.sets.len();
@@ -2679,7 +2592,6 @@ fn classify(
         cells: cx.cells.facts,
         abi: cx.abi,
         array_geps: cx.array_geps,
-        words: cx.words,
     })
 }
 
@@ -2851,22 +2763,9 @@ struct Walk<'c, 'a> {
     encoded: BTreeSet<InstId>,
     /// The marks each root set has been given ([`Walk::mark`]), charged per entry.
     marked: HashMap<RootSetId, u8>,
-    /// By word web, whether it holds handles ([`Cx::web_holds_handles`]).
-    handle_webs: Vec<bool>,
 }
 
 impl Walk<'_, '_> {
-    /// The word web instruction `id` is a member of, and what it is there, when the web holds
-    /// handles.
-    fn handle_web(&self, id: InstId) -> Option<(u32, WordMember)> {
-        let (w, k) = self.cx.words.member(id)?;
-        self.handle_webs
-            .get(w as usize)
-            .copied()
-            .unwrap_or(false)
-            .then_some((w, k))
-    }
-
     fn is_ptr(&self, v: Value) -> bool {
         self.cx
             .value_ty(v)
@@ -3338,51 +3237,14 @@ impl Walk<'_, '_> {
             // structure through an integer). The conversion is lowered, or refused, by the family
             // of the operand's representation. Pointer bits stored only into forwarding cells are
             // the pointer's stores, which the stores mark.
-            // The bits of a handle a word web carries back to a handle are never observed.
             InstKind::Cast {
                 op: CastOp::PtrToInt,
                 ..
-            } if self.cx.cells.facts.bits.contains_key(&id) || self.handle_web(id).is_some() => {}
+            } if self.cx.cells.facts.bits.contains_key(&id) => {}
             InstKind::Cast {
                 op: CastOp::PtrToInt,
                 v,
             } => self.escape(*v, m)?,
-            // A sink of a word web that holds handles is one of them: the class of every
-            // handle-array element it may be, and of every handle whose bits it may be.
-            InstKind::Cast {
-                op: CastOp::IntToPtr,
-                ..
-            } if matches!(self.handle_web(id), Some((_, WordMember::Sink))) => {
-                let Some((web, _)) = self.handle_web(id) else {
-                    return Ok(());
-                };
-                let mut k = 0;
-                while let Some(&(_, s)) = self.cx.words.sources(web).get(k) {
-                    k += 1;
-                    m.tick(1)?;
-                    match s {
-                        WordSource::Element(p) => {
-                            let fact = self.cx.get(p, m)?;
-                            let roots = self.cx.sets.get(fact.roots);
-                            if let Some(class) = self.cx.abi.handle_arrays(roots) {
-                                self.seed(this, Class::Handle(class), m)?;
-                            }
-                        }
-                        WordSource::Bits { ptr, .. } => self.merge(this, ptr, m)?,
-                    }
-                }
-            }
-            // An integer round trip of a handle-array element is its handle.
-            InstKind::Cast {
-                op: CastOp::IntToPtr,
-                ..
-            } => {
-                let fact = self.cx.get(this, m)?;
-                let roots = self.cx.sets.get(fact.roots);
-                if let Some(class) = self.cx.abi.handle_arrays(roots) {
-                    self.seed(this, Class::Handle(class), m)?;
-                }
-            }
             InstKind::Cast {
                 op: CastOp::Bitcast,
                 v,

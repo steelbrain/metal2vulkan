@@ -5,13 +5,13 @@
 //! each branch's handle as a 64-bit integer: an element of a handle array as a plain integer load
 //! through its address, a constexpr sampler or a handle parameter as the `ptrtoint` of its pointer.
 //! It merges the integers in a `phi` or a `select`, and every use of the merged integer is an
-//! `inttoptr` back to a handle. The integer is never observed, so each `inttoptr` is the handle of
-//! the branch taken (`lower::access::handle`'s handle words), and each operation through it a
-//! switch over the candidates of every branch, as for the same merge of the handles themselves.
+//! `inttoptr` back to a handle. The integer is never observed, so canonicalization makes the merge
+//! one of the handles (`canon::handle_words`), and each operation through it is a switch over the
+//! candidates of every branch.
 //! `sampler_pointer_join` is that merge of the handles: the form today's frontend writes for
 //! `sampler_word_join`, a `phi` of the element's sampler and the constexpr sampler's state.
 
-use crate::device::DeviceProfile;
+use crate::air::ir::{CastOp, Inst, InstKind};
 use crate::error::{AccessCause, Cause, Error, Feature, LowerFamily, Unsupported};
 use crate::library::FunctionConstantValues;
 use crate::pipeline::testing::{
@@ -133,9 +133,9 @@ fn refusal(bc: &[u8], entry: &str) -> Unsupported {
     }
 }
 
-/// Each merge is held as the handle index: the element's load is the element (the sampler
-/// array's one, the texture array's clamped one at its run-time index), the merge a handle `select`
-/// or a copy into the phi, and each `inttoptr` a copy of it.
+/// Each merge is one of handles: the element's load is the element (the sampler array's one, the
+/// texture array's clamped one at its run-time index), the merge a handle `select` or `phi`, and no
+/// conversion is left to copy one.
 #[test]
 fn merged_handle_words_are_handle_indices() {
     let bc = fixture();
@@ -149,17 +149,9 @@ fn merged_handle_words_are_handle_indices() {
             "{entry}"
         );
         assert_eq!(uses(&a, "access.handle.array_load"), 1 - clamped, "{entry}");
-        let (select, copies) = match entry {
-            // The merged integer's `inttoptr`.
-            "sampler_word_join" => (0, 1),
-            // The constexpr sampler's `ptrtoint`, and the merged integer's `inttoptr`.
-            "sampler_word_select" => (1, 2),
-            // The texture parameter's `ptrtoint`, and the merged integer's `inttoptr`.
-            "texture_word_join" => (0, 2),
-            _ => (0, 0),
-        };
+        let select = u32::from(entry == "sampler_word_select");
         assert_eq!(uses(&a, "access.handle.select"), select, "{entry}");
-        assert_eq!(uses(&a, "access.handle.copy"), copies, "{entry}");
+        assert_eq!(uses(&a, "access.handle.copy"), 0, "{entry}");
     }
 }
 
@@ -191,7 +183,7 @@ fn an_observed_handle_word_is_refused() {
 /// resource ID. Each web has a live sink (each sampler samples), and the same two webs with no
 /// instruction observing them compile, so the refusals are the observation's. The refusal alone
 /// cannot tell one web spoiled from both, as the other's sink refuses the module either way, so
-/// the memory analysis's webs are counted too: two with no instruction observing them, none in
+/// the conversions left are counted too: none with no instruction observing them, every one in
 /// each observing form.
 #[test]
 fn every_handle_web_an_instruction_observes_is_refused() {
@@ -240,13 +232,16 @@ fn every_handle_web_an_instruction_observes_is_refused() {
             "two webs no instruction observes: refused: {error}"
         ));
     }
-    let found = webs(&bc, "sampler_word_select", &p);
-    if found != 2 {
-        wrong.push(format!("two webs no instruction observes: {found} webs"));
+    let left = conversions(&bc, "sampler_word_select");
+    if left != 0 {
+        wrong.push(format!(
+            "two webs no instruction observes: {left} conversions left"
+        ));
     }
-    for (what, edits) in [
+    for (what, sinks, edits) in [
         (
             "two webs compared",
+            2,
             vec![
                 (at, compare("%bits", "%bits2")),
                 (first_sample, second_sample.clone()),
@@ -254,6 +249,7 @@ fn every_handle_web_an_instruction_observes_is_refused() {
         ),
         (
             "two webs compared the other way round",
+            2,
             vec![
                 (at, compare("%bits2", "%bits")),
                 (first_sample, second_sample.clone()),
@@ -261,15 +257,20 @@ fn every_handle_web_an_instruction_observes_is_refused() {
         ),
         (
             "the difference of two webs",
+            2,
             vec![(at, difference), (first_sample, second_sample.clone())],
         ),
-        ("one web compared with a raw resource ID", vec![(at, raw)]),
+        (
+            "one web compared with a raw resource ID",
+            1,
+            vec![(at, raw)],
+        ),
     ] {
         let edits: Vec<(&str, &str)> = edits.iter().map(|(a, e)| (*a, e.as_str())).collect();
         let bc = variant("sampler_word_select", &edits);
-        let found = webs(&bc, "sampler_word_select", &p);
-        if found != 0 {
-            wrong.push(format!("{what}: {found} webs left"));
+        let left = conversions(&bc, "sampler_word_select");
+        if left != sinks {
+            wrong.push(format!("{what}: {left} conversions left, not {sinks}"));
         }
         match compile(&bc, "sampler_word_select", &p) {
             Err(Error::Unsupported(u)) if (&u.feature, &u.cause) == (&want.0, &want.1) => {}
@@ -280,17 +281,31 @@ fn every_handle_web_an_instruction_observes_is_refused() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-/// The word webs the memory analysis finds in entry `name` of `bc` (`memory::provenance::WordWebs`).
-fn webs(bc: &[u8], name: &str, p: &DeviceProfile) -> u32 {
-    let m = &mut meter();
-    let consts = FunctionConstantValues::defaults();
-    let e = specialized_entry(bc, name, &consts, &[], m).expect("entry");
-    let memory = crate::memory::plan::analyze_memory(&e, p, m).expect("memory plan");
-    memory.words.count()
+/// The integers made pointers in entry `name` of `bc`, canonical.
+fn conversions(bc: &[u8], name: &str) -> usize {
+    let e = specialized_entry(
+        bc,
+        name,
+        &FunctionConstantValues::defaults(),
+        &[],
+        &mut meter(),
+    )
+    .expect("entry");
+    let body = e.module.func(e.func).and_then(|f| f.body.as_ref());
+    let made = |i: &Inst| {
+        let op = CastOp::IntToPtr;
+        matches!(i.kind, InstKind::Cast { op: of, .. } if of == op)
+    };
+    body.expect("body")
+        .insts
+        .values()
+        .filter(|i| made(i))
+        .count()
 }
 
-/// A web that merges a sampler's bits with a texture's, or whose `inttoptr` makes a texture of a
-/// sampler's bits, mixes two classes in one handle: refused, never guessed.
+/// A `phi` of a sampler's bits and a texture's, which stays an integer, is no sampler; and an
+/// `inttoptr` that makes a texture of a sampler's bits mixes two classes in one handle: both are
+/// refused, never guessed.
 #[test]
 fn a_handle_word_of_another_class_is_refused() {
     let mixed = [
@@ -313,13 +328,14 @@ fn a_handle_word_of_another_class_is_refused() {
             "ptr addrspace(1) readonly captures(none) %s, ptr addrspace(2) readonly captures(none) @__air_sampler_state,",
         ),
     ];
+    let access = Feature::Lowering(LowerFamily::Access);
     for (entry, edits) in [
         ("sampler_word_join", &mixed[..]),
         ("sampler_word_select", &texture[..]),
     ] {
         let bc = variant(entry, edits);
         let u = refusal(&bc, entry);
-        assert_eq!(u.feature, Feature::HandleAsPointer, "{entry}: {u}");
+        assert_eq!(u.feature, access, "{entry}: {u}");
     }
 }
 

@@ -161,6 +161,12 @@ impl AbiIndex {
         classes.all(|c| c == Some(class)).then_some(class)
     }
 
+    /// Whether `root` is a parameter that is a table of handles or of buffers.
+    pub fn table(&self, root: Root) -> bool {
+        let Root::Param(p) = root else { return false };
+        self.handle_array(p).is_some() || self.buffer_table(p).is_some()
+    }
+
     /// The buffer table parameter `p` is, if it is one ([`buffer_table_of`]).
     pub fn buffer_table(&self, p: u32) -> Option<BufferTable> {
         self.params.get(p as usize)?.buffer_table

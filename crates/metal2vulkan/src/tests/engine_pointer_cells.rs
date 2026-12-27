@@ -1178,9 +1178,9 @@ fn a_pointer_stored_as_its_bits_reads_back_as_the_pointer() {
     }
 }
 
-/// A texture's bits stored into a struct field (RealityKit's and SceneKit's shape) are a store of
-/// its handle: read back as a pointer, the write binds the texture, and the integer is never formed
-/// (it was a texture `ptrtoint`, refused). Never read back, the store goes with what nothing
+/// A texture's bits stored into a struct field (RealityKit's and SceneKit's shape) are the texture:
+/// the field is stored and loaded as its handle, no store of bits is left (it was a texture
+/// `ptrtoint`, refused), and the write binds it. Never read back, the store goes with what nothing
 /// observes.
 #[test]
 fn a_texture_stored_as_its_bits_is_its_handle() {
@@ -1224,7 +1224,7 @@ declare void @air.write_texture_2d.i16.v4f16(ptr addrspace(1), <2 x i16>, <4 x h
                 uses("access.cell.store"),
                 uses("access.cell.load")
             ),
-            (1, 1, 1),
+            (0, 1, 1),
             "{stem}"
         );
         assert!(
@@ -1342,8 +1342,8 @@ z:
 }
 
 /// Textures parked in a private array and read back at a run-time index through an integer (`load
-/// i64` then `inttoptr`), the `fsNormalsUV` shape: each read is a cell word over both handles, so
-/// the sample switches between the two textures statically.
+/// i64` then `inttoptr`), the `fsNormalsUV` shape: the read is of the handle itself, one of the two
+/// stored, so the write switches between the two textures statically.
 #[test]
 fn textures_read_back_through_their_bits_at_a_dynamic_index_are_handles() {
     let text = r#"%T = type { ptr addrspace(1) }
@@ -1391,7 +1391,7 @@ declare void @air.write_texture_2d.i16.v4f16(ptr addrspace(1), <2 x i16>, <4 x h
                 uses("access.cell.load"),
                 uses("access.cell.word")
             ),
-            (2, 1, 1),
+            (2, 1, 0),
             "{stem}"
         );
         assert!(

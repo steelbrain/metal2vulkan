@@ -17,12 +17,12 @@ use State::{Clamp, Repeat};
 use Word::{Address, Plain, Sampler, Texture};
 
 /// Every case of this module.
-pub fn all() -> [ShaderPrograms; 14] {
+pub fn all() -> [ShaderPrograms; 16] {
     CASES
 }
 
 /// The cases of this module.
-const CASES: [ShaderPrograms; 14] = [
+const CASES: [ShaderPrograms; 16] = [
     ShaderPrograms {
         name: "shader-argument-buffer-elements",
         rows: elements,
@@ -93,6 +93,16 @@ const CASES: [ShaderPrograms; 14] = [
         rows: handles_written,
         allowances: both_samplers,
     },
+    ShaderPrograms {
+        name: "handles-of-two-objects",
+        rows: constants_and_objects,
+        allowances: both_samplers,
+    },
+    ShaderPrograms {
+        name: "handles-of-two-objects-without-optimization",
+        rows: || two_objects("shader_programs/handles_of_two_objects_unoptimized"),
+        allowances: both_samplers,
+    },
 ];
 
 /// The notice of a sample through an argument buffer's sampler, whose state is not known where
@@ -144,6 +154,18 @@ fn whole_choices() -> Vec<Row> {
             .samplers(edges),
     );
     rows.push(run(&["chosen_textures_written"]).textures([(0, Written(0)), (1, Written(1))]));
+    let table = Buffer::argument([
+        Texture(Colour(1)),
+        Sampler(Repeat),
+        Texture(Colour(2)),
+        Sampler(Clamp),
+    ]);
+    rows.push(
+        run(&["chosen_or_a_table_s"])
+            .buffers([answer(0, 8, F32), table.at(1, 0)])
+            .textures([(0, Square), (1, Colour(5))])
+            .samplers(edges),
+    );
     let answers = [answer(0, 8, F32), answer(1, 8, F32), given(2, 0..16)];
     rows.push(run(&["chosen_pointers"]).buffers(answers));
     rows
@@ -273,6 +295,56 @@ fn handles_written() -> Vec<Row> {
         run(&["materials_written_whole", "materials_read"]),
         run(&["materials_moved", "materials_read"]),
         run(&["draws_written", "draws_read"]).buffers([values.at(3, 0)]),
+    ]
+}
+
+/// One dispatch of eight threads by the kernels `entries` of `fixture`, one of
+/// `handles_of_two_objects`' two.
+fn of_objects(fixture: &'static str, entries: &'static [&'static str]) -> Row {
+    Row::new(entries[0], fixture, entries, 8)
+        .buffers([answer(0, 8, F32)])
+        .textures([(0, Square), (1, Colour(5)), (2, Colour(2)), (3, Colour(3))])
+        .samplers([(0, Clamp), (1, Repeat)])
+}
+
+/// [`two_objects`], and a program-scope sampler or an argument's element, which Metal makes a pipeline
+/// of from an optimized library alone.
+fn constants_and_objects() -> Vec<Row> {
+    let fixture = "shader_programs/handles_of_two_objects";
+    let run = |entries| of_objects(fixture, entries);
+    let mut rows = vec![
+        run(&["a_constant_or_an_element"]),
+        run(&["constants_chosen_in_a_loop"]),
+    ];
+    rows.extend(two_objects(fixture));
+    rows
+}
+
+/// Textures and samplers chosen between an argument's elements, a program-scope sampler, an argument
+/// buffer's member and a local copy, and copied between arrays at places only the run knows, of
+/// `fixture`.
+fn two_objects(fixture: &'static str) -> Vec<Row> {
+    let run = |entries| of_objects(fixture, entries);
+    let materials = Buffer::argument([
+        Texture(Colour(1)),
+        Sampler(Repeat),
+        Texture(Square),
+        Sampler(Clamp),
+    ]);
+    let materials = || [materials.clone().at(1, 0)];
+    let textures = [1, 4, 6, 7].map(|n| Texture(Colour(n)));
+    let table = Buffer::argument([&textures[..], &[Sampler(Clamp), Sampler(Repeat)]].concat());
+    let filled = Buffer::argument([Plain(0); 6]).at(2, 0).scratch();
+    vec![
+        run(&["elements_copied_backwards"]),
+        run(&["elements_chosen_in_a_loop"]),
+        run(&["constants_of_a_table"]),
+        run(&["a_member_or_a_constant"]).buffers(materials()),
+        run(&["a_member_or_an_element"]).buffers(materials()),
+        run(&["the_wider_of_two"]),
+        run(&["an_element_of_either"]).buffers([table.clone().at(1, 0)]),
+        run(&["an_element_through_a_reference"]).buffers([table.clone().at(1, 0)]),
+        run(&["a_table_filled", "a_table_read"]).buffers([table.at(1, 0), filled]),
     ]
 }
 

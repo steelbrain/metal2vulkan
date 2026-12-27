@@ -1,4 +1,4 @@
-//! A texture or sampler table copied into thread memory, as the handle copies it is.
+//! A texture or sampler table copied into other memory, as the handle copies it is.
 //!
 //! A texture or sampler table argument (`array<texture2d<T>, N>`, `array<sampler, N>`) is a
 //! thread pointer to its `N` handles, each a pointer of the handle's address space (a texture's
@@ -8,38 +8,44 @@
 //! into a stack slot and loaded back, but not through a byte copy, whose bytes are data: such a
 //! module was refused `Lowering(Access)`.
 //!
+//! An unoptimized program copies an element so into an argument buffer it writes, too.
+//!
 //! [`expand`] makes each such copy the handle copies it is ([`super::pieces`]): for each handle it
 //! covers, a load of the handle's type from the table at the handle's offset and a store of it
 //! into the destination at the same distance from the copy's start, in the copy's place, in
-//! order. A copy is rewritten when it is a non-volatile `llvm.memcpy` or `llvm.memmove` between
-//! thread pointers whose source is the table argument itself or an address derived from it by
+//! order. A copy is rewritten when it is a non-volatile `llvm.memcpy` or `llvm.memmove` from a
+//! thread pointer to a thread or device pointer whose source is the table argument itself or an
+//! address derived from it by
 //! `getelementptr`s at constant, non-negative indices and bitcasts, and whose length is a
 //! constant: the copied bytes start at a handle, are whole handles, and end within the table (its
 //! location's count, once the function constants resolved it). Both forms move the same bytes (a
 //! source and destination that overlap cannot, the table being an argument the function only
 //! reads), so every load and store afterwards reads and writes what it did. Any other copy stays
 //! as it was.
+//!
+//! A copy of one element whose index only the run knows (an unoptimized `copy[k] = table[3 - k]`) is
+//! rewritten too, where every step of its address is whole handles: Metal leaves an index outside
+//! the table undefined, and lowering keeps it inside.
 
 use crate::abi::{AbiInt, ParamBinding, ParamRole};
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::LlvmIntrinsic;
-use crate::ir::{AddrSpace, ArgIdx, Body, Call, Callee, FuncId};
+use crate::ir::{AddrSpace, Align, ArgIdx, Body, Call, Callee, FuncId};
 use crate::ir::{InstId, InstKind, Layout, ModuleParts, Type, TypeId, TypeLayouts, Value};
 
+use super::handle_words::{aligned, whole_handles_from, Arguments, HANDLE_BYTES};
 use super::pieces::{int, offset_from, replace, Piece, Replacement};
 use super::rewrite::{entry_params, invariant};
 
-/// The bytes of one handle (the AIR datalayout's `p:64` in every address space).
-const HANDLE_BYTES: u64 = 8;
-
-/// Make each copy of a texture or sampler table into thread memory in the body of entry `func`
-/// the handle copies it is (module docs). `tables` are the entry's parameters, those the function
-/// constants removed included.
+/// Make each copy of a texture or sampler table into thread or device memory in the body of entry
+/// `func` the handle copies it is (module docs). `tables` are the entry's parameters, those the function
+/// constants removed included, and `arguments` say the same of each.
 pub(super) fn expand<'a>(
     parts: &mut ModuleParts,
     func: FuncId,
     tables: impl Iterator<Item = &'a ParamBinding>,
+    arguments: &Arguments,
     m: &mut Meter,
 ) -> Result<(), Error> {
     let params = entry_params(parts, func)?;
@@ -76,7 +82,7 @@ pub(super) fn expand<'a>(
             .get(func)
             .and_then(|f| f.body.as_ref())
             .ok_or_else(|| invariant("the entry has no body"))?;
-        copies(body, parts, &layouts, &found, &handles, m)
+        copies(body, parts, &layouts, (&found, &handles, arguments), m)
     };
     m.release(
         parts.types.len() * std::mem::size_of::<Option<Layout>>()
@@ -92,14 +98,16 @@ pub(super) fn expand<'a>(
     r
 }
 
-/// The copies of `body` to rewrite (module docs), in body order, of the `tables` (each its
-/// parameter, its handle's address space, and its handles), `handles` their handle types.
+/// The tables (each its parameter, its handle's address space, and its handles), their handle types,
+/// and the entry's arguments.
+type Tables<'a> = (&'a [(ArgIdx, AddrSpace, u64)], &'a [TypeId], &'a Arguments);
+
+/// The copies of `body` to rewrite (module docs), in body order, of the `tables`.
 fn copies(
     body: &Body,
     parts: &ModuleParts,
     layouts: &TypeLayouts,
-    tables: &[(ArgIdx, AddrSpace, u64)],
-    handles: &[TypeId],
+    tables: Tables<'_>,
     m: &mut Meter,
 ) -> Result<Vec<(InstId, Replacement)>, Error> {
     let mut out = Vec::new();
@@ -108,8 +116,7 @@ fn copies(
         let InstKind::Call(call) = &inst.kind else {
             continue;
         };
-        let Some((src, dst, n, ty)) = table_copy(body, parts, layouts, call, tables, handles)
-        else {
+        let Some((mut copy, n, ty)) = table_copy(body, parts, layouts, call, tables) else {
             continue;
         };
         let mut pieces = Vec::new();
@@ -121,25 +128,25 @@ fn copies(
             });
         }
         m.reserve(&mut out, 1)?;
-        out.push((id, Replacement { src, dst, pieces }));
+        copy.pieces = pieces;
+        out.push((id, copy));
     }
     Ok(out)
 }
 
-/// The source, destination, handles and handle type of `call`, when it copies whole handles of
-/// one of `tables` into thread memory.
+/// The replacement of `call`, its pieces left to make, with its number of handles and their type, when
+/// it copies whole handles of one of `tables` into thread or device memory.
 fn table_copy(
     body: &Body,
     parts: &ModuleParts,
     layouts: &TypeLayouts,
     call: &Call,
-    tables: &[(ArgIdx, AddrSpace, u64)],
-    handles: &[TypeId],
-) -> Option<(Value, Value, u64, TypeId)> {
+    (tables, handles, arguments): Tables<'_>,
+) -> Option<(Replacement, u64, TypeId)> {
     let Callee::Llvm {
         op:
             LlvmIntrinsic::Memcpy {
-                dst: AddrSpace::Thread,
+                dst: to @ (AddrSpace::Thread | AddrSpace::Device),
                 src: AddrSpace::Thread,
                 ..
             },
@@ -155,18 +162,41 @@ fn table_copy(
         return None;
     }
     let len = int(parts, len)?;
-    let (base, from) = offset_from(body, parts, layouts, src)?;
-    let Value::Arg(table) = base else {
+    let n = len / HANDLE_BYTES;
+    if n == 0 || len % HANDLE_BYTES != 0 {
         return None;
+    }
+    let ty = match offset_from(body, parts, layouts, src) {
+        Some((Value::Arg(table), from)) => {
+            let k = tables.iter().position(|(a, _, _)| *a == table)?;
+            let &(_, _, count) = tables.get(k)?;
+            let end = from.checked_add(len)?;
+            if from % HANDLE_BYTES != 0 || end > count.checked_mul(HANDLE_BYTES)? {
+                return None;
+            }
+            *handles.get(k)?
+        }
+        // One handle, and the run decides which.
+        _ if n == 1 => {
+            let space = arguments.element(body, parts, layouts, src)?;
+            parts.types.lookup(&Type::Ptr { space })?
+        }
+        _ => return None,
     };
-    let k = tables.iter().position(|(a, _, _)| *a == table)?;
-    let (_, _, count) = *tables.get(k)?;
-    let end = from.checked_add(len)?;
-    let whole = from % HANDLE_BYTES == 0 && len % HANDLE_BYTES == 0 && len > 0;
-    (whole && end <= count.checked_mul(HANDLE_BYTES)?).then_some((
+    let object = match whole_handles_from(body, parts, layouts, dst) {
+        Some(Value::Inst(i)) => body.insts.get(i).map(|i| &i.kind),
+        _ => None,
+    };
+    let whole = matches!(object, Some(InstKind::Alloca { align, .. }) if aligned(*align));
+    let align = Align::from_bytes(if whole { HANDLE_BYTES } else { 1 });
+    let copy = Replacement {
         src,
         dst,
-        len / HANDLE_BYTES,
-        *handles.get(k)?,
-    ))
+        pieces: Vec::new(),
+        // Every handle of a table lies at a whole number of them from its start.
+        read: Align::from_bytes(HANDLE_BYTES),
+        written: align,
+        to,
+    };
+    Some((copy, n, ty))
 }

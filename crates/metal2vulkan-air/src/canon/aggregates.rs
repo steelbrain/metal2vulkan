@@ -20,8 +20,8 @@
 //! whole-aggregate access is split like the rest because lowering holds only scalars and vectors
 //! there too.
 //!
-//! A struct that holds a pointer is split where [`super::forward`] follows its memory
-//! ([`of_objects`]): a compiler that does not optimize keeps a struct of textures in a stack
+//! A struct that holds a pointer is split where it is in a stack allocation ([`of_objects`], which
+//! [`super::forward`] calls): a compiler that does not optimize keeps a struct of textures in a stack
 //! allocation, stores a function's result there whole and loads it whole for a call's argument. Its
 //! members' accesses are ones `forward` reads as the values they stored.
 
@@ -416,7 +416,7 @@ pub(super) fn of_objects(
     let mut members = Vec::new();
     let mut splits: Vec<(InstId, Split)> = Vec::new();
     let r = (|| -> Result<(), Error> {
-        for o in objects.iter().filter(|o| o.pointers && !o.out) {
+        for o in objects.iter().filter(|o| o.pointers) {
             m.tick(1)?;
             let loads = o.loads.iter().map(|&(i, _, ty)| (i, ty));
             let stores = (o.writes.iter()).filter_map(|w| {

@@ -1,0 +1,712 @@
+//! A texture or sampler read through a choice of addresses, as a choice of what they hold.
+//!
+//! `texture.sample(c ? linear : samplers[1], ..)` names two objects, a program-scope `constexpr`
+//! sampler and an element of a sampler table, so Metal's compiler chooses between their addresses and
+//! loads the handle from the one chosen. The two lie in no one memory, so nothing follows the
+//! address; each object alone is read well.
+//!
+//! [`apart`] reads each side and chooses between the handles. A load is read apart where it is plain
+//! and of a pointer or an integer as wide, and a copy into thread memory (an unoptimized program's)
+//! where it is of whole handles, at most [`HANDLES`]. The address read is a constant distance past a
+//! `select` or `phi` of thread pointers, or a load's any whole number of handles past one
+//! (`(near ? layers : copy)[i]`), and the sides, each a constant distance past one, lie in at
+//! least two of: the texture and sampler table arguments, the program-scope constants that hold a
+//! sampler's address, and the stack allocations that hold pointers, two of which an unoptimized
+//! `a.t.get_width() > b.t.get_width() ? a : b` chooses between. Reading a side that is not chosen
+//! reads nothing the program can see: a table's element and a constant are there whatever the choice,
+//! and what is read of a stack allocation lies inside it, or is an element only the run names, which
+//! lowering keeps inside the function's own thread memory.
+//!
+//! - Through a `select`, the read is two reads and a `select` of what they give, in its place.
+//! - A `phi`'s sides may be known only on their ways, so each way reads its side into a stack slot,
+//!   which the read then loads: the forwarding of stack memory ([`super::promote`]) makes that the
+//!   `phi` of the handles. Every way must lead nowhere else, and a side in a stack allocation must
+//!   still hold what it held on its way, so no way from the `phi` to the read may write what the sides
+//!   lie in.
+//! - Where a `phi` is not read so, and each side is a constant distance into a table, a constant or a
+//!   stack allocation of the entry block, each way stores its number, and the read is a read of each
+//!   side and a choice between them by that number.
+//!
+//! What is chosen may be a choice itself, at most [`DEEP`] deep: [`apart`] runs again until none is
+//! left.
+
+use std::collections::btree_map::{BTreeMap, Entry};
+use std::collections::BTreeSet;
+
+use crate::budget::Meter;
+use crate::error::Error;
+use crate::intrinsics::LlvmIntrinsic;
+use crate::ir::{
+    AddrSpace, Align, BlockId, Body, Callee, CastOp, Const, ConstTable, Constant, FastMath,
+};
+use crate::ir::{
+    GlobalId, Idx, Inst, InstId, InstKind, IntPredicate, ModuleParts, Type, TypeId, TypeLayouts,
+    Value,
+};
+
+use super::const_tables::member;
+use super::forward::layout_bytes;
+use super::handle_words::{addressed, whole_handles_from, Arguments, HANDLE_BYTES};
+use super::pieces::{int, offset_from, Bytes, STEPS};
+use super::rewrite::{expand, filled, invariant, push, scoped, Becomes};
+use super::sccp::is_pure;
+
+/// The most choices of choices read apart.
+const DEEP: usize = 4;
+
+/// The most handles of one copy read apart.
+const HANDLES: u64 = 8;
+
+/// What one side of a choice is an address in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Object {
+    Table(u32),
+    Constant(GlobalId),
+    Stack(InstId),
+    /// Another choice, whose own sides are such objects.
+    Choice(InstId),
+}
+
+/// Handles in memory: from how many bytes past an address, and how many of them.
+#[derive(Clone, Copy, Debug)]
+struct Run {
+    at: u64,
+    n: u64,
+}
+
+impl Run {
+    /// Each handle's distance from the first.
+    fn steps(self) -> impl Iterator<Item = (u32, u64)> {
+        (0u32..).zip((0..self.n).map(|k| k * HANDLE_BYTES))
+    }
+}
+
+/// A load or copy to read apart: the handles `run` past what a choice names.
+#[derive(Clone, Debug)]
+struct Apart {
+    from: Choice,
+    run: Run,
+    /// The address steps from the choice to the read, in order, where only the run knows how far
+    /// they go: the read is of the one handle there.
+    steps: Vec<InstId>,
+    /// The type each is read as, and where a copy's go.
+    types: Vec<TypeId>,
+    to: Option<Value>,
+}
+
+/// Which side is read.
+#[derive(Clone, Debug)]
+enum Choice {
+    /// The first where the condition holds, else the second.
+    Select { c: Value, sides: [Value; 2] },
+    /// The one whose way led to the `phi`: its handles are in the slots from this number on.
+    Slots(u32),
+    /// The one whose number the slot holds, each so far past what it lies in.
+    Way { slot: u32, sides: Vec<(Value, u64)> },
+}
+
+/// What a way of a `phi` read apart stores, and the slot.
+type Kept = (Stored, u32);
+
+#[derive(Clone, Copy, Debug)]
+enum Stored {
+    /// The handle so far past its side's address.
+    Handle(Value, u64),
+    /// The way's number.
+    Number(u32),
+}
+
+struct Cx<'a> {
+    body: &'a Body,
+    parts: &'a ModuleParts,
+    layouts: &'a TypeLayouts,
+    params: &'a [TypeId],
+    arguments: &'a Arguments,
+    tables: &'a BTreeSet<GlobalId>,
+}
+
+impl Cx<'_> {
+    /// What the handles `run` past `v` lie in, `None` where they may not be read whatever is chosen.
+    /// Choices are followed `deep` deep.
+    fn object(&self, v: Value, run: Run, deep: usize) -> Option<Object> {
+        let (body, parts, layouts) = (self.body, self.parts, self.layouts);
+        let Some((base, past)) = offset_from(body, parts, layouts, v) else {
+            // An element only the run names, which lowering keeps inside its table or the function's
+            // thread memory.
+            return match whole_handles_from(body, parts, layouts, v).filter(|_| run.n == 1)? {
+                Value::Arg(a) => self
+                    .arguments
+                    .space(a, true)
+                    .map(|_| Object::Table(a.raw())),
+                Value::Inst(i) => self.held(i).map(|_| Object::Stack(i)),
+                Value::Const(_) => None,
+            };
+        };
+        let at = run.at.checked_add(past)?;
+        let i = match base {
+            Value::Arg(a) => {
+                self.arguments.space(a, true)?;
+                return Some(Object::Table(a.raw()));
+            }
+            Value::Const(c) => {
+                let g = addressed(&self.parts.consts, c)?;
+                return self.tables.contains(&g).then_some(Object::Constant(g));
+            }
+            Value::Inst(i) => i,
+        };
+        match &self.body.insts.get(i)?.kind {
+            InstKind::Alloca { .. } => {
+                let end = at.checked_add(run.n.checked_mul(HANDLE_BYTES)?)?;
+                (end <= self.held(i)?).then_some(Object::Stack(i))
+            }
+            InstKind::Select { t, f, .. } if deep > 0 => {
+                let run = Run { at, ..run };
+                self.object(*t, run, deep - 1)?;
+                self.object(*f, run, deep - 1)?;
+                Some(Object::Choice(i))
+            }
+            _ => None,
+        }
+    }
+
+    /// The bytes of stack allocation `i`, where it is of one object that holds a pointer.
+    fn held(&self, i: InstId) -> Option<u64> {
+        let InstKind::Alloca { ty, count, .. } = &self.body.insts.get(i)?.kind else {
+            return None;
+        };
+        let types = &self.parts.types;
+        let one = self.parts.consts.int(types, *count) == Some(1);
+        let size = self.layouts.alloc_size(*ty);
+        size.filter(|_| one && types.holds_pointer(*ty))
+    }
+
+    /// The objects the handles `run` past each of `sides` lie in, two at least. Not two tables that
+    /// are `loaded` from, of which lowering reads the one slot chosen.
+    fn two(&self, sides: &[Value], run: Run, loaded: bool) -> Option<BTreeSet<Object>> {
+        let objects = sides.iter().map(|&v| self.object(v, run, DEEP));
+        let objects = objects.collect::<Option<BTreeSet<Object>>>()?;
+        let table = |o: &Object| matches!(o, Object::Table(_));
+        let slots = loaded && objects.iter().all(table);
+        (objects.len() > 1 && !slots).then_some(objects)
+    }
+
+    /// What `v` lies in and how far past its start, where that is known everywhere in the function.
+    fn fixed(&self, v: Value) -> Option<(Value, u64)> {
+        let (base, past) = offset_from(self.body, self.parts, self.layouts, v)?;
+        let Value::Inst(i) = base else {
+            return Some((base, past));
+        };
+        let alloca = matches!(self.body.insts.get(i)?.kind, InstKind::Alloca { .. });
+        let entry = self.body.block_of(i)?.index() == 0;
+        (alloca && entry).then_some((base, past))
+    }
+
+    /// The choice `v` is an address some whole number of handles past, and the steps from it.
+    fn stepped(&self, mut v: Value) -> Option<(InstId, Vec<InstId>)> {
+        let Value::Inst(at) = whole_handles_from(self.body, self.parts, self.layouts, v)? else {
+            return None;
+        };
+        let mut steps = Vec::new();
+        while v != Value::Inst(at) {
+            let Value::Inst(i) = v else { return None };
+            steps.push(i);
+            v = match self.body.insts.get(i)?.kind {
+                InstKind::Gep { base, .. } => base,
+                InstKind::Cast { v, .. } => v,
+                _ => return None,
+            };
+        }
+        steps.reverse();
+        Some((at, steps))
+    }
+
+    /// The type of the pointer `at` bytes past `v`, an address [`Cx::object`] names.
+    fn pointer(&self, v: Value, at: u64) -> Option<TypeId> {
+        let (body, parts, layouts) = (self.body, self.parts, self.layouts);
+        let handle = |space| parts.types.lookup(&Type::Ptr { space });
+        let known = offset_from(body, parts, layouts, v);
+        let table = || Some((whole_handles_from(body, parts, layouts, v)?, 0));
+        let (base, past) = known.or_else(table)?;
+        let i = match base {
+            Value::Arg(a) => return handle(self.arguments.space(a, true)?),
+            Value::Const(_) => return handle(AddrSpace::Constant),
+            // What an element only the run names holds is not known.
+            Value::Inst(_) if known.is_none() => return None,
+            Value::Inst(i) => i,
+        };
+        let mut at = at.checked_add(past)?;
+        match &body.insts.get(i)?.kind {
+            InstKind::Alloca { ty, .. } => {
+                let mut ty = *ty;
+                while !matches!(parts.types.get(ty)?, Type::Ptr { .. }) {
+                    let (_, next, from) = member(&parts.types, layouts, ty, at)?;
+                    (ty, at) = (next, at - from);
+                }
+                (at == 0).then_some(ty)
+            }
+            InstKind::Select { t, f, .. } => {
+                let one = self.pointer(*t, at)?;
+                (self.pointer(*f, at) == Some(one)).then_some(one)
+            }
+            _ => None,
+        }
+    }
+
+    /// The types a copy of the handles `run` past each of `sides` moves them as: a pointer's where
+    /// every side holds one of that type there, else an integer's (`word`).
+    fn types(&self, sides: &[Value], run: Run, word: TypeId) -> Vec<TypeId> {
+        let of = |at: u64| {
+            let mut found = sides.iter().map(|&v| self.pointer(v, at));
+            let one = found.next()??;
+            found.all(|ty| ty == Some(one)).then_some(one)
+        };
+        (run.steps())
+            .map(|(_, past)| of(run.at + past).unwrap_or(word))
+            .collect()
+    }
+
+    /// The stack allocation `v` is an address in, at whatever offset.
+    fn allocation(&self, mut v: Value) -> Option<InstId> {
+        for _ in 0..STEPS {
+            let Value::Inst(i) = v else { return None };
+            v = match &self.body.insts.get(i)?.kind {
+                InstKind::Alloca { .. } => return Some(i),
+                InstKind::Gep { base, .. } => *base,
+                InstKind::Cast {
+                    op: CastOp::Bitcast,
+                    v,
+                } => *v,
+                _ => return None,
+            };
+        }
+        None
+    }
+
+    /// Whether `inst` may write some of what `objects` name: it does not where it computes a value,
+    /// writes other memory or another stack allocation, or is an intrinsic given no address in thread
+    /// memory but such an allocation's.
+    fn writes(&self, objects: &BTreeSet<Object>, inst: &Inst) -> bool {
+        let own = |v: Value| {
+            let to = self.allocation(v).map(Object::Stack);
+            let choice = |o: &Object| matches!(o, Object::Choice(_));
+            to.is_none_or(|to| objects.contains(&to)) || objects.iter().any(choice)
+        };
+        let thread = |v: Value| match self.body.value_ty(&self.parts.consts, self.params, v) {
+            Some(ty) => match self.parts.types.ptr_space(ty) {
+                Some(space) => matches!(space, AddrSpace::Thread | AddrSpace::Generic),
+                None => self.parts.types.holds_pointer(ty),
+            },
+            None => true,
+        };
+        let written = |v: Value| thread(v) && own(v);
+        match &inst.kind {
+            InstKind::Store { ptr, .. } => written(*ptr),
+            InstKind::Call(call) => match call.callee {
+                Callee::Air { .. } => call.args.iter().any(|&v| written(v)),
+                Callee::Llvm {
+                    op: LlvmIntrinsic::Memcpy { .. } | LlvmIntrinsic::Memset { .. },
+                    ..
+                } => call.args.first().is_none_or(|&v| written(v)),
+                _ => true,
+            },
+            kind => !kind.is_terminator() && !is_pure(kind),
+        }
+    }
+
+    /// The ends of the `ways` to `phi`: `None` where some way leads elsewhere too.
+    fn ends(&self, ways: &[(Value, BlockId)]) -> Option<Vec<InstId>> {
+        let end = |&(_, b): &(Value, BlockId)| {
+            let (end, inst) = self.body.block_insts(b).last()?;
+            matches!(inst.kind, InstKind::Br { .. }).then_some(end)
+        };
+        ways.iter().map(end).collect()
+    }
+
+    /// The instructions that find what `objects` name as `phi` found it, its tables charged to `held`.
+    fn after(
+        &self,
+        phi: InstId,
+        objects: &BTreeSet<Object>,
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<Unwritten, Error> {
+        let blocks = &self.body.blocks;
+        let mut reach = filled(m, held, blocks.len(), Reach::Not)?;
+        let mut ends = filled(m, held, blocks.len(), InstId::new(0))?;
+        let home = (self.body.block_of(phi)).ok_or_else(|| invariant("a choice in no block"))?;
+        // Where the first write of each block reached is, or where the block ends.
+        let mut work = vec![(home, Reach::Unwritten)];
+        while let Some((b, how)) = work.pop() {
+            let block = blocks
+                .get(b)
+                .ok_or_else(|| invariant("a block out of range"))?;
+            let (Some(reach), Some(end)) = (reach.get_mut(b.index()), ends.get_mut(b.index()))
+            else {
+                return Err(invariant("a block out of range"));
+            };
+            if *reach >= how {
+                continue;
+            }
+            if *reach == Reach::Not {
+                *end = block.end;
+                for (i, inst) in self.body.block_insts(b) {
+                    m.tick(1)?;
+                    if (b != home || i > phi) && self.writes(objects, inst) {
+                        *end = i;
+                        break;
+                    }
+                }
+            }
+            *reach = how;
+            let on = match *end < block.end {
+                true => Reach::Written,
+                false => how,
+            };
+            for next in self.body.successors(b) {
+                m.tick(1)?;
+                if next != home {
+                    m.hold::<(BlockId, Reach)>(held, 1)?;
+                    work.push((next, on));
+                }
+            }
+        }
+        Ok(Unwritten { reach, ends })
+    }
+}
+
+/// How a block is reached from a `phi`, not through the `phi`'s own block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Reach {
+    Not,
+    /// No way there writes what the `phi`'s sides lie in.
+    Unwritten,
+    Written,
+}
+
+/// Where the memory a `phi`'s sides lie in is as the `phi` found it.
+struct Unwritten {
+    reach: Vec<Reach>,
+    /// In each block reached, where the first write is, or the block's end.
+    ends: Vec<InstId>,
+}
+
+impl Unwritten {
+    /// Whether instruction `at` of block `b` finds it so.
+    fn holds(&self, b: BlockId, at: InstId) -> bool {
+        let reach = self.reach.get(b.index());
+        reach == Some(&Reach::Unwritten) && self.ends.get(b.index()).is_some_and(|&end| at < end)
+    }
+}
+
+/// What instruction `inst` reads through a thread address, where it is such a load or copy: the
+/// address, how many handles, a load's type (`word` an integer's), and where a copy's go.
+fn read_of(
+    parts: &ModuleParts,
+    inst: &Inst,
+    word: TypeId,
+) -> Option<(Value, u64, Option<TypeId>, Option<Value>)> {
+    match &inst.kind {
+        InstKind::Load {
+            ptr,
+            volatile: false,
+            atomic: None,
+            ..
+        } => {
+            let handle = inst.ty == word || parts.types.ptr_space(inst.ty).is_some();
+            handle.then_some((*ptr, 1, Some(inst.ty), None))
+        }
+        InstKind::Call(call) => {
+            let Callee::Llvm {
+                op:
+                    LlvmIntrinsic::Memcpy {
+                        dst: AddrSpace::Thread,
+                        src: AddrSpace::Thread,
+                        ..
+                    },
+                ..
+            } = call.callee
+            else {
+                return None;
+            };
+            let [to, from, len, volatile] = call.args[..] else {
+                return None;
+            };
+            let len = int(parts, len).filter(|_| int(parts, volatile) == Some(0))?;
+            let n = len / HANDLE_BYTES;
+            let whole = len % HANDLE_BYTES == 0 && (1..=HANDLES).contains(&n);
+            whole.then_some((from, n, None, Some(to)))
+        }
+        _ => None,
+    }
+}
+
+/// `body` with each read of a handle through a choice of addresses read apart (module docs), and
+/// whether there was one. `params` type the entry's arguments, `arguments` say which of them are
+/// handles and tables, and `tables` are the constants that hold a sampler's address.
+pub(super) fn apart(
+    body: Body,
+    parts: &mut ModuleParts,
+    (params, arguments): (&[TypeId], &Arguments),
+    tables: &BTreeSet<GlobalId>,
+    m: &mut Meter,
+) -> Result<(Body, bool), Error> {
+    let space = AddrSpace::Thread;
+    let thread = parts.types.intern(Type::Ptr { space }, m)?;
+    let word = parts.types.intern(Type::Int(64), m)?;
+    let number = parts.types.intern(Type::Int(32), m)?;
+    let bit = parts.types.intern(Type::Int(1), m)?;
+    let choice = |i: &Inst| {
+        i.ty == thread && matches!(i.kind, InstKind::Select { .. } | InstKind::Phi { .. })
+    };
+    if !body.insts.values().any(choice) {
+        return Ok((body, false));
+    }
+    let new = scoped(m, |m, held| {
+        let layouts = TypeLayouts::new(&parts.data_layout, &parts.types, m)?;
+        *held += layout_bytes(parts);
+        let cx = Cx {
+            body: &body,
+            parts,
+            layouts: &layouts,
+            params,
+            arguments,
+            tables,
+        };
+        let mut reads: Vec<(InstId, Apart)> = Vec::new();
+        let mut ways: BTreeMap<InstId, Vec<Kept>> = BTreeMap::new();
+        // Where what each choice of such objects names is as the choice found it.
+        let mut kept: BTreeMap<(InstId, BTreeSet<Object>), Unwritten> = BTreeMap::new();
+        // The slot that holds the number of the way taken to each `phi`.
+        let mut numbers: BTreeMap<InstId, u32> = BTreeMap::new();
+        // The slots, by the type each holds.
+        let mut slots: Vec<TypeId> = Vec::new();
+        for (id, inst) in body.insts.iter() {
+            m.tick(1)?;
+            let Some((ptr, n, ty, to)) = read_of(parts, inst, word) else {
+                continue;
+            };
+            let (at, past, steps) = match offset_from(&body, parts, &layouts, ptr) {
+                Some((Value::Inst(at), past)) => (at, past, Vec::new()),
+                None if n == 1 && to.is_none() => match cx.stepped(ptr) {
+                    Some((at, steps)) => (at, 0, steps),
+                    None => continue,
+                },
+                _ => continue,
+            };
+            m.hold::<InstId>(held, steps.len())?;
+            let run = Run { at: past, n };
+            let types = |sides: &[Value]| match ty {
+                Some(ty) => vec![ty],
+                None => cx.types(sides, run, word),
+            };
+            let (from, types) = match body.insts.get(at).filter(|i| i.ty == thread) {
+                Some(Inst {
+                    kind: InstKind::Select { c, t, f, .. },
+                    ..
+                }) if cx.two(&[*t, *f], run, to.is_none()).is_some() => {
+                    let sides = [*t, *f];
+                    (Choice::Select { c: *c, sides }, types(&sides))
+                }
+                Some(Inst {
+                    kind: InstKind::Phi { incoming, .. },
+                    ..
+                }) => {
+                    let sides: Vec<Value> = incoming.iter().map(|x| x.0).collect();
+                    let objects = cx.two(&sides, run, to.is_none());
+                    let Some((objects, ends)) = objects.zip(cx.ends(incoming)) else {
+                        continue;
+                    };
+                    let as_found = steps.is_empty() && {
+                        let after = match kept.entry((at, objects)) {
+                            Entry::Occupied(of) => of.into_mut(),
+                            Entry::Vacant(to) => {
+                                m.hold::<(InstId, BTreeSet<Object>, Unwritten)>(held, 2)?;
+                                m.hold::<Object>(held, sides.len())?;
+                                let after = cx.after(at, &to.key().1, m, held)?;
+                                to.insert(after)
+                            }
+                        };
+                        body.block_of(id).is_some_and(|b| after.holds(b, id))
+                    };
+                    let first = u32::try_from(slots.len()).map_err(|_| invariant("slots"))?;
+                    let types = types(&sides);
+                    let mut keep = |end: InstId, what: Kept, m: &mut Meter| {
+                        m.hold::<(InstId, Vec<Kept>, Kept)>(held, 2)?;
+                        ways.entry(end).or_default().push(what);
+                        Ok::<(), Error>(())
+                    };
+                    if as_found {
+                        for ((k, past), &ty) in run.steps().zip(&types) {
+                            slots.push(ty);
+                            for (&side, &end) in sides.iter().zip(&ends) {
+                                keep(end, (Stored::Handle(side, run.at + past), first + k), m)?;
+                            }
+                        }
+                        (Choice::Slots(first), types)
+                    } else {
+                        let fixed = sides.iter().map(|&v| cx.fixed(v));
+                        let Some(sides) = fixed.collect::<Option<Vec<_>>>() else {
+                            continue;
+                        };
+                        let slot = *numbers.entry(at).or_insert(first);
+                        if slot == first {
+                            slots.push(number);
+                            for (k, &end) in (0u32..).zip(&ends) {
+                                keep(end, (Stored::Number(k), first), m)?;
+                            }
+                        }
+                        m.hold::<(Value, u64)>(held, sides.len())?;
+                        (Choice::Way { slot, sides }, types)
+                    }
+                }
+                _ => continue,
+            };
+            // The slots, one a handle or one a `phi`, are no more than the handles.
+            m.hold::<TypeId>(held, 2 * types.len())?;
+            let apart = Apart {
+                from,
+                run,
+                steps,
+                types,
+                to,
+            };
+            push(&mut reads, (id, apart), m, held)?;
+        }
+        if reads.is_empty() {
+            return Ok(None);
+        }
+        let bytes = Bytes::new(&mut parts.types, m)?;
+        let void = parts.types.intern(Type::Void, m)?;
+        let numbered = |consts: &mut ConstTable, k: u32, m: &mut Meter| {
+            let value = Const::Int(u64::from(k));
+            consts
+                .intern(Constant { ty: number, value }, m)
+                .map(Value::Const)
+        };
+        let count = numbered(&mut parts.consts, 1, m)?;
+        let align = Align::from_bytes(HANDLE_BYTES);
+        // The slots are the new body's first instructions, so slot `k` is instruction `k`.
+        let slot = |k: u32| Value::Inst(InstId::new(k));
+        let first = body.insts.ids().next();
+        let read = |consts: &mut ConstTable,
+                    out: &mut Body,
+                    (ty, v, at): (TypeId, Value, u64),
+                    m: &mut Meter| {
+            let from = bytes.past(out, consts, (thread, v), at, m)?;
+            let kind = InstKind::load(from, align);
+            out.push_inst(Inst { ty, kind }, m).map(Value::Inst)
+        };
+        expand(
+            &body,
+            &mut parts.consts,
+            |consts, out, (i, inst), renamed, m| {
+                if Some(i) == first {
+                    for &ty in &slots {
+                        let kind = InstKind::Alloca { ty, count, align };
+                        out.push_inst(Inst { ty: thread, kind }, m)?;
+                    }
+                }
+                for &(what, k) in ways.get(&i).map(Vec::as_slice).unwrap_or_default() {
+                    let ty = *(slots.get(k as usize)).ok_or_else(|| invariant("slots"))?;
+                    let kept = match what {
+                        Stored::Handle(v, at) => read(consts, out, (ty, renamed.value(v), at), m)?,
+                        Stored::Number(k) => numbered(consts, k, m)?,
+                    };
+                    let kind = InstKind::store(kept, slot(k), align);
+                    out.push_inst(Inst { ty: void, kind }, m)?;
+                }
+                let found = reads.binary_search_by_key(&i, |x| x.0).ok();
+                let Some((_, apart)) = found.and_then(|k| reads.get(k)) else {
+                    if Some(i) != first && !ways.contains_key(&i) {
+                        return Ok(Becomes::Itself);
+                    }
+                    let (ty, kind) = (inst.ty, renamed.kind(&inst.kind));
+                    let same = out.push_inst(Inst { ty, kind }, m)?;
+                    return Ok(Becomes::Value(Value::Inst(same)));
+                };
+                // The handle of type `ty` so far past a side, or the steps from the choice past it.
+                let side = |consts: &mut ConstTable,
+                            out: &mut Body,
+                            (ty, v, at): (TypeId, Value, u64),
+                            m: &mut Meter| {
+                    let v = renamed.value(v);
+                    if apart.steps.is_empty() {
+                        return read(consts, out, (ty, v, at), m);
+                    }
+                    let mut from = bytes.past(out, consts, (thread, v), at, m)?;
+                    for step in &apart.steps {
+                        let step = body.insts.get(*step);
+                        let step = step.ok_or_else(|| invariant("a step out of range"))?;
+                        let mut kind = renamed.kind(&step.kind);
+                        match &mut kind {
+                            InstKind::Gep { base: v, .. } | InstKind::Cast { v, .. } => *v = from,
+                            _ => return Err(invariant("a step that is none")),
+                        }
+                        let ty = step.ty;
+                        from = Value::Inst(out.push_inst(Inst { ty, kind }, m)?);
+                    }
+                    read(consts, out, (ty, from, 0), m)
+                };
+                let mut whole = Becomes::Nothing;
+                for ((k, past), &ty) in apart.run.steps().zip(&apart.types) {
+                    let at = apart.run.at + past;
+                    let handle = match &apart.from {
+                        Choice::Slots(from) => read(consts, out, (ty, slot(from + k), 0), m)?,
+                        Choice::Select { c, sides: [t, f] } => {
+                            let kind = InstKind::Select {
+                                c: renamed.value(*c),
+                                t: side(consts, out, (ty, *t, at), m)?,
+                                f: side(consts, out, (ty, *f, at), m)?,
+                                fmf: FastMath::NONE,
+                            };
+                            Value::Inst(out.push_inst(Inst { ty, kind }, m)?)
+                        }
+                        Choice::Way { slot: way, sides } => {
+                            let kind = InstKind::load(slot(*way), align);
+                            let way = Value::Inst(out.push_inst(Inst { ty: number, kind }, m)?);
+                            let mut chosen = None;
+                            for (k, &(v, past)) in (0u32..).zip(sides) {
+                                let here = side(consts, out, (ty, v, past + at), m)?;
+                                let Some(other) = chosen else {
+                                    chosen = Some(here);
+                                    continue;
+                                };
+                                let kind = InstKind::ICmp {
+                                    pred: IntPredicate::Eq,
+                                    a: way,
+                                    b: numbered(consts, k, m)?,
+                                };
+                                let c = Value::Inst(out.push_inst(Inst { ty: bit, kind }, m)?);
+                                let kind = InstKind::Select {
+                                    c,
+                                    t: here,
+                                    f: other,
+                                    fmf: FastMath::NONE,
+                                };
+                                chosen = Some(Value::Inst(out.push_inst(Inst { ty, kind }, m)?));
+                            }
+                            chosen.ok_or_else(|| invariant("a choice of nothing"))?
+                        }
+                    };
+                    let Some(to) = apart.to else {
+                        whole = Becomes::Value(handle);
+                        continue;
+                    };
+                    let to = bytes.past(out, consts, (thread, renamed.value(to)), past, m)?;
+                    let kind = InstKind::store(handle, to, align);
+                    out.push_inst(Inst { ty: void, kind }, m)?;
+                }
+                Ok(whole)
+            },
+            m,
+        )
+        .map(Some)
+    })?;
+    Ok(match new {
+        Some(new) => {
+            body.release(m);
+            (new, true)
+        }
+        None => (body, false),
+    })
+}

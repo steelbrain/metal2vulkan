@@ -440,7 +440,7 @@ fn agree(
         return Ok(own);
     };
     let (enc, value) = own;
-    if let (Some(class), CellValue::Value(v)) = (reads.heap(), value) {
+    if let (Some(class), Some(v)) = (reads.heap(), cx.values.id(val)) {
         if cx.families.access.heap_sides.contains_key(&v) {
             return Ok((Encoding::Heap(class), CellValue::Side(v)));
         }

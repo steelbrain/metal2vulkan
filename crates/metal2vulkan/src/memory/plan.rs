@@ -426,9 +426,6 @@ pub struct MemoryPlan {
     /// provenance bounds their offsets to their arrays, so lowering keeps each run-time index of
     /// one into the private arena inside its array ([`MemoryPlan::is_array_gep`]).
     pub array_geps: Vec<(InstId, i64)>,
-    /// The handle words merged at a join (`provenance::WordWebs`): each sink of a web that holds
-    /// handles has its sources' facts, and lowering holds the web's integers as handle indices.
-    pub words: crate::memory::provenance::WordWebs,
     /// The entry's bindings by parameter and layouts' members by offset, indexed once.
     pub abi: AbiIndex,
     /// The `<64 x T>` instructions that are simdgroup matrices' fragments, sorted
@@ -632,7 +629,6 @@ impl MemoryPlan {
             + self.cells.retained_bytes()
             + self.abi.retained_bytes()
             + self.array_geps.capacity() * std::mem::size_of::<(InstId, i64)>()
-            + self.words.retained_bytes()
     }
 
     /// Whether `getelementptr` `id` is a GEP into an array field (`provenance::array_geps`),
@@ -969,7 +965,6 @@ impl Planner<'_> {
             cells: prov.cells,
             abi: prov.abi,
             array_geps: prov.array_geps,
-            words: prov.words,
             fragment_values,
         };
         plan.stated = stated_alignments(e, &plan, m)?;
@@ -2728,6 +2723,11 @@ impl Planner<'_> {
                         Some(&i) => Repr::ConstPtr(ConstForm::Private(i)),
                         None => Repr::PrivPtr(PrivForm::Arena),
                     },
+                    // A table of handles or buffers is in no memory: no one offset names an element
+                    // of it or a place in the arena.
+                    _ if roots.iter().any(|r| self.prov.abi.table(*r)) => {
+                        return Err(Unsupported::not_representable(Feature::HandleAsPointer).into())
+                    }
                     _ => Repr::PrivPtr(PrivForm::Arena),
                 },
                 (_, AddrSpace::Device | AddrSpace::Constant) => {

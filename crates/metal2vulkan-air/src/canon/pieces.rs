@@ -21,15 +21,34 @@ pub(super) struct Piece {
     pub ty: TypeId,
 }
 
-/// A copy's replacement: its source and destination operands, and its pieces in order.
+/// A copy's replacement: its source and destination operands, and its pieces in order, with the
+/// alignments their accesses state.
 #[derive(Clone, Debug)]
 pub(super) struct Replacement {
     pub src: Value,
     pub dst: Value,
     pub pieces: Vec<Piece>,
+    /// What its loads assume.
+    pub read: Option<Align>,
+    /// What its stores do.
+    pub written: Option<Align>,
+    /// The destination's address space.
+    pub to: AddrSpace,
 }
 
 impl Replacement {
+    /// The replacement of a copy into thread memory, whose operands promise no alignment.
+    pub(super) fn copy(src: Value, dst: Value, pieces: Vec<Piece>) -> Replacement {
+        Replacement {
+            src,
+            dst,
+            pieces,
+            read: Align::from_bytes(1),
+            written: Align::from_bytes(1),
+            to: AddrSpace::Thread,
+        }
+    }
+
     /// The bytes the ledger holds for the replacement's pieces.
     pub(super) fn bytes(&self) -> usize {
         self.pieces.capacity() * std::mem::size_of::<Piece>()
@@ -103,29 +122,33 @@ pub(super) fn replace(
     Ok(())
 }
 
-/// The types a copy's pieces are addressed by: a byte's, and those of its source and destination
-/// pointers.
+/// The types a copy's pieces are addressed by: a byte's, and those of its source's pointer and of a
+/// pointer into thread or device memory.
 #[derive(Clone, Copy)]
 pub(super) struct Copied {
     bytes: Bytes,
     from: TypeId,
-    to: TypeId,
+    thread: TypeId,
+    device: TypeId,
 }
 
 impl Copied {
-    /// Those of copies from memory of `space` into thread memory.
+    /// Those of copies from memory of `space`.
     pub fn new(types: &mut TypeTable, space: AddrSpace, m: &mut Meter) -> Result<Copied, Error> {
-        let to = AddrSpace::Thread;
+        let mut pointer = |space| types.intern(Type::Ptr { space }, m);
+        let (from, thread) = (pointer(space)?, pointer(AddrSpace::Thread)?);
+        let device = pointer(AddrSpace::Device)?;
         Ok(Copied {
             bytes: Bytes::new(types, m)?,
-            from: types.intern(Type::Ptr { space }, m)?,
-            to: types.intern(Type::Ptr { space: to }, m)?,
+            from,
+            thread,
+            device,
         })
     }
 }
 
 /// `body` with each of `replaced` (sorted by instruction), a call that returns nothing, replaced by its
-/// pieces, in its place. Their accesses assume no alignment: the copy's operands promise none.
+/// pieces, in its place.
 pub(super) fn split(
     body: &Body,
     consts: &mut ConstTable,
@@ -137,7 +160,6 @@ pub(super) fn split(
         let k = replaced.binary_search_by_key(&i, |(c, _)| *c).ok()?;
         replaced.get(k).map(|(_, r)| r)
     };
-    let byte = Align::from_bytes(1);
     expand(
         body,
         consts,
@@ -149,13 +171,17 @@ pub(super) fn split(
                 return Err(invariant("a replaced instruction that is no call"));
             }
             let (src, dst) = (renamed.value(r.src), renamed.value(r.dst));
+            let to_ty = match r.to {
+                AddrSpace::Device => types.device,
+                _ => types.thread,
+            };
             for p in &r.pieces {
                 m.tick(1)?;
                 let from = types.bytes.past(out, consts, (types.from, src), p.at, m)?;
-                let kind = InstKind::load(from, byte);
+                let kind = InstKind::load(from, r.read);
                 let value = Value::Inst(out.push_inst(Inst { ty: p.ty, kind }, m)?);
-                let to = types.bytes.past(out, consts, (types.to, dst), p.at, m)?;
-                let kind = InstKind::store(value, to, byte);
+                let to = types.bytes.past(out, consts, (to_ty, dst), p.at, m)?;
+                let kind = InstKind::store(value, to, r.written);
                 out.push_inst(Inst { ty: inst.ty, kind }, m)?;
             }
             Ok(Becomes::Nothing)
@@ -200,7 +226,7 @@ pub(super) fn offset_from(
 }
 
 /// The address steps [`offset_from`] follows.
-const STEPS: usize = 64;
+pub(super) const STEPS: usize = 64;
 
 /// The byte offset a `getelementptr` over `src_ty` at constant, non-negative `indices` adds.
 pub(super) fn gep_offset(

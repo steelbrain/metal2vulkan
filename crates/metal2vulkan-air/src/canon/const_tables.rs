@@ -21,6 +21,9 @@
 //! switch at its use. SCCP runs again over a body this pass changed, so a chain whose index it then
 //! finds constant folds to that element.
 //!
+//! A pointer loaded as an integer as wide, as the compiler copies one, is its bits: the `ptrtoint` of
+//! the constant.
+//!
 //! A table's elements may hold numbers beside a pointer (a filter's weights and their count). A
 //! load of such a number is read the same way: it would keep the table, whose pointers have no
 //! bytes to put in memory. A number of a table that holds no pointer is left to memory.
@@ -228,7 +231,8 @@ fn place(body: &Body, parts: &ModuleParts, layouts: &TypeLayouts, mut v: Value) 
 }
 
 /// The constant of type `want` that constant `c` of type `t` holds `at` bytes in: itself, or a member's.
-/// `None` where it holds none, or leaves the part `undef` or `poison`.
+/// Of an integer as wide as a pointer there, it is the pointer's bits. `None` where it holds none, or
+/// leaves the part `undef` or `poison`.
 fn held(
     (types, consts, layouts): (&TypeTable, &mut ConstTable, &TypeLayouts),
     (mut c, mut t): (ConstId, TypeId),
@@ -236,7 +240,9 @@ fn held(
     want: TypeId,
     m: &mut Meter,
 ) -> Result<Option<ConstId>, Error> {
-    while at != 0 || t != want {
+    let word = matches!(types.get(want), Some(Type::Int(64)));
+    let bits = |t: TypeId| word && matches!(types.get(t), Some(Type::Ptr { .. }));
+    while at != 0 || (t != want && !bits(t)) {
         m.tick(1)?;
         let Some((k, next, from)) = member(types, layouts, t, at) else {
             return Ok(None);
@@ -257,15 +263,21 @@ fn held(
         };
         (t, at) = (next, at - from);
     }
-    Ok(match consts.get(c).map(|k| &k.value) {
-        Some(Const::Undef | Const::Poison) | None => None,
-        Some(_) => Some(c),
-    })
+    let value = match consts.get(c).map(|k| &k.value) {
+        Some(Const::Undef | Const::Poison) | None => return Ok(None),
+        Some(_) if t == want => return Ok(Some(c)),
+        Some(Const::Null) => Const::Null,
+        Some(_) => Const::Expr(ConstExpr::Cast {
+            op: CastOp::PtrToInt,
+            ops: [c],
+        }),
+    };
+    consts.intern(Constant { ty: want, value }, m).map(Some)
 }
 
 /// The member of a struct or an array of type `t` that holds its byte `at`: which it is, its type, and
 /// the byte it starts at.
-fn member(
+pub(super) fn member(
     types: &TypeTable,
     layouts: &TypeLayouts,
     t: TypeId,
@@ -613,7 +625,7 @@ fn table_copy(
         from,
         len,
     )?;
-    Some(Replacement { src, dst, pieces })
+    Some(Replacement::copy(src, dst, pieces))
 }
 
 /// The members of a global of type `ty` in its `len` bytes from `from` on, each at its distance from

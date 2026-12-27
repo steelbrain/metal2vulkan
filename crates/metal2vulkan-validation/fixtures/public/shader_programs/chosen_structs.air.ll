@@ -37,7 +37,7 @@ define void @chosen_by_a_switch(%struct._texture_2d_t addrspace(1)* %0, %struct.
   %15 = extractelement <4 x float> %14, i64 1
   %16 = zext i32 %5 to i64
   %17 = getelementptr inbounds float, float addrspace(1)* %4, i64 %16
-  store float %15, float addrspace(1)* %17, align 4, !tbaa !45, !alias.scope !49, !noalias !52
+  store float %15, float addrspace(1)* %17, align 4, !tbaa !51, !alias.scope !55, !noalias !58
   ret void
 }
 
@@ -46,26 +46,26 @@ define void @chosen_by_their_width(%struct._texture_2d_t addrspace(1)* %0, %stru
   %7 = and i32 %5, 1
   %8 = icmp eq i32 %7, 0
   %9 = select i1 %8, %struct._texture_2d_t addrspace(1)* %1, %struct._texture_2d_t addrspace(1)* %0
-  %10 = tail call i32 @air.get_width_texture_2d(%struct._texture_2d_t addrspace(1)* nocapture readonly %9, i32 0) #10, !alias.scope !55, !noalias !58
-  %11 = tail call i32 @air.get_width_texture_2d(%struct._texture_2d_t addrspace(1)* nocapture readonly %1, i32 0) #10, !alias.scope !55, !noalias !58
+  %10 = tail call i32 @air.get_width_texture_2d(%struct._texture_2d_t addrspace(1)* nocapture readonly %9, i32 0) #10, !alias.scope !61, !noalias !64
+  %11 = tail call i32 @air.get_width_texture_2d(%struct._texture_2d_t addrspace(1)* nocapture readonly %1, i32 0) #10, !alias.scope !61, !noalias !64
   %12 = icmp ugt i32 %10, %11
   %13 = select i1 %12, %struct._texture_2d_t addrspace(1)* %9, %struct._texture_2d_t addrspace(1)* %1
   %14 = and i1 %8, %12
   %15 = select i1 %14, %struct._sampler_t addrspace(2)* %2, %struct._sampler_t addrspace(2)* %3
-  %16 = tail call { <4 x float>, i8 } @air.sample_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture readonly %13, %struct._sampler_t addrspace(2)* nocapture readonly %15, <2 x float> <float 1.125000e+00, float 3.750000e-01>, i1 true, <2 x i32> zeroinitializer, i1 true, float 0.000000e+00, float 0.000000e+00, i32 0) #9, !alias.scope !61, !noalias !62
+  %16 = tail call { <4 x float>, i8 } @air.sample_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture readonly %13, %struct._sampler_t addrspace(2)* nocapture readonly %15, <2 x float> <float 1.125000e+00, float 3.750000e-01>, i1 true, <2 x i32> zeroinitializer, i1 true, float 0.000000e+00, float 0.000000e+00, i32 0) #9, !alias.scope !67, !noalias !68
   %17 = extractvalue { <4 x float>, i8 } %16, 0
   %18 = extractelement <4 x float> %17, i64 1
-  %19 = tail call i32 @air.get_width_texture_2d(%struct._texture_2d_t addrspace(1)* nocapture readonly %0, i32 0) #10, !alias.scope !55, !noalias !58
+  %19 = tail call i32 @air.get_width_texture_2d(%struct._texture_2d_t addrspace(1)* nocapture readonly %0, i32 0) #10, !alias.scope !61, !noalias !64
   %20 = icmp ugt i32 %11, %19
   %21 = select i1 %20, %struct._texture_2d_t addrspace(1)* %1, %struct._texture_2d_t addrspace(1)* %0
-  %22 = tail call { <4 x float>, i8 } @air.sample_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture readonly %21, %struct._sampler_t addrspace(2)* nocapture readonly %2, <2 x float> <float 1.125000e+00, float 3.750000e-01>, i1 true, <2 x i32> zeroinitializer, i1 true, float 0.000000e+00, float 0.000000e+00, i32 0) #9, !alias.scope !61, !noalias !62
+  %22 = tail call { <4 x float>, i8 } @air.sample_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture readonly %21, %struct._sampler_t addrspace(2)* nocapture readonly %2, <2 x float> <float 1.125000e+00, float 3.750000e-01>, i1 true, <2 x i32> zeroinitializer, i1 true, float 0.000000e+00, float 0.000000e+00, i32 0) #9, !alias.scope !67, !noalias !68
   %23 = extractvalue { <4 x float>, i8 } %22, 0
   %24 = extractelement <4 x float> %23, i64 1
   %25 = fmul fast float %24, 1.000000e+02
   %26 = fadd fast float %25, %18
   %27 = zext i32 %5 to i64
   %28 = getelementptr inbounds float, float addrspace(1)* %4, i64 %27
-  store float %26, float addrspace(1)* %28, align 4, !tbaa !45, !alias.scope !62, !noalias !61
+  store float %26, float addrspace(1)* %28, align 4, !tbaa !51, !alias.scope !68, !noalias !67
   ret void
 }
 
@@ -124,7 +124,7 @@ define void @chosen_with_an_array_of_structures(%struct._texture_2d_t addrspace(
   %46 = fadd fast float %45, %42
   %47 = zext i32 %5 to i64
   %48 = getelementptr inbounds float, float addrspace(1)* %4, i64 %47
-  store float %46, float addrspace(1)* %48, align 4, !tbaa !45, !alias.scope !63, !noalias !66
+  store float %46, float addrspace(1)* %48, align 4, !tbaa !51, !alias.scope !69, !noalias !72
   call void @llvm.lifetime.end.p0i8(i64 40, i8* nonnull %8) #11
   ret void
 }
@@ -173,7 +173,7 @@ define void @chosen_with_an_array_of_textures(%struct._texture_2d_t addrspace(1)
   %39 = fadd fast float %38, %30
   %40 = zext i32 %5 to i64
   %41 = getelementptr inbounds float, float addrspace(1)* %4, i64 %40
-  store float %39, float addrspace(1)* %41, align 4, !tbaa !45, !alias.scope !69, !noalias !72
+  store float %39, float addrspace(1)* %41, align 4, !tbaa !51, !alias.scope !75, !noalias !78
   call void @llvm.lifetime.end.p0i8(i64 32, i8* nonnull %8) #11
   ret void
 }
@@ -192,7 +192,7 @@ define void @chosen_depths(%struct._depth_2d_t addrspace(1)* %0, %struct._sample
   %15 = fadd fast float %14, %11
   %16 = zext i32 %4 to i64
   %17 = getelementptr inbounds float, float addrspace(1)* %3, i64 %16
-  store float %15, float addrspace(1)* %17, align 4, !tbaa !45, !alias.scope !75, !noalias !78
+  store float %15, float addrspace(1)* %17, align 4, !tbaa !51, !alias.scope !81, !noalias !84
   ret void
 }
 
@@ -229,12 +229,52 @@ define void @chosen_pointers(float addrspace(1)* noundef "air-buffer-no-alias" %
   %12 = select i1 %6, i32 1, i32 2
   %13 = zext i32 %3 to i64
   %14 = getelementptr inbounds i32, i32 addrspace(2)* %11, i64 %13
-  %15 = load i32, i32 addrspace(2)* %14, align 4, !tbaa !81, !alias.scope !83, !noalias !86
+  %15 = load i32, i32 addrspace(2)* %14, align 4, !tbaa !87, !alias.scope !89, !noalias !92
   %16 = mul i32 %15, 10
   %17 = add i32 %16, %12
   %18 = tail call fast float @air.convert.f.f32.u.i32(i32 %17) #12
   %19 = getelementptr inbounds float, float addrspace(1)* %7, i64 %13
-  store float %18, float addrspace(1)* %19, align 4, !tbaa !45, !alias.scope !86, !noalias !83
+  store float %18, float addrspace(1)* %19, align 4, !tbaa !51, !alias.scope !92, !noalias !89
+  ret void
+}
+
+; Function Attrs: convergent mustprogress nofree nounwind willreturn
+define void @chosen_or_a_table_s(%struct._texture_2d_t addrspace(1)* %0, %struct._texture_2d_t addrspace(1)* %1, %struct._sampler_t addrspace(2)* %2, %struct._sampler_t addrspace(2)* %3, float addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %4, i32 noundef %5, %struct.Sampled addrspace(2)* nocapture noundef readonly "air-buffer-no-alias" %6) local_unnamed_addr #0 {
+  %8 = lshr i32 %5, 2
+  %9 = zext i32 %8 to i64
+  %10 = getelementptr inbounds %struct.Sampled, %struct.Sampled addrspace(2)* %6, i64 %9, i32 0, i32 0
+  %11 = load %struct._texture_2d_t addrspace(1)*, %struct._texture_2d_t addrspace(1)* addrspace(2)* %10, align 8, !alias.scope !95, !noalias !98
+  %12 = getelementptr inbounds %struct.Sampled, %struct.Sampled addrspace(2)* %6, i64 %9, i32 1, i32 0
+  %13 = load %struct._sampler_t addrspace(2)*, %struct._sampler_t addrspace(2)* addrspace(2)* %12, align 8, !alias.scope !95, !noalias !98
+  %14 = and i32 %5, 1
+  %15 = icmp ne i32 %14, 0
+  %16 = insertvalue %"struct.metal::texture2d" poison, %struct._texture_2d_t addrspace(1)* %0, 0
+  %17 = insertvalue %"struct.metal::sampler" poison, %struct._sampler_t addrspace(2)* %2, 0
+  %18 = insertvalue %"struct.metal::texture2d" poison, %struct._texture_2d_t addrspace(1)* %11, 0
+  %19 = insertvalue %"struct.metal::sampler" poison, %struct._sampler_t addrspace(2)* %13, 0
+  %20 = select i1 %15, %"struct.metal::texture2d" %16, %"struct.metal::texture2d" %18
+  %21 = select i1 %15, %"struct.metal::sampler" %17, %"struct.metal::sampler" %19
+  %22 = extractvalue %"struct.metal::texture2d" %20, 0
+  %23 = extractvalue %"struct.metal::sampler" %21, 0
+  %24 = tail call { <4 x float>, i8 } @air.sample_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture readonly %22, %struct._sampler_t addrspace(2)* nocapture readonly %23, <2 x float> <float 1.125000e+00, float 3.750000e-01>, i1 true, <2 x i32> zeroinitializer, i1 true, float 0.000000e+00, float 0.000000e+00, i32 0) #9
+  %25 = extractvalue { <4 x float>, i8 } %24, 0
+  %26 = extractelement <4 x float> %25, i64 1
+  %27 = and i32 %5, 2
+  %28 = icmp ne i32 %27, 0
+  %29 = insertvalue %"struct.metal::texture2d" poison, %struct._texture_2d_t addrspace(1)* %1, 0
+  %30 = insertvalue %"struct.metal::sampler" poison, %struct._sampler_t addrspace(2)* %3, 0
+  %31 = select i1 %28, %"struct.metal::texture2d" %18, %"struct.metal::texture2d" %29
+  %32 = select i1 %28, %"struct.metal::sampler" %19, %"struct.metal::sampler" %30
+  %33 = extractvalue %"struct.metal::texture2d" %31, 0
+  %34 = extractvalue %"struct.metal::sampler" %32, 0
+  %35 = tail call { <4 x float>, i8 } @air.sample_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture readonly %33, %struct._sampler_t addrspace(2)* nocapture readonly %34, <2 x float> <float 1.125000e+00, float 3.750000e-01>, i1 true, <2 x i32> zeroinitializer, i1 true, float 0.000000e+00, float 0.000000e+00, i32 0) #9
+  %36 = extractvalue { <4 x float>, i8 } %35, 0
+  %37 = extractelement <4 x float> %36, i64 1
+  %38 = fmul fast float %37, 1.000000e+02
+  %39 = fadd fast float %38, %26
+  %40 = zext i32 %5 to i64
+  %41 = getelementptr inbounds float, float addrspace(1)* %4, i64 %40
+  store float %39, float addrspace(1)* %41, align 4, !tbaa !51, !alias.scope !102, !noalias !103
   ret void
 }
 
@@ -266,11 +306,11 @@ attributes #12 = { nounwind readnone willreturn }
 attributes #13 = { argmemonly nounwind willreturn }
 
 !llvm.module.flags = !{!0, !1, !2, !3, !4, !5, !6, !7, !8}
-!air.kernel = !{!9, !18, !19, !20, !21, !28, !33}
-!air.compile_options = !{!39, !40, !41}
-!llvm.ident = !{!42}
-!air.version = !{!43}
-!air.language_version = !{!44}
+!air.kernel = !{!9, !18, !19, !20, !21, !28, !33, !39}
+!air.compile_options = !{!45, !46, !47}
+!llvm.ident = !{!48}
+!air.version = !{!49}
+!air.language_version = !{!50}
 
 !0 = !{i32 2, !"SDK Version", [2 x i32] [i32 27, i32 3]}
 !1 = !{i32 1, !"wchar_size", i32 4}
@@ -311,53 +351,68 @@ attributes #13 = { argmemonly nounwind willreturn }
 !36 = !{i32 1, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"float", !"air.arg_name", !"other"}
 !37 = !{i32 2, !"air.buffer", !"air.location_index", i32 2, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"in"}
 !38 = !{i32 3, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"i"}
-!39 = !{!"air.compile.denorms_disable"}
-!40 = !{!"air.compile.fast_math_enable"}
-!41 = !{!"air.compile.framebuffer_fetch_enable"}
-!42 = !{!"Apple metal version 32023.928 (metalfe-32023.928.1)"}
-!43 = !{i32 2, i32 8, i32 0}
-!44 = !{!"Metal", i32 4, i32 0, i32 0}
-!45 = !{!46, !46, i64 0}
-!46 = !{!"float", !47, i64 0}
-!47 = !{!"omnipotent char", !48, i64 0}
-!48 = !{!"Simple C++ TBAA"}
-!49 = !{!50}
-!50 = distinct !{!50, !51, !"air-alias-scope-arg(4)"}
-!51 = distinct !{!51, !"air-alias-scopes(chosen_by_a_switch)"}
-!52 = !{!53, !54}
-!53 = distinct !{!53, !51, !"air-alias-scope-textures"}
-!54 = distinct !{!54, !51, !"air-alias-scope-samplers"}
+!39 = !{void (%struct._texture_2d_t addrspace(1)*, %struct._texture_2d_t addrspace(1)*, %struct._sampler_t addrspace(2)*, %struct._sampler_t addrspace(2)*, float addrspace(1)*, i32, %struct.Sampled addrspace(2)*)* @chosen_or_a_table_s, !10, !40}
+!40 = !{!12, !13, !14, !15, !16, !17, !41}
+!41 = !{i32 6, !"air.indirect_buffer", !"air.location_index", i32 1, i32 1, !"air.read", !"air.address_space", i32 2, !"air.struct_type_info", !42, !"air.arg_type_size", i32 16, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"Sampled", !"air.arg_name", !"table"}
+!42 = !{i32 0, i32 8, i32 0, !"texture2d<float, sample>", !"from", !"air.indirect_argument", !43, i32 8, i32 8, i32 0, !"sampler", !"by", !"air.indirect_argument", !44}
+!43 = !{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.sample", !"air.arg_type_name", !"texture2d<float, sample>", !"air.arg_name", !"from"}
+!44 = !{i32 1, !"air.sampler", !"air.location_index", i32 1, i32 1, !"air.arg_type_name", !"sampler", !"air.arg_name", !"by"}
+!45 = !{!"air.compile.denorms_disable"}
+!46 = !{!"air.compile.fast_math_enable"}
+!47 = !{!"air.compile.framebuffer_fetch_enable"}
+!48 = !{!"Apple metal version 32023.928 (metalfe-32023.928.1)"}
+!49 = !{i32 2, i32 8, i32 0}
+!50 = !{!"Metal", i32 4, i32 0, i32 0}
+!51 = !{!52, !52, i64 0}
+!52 = !{!"float", !53, i64 0}
+!53 = !{!"omnipotent char", !54, i64 0}
+!54 = !{!"Simple C++ TBAA"}
 !55 = !{!56}
-!56 = distinct !{!56, !57, !"air-alias-scope-textures"}
-!57 = distinct !{!57, !"air-alias-scopes(chosen_by_their_width)"}
+!56 = distinct !{!56, !57, !"air-alias-scope-arg(4)"}
+!57 = distinct !{!57, !"air-alias-scopes(chosen_by_a_switch)"}
 !58 = !{!59, !60}
-!59 = distinct !{!59, !57, !"air-alias-scope-samplers"}
-!60 = distinct !{!60, !57, !"air-alias-scope-arg(4)"}
-!61 = !{!56, !59}
-!62 = !{!60}
-!63 = !{!64}
-!64 = distinct !{!64, !65, !"air-alias-scope-arg(4)"}
-!65 = distinct !{!65, !"air-alias-scopes(chosen_with_an_array_of_structures)"}
-!66 = !{!67, !68}
-!67 = distinct !{!67, !65, !"air-alias-scope-textures"}
-!68 = distinct !{!68, !65, !"air-alias-scope-samplers"}
+!59 = distinct !{!59, !57, !"air-alias-scope-textures"}
+!60 = distinct !{!60, !57, !"air-alias-scope-samplers"}
+!61 = !{!62}
+!62 = distinct !{!62, !63, !"air-alias-scope-textures"}
+!63 = distinct !{!63, !"air-alias-scopes(chosen_by_their_width)"}
+!64 = !{!65, !66}
+!65 = distinct !{!65, !63, !"air-alias-scope-samplers"}
+!66 = distinct !{!66, !63, !"air-alias-scope-arg(4)"}
+!67 = !{!62, !65}
+!68 = !{!66}
 !69 = !{!70}
 !70 = distinct !{!70, !71, !"air-alias-scope-arg(4)"}
-!71 = distinct !{!71, !"air-alias-scopes(chosen_with_an_array_of_textures)"}
+!71 = distinct !{!71, !"air-alias-scopes(chosen_with_an_array_of_structures)"}
 !72 = !{!73, !74}
 !73 = distinct !{!73, !71, !"air-alias-scope-textures"}
 !74 = distinct !{!74, !71, !"air-alias-scope-samplers"}
 !75 = !{!76}
-!76 = distinct !{!76, !77, !"air-alias-scope-arg(3)"}
-!77 = distinct !{!77, !"air-alias-scopes(chosen_depths)"}
+!76 = distinct !{!76, !77, !"air-alias-scope-arg(4)"}
+!77 = distinct !{!77, !"air-alias-scopes(chosen_with_an_array_of_textures)"}
 !78 = !{!79, !80}
 !79 = distinct !{!79, !77, !"air-alias-scope-textures"}
 !80 = distinct !{!80, !77, !"air-alias-scope-samplers"}
-!81 = !{!82, !82, i64 0}
-!82 = !{!"int", !47, i64 0}
-!83 = !{!84}
-!84 = distinct !{!84, !85, !"air-alias-scope-arg(2)"}
-!85 = distinct !{!85, !"air-alias-scopes(chosen_pointers)"}
-!86 = !{!87, !88}
-!87 = distinct !{!87, !85, !"air-alias-scope-arg(0)"}
-!88 = distinct !{!88, !85, !"air-alias-scope-arg(1)"}
+!81 = !{!82}
+!82 = distinct !{!82, !83, !"air-alias-scope-arg(3)"}
+!83 = distinct !{!83, !"air-alias-scopes(chosen_depths)"}
+!84 = !{!85, !86}
+!85 = distinct !{!85, !83, !"air-alias-scope-textures"}
+!86 = distinct !{!86, !83, !"air-alias-scope-samplers"}
+!87 = !{!88, !88, i64 0}
+!88 = !{!"int", !53, i64 0}
+!89 = !{!90}
+!90 = distinct !{!90, !91, !"air-alias-scope-arg(2)"}
+!91 = distinct !{!91, !"air-alias-scopes(chosen_pointers)"}
+!92 = !{!93, !94}
+!93 = distinct !{!93, !91, !"air-alias-scope-arg(0)"}
+!94 = distinct !{!94, !91, !"air-alias-scope-arg(1)"}
+!95 = !{!96}
+!96 = distinct !{!96, !97, !"air-alias-scope-arg(6)"}
+!97 = distinct !{!97, !"air-alias-scopes(chosen_or_a_table_s)"}
+!98 = !{!99, !100, !101}
+!99 = distinct !{!99, !97, !"air-alias-scope-textures"}
+!100 = distinct !{!100, !97, !"air-alias-scope-samplers"}
+!101 = distinct !{!101, !97, !"air-alias-scope-arg(4)"}
+!102 = !{!101}
+!103 = !{!99, !100, !96}

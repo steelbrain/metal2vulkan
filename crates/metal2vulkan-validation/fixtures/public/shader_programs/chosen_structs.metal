@@ -94,3 +94,9 @@ kernel void chosen_pointers(device float *out [[buffer(0)]], device float *other
     Pointers pointers = picked<Pointers>({out, in, 1}, {other, in + 8, 2}, i & 1);
     pointers.to[i] = pointers.from[i] * 10 + pointers.count;
 }
+
+// The bound structure, or a member of the table.
+kernel void chosen_or_a_table_s(BOUND, constant Sampled *table [[buffer(1)]]) {
+    out[i] = taken(picked<Sampled>({a, clamped}, table[i >> 2], i & 1)) +
+             taken(picked<Sampled>(table[i >> 2], {b, repeated}, i & 2)) * 100.0f;
+}
