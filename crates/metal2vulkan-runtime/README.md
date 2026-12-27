@@ -3795,8 +3795,11 @@ same colour with the larger mantissas.
   - an `RGB10A8_2P_XR10` texture viewed as its sRGB twin (`Gap::TextureFormat`), and one over a
     buffer that is no surface, in which Metal lays both planes (`Gap::TextureOverBuffer`);
   - a blit between two two-plane YCbCr textures of a region that covers a part of a chroma pair's
-    texels (`Gap::TextureBytes`);
-  - the levels of an `RGB10A8_2P_XR10` texture (`Gap::MipmapFilter`; `texture-levels-of-two-planes`).
+    texels (`Gap::TextureBytes`).
+- `generate_mipmaps` refuses an `RGB10A8_2P_XR10` texture (`Gap::MipmapFilter`). Metal takes the call
+  (`texture-levels-of-two-planes`), but on an Apple M3 Max (macOS 27.0.1) a view of the second or
+  third level of such a texture reads what no program wrote, even behind a clear of that level alone,
+  and differs from run to run. So Metal gives no levels to compare with.
 - NVIDIA's driver (620.85.02, on an RTX 2080) leaves values no command wrote (128, 130 and 132) in a
   stencil image whose pass only clears it, where it lies on the bytes of a freed colour image of
   storage usage whose channels a clear or a draw set to 1. Measured with `S8_UINT` images of 36 to
