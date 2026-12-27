@@ -3008,13 +3008,17 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
     }
     /// While a texture over a buffer in an image of its own lives, a dispatch that writes a
     /// buffer costs no more after its segment wrote 4096 other buffers (a fill each) than after
-    /// it wrote none: what a segment wrote is a set, not a list each write searches. Printed,
-    /// and held within a tenth, in an optimised build where the kernel offers the counter (Linux;
-    /// `crate::tests::budget`).
+    /// it wrote none: a write looks through no list of what its segment wrote. And one that writes a
+    /// buffer the segment did not write yet, bound ahead of it, stays under [`ANOTHER`]. Printed,
+    /// and held, the first within a tenth, in an optimised build where the kernel offers the counter
+    /// (Linux; `crate::tests::budget`).
     #[test]
     fn every_device_writes_past_many_written_buffers_at_no_cost() {
         const WRITTEN: u64 = 4096;
         const COUNTED: u32 = 512;
+        /// The most user-space instructions a dispatch that writes another buffer retires with its
+        /// `setBuffer`, on lavapipe.
+        const ANOTHER: u64 = 12_010;
         each_device(|name, _, device| {
             let Some(mut counter) = crate::tests::budget::counter(name) else {
                 return;
@@ -3061,16 +3065,38 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                 ran(name, &command_buffer);
                 per.push(dispatched / u64::from(COUNTED));
             }
-            let (none, many) = (per[0], per[1]);
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder =
+                (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+            ok(encoder.set_compute_pipeline_state(&kernel));
+            for (slot, buffer) in words.iter().enumerate() {
+                ok(encoder.set_buffer(Some(buffer), 0, slot as u32));
+            }
+            ok(encoder.dispatch_threads([4, 1, 1], [4, 1, 1]));
+            let ((), dispatched) = (counter.measure(|| {
+                for output in &written[..COUNTED as usize] {
+                    ok(encoder.set_buffer(Some(output), 0, 2));
+                    ok(encoder.dispatch_threads([4, 1, 1], [4, 1, 1]));
+                }
+            }))
+            .expect("a count");
+            encoder.end_encoding();
+            ran(name, &command_buffer);
+            let (none, many, another) = (per[0], per[1], dispatched / u64::from(COUNTED));
             println!(
                 "{name}: user-space instructions a dispatch while a texture over a buffer lives: \
-                 {none} after no write in its segment, {many} after {WRITTEN} buffers written"
+                 {none} after no write in its segment, {many} after {WRITTEN} buffers written, \
+                 {another} where each writes another (the bar {ANOTHER})"
             );
             crate::tests::budget::measured(name);
             assert!(
                 many * 10 <= none * 11,
                 "{name}: a dispatch past {WRITTEN} buffers written: {many} instructions against \
                  {none}"
+            );
+            assert!(
+                another <= ANOTHER || cfg!(m2v_gpu),
+                "{name}: a dispatch that writes another buffer: {another} instructions"
             );
             drop((texture, buffer, written, words, arena, kernel, queue));
             (device.release_block(small)).unwrap_or_else(|e| panic!("{name}: {e}"));

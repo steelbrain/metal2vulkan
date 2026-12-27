@@ -596,7 +596,7 @@ impl ByKind {
     }
 }
 
-/// Hashes an object's address, or a key of integers (a block's number, a span's two ends): each
+/// Hashes an object's address, or a key of integers (a block's number): each
 /// integer's bits mixed into the hash so that its low bits, which an allocation's alignment
 /// leaves zero and which pick a set's bucket, depend on every bit of every integer.
 #[derive(Default)]

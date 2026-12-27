@@ -29,9 +29,8 @@
 //! A command hands over what it reaches ([`Reached`]): each texture says itself whether it is such
 //! a texture, and a buffer it only reads owes nothing while no texture the segment used has an
 //! image ahead of its buffer ([`Overs::ahead`]), so a command looks at nothing else. What a segment
-//! wrote is kept in sets by block ([`Written`]), with the spans written last beside them, so a
-//! write costs one lookup however many the segment made, and a write of a span written just before
-//! costs a scan of a few spans. A command an encoder runs again with nothing set since finds the
+//! wrote is kept in a list ([`Written`]), so a write costs a scan of the last few spans, and a place
+//! where it is none of them, however many the segment made. A command an encoder runs again with nothing set since finds the
 //! writes its last run left, and walks none of its own ([`Overs::changes()`]).
 
 use crate::buffer::{BufferInner, BufferObject};
@@ -68,49 +67,60 @@ impl Span {
     }
 }
 
-/// How many of the spans written last [`Written`] keeps beside its sets: a command that writes up
-/// to this many buffers, recorded again and again in one segment, finds each of their spans
-/// among them and looks in no set.
+/// How many of the spans written last [`Written`] looks through ahead of a new one: a command that
+/// writes up to this many buffers, recorded again and again in one segment, adds none.
 const RECENT: usize = 8;
 
-/// A set keyed by the crate's address hasher, which mixes each integer it is given.
-type AddressSet<T> = HashSet<T, BuildHasherDefault<AddressHasher>>;
+/// The spans [`Written`] holds before it first looks for those it holds twice.
+pub(crate) const FEW: usize = 1024;
 
-/// The spans a segment's commands wrote, each once, in a set for each block, the last
-/// [`RECENT`] written beside them: a write of a span among those costs their scan, any other
-/// write one lookup however many the segment made, and a texture's first use looks only through
-/// its block's set. Nothing is allocated for a span already written.
+/// The spans a segment's commands wrote, in a list: a write costs a scan of the last [`RECENT`] and
+/// a place at the end, however many the segment made, and a texture's first use looks through the
+/// list. At its bound the list drops what it holds twice ([`once`](Self::once)), so it is never
+/// longer than [`FEW`] or twice the spans written, whichever is more.
 #[derive(Default)]
-struct Written {
-    blocks: HashMap<BlockId, AddressSet<(u64, u64)>, BuildHasherDefault<AddressHasher>>,
-    /// Spans inserted last, each in `blocks`, the oldest replaced first, at `next`.
-    recent: [Option<Span>; RECENT],
-    next: usize,
+pub(crate) struct Written {
+    spans: Vec<Span>,
+    /// The bound, where that is more than [`FEW`].
+    most: usize,
 }
 
 impl Written {
-    fn insert(&mut self, span: Span) {
-        if self.recent.contains(&Some(span)) {
+    pub(crate) fn insert(&mut self, span: Span) {
+        let recent = self.spans.len().saturating_sub(RECENT);
+        if self.spans[recent..].contains(&span) {
             return;
         }
-        (self.blocks.entry(span.block).or_default()).insert((span.start, span.end));
-        self.recent[self.next] = Some(span);
-        self.next = (self.next + 1) % RECENT;
+        if self.spans.len() >= self.most.max(FEW) {
+            self.once();
+        }
+        self.spans.push(span);
+    }
+
+    /// Drops every span the list holds twice, and sets its bound to twice what is left.
+    #[inline(never)]
+    fn once(&mut self) {
+        (self.spans).sort_unstable_by_key(|span| (span.block, span.start, span.end));
+        self.spans.dedup();
+        self.most = 2 * self.spans.len();
     }
 
     /// Whether a span written meets `span`.
-    fn meets(&self, span: Span) -> bool {
-        (self.blocks.get(&span.block)).is_some_and(|spans| {
-            spans
-                .iter()
-                .any(|&written| meets(written, (span.start, span.end)))
-        })
+    pub(crate) fn meets(&self, span: Span) -> bool {
+        self.spans.iter().any(|written| written.meets(span))
     }
 
-    fn extend(&mut self, other: &Written) {
-        for (block, spans) in &other.blocks {
-            self.blocks.entry(*block).or_default().extend(spans);
+    pub(crate) fn extend(&mut self, other: &Written) {
+        self.spans.extend_from_slice(&other.spans);
+        if self.spans.len() > self.most.max(FEW) {
+            self.once();
         }
+    }
+
+    /// For the tests: the places its list takes.
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.spans.len()
     }
 }
 
@@ -734,11 +744,7 @@ impl Overs {
                     texture.in_place_span()
                 }
             };
-            span.is_none_or(|span| {
-                stale(span, None)
-                    && (self.wrote.blocks.get(&span.block))
-                        .is_some_and(|spans| spans.contains(&(span.start, span.end)))
-            })
+            span.is_none_or(|span| stale(span, None) && self.wrote.spans.contains(&span))
         });
         let every = || (self.used.iter()).all(|used| used.image_stale || used.buffer_stale);
         written && (!unbound || (self.unbound && every()))

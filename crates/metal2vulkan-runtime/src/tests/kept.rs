@@ -289,9 +289,8 @@ fn a_set_of_numbers_answers_as_the_standard_library_s() {
 }
 
 /// The address hasher (`kept::AddressHasher`) spreads integer keys over a set's buckets, which
-/// a hash's low bits pick: 256 block numbers from 1, and 256 spans of 256 bytes each from byte 0
-/// (a span's two ends, as `over::Written` keys a block's spans), each land in at least 128 of the
-/// 256 buckets of a set of that many. A hasher that took each integer byte by byte leaves the
+/// a hash's low bits pick: 256 block numbers from 1 land in at least 128 of the 256 buckets of a
+/// set of that many. A hasher that took each integer byte by byte leaves the
 /// low bits to the last byte, each integer's highest, which is 0 for every one of them: one
 /// bucket for all.
 #[test]
@@ -303,11 +302,64 @@ fn the_address_hasher_spreads_integer_keys_over_a_set_s_buckets() {
     let hasher = BuildHasherDefault::<AddressHasher>::default();
     let buckets = |hashes: &[u64]| (hashes.iter().map(|hash| hash & 255)).collect::<BTreeSet<_>>();
     let blocks: Vec<u64> = (1..=256).map(|n| hasher.hash_one(BlockId(n))).collect();
-    let spans: Vec<u64> = (0..256u64)
-        .map(|k| hasher.hash_one((k * 256, k * 256 + 256)))
-        .collect();
-    for (what, hashes) in [("block numbers", &blocks), ("spans", &spans)] {
-        let used = buckets(hashes).len();
-        assert!(used >= 128, "256 {what} in {used} of 256 buckets");
+    let used = buckets(&blocks).len();
+    assert!(used >= 128, "256 block numbers in {used} of 256 buckets");
+}
+
+/// What a segment wrote (`over::Written`) meets the spans a model of every one written meets, and
+/// its list stays within its bound, over writes that come again beside others and joined lists.
+#[test]
+fn the_spans_written_are_all_held_within_the_bound() {
+    use crate::memory::BlockId;
+    use crate::over::{Span, Written, FEW};
+    use std::collections::BTreeSet;
+    let span = |block: u64, at: u64| Span {
+        block: BlockId(1 + block),
+        start: at * 64,
+        end: at * 64 + 48,
+    };
+    for distinct in [5, 40, 3_000u64] {
+        let mut model = BTreeSet::new();
+        let mut written = Written::default();
+        let mut joined = Written::default();
+        let mut state = 7u64;
+        for n in 0..20_000 {
+            state = state.wrapping_mul(0x5851_f42d_4c95_7f2d).wrapping_add(1);
+            let (block, at) = ((state >> 40) % 3, (state >> 44) % distinct);
+            written.insert(span(block, at));
+            model.insert((block, at));
+            let bound = FEW.max(2 * model.len());
+            assert!(written.len() <= bound, "{} past {bound}", written.len());
+            if n % 5_000 == 4_999 {
+                joined.extend(&written);
+                assert!(
+                    joined.len() <= bound,
+                    "{} joined past {bound}",
+                    joined.len()
+                );
+            }
+        }
+        for block in 0..4 {
+            for at in 0..distinct + 1 {
+                // The bytes between two spans, which no write reaches, and the last byte of one.
+                let gap = Span {
+                    start: at * 64 + 48,
+                    ..span(block, at + 1)
+                };
+                let gap = Span {
+                    end: gap.start + 16,
+                    ..gap
+                };
+                let last = Span {
+                    start: at * 64 + 47,
+                    ..span(block, at)
+                };
+                let wrote = model.contains(&(block, at));
+                for held in [&written, &joined] {
+                    assert!(!held.meets(gap), "{gap:?}");
+                    assert_eq!(held.meets(last), wrote, "{last:?}");
+                }
+            }
+        }
     }
 }
