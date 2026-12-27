@@ -1160,10 +1160,8 @@ pub fn phi_constant(
     }
     let ty = super::pointer::phi_ty(cx, phi);
     if matches!(
-        cx.plan.strategy(src),
-        Some(crate::lower::strategy::Strategy::Access(
-            super::AccessStrategy::Handle(HandleStrategy::NullLoad)
-        ))
+        cx.plan.strategy(src).and_then(|s| s.access()),
+        Some(super::AccessStrategy::Handle(HandleStrategy::NullLoad))
     ) {
         return match ty {
             Some(t) if t == IDENTITY_ID => Ok(Some(HandleOperand::NullId.emit(cx, fb)?)),

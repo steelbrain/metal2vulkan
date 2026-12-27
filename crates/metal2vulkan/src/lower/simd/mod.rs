@@ -470,13 +470,16 @@ pub fn quad_only(strategy: &[Option<Strategy>]) -> bool {
     let mut quad = false;
     for s in strategy.iter().flatten() {
         match s {
-            Strategy::Simd(SimdStrategy::Group(g)) => {
-                if g.scope != GroupScope::Quad || group::wide_fill(g) {
-                    return false;
+            Strategy::Simd(s) => match &**s {
+                SimdStrategy::Group(g) => {
+                    if g.scope != GroupScope::Quad || group::wide_fill(g) {
+                        return false;
+                    }
+                    quad = true;
                 }
-                quad = true;
-            }
-            Strategy::Simd(SimdStrategy::Agx(_) | SimdStrategy::Matrix(_)) => return false,
+                SimdStrategy::Agx(_) | SimdStrategy::Matrix(_) => return false,
+                SimdStrategy::VectorVote { .. } | SimdStrategy::Assumed => {}
+            },
             Strategy::Barrier(BarrierStrategy::Barrier(b)) if b.scope == Scope::Subgroup => {
                 return false
             }
@@ -558,8 +561,8 @@ pub fn widest_pin(
 /// Whether strategy `s` is an 8x8 multiply-add, of matrices or of the AGX tile: one exchange in the
 /// `Emulated` tier, against the shuffles of its eight steps on a subgroup.
 fn is_product(s: &Strategy) -> bool {
-    match s {
-        Strategy::Simd(SimdStrategy::Agx(agx::AgxStrategy::MatMad(mad))) => mad.dim == 8,
+    match s.simd() {
+        Some(SimdStrategy::Agx(agx::AgxStrategy::MatMad(mad))) => mad.dim == 8,
         _ => is_multiply_add(s),
     }
 }
@@ -618,7 +621,7 @@ fn products_lead(
             insts += 1;
             match strategy_at(cx, strategy, id) {
                 Some(s) if is_product(s) => products += 1,
-                Some(Strategy::Simd(SimdStrategy::Matrix(_))) => {}
+                Some(s) if matches!(s.simd(), Some(SimdStrategy::Matrix(_))) => {}
                 _ => {
                     accesses += usize::from(cx.body.insts.get(id).is_some_and(|i| {
                         matches!(
@@ -914,8 +917,8 @@ pub fn declare(
 /// Whether strategy `s` is a matrix or AGX multiply-add (`matrix::tile_mad`).
 pub fn is_multiply_add(s: &Strategy) -> bool {
     matches!(
-        s,
-        Strategy::Simd(
+        s.simd(),
+        Some(
             SimdStrategy::Matrix(matrix::MatrixStrategy::Mac(_))
                 | SimdStrategy::Agx(agx::AgxStrategy::MatMad(_))
         )
@@ -926,8 +929,8 @@ pub fn is_multiply_add(s: &Strategy) -> bool {
 /// where some lane may not take part ([`partly_live`]): a matrix or AGX multiply-add, or a group
 /// operation that reads a lane by its index.
 fn reads_live_lanes(s: &Strategy) -> bool {
-    match s {
-        Strategy::Simd(SimdStrategy::Group(g)) => group::reads_lanes(g),
+    match s.simd() {
+        Some(SimdStrategy::Group(g)) => group::reads_lanes(g),
         _ => is_multiply_add(s),
     }
 }
@@ -1012,7 +1015,7 @@ pub fn partly_live(
             };
             if reads_live_lanes(s) {
                 reads.insert(v);
-                groups |= matches!(s, Strategy::Simd(SimdStrategy::Group(_)));
+                groups |= matches!(s.simd(), Some(SimdStrategy::Group(_)));
             }
         }
     }
@@ -1043,7 +1046,8 @@ pub fn whole_quads(
     strategy: &[Option<Strategy>],
     m: &mut Meter,
 ) -> Result<(), Error> {
-    let quad = |s: &Strategy| matches!(s, Strategy::Simd(SimdStrategy::Group(g)) if group::fragment_quad(g));
+    let quad =
+        |s: &Strategy| matches!(s.simd(), Some(SimdStrategy::Group(g)) if group::fragment_quad(g));
     if cx.stage != Stage::Fragment
         || !strategy.iter().flatten().any(quad)
         || crate::lower::fragment::per_sample(cx)

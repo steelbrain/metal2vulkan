@@ -155,10 +155,7 @@ pub(super) const TILE_WORDS: u32 = 4;
 
 /// The words one lane publishes for strategy `s`, when `s` exchanges values between lanes.
 fn exchange_words(s: &Strategy) -> Option<u32> {
-    match s {
-        Strategy::Simd(s) => simd_words(s),
-        _ => None,
-    }
+    s.simd().and_then(simd_words)
 }
 
 pub(super) fn simd_words(s: &SimdStrategy) -> Option<u32> {
@@ -229,8 +226,8 @@ pub fn check(
 ) -> Result<(), Error> {
     // Metal moves no 64-bit value between lanes, and AIR has no `double` group operation, so no
     // exchange of a 64-bit form is lowered.
-    let wide = strategy.iter().flatten().any(|s| match s {
-        Strategy::Simd(SimdStrategy::Group(g)) => moved(g).is_some_and(|f| f.container() == 64),
+    let wide = strategy.iter().flatten().any(|s| match s.simd() {
+        Some(SimdStrategy::Group(g)) => moved(g).is_some_and(|f| f.container() == 64),
         _ => false,
     });
     if wide {

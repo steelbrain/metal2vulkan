@@ -16,7 +16,6 @@ use crate::library::FunctionConstantValues;
 use crate::lower::access::pointer::{Addr, PointerValue};
 use crate::lower::access::AccessStrategy;
 use crate::lower::select::{LowerInputs, Plan};
-use crate::lower::strategy::Strategy;
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::interface::{BufferForm, PushLoc};
 use crate::pipeline::sym::PushField;
@@ -476,8 +475,8 @@ done:
         for (what, p) in profiles() {
             let (plan, _) = checked(&bc, "proven", &p, &format!("{what}: {case}"));
             let starts: Vec<i64> = (plan.strategy.iter().flatten())
-                .filter_map(|s| match s {
-                    Strategy::Access(AccessStrategy::Value(PointerValue::StorePointer {
+                .filter_map(|s| match s.access() {
+                    Some(AccessStrategy::Value(PointerValue::StorePointer {
                         value: Addr::Static(a),
                         ..
                     })) => Some(a.start),

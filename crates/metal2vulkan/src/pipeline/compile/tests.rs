@@ -20,7 +20,7 @@ use crate::pipeline::descriptor::{
 };
 use crate::pipeline::lower_inputs::{LoweringInputs, VertexFetchProjection};
 use crate::pipeline::testing::{
-    device, engine_dir, engine_fixture, llvm_assemble, llvm_assemble_text,
+    device, engine_dir, engine_fixture, kernel_meta, llvm_assemble, llvm_assemble_text, HEADER,
 };
 use crate::spirv::testing::check_words_valid;
 use crate::vk;
@@ -908,6 +908,54 @@ fn a_kernels_lowerings_read_one_memory_analysis() {
     );
     let alone = |i| charged(&StageEntries::new(), i);
     assert_eq!(shared, forms.iter().map(alone).collect::<Vec<_>>());
+}
+
+/// The plan of a kernel holds one lowering for each of its values through emission, so what a value
+/// takes there bounds how large a function translates within the ledger: an arithmetic value takes
+/// 96 bytes at most, whatever the largest lowering of a memory access or of a texture takes.
+#[test]
+fn a_plan_keeps_few_bytes_for_an_arithmetic_value() {
+    use super::{analyze_one, with_request_shared, InputsFrom, Shared};
+    use crate::lower::simd::WidestPin;
+    use std::fmt::Write;
+    // The values of a straight line of `n` operations, and what their plan holds of the ledger.
+    let planned = |n: u32| {
+        let mut body = String::from("  %v0 = xor i32 %t, 5\n");
+        for i in 1..n {
+            let op = if i % 2 == 0 { "mul" } else { "xor" };
+            writeln!(body, "  %v{i} = {op} i32 %v{}, %t", i - 1).expect("a string");
+        }
+        let text = format!(
+            "{HEADER}define void @line(ptr addrspace(1) noundef \"air-buffer-no-alias\" %b0, \
+             i32 %t) {{\nentry:\n{body}  store i32 %v{}, ptr addrspace(1) %b0, align 4\n  \
+             ret void\n}}\n\n{}",
+            n - 1,
+            kernel_meta("line", 1)
+        );
+        let lib = Library::from_air(&llvm_assemble_text(&text)).expect("library");
+        let fd = FunctionDescriptor::new(lib.function("line").expect("function"));
+        let dev = device("lavapipe");
+        let mut m = Meter::new(&Budget::standard());
+        with_request_shared(
+            &fd.function,
+            &fd.constants,
+            (&fd.linked, &fd.libraries),
+            InputsFrom::Given(&LoweringInputs::new()),
+            Shared::Nothing,
+            |r| {
+                let analyzed = analyze_one(r, dev.profile(), &mut m)?;
+                let before = m.ledger();
+                let (plan, _) = analyzed.select(dev.profile(), WidestPin::Weighed, &mut m)?;
+                let selected = plan.strategy.iter().flatten().count();
+                Ok((selected as u64, m.ledger() - before))
+            },
+        )
+        .expect("the plan")
+    };
+    let ((few, small), (many, large)) = (planned(1_000), planned(5_000));
+    assert!(many - few >= 4_000, "{few} and {many} lowered values");
+    let each = (large - small) / (many - few);
+    assert!(each <= 96, "{each} bytes a value");
 }
 
 /// A compile derives its module's interface and requirements three times whatever passes edit the

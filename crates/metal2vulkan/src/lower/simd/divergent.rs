@@ -172,15 +172,16 @@ impl Predication {
 /// Whether strategy `s` synchronizes the workgroup in the emulated tier: it exchanges lanes, reads
 /// the simdgroup's active lanes, or is a control barrier.
 pub fn is_sync(s: &Strategy) -> bool {
-    matches!(
-        s,
-        Strategy::Barrier(BarrierStrategy::Barrier(_))
-            | Strategy::Simd(
+    matches!(s, Strategy::Barrier(BarrierStrategy::Barrier(_)))
+        || matches!(
+            s.simd(),
+            Some(
                 SimdStrategy::Group(_)
                     | SimdStrategy::Matrix(MatrixStrategy::Mac(_))
                     | SimdStrategy::Agx(AgxStrategy::MatMad(_))
             )
-    ) || texture::shared_slice(s)
+        )
+        || texture::shared_slice(s)
 }
 
 /// Whether some synchronization of `set` stands outside workgroup-uniform control flow; a shared

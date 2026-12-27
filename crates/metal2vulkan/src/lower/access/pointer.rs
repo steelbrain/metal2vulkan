@@ -281,10 +281,8 @@ pub(super) fn null_load(cx: &SelectCx<'_>, v: Value) -> bool {
 /// (`PtrOp::NullLoad`): the null pointer, whatever the phi it enters holds.
 fn null_load_source(cx: &EmitCx<'_>, src: ValueId) -> bool {
     matches!(
-        cx.plan.strategy(src),
-        Some(crate::lower::strategy::Strategy::Access(
-            super::AccessStrategy::Pointer(super::PtrOp::NullLoad)
-        ))
+        cx.plan.strategy(src).and_then(|s| s.access()),
+        Some(super::AccessStrategy::Pointer(super::PtrOp::NullLoad))
     )
 }
 

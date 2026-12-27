@@ -21,7 +21,6 @@ use std::collections::BTreeMap;
 use crate::lower::access::local::{LocalStrategy, TypedAccess};
 use crate::lower::access::AccessStrategy;
 use crate::lower::select::Plan;
-use crate::lower::strategy::Strategy;
 use crate::pipeline::testing::{
     buffer_slot, check_l3, llvm_assemble, llvm_assemble_text, profile, typed_module, DATALAYOUT,
 };
@@ -117,13 +116,9 @@ fn typed_accesses(plan: &Plan) -> Vec<(&'static str, &TypedAccess)> {
     plan.strategy
         .iter()
         .flatten()
-        .filter_map(|s| match s {
-            Strategy::Access(AccessStrategy::Local(LocalStrategy::TypedLoad(a))) => {
-                Some(("load", a))
-            }
-            Strategy::Access(AccessStrategy::Local(LocalStrategy::TypedStore(a))) => {
-                Some(("store", a))
-            }
+        .filter_map(|s| match s.access() {
+            Some(AccessStrategy::Local(LocalStrategy::TypedLoad(a))) => Some(("load", a)),
+            Some(AccessStrategy::Local(LocalStrategy::TypedStore(a))) => Some(("store", a)),
             _ => None,
         })
         .collect()

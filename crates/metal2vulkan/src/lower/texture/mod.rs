@@ -626,8 +626,8 @@ pub struct QueryOp {
 /// at a workgroup-uniform point, is taken by every invocation.
 pub fn shared_slice(s: &crate::lower::strategy::Strategy) -> bool {
     matches!(
-        s,
-        crate::lower::strategy::Strategy::Texture(TextureStrategy::ImageblockSlice(slice))
+        s.texture(),
+        Some(TextureStrategy::ImageblockSlice(slice))
             if slice.cooperative
     )
 }

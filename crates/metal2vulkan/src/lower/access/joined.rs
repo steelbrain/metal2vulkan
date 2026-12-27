@@ -161,18 +161,19 @@ fn through(
     for _ in 0..STEPS {
         m.tick(1)?;
         let made = strategy.get(root.index()).and_then(Option::as_ref);
+        let made = made.and_then(Strategy::access);
         match made {
-            Some(Strategy::Access(AccessStrategy::Dynamic(DynStrategy::Gep {
+            Some(AccessStrategy::Dynamic(DynStrategy::Gep {
                 base,
                 konst,
                 terms: more,
-            }))) => {
+            })) => {
                 m.tick(more.len() as u32)?;
                 offset = offset.wrapping_add(*konst);
                 terms.extend_from_slice(more);
                 root = *base;
             }
-            Some(Strategy::Access(AccessStrategy::Dynamic(DynStrategy::Copy { of }))) => root = *of,
+            Some(AccessStrategy::Dynamic(DynStrategy::Copy { of })) => root = *of,
             _ => break,
         }
     }
@@ -204,14 +205,14 @@ pub fn plan(
         for id in block.inst_ids() {
             m.tick(1)?;
             let selected = (cx.values.inst(id)).and_then(|v| strategy.get(v.index())?.as_ref());
-            let (base, at, leaf) = match selected {
-                Some(Strategy::Access(AccessStrategy::Load(a))) => {
+            let (base, at, leaf) = match selected.and_then(Strategy::access) {
+                Some(AccessStrategy::Load(a)) => {
                     let Some((slot, at)) = joinable(cx, access, a) else {
                         continue;
                     };
                     (Base::Slot(slot), at, &a.leaf)
                 }
-                Some(Strategy::Access(AccessStrategy::Dynamic(DynStrategy::Load(a)))) => {
+                Some(AccessStrategy::Dynamic(DynStrategy::Load(a))) => {
                     let Some((address, at)) = through(strategy, a, m)? else {
                         continue;
                     };

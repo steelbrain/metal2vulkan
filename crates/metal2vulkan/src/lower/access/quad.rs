@@ -541,8 +541,7 @@ fn joinable<'s>(
     id: InstId,
 ) -> Option<&'s Access> {
     let vid = cx.values.inst(id)?;
-    let Some(Strategy::Access(AccessStrategy::Store(a))) = strategy.get(vid.index())?.as_ref()
-    else {
+    let Some(AccessStrategy::Store(a)) = strategy.get(vid.index())?.as_ref()?.access() else {
         return None;
     };
     (a.leaf.bytes == 4
@@ -634,7 +633,7 @@ pub fn plan(
             let s = strategy
                 .get_mut(vid.index())
                 .ok_or_else(|| invariant("a store's strategy"))?;
-            *s = Some(Strategy::Access(AccessStrategy::Joined));
+            *s = Some(Strategy::Access(Box::new(AccessStrategy::Joined)));
         }
         let vid = cx
             .values
@@ -642,11 +641,9 @@ pub fn plan(
             .ok_or_else(|| invariant("a store's value"))?;
         *strategy
             .get_mut(vid.index())
-            .ok_or_else(|| invariant("a store's strategy"))? =
-            Some(Strategy::Access(AccessStrategy::Quad(Box::new(Quad {
-                stores,
-                exchange,
-            }))));
+            .ok_or_else(|| invariant("a store's strategy"))? = Some(Strategy::Access(Box::new(
+            AccessStrategy::Quad(Box::new(Quad { stores, exchange })),
+        )));
         if let Some(slot) = slot {
             let vec4 = Units {
                 vec4: true,

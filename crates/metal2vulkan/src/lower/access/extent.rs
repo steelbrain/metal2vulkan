@@ -245,8 +245,8 @@ fn pointer_at(
     // A pointer a loop carries is not bounded.
     cx.extents.bounds.insert((i, 0), None);
     let plan = cx.plan;
-    let e = match plan.strategy(id) {
-        Some(Strategy::Access(AccessStrategy::Local(s))) => match s {
+    let e = match plan.strategy(id).and_then(Strategy::access) {
+        Some(AccessStrategy::Local(s)) => match s {
             LocalStrategy::Gep {
                 base,
                 konst,

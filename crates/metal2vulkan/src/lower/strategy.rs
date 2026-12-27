@@ -41,15 +41,17 @@ pub trait FamilyStrategy {
     }
 }
 
-/// The lowering of one AIR instruction.
+/// The lowering of one AIR instruction. A plan holds one for every value of the function, so the
+/// families whose enums are large hold theirs in a box: most instructions of a large function are
+/// arithmetic, and each would take the room of the largest access.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Strategy {
     Arith(ArithStrategy),
-    Access(AccessStrategy),
-    Texture(TextureStrategy),
+    Access(Box<AccessStrategy>),
+    Texture(Box<TextureStrategy>),
     Sampler(SamplerStrategy),
-    Simd(SimdStrategy),
+    Simd(Box<SimdStrategy>),
     Barrier(BarrierStrategy),
     Fragment(FragmentStrategy),
     Tessellation(TessellationStrategy),
@@ -58,13 +60,47 @@ pub enum Strategy {
 }
 
 impl Strategy {
+    /// The access strategy, where this is one.
+    pub fn access(&self) -> Option<&AccessStrategy> {
+        match self {
+            Strategy::Access(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    /// The texture strategy, where this is one.
+    pub fn texture(&self) -> Option<&TextureStrategy> {
+        match self {
+            Strategy::Texture(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    /// The simdgroup strategy, where this is one.
+    pub fn simd(&self) -> Option<&SimdStrategy> {
+        match self {
+            Strategy::Simd(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    /// The bytes of the box it holds its family's enum in, beside its own.
+    pub(crate) fn boxed_bytes(&self) -> usize {
+        match self {
+            Strategy::Access(_) => size_of::<AccessStrategy>(),
+            Strategy::Texture(_) => size_of::<TextureStrategy>(),
+            Strategy::Simd(_) => size_of::<SimdStrategy>(),
+            _ => 0,
+        }
+    }
+
     fn family(&self) -> &dyn FamilyStrategy {
         match self {
             Strategy::Arith(s) => s,
-            Strategy::Access(s) => s,
-            Strategy::Texture(s) => s,
+            Strategy::Access(s) => &**s,
+            Strategy::Texture(s) => &**s,
             Strategy::Sampler(s) => s,
-            Strategy::Simd(s) => s,
+            Strategy::Simd(s) => &**s,
             Strategy::Barrier(s) => s,
             Strategy::Fragment(s) => s,
             Strategy::Tessellation(s) => s,

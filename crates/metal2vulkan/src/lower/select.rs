@@ -425,6 +425,9 @@ pub struct SelectCx<'a> {
     pub push: BTreeSet<PushField>,
     /// Runtime facts the function depends on, on the ledger as [`charge_facts`] charges them.
     pub facts: BTreeSet<RuntimeFact>,
+    /// The bytes of the boxes the selected strategies hold (`Strategy::boxed_bytes`), on the
+    /// ledger with the facts.
+    boxed: usize,
     pub precision: BTreeSet<PrecisionNote>,
     /// The descriptors the families' selections use, per kind (checked against the per-stage
     /// limits once the access family has chosen its slot forms).
@@ -982,10 +985,10 @@ fn select_inst(
 ) -> Result<Strategy, Error> {
     Ok(match family {
         LowerFamily::Arith => Strategy::Arith(arith::select(cx, at, inst, m)?),
-        LowerFamily::Access => Strategy::Access(access::select(cx, at, inst, m)?),
-        LowerFamily::Texture => Strategy::Texture(texture::select(cx, at, inst, m)?),
+        LowerFamily::Access => Strategy::Access(Box::new(access::select(cx, at, inst, m)?)),
+        LowerFamily::Texture => Strategy::Texture(Box::new(texture::select(cx, at, inst, m)?)),
         LowerFamily::Sampler => Strategy::Sampler(sampler::select(cx, at, inst)?),
-        LowerFamily::Simd => Strategy::Simd(simd::select(cx, at, inst, m)?),
+        LowerFamily::Simd => Strategy::Simd(Box::new(simd::select(cx, at, inst, m)?)),
         LowerFamily::Barrier => Strategy::Barrier(sync::barrier::select(cx, at, inst)?),
         LowerFamily::MemoryModel => Strategy::Barrier(sync::memory_model::select(cx, inst)?),
         LowerFamily::Fragment => Strategy::Fragment(fragment::select(cx, at, inst)?),
@@ -1179,6 +1182,7 @@ pub fn select(
             .map(|stack| RuntimeFact::CallStackDepth { depth: stack.depth })
             .chain(inputs.open_cl_mode.then_some(RuntimeFact::OpenClMode))
             .collect(),
+        boxed: 0,
         // Private memory past the floor rests on no measurement, as does a group operation in a
         // branch no measurement says Metal speculates. A rate-map decoder canon compiled is Apple's
         // over Metal's bytes: no note.
@@ -1265,10 +1269,11 @@ fn select_entry(
     result
 }
 
-/// Charge to `m` the growth of the facts `cx` holds since `held` last charged them (`tree_bytes`
+/// Charge to `m` the growth of the facts and the strategies' boxes `cx` holds since `held` last charged them (`tree_bytes`
 /// of each entry).
 fn charge_facts(cx: &SelectCx<'_>, held: &mut Growth, m: &mut Meter) -> Result<(), Error> {
-    let footprint = tree_bytes(cx.facts.len(), std::mem::size_of::<RuntimeFact>());
+    let footprint =
+        tree_bytes(cx.facts.len(), std::mem::size_of::<RuntimeFact>()).saturating_add(cx.boxed);
     held.charge_to(footprint, m)?;
     Ok(())
 }
@@ -1386,6 +1391,7 @@ fn select_body(
                 Route::Family(f) => select_inst(cx, id, inst, f, m)
                     .map_err(|e| named_image_call(cx, inst, f, e))
                     .map(|s| {
+                        cx.boxed = cx.boxed.saturating_add(s.boxed_bytes());
                         if let Some(slot) = strategy.get_mut(vid.index()) {
                             *slot = Some(s);
                         }
