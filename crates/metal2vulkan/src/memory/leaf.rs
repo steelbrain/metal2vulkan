@@ -26,10 +26,13 @@
 //! - [`Path::Vec2`] (`n == 8`, `a >= 8`, and the offset proven a multiple of 8): the leaf is
 //!   `uvec2` unit `off/8` where the memory has one ([`Units::vec2`]), else [`Path::Aligned`]'s two
 //!   words.
-//! - [`Path::Aligned`] (`a >= 4`, or the offset proven a multiple of 4 and the leaf not
-//!   [`Path::OneWord`]): the leaf is words `off/4 .. off/4 + ceil(n/4)`.
-//! - [`Path::OneWord`] (`n <= 2` and `a >= n`): the leaf lies inside one word at a dynamic byte
-//!   shift.
+//! - [`Path::Aligned`] (`a >= 4` and `n > 2`, or the offset proven a multiple of 4 and the leaf
+//!   not [`Path::OneWord`]): the leaf is words `off/4 .. off/4 + ceil(n/4)`.
+//! - [`Path::OneWord`] (`n <= 2` and `a >= n`, and not both `a >= 4` and the offset proven a
+//!   multiple of 4): the leaf lies inside one word at a dynamic byte shift. Metal's compiler states
+//!   the alignment of a whole packed vector on an access of one of its lanes, whichever lane it is
+//!   (`c[i] = x` of a `packed_uchar4 c` is a `store i8` of `align 4`), so an alignment of 4 or
+//!   more says nothing of a leaf this narrow.
 //! - [`Path::Bytes`] (anything less aligned): the `ceil(n/4)` words at the offset's word and bit
 //!   shift, and the word after them only when the leaf reaches into it (decided at translation
 //!   time for a constant offset, else by a branch on the shift), each value word joined from two
@@ -242,7 +245,8 @@ pub enum Path {
     /// An 8-byte leaf at an offset proven a multiple of 8: one `uvec2` unit where the memory has
     /// one ([`Units::vec2`]), else [`Path::Aligned`]'s two words.
     Vec2,
-    /// The offset is a multiple of 4.
+    /// The words from the one at the offset on: the offset is a multiple of 4, or the leaf is of
+    /// more than 2 bytes and stated to lie at one.
     Aligned,
     /// A 1- or 2-byte leaf inside one word.
     OneWord,
@@ -406,7 +410,7 @@ pub fn leaf_of(
         Path::Vec4
     } else if bytes == 8 && align >= 8 && proven >= 8 {
         Path::Vec2
-    } else if align >= 4 {
+    } else if align >= 4 && (bytes > 2 || proven >= 4) {
         Path::Aligned
     } else if bytes <= 2 && u64::from(bytes) <= align {
         Path::OneWord

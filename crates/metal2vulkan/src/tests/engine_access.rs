@@ -201,6 +201,17 @@ struct LeafKernel {
     store: Option<(&'static str, Vec<u8>)>,
 }
 
+impl LeafKernel {
+    /// What its places are multiples of: the alignment it states, but the size of a leaf of one or
+    /// two bytes, which may be a lane of the vector whose alignment that is.
+    fn place(&self) -> u32 {
+        match self.bytes {
+            1 | 2 => self.align.min(self.bytes),
+            _ => self.align,
+        }
+    }
+}
+
 fn leaf_kernel(k: &LeafKernel) -> String {
     let name = k.name;
     let ty = k.ty;
@@ -297,6 +308,13 @@ fn leaf_kernels() -> Vec<LeafKernel> {
         k("load_short8", "<8 x i16>", 16, 16),
         k("load_uchar16", "<16 x i8>", 16, 32),
         k("load_uint4_word_aligned", "<4 x i32>", 16, 4),
+        // A lane of a packed vector, which states the alignment of the whole vector.
+        k("load_i8_of_a_vector", "i8", 1, 4),
+        k("load_i16_of_a_vector", "i16", 2, 8),
+        k("load_half_of_a_vector", "half", 2, 4),
+        s("store_i8_of_a_vector", "i8", 1, 4, "-91", &[0xA5]),
+        s("store_i16_of_a_vector", "i16", 2, 4, "-4403", &[0xCD, 0xEE]),
+        s("store_half_of_a_vector", "half", 2, 8, "0xHBC01", &[0x01, 0xBC]),
         s("store_i8", "i8", 1, 1, "-91", &[0xA5]),
         s("store_i16_aligned", "i16", 2, 2, "-4403", &[0xCD, 0xEE]),
         s("store_i16_bytes", "i16", 2, 1, "-4403", &[0xCD, 0xEE]),
@@ -493,7 +511,7 @@ fn offsets(size: u64) -> Vec<u64> {
 /// Every leaf path, in-shader encoding, at offsets around the end of a 32-byte buffer and near 2^32
 /// (with residuals 0 and 4 wrapping them further): no trap, exact in bounds, 0 or unchanged out of
 /// bounds. Probes are skipped where the offset breaks the access's stated alignment (undefined in
-/// Metal). A `half` NaN loaded, or stored from a constant, need only come back a NaN where the
+/// Metal), or a narrow leaf's own ([`LeafKernel::place`]). A `half` NaN loaded, or stored from a constant, need only come back a NaN where the
 /// module reads a `half` from its bits by the device's widening or encodes one by its narrowing
 /// (`PrecisionNote::NativeNanEncoding`, `device_nan_bits`), whose NaN encoding is the device's.
 #[test]
@@ -514,7 +532,7 @@ fn every_leaf_path_is_exact_in_bounds_and_contained_out_of_bounds() {
                 for off in offsets(size) {
                     let o = off as u32;
                     let desc = u64::from(r.wrapping_add(o));
-                    if desc % u64::from(k.align) != 0 {
+                    if desc % u64::from(k.place()) != 0 {
                         continue;
                     }
                     let data = pattern(size as usize);
@@ -938,7 +956,7 @@ fn narrow_units_are_exact_at_every_bind_residual() {
             for r in [1u32, 2, 3, 6] {
                 for &o in &probes {
                     let desc = u64::from(r + o);
-                    if desc % u64::from(k.align) != 0 {
+                    if desc % u64::from(k.place()) != 0 {
                         continue;
                     }
                     let data = pattern(size as usize);
