@@ -2429,6 +2429,91 @@ mod folding {
         }
     }
 
+    /// The extended product of two 64-bit constants is two constants, the exact product's low and high
+    /// words, a scalar's and each lane's of a vector: nothing of it is left for the device to compute.
+    #[test]
+    fn a_product_of_64_bit_constants_is_two_constants() {
+        let pairs = [
+            (u64::MAX, u64::MAX),
+            (i64::MIN as u64, 7),
+            (0x1234_5678_9abc_def0, 0xfedc_ba98_7654_3210),
+            (u64::MAX, 1),
+        ];
+        for signed in [false, true] {
+            let op = match signed {
+                true => BinOp::SMulExtended,
+                false => BinOp::UMulExtended,
+            };
+            for lanes in [1u8, 2] {
+                let m = kernel(&|fb, _, _| {
+                    let elem = fb.module().ty(Type::Int { width: 64, signed });
+                    let elem = elem.expect("int");
+                    let constant = |fb: &mut FunctionBuilder<'_>, bits: [u64; 2]| {
+                        let of = bits.map(|b| {
+                            let bits = ConstBits(b);
+                            let c = Constant::Scalar { ty: elem, bits };
+                            fb.module().constant(c).expect("scalar")
+                        });
+                        let c = match lanes {
+                            1 => of[0],
+                            _ => {
+                                let ty = fb.module().ty(Type::Vector { elem, len: 2 });
+                                let (ty, parts) = (ty.expect("vector"), of.into());
+                                let c = Constant::Composite { ty, parts };
+                                fb.module().constant(c).expect("vector")
+                            }
+                        };
+                        fb.module().const_value(c).expect("value")
+                    };
+                    let mut words = Vec::new();
+                    for two in pairs.chunks(2) {
+                        let a = constant(fb, [two[0].0, two[1].0]);
+                        let b = constant(fb, [two[0].1, two[1].1]);
+                        let r = fb.binary(op, a, b).expect("product");
+                        for lane in 0..u32::from(lanes) {
+                            for half in 0..2 {
+                                let w = fb.composite_extract(r, &[half]).expect("half");
+                                let w = match lanes {
+                                    1 => w,
+                                    _ => fb.composite_extract(w, &[lane]).expect("lane"),
+                                };
+                                let u64_ = uint(fb, 64);
+                                let w = match signed {
+                                    true => fb.convert(ConvOp::Bitcast, w, u64_).expect("bits"),
+                                    false => w,
+                                };
+                                let u32_ = uint(fb, 32);
+                                words.push(fb.convert(ConvOp::UConvert, w, u32_).expect("low"));
+                                let k = kw(fb, 64, 32);
+                                let w = fb.binary(BinOp::ShiftRightLogical, w, k).expect("shift");
+                                words.push(fb.convert(ConvOp::UConvert, w, u32_).expect("high"));
+                            }
+                        }
+                    }
+                    words
+                });
+                let computed = |i: &Inst| {
+                    let product = [BinOp::UMulExtended, BinOp::SMulExtended];
+                    matches!(i, Inst::Binary { op, .. } if product.contains(op))
+                };
+                let left = m.blocks.iter().flat_map(|b| &b.insts);
+                assert!(!left.into_iter().any(|n| computed(&n.inst)), "{op:?}");
+                let want: Vec<u32> = (pairs.iter().enumerate())
+                    .filter(|(k, _)| lanes == 2 || k % 2 == 0)
+                    .flat_map(|(_, &(x, y))| {
+                        let p = match signed {
+                            true => (i128::from(x as i64) * i128::from(y as i64)) as u128,
+                            false => u128::from(x) * u128::from(y),
+                        };
+                        [0, 32, 64, 96].map(|at| (p >> at) as u32)
+                    })
+                    .collect();
+                let got = run_kernel(&m, 1, want.len() as u32, &[0]);
+                assert_eq!(got, want, "{op:?} over {lanes} lanes");
+            }
+        }
+    }
+
     /// Every integer operation the builder folds gives, on constants, the words the device (the
     /// interpreter) computes from the same operands loaded: wrapping arithmetic, bitwise
     /// operations, shifts by less than the width (logical and arithmetic), and unsigned and signed

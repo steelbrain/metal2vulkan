@@ -207,7 +207,10 @@ impl FunctionBuilder<'_> {
         if matches!(op, BinOp::UMulExtended | BinOp::SMulExtended)
             && self.num(a)?.is_some_and(|n| n.width == 64)
         {
-            return self.mul_extended_from_halves(op, a, b, ty);
+            return match self.long_product_of_constants(op, a, b, ty)? {
+                Some(product) => Ok(product),
+                None => self.mul_extended_from_halves(op, a, b, ty),
+            };
         }
         if matches!(op, BinOp::IAdd | BinOp::ISub) {
             if let Some(r) = self.sum_by_words(op, a, b)? {
@@ -301,6 +304,49 @@ impl FunctionBuilder<'_> {
                 .collect(),
             _ => None,
         })
+    }
+
+    /// `OpUMulExtended` or `OpSMulExtended` (`op`) of the 64-bit constants `a` and `b`, of the struct
+    /// type `ty`: each lane's exact product as two constants. `None` for any other operands.
+    ///
+    /// NVIDIA's Linux driver (615.71.09 on an RTX 5080) computes the sums and shifts of the halves of
+    /// two constants wrongly: 0x7ffffffdfffffffe for the high word of the most `u64` squared.
+    fn long_product_of_constants(
+        &mut self,
+        op: BinOp,
+        a: Value,
+        b: Value,
+        ty: TypeId,
+    ) -> BResult<Option<Value>> {
+        let x = self.want(op.to_spirv(), 0, a, Num::is_int)?;
+        let (Some(xs), Some(ys)) = (self.const_lanes(a)?, self.const_lanes(b)?) else {
+            return Ok(None);
+        };
+        let mut words = Vec::with_capacity(2);
+        for half in [0, 64] {
+            let mut lanes = Vec::with_capacity(xs.len());
+            for (&x64, &y64) in xs.iter().zip(&ys) {
+                let product = match op {
+                    BinOp::SMulExtended => {
+                        (i128::from(x64 as i64) * i128::from(y64 as i64)) as u128
+                    }
+                    _ => u128::from(x64) * u128::from(y64),
+                };
+                lanes.push(self.module().constant(Constant::Scalar {
+                    ty: x.elem,
+                    bits: ConstBits((product >> half) as u64),
+                })?);
+            }
+            let word = match lanes[..] {
+                [one] if !x.is_vector() => one,
+                _ => self.module().constant(Constant::Composite {
+                    ty: x.ty,
+                    parts: lanes.into(),
+                })?,
+            };
+            words.push(self.module().const_value(word)?);
+        }
+        self.composite_construct(ty, &words).map(Some)
     }
 
     /// `OpUMulExtended` or `OpSMulExtended` (`op`) of the 64-bit lanes `a` and `b`, of the struct

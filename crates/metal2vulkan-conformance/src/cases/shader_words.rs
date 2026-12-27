@@ -17,12 +17,12 @@ use crate::transcript::Element::{self, F32, U32, U8};
 use metal2vulkan::metal::{AttributeFormat, DataType, StepFunction};
 
 /// Every case of this module.
-pub fn all() -> [ShaderPrograms; 13] {
+pub fn all() -> [ShaderPrograms; 14] {
     CASES
 }
 
 /// The cases of this module.
-const CASES: [ShaderPrograms; 13] = [
+const CASES: [ShaderPrograms; 14] = [
     ShaderPrograms {
         name: "shader-constant-tables",
         rows: tables,
@@ -81,6 +81,11 @@ const CASES: [ShaderPrograms; 13] = [
     ShaderPrograms {
         name: "integer-functions-of-literals",
         rows: literals,
+        allowances: Vec::new,
+    },
+    ShaderPrograms {
+        name: "long-products-of-literals",
+        rows: products,
         allowances: Vec::new,
     },
     ShaderPrograms {
@@ -149,6 +154,28 @@ fn literals() -> Vec<Row> {
         .map(|entry| {
             Row::new(entry[0], "shader_programs/functions_of_literals", entry, 16)
                 .buffers([Buffer::of(pairs.clone()).at(0, 0), answer(1, 16 * 320, U32)])
+        })
+        .collect()
+}
+
+/// The high halves of 64-bit products of two literals, and of a literal and each of eight numbers.
+fn products() -> Vec<Row> {
+    let values = [
+        0,
+        1,
+        u64::MAX,
+        1 << 63,
+        !(1 << 63),
+        5,
+        0x9E37_79B9_7F4A_7C15,
+        90,
+    ];
+    let bytes: Vec<u8> = values.into_iter().flat_map(u64::to_le_bytes).collect();
+    const ENTRIES: [[&str; 1]; 2] = [["of_unsigned"], ["of_signed"]];
+    (ENTRIES.iter())
+        .map(|entry| {
+            Row::new(entry[0], "shader_programs/products_of_literals", entry, 8)
+                .buffers([Buffer::of(bytes.clone()).at(0, 0), answer(1, 8 * 128, U32)])
         })
         .collect()
 }
