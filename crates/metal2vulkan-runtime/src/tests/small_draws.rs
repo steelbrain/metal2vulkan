@@ -440,7 +440,7 @@ pub(crate) mod on_device {
     }
 
     impl Kinds {
-        pub(crate) const ORDINARY: usize = 5;
+        pub(crate) const ORDINARY: usize = 6;
         /// The last textures, the pass's own target and a view of it.
         pub(crate) const OWN: usize = 2;
 
@@ -506,7 +506,14 @@ pub(crate) mod on_device {
             d.swizzle = swizzle;
             let swizzled = filled(made(&d, next()), 0, &[0, 255, 0, 255]);
             hold("a swizzle", swizzled, [[255, 0, 0, 0]; 2]);
-            assert_eq!(Kinds::ORDINARY, 5);
+            let stored = described(P::RGBA8Unorm, READ | TextureUsage::SHADER_WRITE);
+            let stored = filled(made(&stored, next()), 0, &[0, 0, 255, 255]);
+            let (kind, index) = (TextureType::Type2D, Some(next()));
+            let view = stored
+                .new_texture_view_with_swizzle(P::RGBA8Unorm, kind, 0..1, 0..1, swizzle, index)
+                .unwrap_or_else(|error| panic!("{name}: a swizzled view: {error}"));
+            hold("a swizzle a shader may write", view, [[0, 0, 255, 0]; 2]);
+            assert_eq!(Kinds::ORDINARY, 6);
             // Y0 Cb Y1 Cr.
             let pairs = filled(made(&described(P::GBGR422, READ), next()), 0, &[0, 255]);
             hold("4:2:2 pairs", pairs, [[255, 0, 255, 255]; 2]);

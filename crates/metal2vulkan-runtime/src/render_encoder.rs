@@ -761,16 +761,19 @@ fn update_offset(bound: &mut u64, offset: u64, dirty: &mut u32, slot: usize) {
 }
 
 /// The slots of `draws` whose textures of `tables` a draw may have to ask more of than their IDs
-/// ([`Tables::odd`]).
+/// ([`Tables::odd`]), one that it reads as storage through a swizzle among them.
 fn odd_slots<'a>(
     draws: &'a Draws,
     tables: &'a [Tables; TABLES],
 ) -> impl Iterator<Item = (usize, u32, Access)> + Clone + 'a {
-    let slots: &[(usize, u32, Access)] = match tables.iter().any(|table| table.odd != 0) {
-        true => &draws.textures,
-        false => &[],
-    };
-    (slots.iter().copied()).filter(|&(table, slot, _)| tables[table].is_odd(slot))
+    let reads = &draws.storage_reads;
+    let any = !reads.is_empty() || tables.iter().any(|table| table.odd != 0);
+    let slots: &[(usize, u32, Access)] = if any { &draws.textures } else { &[] };
+    (slots.iter().copied()).filter(move |&(table, slot, _)| {
+        tables[table].is_odd(slot)
+            || reads.contains(&(table, slot))
+                && (tables[table].texture(slot)).is_some_and(|t| t.storage_swizzle().is_some())
+    })
 }
 
 /// What a draw of `draws` with `tables` bound reaches through its buffer slots and the texture slots

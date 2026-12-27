@@ -1584,6 +1584,7 @@ fn every_device_draws_again_past_a_swizzle_and_a_texture_no_function_reads() {
             for (kind, slot, short) in [
                 ("white", 0, 2),
                 ("a swizzle", 0, 2),
+                ("a swizzle a shader may write", 0, 2),
                 ("a storage alias", 2, 2),
                 ("a storage alias", 0, 2 - u64::from(alias)),
             ] {

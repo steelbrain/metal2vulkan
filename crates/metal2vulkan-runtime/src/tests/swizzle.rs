@@ -10,7 +10,7 @@
 //!   content of the kernel lowered for it, and the same kernel over the texture itself reads its
 //!   texel, before and after;
 //! - a fragment function's `access::read_write` read likewise, in draws of one pass that bind the
-//!   texture and the view in turn.
+//!   texture and the view in turn, or that sample the view first through another state.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -155,10 +155,17 @@ define <4 x float> @reading(ptr addrspace(1) %t) {
   ret <4 x float> %v
 }
 
+define <4 x float> @fetching(ptr addrspace(1) %t) {
+  %s = tail call ptr addrspace(2) @air.get_read_sampler()
+  %r = tail call { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1) %t, ptr addrspace(2) %s, <2 x i32> zeroinitializer, <2 x i32> zeroinitializer, i32 0, i32 1)
+  %v = extractvalue { <4 x float>, i8 } %r, 0
+  ret <4 x float> %v
+}
+
 declare ptr addrspace(2) @air.get_read_sampler()
 declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr addrspace(2), <2 x i32>, <2 x i32>, i32, i32)
 
-!air.fragment = !{!0}
+!air.fragment = !{!0, !7}
 !air.version = !{!5}
 !air.language_version = !{!6}
 !0 = !{ptr @reading, !1, !3}
@@ -168,8 +175,14 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
 !4 = !{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.arg_type_name", !"texture2d<float, read_write>", !"air.arg_name", !"t"}
 !5 = !{i32 2, i32 8, i32 0}
 !6 = !{!"Metal", i32 4, i32 0, i32 0}
+!7 = !{ptr @fetching, !1, !8}
+!8 = !{!9}
+!9 = !{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.read", !"air.arg_type_name", !"texture2d<float, read>", !"air.arg_name", !"t"}
 "#;
 
+    /// `reading` reads its texture as `access::read_write` and `fetching` as `access::read`. A
+    /// draw of either answers the texel through the swizzle of the view bound, behind a draw with
+    /// another texture at the slot, and behind one of the other's state, with nothing bound since.
     #[test]
     fn every_device_reads_through_a_view_s_swizzle_in_a_fragment_function() {
         use crate::tests::draw::on_device::{
@@ -187,10 +200,14 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
         };
         let format = PixelFormat::RGBA8Unorm;
         let mut d = RenderPipelineDescriptor::new(function(&examples, "colored_vertex"));
-        d.fragment = Some(function(&library, "reading"));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(format));
+        let [reading, fetching] = ["reading", "fetching"].map(|name| {
+            let mut d = d.clone();
+            d.fragment = Some(function(&library, name));
+            d
+        });
         each_device(|name, _, device| {
-            let state = state(name, &device, &d);
+            let [reading, fetching] = [&reading, &fetching].map(|d| state(name, &device, d));
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let mut t = TextureDescriptor::new(TextureType::Type2D, format, 2, 2);
@@ -220,21 +237,30 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
             let color = target(&device, format, TextureUsage::RENDER_TARGET);
             let queue = device.new_command_queue(1).expect("a queue");
             let swizzled = [30, 20, 10, 255];
-            for (bound, reads) in [
-                (&[&texture][..], TEXEL),
-                (&[&view], swizzled),
-                (&[&texture, &view], swizzled),
-                (&[&view, &texture], TEXEL),
-            ] {
+            let rebound: [(&[(_, _)], _); 9] = [
+                (&[(&reading, &texture)], TEXEL),
+                (&[(&reading, &view)], swizzled),
+                (&[(&reading, &texture), (&reading, &view)], swizzled),
+                (&[(&reading, &view), (&reading, &texture)], TEXEL),
+                (&[(&fetching, &view)], swizzled),
+                (&[(&fetching, &view), (&reading, &view)], swizzled),
+                (
+                    &[(&fetching, &view), (&fetching, &view), (&reading, &view)],
+                    swizzled,
+                ),
+                (&[(&reading, &view), (&fetching, &view)], swizzled),
+                (&[(&fetching, &texture), (&reading, &view)], swizzled),
+            ];
+            for (bound, reads) in rebound {
                 let what = format!("{name}: {} draws, the last of {reads:?}", bound.len());
                 let command_buffer = queue.command_buffer().expect("a command buffer");
                 let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
                     .unwrap_or_else(|error| panic!("{what}: {error}"));
                 let mut draws = || -> Result<(), Error> {
-                    encoder.set_render_pipeline_state(&state)?;
                     encoder.set_vertex_buffer(Some(&positions), 0, 0)?;
                     encoder.set_vertex_buffer(Some(&colors), 0, 1)?;
-                    for texture in bound {
+                    for &(state, texture) in bound {
+                        encoder.set_render_pipeline_state(state)?;
                         encoder.set_fragment_texture(Some(texture), 0)?;
                         encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0)?;
                     }
