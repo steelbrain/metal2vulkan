@@ -3330,11 +3330,11 @@ impl SurfaceTexture {
 /// (`Device::new_exported_surface`): the handles it tries in turn and the layout's multiples.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SurfaceRoute {
-    /// VA-API's: a dma-buf at 256-byte pitch and start multiples, then an opaque fd and an NT
-    /// handle at the same multiples, the first surface in place kept.
+    /// VA-API's: a dma-buf at 256-byte pitch and start multiples, then an opaque fd at the same
+    /// multiples, the first surface in place kept; on Windows an NT handle at them.
     VaApi,
-    /// NVIDIA's decoder's: an opaque fd, then an NT handle, at a pitch multiple of 4 and a start
-    /// multiple of 1, each plane directly below the one before.
+    /// NVIDIA's decoder's: an opaque fd, or on Windows an NT handle, at a pitch multiple of 4 and a
+    /// start multiple of 1, each plane directly below the one before.
     Nvidia,
 }
 

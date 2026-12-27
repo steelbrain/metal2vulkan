@@ -4713,6 +4713,21 @@ fn a_row_of_the_loops_answer_covers_the_device_with_the_loop_alone() {
     assert!(device.covers_venue(&venue(true)) && device.covers_venue(&venue(false)));
 }
 
+/// A host is asked for the handles it has: no refusal on macOS or Linux names an NT handle, and none
+/// on Windows an fd.
+#[test]
+fn a_surface_is_asked_for_under_the_handles_its_host_has() {
+    use crate::case::SurfaceRoute;
+    use crate::rt_side::surface_handles;
+    use metal2vulkan_runtime::ExportHandle;
+    for route in [SurfaceRoute::VaApi, SurfaceRoute::Nvidia] {
+        assert_eq!(surface_handles(route, true), [ExportHandle::OpaqueWin32]);
+        let unix = surface_handles(route, false);
+        assert!(!unix.contains(&ExportHandle::OpaqueWin32), "{unix:?}");
+        assert_eq!(unix.last(), Some(&ExportHandle::OpaqueFd));
+    }
+}
+
 /// A runtime venue names each form the device lacks as a phrase of its own
 /// (`rt_side::runtime_form`): the attachment feedback loop, and, on a device whose surfaces are
 /// dma-bufs (`rt_side::dma_buf_surfaces`), `VK_EXT_image_drm_format_modifier` (the copy form of a

@@ -372,6 +372,21 @@ pub(crate) fn dma_buf_surfaces(
     unix && extensions.iter().all(|name| enabled.contains(name)) && exportable()
 }
 
+/// The handles a surface of `route` is asked of a device under, in turn, of those a host has: an NT
+/// handle on Windows and an fd elsewhere. A refusal names the last.
+pub(crate) fn surface_handles(
+    route: crate::case::SurfaceRoute,
+    windows: bool,
+) -> &'static [rt::ExportHandle] {
+    match (windows, route) {
+        (true, _) => &[rt::ExportHandle::OpaqueWin32],
+        (false, crate::case::SurfaceRoute::VaApi) => {
+            &[rt::ExportHandle::DmaBuf, rt::ExportHandle::OpaqueFd]
+        }
+        (false, crate::case::SurfaceRoute::Nvidia) => &[rt::ExportHandle::OpaqueFd],
+    }
+}
+
 /// Whether `physical`'s buffers of the floor's usage (`rt::floor::BUFFER_USAGE`) export as a
 /// dma-buf (`vkGetPhysicalDeviceExternalBufferProperties`), the runtime's query of the same.
 ///
@@ -2744,21 +2759,10 @@ impl Side for RtSide<'_> {
             (spec.planes.iter().enumerate()).map(laid).collect()
         };
         let on = self.on;
-        let (handles, pitch_multiple, start_multiple) = match spec.route {
-            crate::case::SurfaceRoute::VaApi => (
-                &[
-                    rt::ExportHandle::DmaBuf,
-                    rt::ExportHandle::OpaqueFd,
-                    rt::ExportHandle::OpaqueWin32,
-                ][..],
-                256,
-                256,
-            ),
-            crate::case::SurfaceRoute::Nvidia => (
-                &[rt::ExportHandle::OpaqueFd, rt::ExportHandle::OpaqueWin32][..],
-                4,
-                1,
-            ),
+        let handles = surface_handles(spec.route, cfg!(windows));
+        let (pitch_multiple, start_multiple) = match spec.route {
+            crate::case::SurfaceRoute::VaApi => (256, 256),
+            crate::case::SurfaceRoute::Nvidia => (4, 1),
         };
         let make = |handle| {
             let planes = planes(on.next_index(rt::IndexClass::Texture));
@@ -2781,7 +2785,7 @@ impl Side for RtSide<'_> {
         };
         // The handles in turn, as a consumer takes the route its device lays in place: the first
         // surface made in place is kept, and where none is, the first made at all, in the copy
-        // form. A handle the platform or the device does not export is passed over. Measured: the
+        // form. A handle the device does not export is passed over. Measured: the
         // RX 550's dma-buf surfaces took the copy form and its opaque fd's were in place (53627),
         // and the RTX 3090's two-plane surfaces took the copy form under both (53626).
         let mut answer = make(handles[0]);
