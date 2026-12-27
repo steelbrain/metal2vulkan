@@ -65,7 +65,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::air::abi::{AbiHandle, AbiInt, Access as AbiAccess, ParamBinding, ParamRole};
-use crate::air::ir::{AddrSpace, Body, GlobalId, InstId, InstKind, Type, Value};
+use crate::air::ir::{
+    AddrSpace, Body, GlobalId, InstId, InstKind, Type, TypeId, TypeLayouts, Value,
+};
 use crate::air::Entry;
 use crate::error::{
     invariant, AccessCause, ArgumentBufferCause as Abc, Error, Feature, LowerFamily, Unsupported,
@@ -84,6 +86,9 @@ use crate::budget::Meter;
 mod moves;
 
 use moves::{places_of, units, Moves};
+
+/// The bytes of a handle in an argument buffer.
+const HANDLE_BYTES: u64 = 8;
 
 /// The null handle.
 pub const NULL_HANDLE: u32 = 0;
@@ -1107,7 +1112,11 @@ fn places(ends: &[End], held: &BTreeMap<InstId, BTreeSet<Pointee>>) -> Vec<Withi
 }
 
 /// Where buffer pointer `ptr` may come from: [`bound`] when its roots are the argument buffers
-/// entry parameters bind, else each end of its definitions ([`merged_ends`]).
+/// entry parameters bind and the offsets the memory plan knows name one member of each, else each
+/// end of its definitions ([`merged_ends`]). A `select` or `phi` of the addresses of two members of
+/// one argument buffer (`c ? scene.items[i].map : scene.more[j]`) is such a pointer: the plan joins
+/// the offsets of its sides, where each side's own name its member. Its run-time indices are read each
+/// of three ways in turn ([`Read`]), until every end names a member.
 fn ends(
     e: &Entry,
     mp: &MemoryPlan,
@@ -1119,18 +1128,36 @@ fn ends(
         return Err(refused(Abc::PointerRoots));
     };
     let roots = mp.roots(roots);
-    if !roots.contains(&Root::Dynamic) {
-        return Ok(bound(e, mp, ptr, roots)?
-            .into_iter()
-            .map(End::Bound)
-            .collect());
-    }
-    merged_ends(e, mp, body, ptr, m)?.ok_or_else(|| {
+    let named = |all: Vec<End>| -> Result<Vec<End>, Error> {
+        for end in &all {
+            if let End::Bound(at) = end {
+                located_in(e, mp, *at, HANDLE_BYTES)?;
+            }
+        }
+        Ok(all)
+    };
+    let dynamic = roots.contains(&Root::Dynamic);
+    let mut why = if dynamic {
         refused(match roots.len() {
             1 => Abc::NestedAddress,
             _ => Abc::PointerRoots,
         })
-    })
+    } else {
+        let all = bound(e, mp, ptr, roots);
+        match all.and_then(|all| named(all.into_iter().map(End::Bound).collect())) {
+            Ok(all) => return Ok(all),
+            Err(why) => why,
+        }
+    };
+    for read in [Read::Index, Read::Values, Read::Strides] {
+        let ends = merged_ends(e, mp, body, ptr, read, m)?;
+        match ends.filter(|ends| !ends.is_empty()).map(named) {
+            Some(Ok(ends)) => return Ok(ends),
+            Some(Err(unnamed)) if dynamic => why = unnamed,
+            _ => {}
+        }
+    }
+    Err(why)
 }
 
 /// Where a buffer pointer of roots `roots` points, in the argument buffers entry parameters bind
@@ -1179,6 +1206,60 @@ fn bound_at(e: &Entry, mp: &MemoryPlan, param: u32, offsets: Offsets) -> Result<
     })
 }
 
+/// How [`merged_ends`] reads a run-time index.
+#[derive(Clone, Copy, Debug)]
+enum Read {
+    /// As an index over what its type path names, from the first.
+    Index,
+    /// As each value it may have, where those are few.
+    Values,
+    /// As a constant and multiples of a stride.
+    Strides,
+}
+
+/// Where a `getelementptr` of run-time strides `more` past its constant displacement points, as `read`
+/// says: each a distance from there and the strides of the multiples past that. The compiler scales
+/// the index of `array[(k & 1) + 1]` itself, folds an array's place in its structure into it, and
+/// makes `k % 3` a difference of two indices, so an index's own definition may say more than what it
+/// steps over does. `None` for an index that is not read so.
+fn index_ways(
+    e: &Entry,
+    layouts: &TypeLayouts,
+    src_ty: TypeId,
+    (more, indices): (&[u64], &[Value]),
+    read: Read,
+) -> Option<Vec<(i64, Vec<u64>)>> {
+    use super::provenance::{index_stride, index_values};
+    use crate::air::ir::gep::Step;
+    match (read, more, indices) {
+        (Read::Index, ..) | (_, [], _) => Some(vec![(0, more.to_vec())]),
+        (Read::Values, [size], [v]) => {
+            let at = |k: i64| Some((k.checked_mul(i64::try_from(*size).ok()?)?, Vec::new()));
+            index_values(e, *v)?.into_iter().map(at).collect()
+        }
+        (Read::Values, ..) => None,
+        (Read::Strides, ..) => {
+            let (mut past, mut strides) = (0i64, Vec::new());
+            for step in e.module.gep_steps(layouts, src_ty, indices) {
+                let Step::Elements {
+                    index,
+                    konst: None,
+                    elem,
+                    ..
+                } = step?
+                else {
+                    continue;
+                };
+                let size = layouts.alloc_size(elem)?;
+                let (k, stride) = index_stride(e, index);
+                past = past.checked_add(k.checked_mul(i64::try_from(size).ok()?)?)?;
+                strides.push(stride.checked_mul(size)?);
+            }
+            Some(vec![(past, strides)])
+        }
+    }
+}
+
 /// The most definitions [`merged_ends`] and [`plain_offsets`] follow back from a pointer.
 const NESTED_ADDRESS_STEPS: usize = 64;
 
@@ -1207,6 +1288,7 @@ fn merged_ends(
     mp: &MemoryPlan,
     body: &Body,
     ptr: Value,
+    read: Read,
     m: &mut Meter,
 ) -> Result<Option<Vec<End>>, Error> {
     use crate::air::ir::{CastOp, Const};
@@ -1293,17 +1375,20 @@ fn merged_ends(
                 else {
                     return Ok(None);
                 };
-                let Some(konst) = konst.checked_add(delta) else {
+                let read = index_ways(e, &mp.layouts, *src_ty, (&more, indices), read);
+                let Some(ways) = read else {
                     return Ok(None);
                 };
-                let more = Strides::of(
-                    more.into_iter()
-                        .chain(strides.iter().flat_map(|s| s.iter())),
-                );
-                let Some(strides) = more else {
-                    return Ok(None);
-                };
-                to(*base, konst, strides, through);
+                for (past, more) in ways {
+                    let konst = (konst.checked_add(delta)).and_then(|k| k.checked_add(past));
+                    let more = more
+                        .into_iter()
+                        .chain(strides.iter().flat_map(|s| s.iter()));
+                    let (Some(konst), Some(strides)) = (konst, Strides::of(more)) else {
+                        return Ok(None);
+                    };
+                    to(*base, konst, strides, through.clone());
+                }
             }
             InstKind::Cast {
                 op: CastOp::Bitcast | CastOp::AddrSpaceCast,
@@ -1447,7 +1532,7 @@ fn strided_member<'s>(
     // The strides no array on the path walked yet.
     let mut left: Vec<u64> = strides.iter().collect();
     let element = element.filter(|size| *size > 0);
-    left.retain(|s| Some(*s) != element.map(u64::from));
+    left.retain(|s| element.is_none_or(|size| s % u64::from(size) != 0));
     if base < 0 && !left.is_empty() {
         return None;
     }
@@ -1459,10 +1544,11 @@ fn strided_member<'s>(
         let index = abi.member_index(s, off)?;
         let mem = info.members.get(index)?;
         // A member array, or one `array<T, N>` member of `N` handles, whose elements an index may
-        // walk.
+        // walk, each or every few (`maps[2 * i]`).
         let element = u64::from(member_element_size(mem));
-        if mem.array_len >= 1 || element != u64::from(mem.size) {
-            left.retain(|s| *s != element);
+        let bytes = u64::from(mem.size) * u64::from(mem.array_len.max(1));
+        if element > 0 && (mem.array_len >= 1 || element != u64::from(mem.size)) {
+            left.retain(|s| *s != element && (s % element != 0 || *s >= bytes));
         }
         let within = off - u64::from(mem.offset);
         let within = if mem.size > 0 {
@@ -2358,11 +2444,18 @@ mod tests {
         // The array of argument buffers (104 bytes each): member `a`, from a later element too.
         assert_eq!(at(Some(104), 8, 104), Some(0));
         assert_eq!(at(Some(104), 104 + 40, 104), Some(32));
-        // A stride no array holding the member has, a base inside an element, a plain member.
-        assert_eq!(at(None, 0, 16), None);
+        // Every second element of a member array, of an `array<>` member, and of the argument
+        // buffers.
+        assert_eq!(at(None, 0, 16), Some(0));
+        assert_eq!(at(None, 40, 16), Some(32));
+        assert_eq!(at(Some(104), 8, 208), Some(0));
+        // A stride no array holding the member has, or one past its end, a base inside an element,
+        // a plain member.
+        assert_eq!(at(None, 0, 12), None);
+        assert_eq!(at(None, 0, 32), None);
+        assert_eq!(at(Some(104), 8, 156), None);
         assert_eq!(at(None, 4, 8), None);
         assert_eq!(at(None, 64, 8), None);
-        assert_eq!(at(Some(104), 8, 208), None);
         // A constant argument buffer past the first, its own array walked.
         assert_eq!(at(Some(104), 104 + 40, 8), Some(32));
         // An index a level: the argument buffer and an element of a member array of it, or of a

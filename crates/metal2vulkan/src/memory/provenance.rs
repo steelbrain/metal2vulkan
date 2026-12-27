@@ -1040,6 +1040,165 @@ pub(crate) fn low_zeros(e: &Entry, v: Value, depth: u32, cap: u8) -> u8 {
     }
 }
 
+/// The base-2 logarithm of the largest stride [`index_stride`] reads from an index's low bits.
+const STRIDE_LOG_CAP: u8 = 16;
+
+/// The most values [`few`] lists.
+const FEW: usize = 8;
+
+/// Every value integer `v` may have, zero-extended from its type, where its definition, read up to
+/// `depth` instructions deep, leaves at most [`FEW`]: a constant's own, an `i1`'s two, the bits an
+/// `and` with a constant may keep, a `select`'s or `phi`'s sides', and what a sum, product, `or`,
+/// shift left by a constant or an extension makes of those. `None` for any other.
+fn few(e: &Entry, v: Value, depth: u32) -> Option<Vec<u64>> {
+    use crate::air::ir::BinOp as IntOp;
+    if let Some(k) = e.module.int(v) {
+        return Some(vec![k]);
+    }
+    let bits = |v: Value| {
+        let ty = e.module.value_ty(e.func, v)?;
+        e.module.types().int_bits(ty).map(u32::from)
+    };
+    let width = bits(v).filter(|w| (1..=64).contains(w))?;
+    let all = u64::MAX >> (64 - width);
+    if width == 1 {
+        return Some(vec![0, 1]);
+    }
+    let Value::Inst(id) = v else { return None };
+    let depth = depth.checked_sub(1)?;
+    let body = e.module.func(e.func).and_then(|f| f.body.as_ref())?;
+    let mut found: Vec<u64> = match &body.insts.get(id)?.kind {
+        InstKind::BinOp { op, a, b, .. } => {
+            let (x, k) = match (e.module.int(*a), e.module.int(*b)) {
+                (_, Some(k)) => (*a, k),
+                (Some(k), _) if matches!(op, IntOp::Add | IntOp::Mul | IntOp::And | IntOp::Or) => {
+                    (*b, k)
+                }
+                _ => return None,
+            };
+            let each = |f: &dyn Fn(u64) -> u64| {
+                let of = few(e, x, depth)?;
+                Some(of.into_iter().map(f).collect())
+            };
+            match op {
+                IntOp::Add => each(&|x| x.wrapping_add(k))?,
+                IntOp::Mul => each(&|x| x.wrapping_mul(k))?,
+                IntOp::Or => each(&|x| x | k)?,
+                IntOp::Shl if k < u64::from(width) => each(&|x| x << k)?,
+                // The subsets of the mask's bits.
+                IntOp::And if 1 << k.count_ones().min(63) <= FEW as u64 => {
+                    let mut at = k;
+                    let mut found = vec![k];
+                    while at != 0 {
+                        at = (at - 1) & k;
+                        found.push(at);
+                    }
+                    found
+                }
+                _ => return None,
+            }
+        }
+        InstKind::Select { t, f, .. } => {
+            let mut found = few(e, *t, depth)?;
+            found.extend(few(e, *f, depth)?);
+            found
+        }
+        InstKind::Phi { incoming, .. } if incoming.len() <= FEW => {
+            let ways = incoming.iter().map(|(v, _)| few(e, *v, depth));
+            ways.collect::<Option<Vec<_>>>()?.concat()
+        }
+        InstKind::Cast {
+            op: CastOp::ZExt,
+            v,
+        } => few(e, *v, depth)?,
+        InstKind::Cast {
+            op: CastOp::SExt,
+            v,
+        } => {
+            let up = 64 - bits(*v)?;
+            let of = few(e, *v, depth)?;
+            of.into_iter()
+                .map(|x| (((x << up) as i64) >> up) as u64)
+                .collect()
+        }
+        _ => return None,
+    };
+    found.iter_mut().for_each(|x| *x &= all);
+    found.sort_unstable();
+    found.dedup();
+    (found.len() <= FEW).then_some(found)
+}
+
+/// Each value run-time index `v` may have, where its definition leaves few.
+pub(crate) fn index_values(e: &Entry, v: Value) -> Option<Vec<i64>> {
+    let found = few(e, v, 2 * KNOWN_TWOS_DEPTH)?;
+    let bits = e.module.types().int_bits(e.module.value_ty(e.func, v)?)?;
+    let up = 64 - u32::from(bits).clamp(1, 64);
+    let signed = |x: u64| ((x << up) as i64) >> up;
+    Some(found.into_iter().map(signed).collect())
+}
+
+/// Run-time index `v` as a constant and the stride of the multiples past it. The compiler scales the
+/// index of `array[k + 1]` so, and steps over bytes.
+pub(crate) fn index_stride(e: &Entry, v: Value) -> (i64, u64) {
+    use crate::air::ir::{BinOp as IntOp, IntFlags};
+    let depth = 2 * KNOWN_TWOS_DEPTH;
+    let body = e.module.func(e.func).and_then(|f| f.body.as_ref());
+    let def = |v: Value| match v {
+        Value::Inst(id) => body.and_then(|b| b.insts.get(id)).map(|i| &i.kind),
+        _ => None,
+    };
+    // The extension `v` is, and the flag that lets its operand's sum be taken apart.
+    let (mut at, exact) = match def(v) {
+        Some(InstKind::Cast {
+            op: CastOp::ZExt,
+            v,
+        }) => (*v, IntFlags::NUW),
+        Some(InstKind::Cast {
+            op: CastOp::SExt,
+            v,
+        }) => (*v, IntFlags::NSW),
+        _ => (v, IntFlags::NONE),
+    };
+    let konst = |v: Value| match exact {
+        IntFlags::NUW => e.module.int(v).and_then(|k| i64::try_from(k).ok()),
+        _ => e.module.signed_int(v),
+    };
+    let mut past = 0;
+    if let Some(InstKind::BinOp {
+        op, a, b, flags, ..
+    }) = def(at)
+    {
+        let exact = flags.contains(exact);
+        let apart = match (op, konst(*a), konst(*b)) {
+            (IntOp::Add, _, Some(k)) if exact => Some((*a, k)),
+            (IntOp::Sub, _, Some(k)) if exact => k.checked_neg().map(|k| (*a, k)),
+            // The multiples go down from the constant.
+            (IntOp::Sub, Some(k), _) if exact => Some((*b, k)),
+            // The constant's bits are ones the other operand has none of.
+            (IntOp::Or, _, Some(k)) => {
+                let free = low_zeros(e, *a, depth, STRIDE_LOG_CAP);
+                (0..1 << free).contains(&k).then_some((*a, k))
+            }
+            _ => None,
+        };
+        if let Some((other, k)) = apart {
+            (at, past) = (other, k);
+        }
+    }
+    let stride = match def(at) {
+        Some(InstKind::BinOp {
+            op: IntOp::Mul,
+            flags,
+            b,
+            ..
+        }) if flags.contains(exact) => e.module.int(*b).filter(|k| *k > 0),
+        _ => None,
+    };
+    let twos = || 1 << low_zeros(e, at, depth, STRIDE_LOG_CAP);
+    (past, stride.unwrap_or_else(twos))
+}
+
 /// The dense index of a pointer-typed argument or instruction.
 const NONE: u32 = u32::MAX;
 
