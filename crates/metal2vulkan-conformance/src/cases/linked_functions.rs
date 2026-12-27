@@ -11,6 +11,7 @@
 //! | [`ADDED_TO_A_STATE`] | binary functions added to a made state, once and twice, beside a function of `functions` and one of `binaryFunctions`: one the state links already, one of a linked function's name, none; and one not compiled to a binary, which Metal refuses |
 //! | [`ONE_NAME_IN_A_TABLE`], [`ONE_NAME_REFERRED_TO`] | two libraries define a function of one name with other bodies: a table calls each through its own handle, one of them linked in `binaryFunctions`; a reference calls the one of `functions`, whichever library that is |
 //! | [`TABLES_IN_ARGUMENT_BUFFERS`] | visible-function tables whose resource IDs an argument buffer holds: a member, an array, one of two chosen by the thread, a null entry and the null table |
+//! | [`TABLES_PLAIN`] | the same, by kernels compiled without optimization, which copy a table out of its argument buffer and pass it by value |
 //! | [`HELD_IN_STRUCTS`] | a function pointer and a table a linked function returns inside a struct, and a null table |
 //! | [`PASSED_ON`] | a table and a function pointer an argument buffer gives, passed as arguments to a function called through another table |
 //! | [`CHOSEN`] | functions called through pointers a kernel chose at run time among their addresses and a table's entries: by a select, a branch and a loop, out of thread and threadgroup arrays, compared, converted to an integer and back, and recursing; and the same of functions that are not visible |
@@ -50,6 +51,7 @@ pub const ADDED_TO_A_STATE: &str = "linked-functions-added-to-a-state";
 pub const ONE_NAME_IN_A_TABLE: &str = "linked-functions-of-one-name-in-a-table";
 pub const ONE_NAME_REFERRED_TO: &str = "linked-functions-of-one-name-referred-to";
 pub const TABLES_IN_ARGUMENT_BUFFERS: &str = "function-tables-in-argument-buffers";
+pub const TABLES_PLAIN: &str = "function-tables-in-argument-buffers-without-optimization";
 pub const HELD_IN_STRUCTS: &str = "functions-returned-in-structs";
 pub const PASSED_ON: &str = "functions-passed-to-functions";
 pub const CHOSEN: &str = "functions-chosen-at-run-time";
@@ -81,7 +83,7 @@ pub struct LinkedFunctions {
 }
 
 /// The family.
-pub fn all() -> [LinkedFunctions; 24] {
+pub fn all() -> [LinkedFunctions; 25] {
     [
         LinkedFunctions {
             name: BY_NAME,
@@ -145,6 +147,13 @@ pub fn all() -> [LinkedFunctions; 24] {
             functions: "visible_table_functions",
             another: None,
             runs: tables_in_argument_buffers,
+        },
+        LinkedFunctions {
+            name: TABLES_PLAIN,
+            caller: "shader_programs/argument_tables_unoptimized",
+            functions: "visible_table_functions",
+            another: None,
+            runs: tables_without_optimization,
         },
         LinkedFunctions {
             name: HELD_IN_STRUCTS,
@@ -596,6 +605,16 @@ fn tables_in_argument_buffers() -> Vec<(String, LinkedRun)> {
         (format!("{entry}/{}-{}", name(ids[0]), name(ids[1])), run)
     };
     HELD.iter().map(run).collect()
+}
+
+/// [`tables_in_argument_buffers`], two frames deep: the kernels call the function that calls the
+/// table's.
+fn tables_without_optimization() -> Vec<(String, LinkedRun)> {
+    let mut runs = tables_in_argument_buffers();
+    for (_, run) in &mut runs {
+        run.call_stack = Some(2);
+    }
+    runs
 }
 
 fn held_in_structs() -> Vec<(String, LinkedRun)> {
@@ -1314,7 +1333,7 @@ mod tests {
                     continue;
                 }
                 let want = match case.name {
-                    TABLES_IN_ARGUMENT_BUFFERS => each(|tid| {
+                    TABLES_IN_ARGUMENT_BUFFERS | TABLES_PLAIN => each(|tid| {
                         let (entry, _, tables) = HELD[at];
                         match entry {
                             "argument_table_dispatch" => called(tables[0], tid, tid, 3),
