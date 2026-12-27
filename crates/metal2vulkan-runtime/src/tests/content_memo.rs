@@ -565,9 +565,11 @@ mod on_device {
 
     /// The same with a 4:2:2 texture alive, each state drawing through its content for 4:2:2
     /// textures reached through handles, which it takes from the last two it kept, with no key of
-    /// its descriptor and no lookup of the device's map: lavapipe's 2,754 in the lavapipe image,
-    /// plus 50, measured on no card.
-    const HANDLE_SET_DRAW_ALIVE_INSTRUCTIONS: u64 = 2_838;
+    /// its descriptor and no lookup of the device's map: lavapipe's 2,841 in the lavapipe image,
+    /// plus 50, measured on no card. Some 40 of them ask, for a draw that may reach any image,
+    /// whether an earlier pass wrote one with no barrier since: what lets a pass that shares nothing
+    /// with those before it begin with none (`crate::unordered`).
+    const HANDLE_SET_DRAW_ALIVE_INSTRUCTIONS: u64 = 2_891;
 
     /// The user-space instructions a set of a render state that may reach a texture through a
     /// handle and a draw retire on the encoding thread, two such states set in turn with one draw

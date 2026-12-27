@@ -230,6 +230,8 @@ impl RenderCommandEncoder {
             planes_late: _,
             contents_ordered: _,
             pixel_owed: _,
+            first: _,
+            earlier: _,
             drawn_since: _,
             cleared: _,
             unordered: _,
@@ -254,6 +256,9 @@ impl RenderCommandEncoder {
             bytes |= unsafe { table.carry(held, building) };
         }
         building.carry(before, bytes);
+        // What the tables hold, the piece may read, as if it were bound in it. Every pass before
+        // the piece is ordered before it, so it reads nothing one of them wrote unordered.
+        building.unordered().read_any();
         self.memoryless = *memoryless;
         self.samples_away = *samples_away;
         self.factors = (factors.as_ref()).map(|(buffer, offset)| {

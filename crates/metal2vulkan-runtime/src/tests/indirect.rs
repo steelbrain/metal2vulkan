@@ -189,6 +189,8 @@ fn draws(fields: Vec<(DrawPlace, usize, FieldValue)>) -> Draws {
         asks_textures: false,
         reaches_unbound: false,
         writes_memory: false,
+        slots_alone: false,
+        texture_slots: [0; crate::render::TABLES],
         push_len: 128,
         addresses: Addresses::of(&fields),
         fields,

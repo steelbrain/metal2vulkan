@@ -19,6 +19,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
+    use crate::render_encoder::INLINE_BARRIERS;
     use crate::tests::command::on_device::ran;
     use crate::tests::command::on_device::{
         each_device, each_device_in_both_forms, on_each_device, open_each_device,
@@ -28,13 +29,13 @@ pub(crate) mod on_device {
         floats, library, pass, put, read, readable, state, target, Buffers, SIDE,
     };
     use crate::{
-        BlockId, Buffer, ColorAttachmentDescriptor, CommandBufferError, CullMode, Device,
-        DeviceOptions, DispatchType, Error, FunctionDescriptor, HeapRange, IndexBuffer, IndexClass,
-        IndexType, Library, MemoryClass, PixelFormat, PrimitiveType, Refusal, RenderCommandEncoder,
-        RenderPipelineDescriptor, RenderPipelineState, Resource, ResourceUsage, SamplerDescriptor,
-        SamplerState, ScissorRect, StageSource, StorageMode, Texture, TextureDescriptor,
-        TextureSwizzle, TextureSwizzleChannels, TextureType, TextureUsage, Viewport, YCbCrMatrix,
-        YCbCrRange,
+        BlockId, Buffer, ColorAttachmentDescriptor, CommandBuffer, CommandBufferError, CullMode,
+        Device, DeviceOptions, DispatchType, Error, FunctionDescriptor, HeapRange, IndexBuffer,
+        IndexClass, IndexType, Library, MemoryClass, PixelFormat, PrimitiveType, Refusal,
+        RenderCommandEncoder, RenderPipelineDescriptor, RenderPipelineState, Resource,
+        ResourceUsage, SamplerDescriptor, SamplerState, ScissorRect, StageSource, StorageMode,
+        Texture, TextureDescriptor, TextureSwizzle, TextureSwizzleChannels, TextureType,
+        TextureUsage, Viewport, YCbCrMatrix, YCbCrRange,
     };
     use metal2vulkan::metal::{SamplerMipFilter, VertexFormat};
     use metal2vulkan::pipeline::{
@@ -888,6 +889,9 @@ pub(crate) mod on_device {
         Streams,
         /// A fragment texture and its sampler state.
         Texture,
+        /// The same, in a pass that began beside the most targets of earlier ones that a command
+        /// buffer keeps apart, and reads as many textures as it does (`crate::unordered`).
+        TextureBeside,
         /// A texture and a sampler state at a slot the functions do not name.
         Unnamed,
         /// Nothing but a `useResource:` that reads a buffer the draw has bound.
@@ -918,7 +922,7 @@ pub(crate) mod on_device {
     /// addresses, and one whose place another took costs a longer look at every use
     /// ([`Change::DeclaredWrite`] retired 643 to 707). A change that adds more than 50 to a draw
     /// goes over its bar.
-    const CHANGES: [(Change, [u64; 2]); 18] = [
+    const CHANGES: [(Change, [u64; 2]); 19] = [
         (Change::Nothing, [401, 401]),
         (Change::Upload, [899, 899]),
         (Change::Aliased, [972, 972]),
@@ -928,6 +932,7 @@ pub(crate) mod on_device {
         (Change::Buffer, [923, 923]),
         (Change::Streams, [1_435, 1_435]),
         (Change::Texture, [1_049, 1_049]),
+        (Change::TextureBeside, [1_073, 1_073]),
         (Change::Unnamed, [659, 659]),
         (Change::Declared, [692, 692]),
         (Change::DeclaredWrite, [695, 695]),
@@ -977,7 +982,7 @@ pub(crate) mod on_device {
                     encoder.set_vertex_buffer(Some(&resources.uploads[turn]), offset, PLACEMENT)
                 }
                 Change::Streams => resources.bind_streams(encoder, turn),
-                Change::Texture => {
+                Change::Texture | Change::TextureBeside => {
                     encoder.set_fragment_texture(Some(&resources.textures[turn]), 0)?;
                     encoder.set_fragment_sampler_state(Some(&resources.samplers[turn]), 0)
                 }
@@ -1026,6 +1031,88 @@ pub(crate) mod on_device {
             width: side,
             height: side,
         }
+    }
+
+    /// What [`Change::TextureBeside`] stands beside. Its calls are kept out of the loop that counts,
+    /// which every row runs.
+    struct Beside {
+        /// The targets of the earlier passes.
+        targets: Vec<Texture>,
+        /// The textures its own pass reads before the two in turn.
+        read: Vec<Texture>,
+    }
+
+    impl Beside {
+        #[inline(never)]
+        fn new(name: &str, device: &Device) -> Beside {
+            const FIRST: u32 = 4200;
+            let textures = 32 - 3;
+            (device.grant_indices(IndexClass::Texture, FIRST, textures))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 4, 4);
+            d.usage = TextureUsage::RENDER_TARGET;
+            d.storage_mode = StorageMode::Private;
+            let targets = (0..INLINE_BARRIERS).map(|_| device.new_texture_for_views(&d));
+            let targets = targets.collect::<Result<_, _>>();
+            d.usage = TextureUsage::SHADER_READ;
+            let read = (FIRST..FIRST + textures).map(|index| device.new_texture(&d, Some(index)));
+            let read = read.collect::<Result<_, _>>();
+            let made = |error| panic!("{name}: {error}");
+            Beside {
+                targets: targets.unwrap_or_else(made),
+                read: read.unwrap_or_else(made),
+            }
+        }
+
+        /// The earlier passes, one draw each.
+        #[inline(never)]
+        fn earlier(
+            &self,
+            command_buffer: &CommandBuffer,
+            state: &RenderPipelineState,
+            resources: &Resources,
+        ) -> Result<(), Error> {
+            for target in &self.targets {
+                let mut encoder = command_buffer.render_command_encoder(&pass(target, None))?;
+                encoder.set_render_pipeline_state(state)?;
+                resources.bind(&mut encoder)?;
+                resources.draw(&mut encoder, 0)?;
+                encoder.end_encoding();
+            }
+            Ok(())
+        }
+
+        /// A draw behind each texture its pass reads.
+        #[inline(never)]
+        fn read(
+            &self,
+            encoder: &mut RenderCommandEncoder,
+            resources: &Resources,
+        ) -> Result<(), Error> {
+            for texture in &self.read {
+                encoder.set_fragment_texture(Some(texture), 0)?;
+                resources.draw(encoder, 0)?;
+            }
+            Ok(())
+        }
+
+        /// After the command buffer: each earlier pass but the first waited for nothing, and so did
+        /// the pass itself. `before` is [`passes_apart`] ahead of it.
+        #[inline(never)]
+        fn waited_for_none(&self, name: &str, device: &Device, before: u64) {
+            if device.core().capabilities.unified_layouts {
+                assert_eq!(
+                    passes_apart(device) - before,
+                    self.targets.len() as u64,
+                    "{name}: passes that waited for nothing"
+                );
+            }
+        }
+    }
+
+    #[inline(never)]
+    fn passes_apart(device: &Device) -> u64 {
+        device.counters().metrics().passes_apart
     }
 
     /// Two textures at the start of one heap, over the same bytes, and the heap's block.
@@ -1188,9 +1275,15 @@ pub(crate) mod on_device {
                 }
                 _ => None,
             };
+            let beside =
+                matches!(change, Change::TextureBeside).then(|| Beside::new(name, &device));
             let mut count = 0;
             for _ in 0..2 {
                 let command_buffer = queue.command_buffer().expect("a command buffer");
+                let apart = passes_apart(&device);
+                if let Some(beside) = &beside {
+                    ok(beside.earlier(&command_buffer, &states[0], &resources));
+                }
                 let mut encoder = (command_buffer.render_command_encoder(&pass(color, None)))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
                 ok(encoder.set_render_pipeline_state(&states[0]));
@@ -1199,6 +1292,9 @@ pub(crate) mod on_device {
                     ok(encoder.set_fragment_texture(Some(texture), 0));
                 }
                 ok(draw(&mut encoder));
+                if let Some(beside) = &beside {
+                    ok(beside.read(&mut encoder, &resources));
+                }
                 let ((), counted) = (counter.measure(|| {
                     for at in 1..=DRAWS {
                         ok(change.record(&mut encoder, (&states, &resources), at));
@@ -1209,6 +1305,9 @@ pub(crate) mod on_device {
                 count = counted / DRAWS;
                 encoder.end_encoding();
                 ran(name, &command_buffer);
+                if let Some(beside) = &beside {
+                    beside.waited_for_none(name, &device, apart);
+                }
             }
             counts.push(count);
         }

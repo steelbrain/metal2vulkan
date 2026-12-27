@@ -21,6 +21,15 @@
 //! why. The visibility results a pass counted are such a copy at its end, which waits for the
 //! passes the pass ran ahead of; a pass that has a buffer for them and sets no mode copies none.
 //!
+//! A rendering that touches nothing the passes before it touched needs no barrier at all
+//! ([`Unordered::apart`]): its attachments are images whose memory nothing else reaches, written
+//! and read by no pass since the last barrier, and its first draw reads none such a pass wrote. So
+//! the images of the textures the passes bound are kept too ([`Unordered::reads`]). What is not
+//! known to be apart is not: a pass that may read or write past its slots, a write of memory, a
+//! target whose bytes another resource may reach, one image read too many. Later draws of a pass
+//! that began so look again where what they read changes, and end the rendering for the barrier
+//! where they need it (`crate::render_encoder`).
+//!
 //! A mesh draw needs one barrier more. By Vulkan's rules none: a barrier's first scope is every
 //! command earlier in submission order, across command buffers, and each command buffer and the
 //! uploads end with one of every stage, so a draw in the next sees all they wrote. But Mesa's RADV
@@ -34,6 +43,12 @@ use crate::counters::Metric;
 use crate::pass::layout_barrier;
 use crate::render_encoder::{InlineBarriers, INLINE_BARRIERS};
 use ash::vk;
+
+/// How many images a command buffer's passes may read between two barriers with each known: one
+/// more and any image may have been read.
+const READS: usize = 32;
+/// How many images last asked ([`Unordered::reads`]) are answered by a look at one place.
+const ASKED: usize = 8;
 
 /// Every access of an image, but the host's and a presentation's.
 pub(crate) const IMAGE_ACCESSES: vk::AccessFlags2 = vk::AccessFlags2::from_raw(
@@ -133,6 +148,17 @@ pub(crate) struct Unordered {
     behind: bool,
     /// The command buffer holds a barrier a task stage waits at ([`joined`](Self::joined)).
     joined: bool,
+    /// The images the passes since the last barrier read, the first `read_len`, and from `open` on
+    /// those the pass being encoded reads, which stay behind a barrier within it: its later draws
+    /// may read them again.
+    read: [vk::Image; READS],
+    read_len: usize,
+    open: usize,
+    /// Whether an earlier pass, and the one being encoded, may have read more than those.
+    read_more: [bool; 2],
+    /// Images the pass being encoded reads that no earlier rendering wrote, each at the place its
+    /// texture's id gives it ([`reads`](Self::reads)).
+    asked: [vk::Image; ASKED],
 }
 
 /// What an [`Unordered`] holds ([`Unordered::standing`]).
@@ -145,6 +171,9 @@ pub(crate) struct Standing {
     written: Vec<(vk::Image, [u32; 5])>,
     /// Those the fragment stages alone wait for.
     waiting: Vec<(vk::Image, [u32; 5])>,
+    /// The images read, those of the pass being encoded last, how many earlier passes read, and
+    /// whether either may have read more.
+    read: (Vec<vk::Image>, usize, [bool; 2]),
 }
 
 impl Unordered {
@@ -168,6 +197,11 @@ impl Unordered {
             waits: [self.memory, self.behind, self.joined],
             written: images(&self.images[..self.len]),
             waiting: images(&self.waiting[..self.waiting_len]),
+            read: (
+                self.read[..self.read_len].to_vec(),
+                self.open,
+                self.read_more,
+            ),
         }
     }
 
@@ -198,6 +232,74 @@ impl Unordered {
         self.memory
     }
 
+    /// A draw of the pass being encoded may read `image`, of a texture of hazard id `id` just
+    /// bound: notes it for the passes after, and answers whether an earlier rendering wrote it,
+    /// with no barrier since. One bound a moment ago costs one look.
+    #[inline]
+    pub(crate) fn reads(&mut self, id: u32, image: vk::Image) -> bool {
+        let place = id as usize % ASKED;
+        if self.asked[place] == image {
+            return false;
+        }
+        self.read(image);
+        let wrote = self.wrote(image);
+        if !wrote {
+            self.asked[place] = image;
+        }
+        wrote
+    }
+
+    fn read(&mut self, image: vk::Image) {
+        if self.read[self.open..self.read_len].contains(&image) {
+            return;
+        }
+        match self.read.get_mut(self.read_len) {
+            Some(slot) => {
+                *slot = image;
+                self.read_len += 1;
+            }
+            None => self.read_more[1] = true,
+        }
+    }
+
+    /// A draw of the pass being encoded may read any image.
+    pub(crate) fn read_any(&mut self) {
+        self.read_more[1] = true;
+    }
+
+    /// The pass being encoded ended: what it read is an earlier pass's.
+    pub(crate) fn pass_ended(&mut self) {
+        self.asked = Default::default();
+        self.open = self.read_len;
+        self.read_more = [self.read_more[0] || self.read_more[1], false];
+    }
+
+    /// Whether an earlier rendering wrote `image`, with no barrier since.
+    fn wrote(&self, image: vk::Image) -> bool {
+        self.images[..self.len]
+            .iter()
+            .any(|(held, _)| *held == image)
+    }
+
+    /// Whether a rendering into `images`, each an image whose memory nothing else reaches, may run
+    /// beside every earlier command: none wrote memory, and no earlier pass wrote or read one of
+    /// them, with no barrier since. What the rendering's draws read is the caller's to ask
+    /// ([`reads`](Self::reads)).
+    pub(crate) fn apart(&self, mut images: impl Iterator<Item = vk::Image>) -> bool {
+        !self.memory
+            && !self.read_more[0]
+            && images.all(|image| !self.wrote(image) && !self.read[..self.open].contains(&image))
+    }
+
+    /// A barrier before the fragment stages of every later command, or before every stage, orders
+    /// what the passes that ended read before every later write by a rendering.
+    fn reads_ordered(&mut self) {
+        self.read.copy_within(self.open..self.read_len, 0);
+        self.read_len -= self.open;
+        self.open = 0;
+        self.read_more[0] = false;
+    }
+
     /// Whether every earlier command runs before every later one already, every write visible to
     /// it: a barrier that moves nothing has nothing to do.
     pub(crate) fn is_ordered(&self) -> bool {
@@ -209,6 +311,7 @@ impl Unordered {
     pub(crate) fn clear(&mut self) {
         (self.memory, self.len, self.waiting_len) = (false, 0, 0);
         self.behind = false;
+        self.reads_ordered();
     }
 
     /// Whether a stage before the fragments, a kernel or a copy still has to wait for a rendering
@@ -224,6 +327,13 @@ impl Unordered {
         self.behind
     }
 
+    /// Whether renderings wrote images that no barrier has ordered. Inside a rendering: it began
+    /// beside them ([`apart`](Self::apart)), and what a draw of it needs of them waits for a
+    /// barrier.
+    pub(crate) fn beside(&self) -> bool {
+        self.len > 0
+    }
+
     /// A rendering wrote `range` of `image`, whose memory nothing else reaches. One more image than
     /// it holds counts as memory.
     pub(crate) fn image(&mut self, image: vk::Image, range: vk::ImageSubresourceRange) {
@@ -235,6 +345,7 @@ impl Unordered {
             Some(slot) => {
                 *slot = (image, range);
                 self.len += 1;
+                self.asked = Default::default();
             }
             None => self.memory = true,
         }
@@ -332,6 +443,7 @@ impl Unordered {
         }
         self.behind |= self.len > 0 || named.as_slice().iter().any(readable);
         self.len = 0;
+        self.reads_ordered();
         true
     }
 }

@@ -5525,7 +5525,8 @@ same colour with the larger mantissas.
   `updateFence:` and `waitForFence:`, on one queue or across queues. They record nothing: every
   queue's command buffers go to the device's one `VkQueue`, and each encoder's writes reach every
   command submitted after it through the barrier at its end or at its segment's end, so a wait
-  sees every update submitted before it. A command buffer the submit thread holds in a group while
+  sees every update submitted before it. A render encoder's wait has its pass run behind every
+  earlier one, whatever they touch. A command buffer the submit thread holds in a group while
   its queue's submissions run is submitted before a command buffer of another queue that waits on
   a fence it updates, as Metal would have submitted it at its commit. Metal evaluates a wait at
   its kernel submission against the updates already submitted: an update in a command buffer held
@@ -5538,11 +5539,13 @@ same colour with the larger mantissas.
   well, where Metal may run it at once.
 - `barrier_after_queue_stages` on compute, render and blit encoders is
   `barrierAfterQueueStages:beforeStages:`, taking no stages. It closes a blit encoder's run of
-  fills or of copies between buffers and adds no barrier of its own. Every encoder already runs
+  fills or of copies between buffers and has a render pass wait that would have run beside the
+  passes before it (see "Render encoders"); it adds no other barrier. Every other encoder already runs
   after all the queue's earlier work, all stages after all stages. An encoder that wrote owes a
   barrier at its end. A `Serial` dispatch takes one at a hazard and a `Concurrent` encoder begins
   with one. A render pass, a run of fills or of copies between buffers and each other blit command
-  that reads or writes memory run after every earlier command and before every later one, through
+  that reads or writes memory run after every earlier command that touched what they do and before
+  every later one that does, through
   barriers of their own or a command buffer's end barrier. Each Vulkan command buffer ends with a
   barrier, which orders it before the later ones on the device's one `VkQueue`.
 - `CommandQueue::abandon` ends every command buffer of the queue held at an event wait or not yet
@@ -9314,6 +9317,19 @@ cache is answered compile-required on both.
   0.955 and 0.964 ms against 1.076 and 1.077 ms, 10.8% less. On a Radeon 780M (the same driver)
   4.503 ms against 4.637 ms, 2.9% less, each side's 4 runs within 0.2%. On an RTX 2080 (620.85.02)
   and an Iris Xe (Mesa 26.2.6) no change past the runs' spread.
+- A pass that touches nothing the passes since the last barrier touched begins with no barrier, and
+  runs beside them (`Metrics::passes_apart`). It is one that moves no image and resolves nothing;
+  whose attachments are images whose memory nothing else reaches, which no such pass rendered or
+  bound as a texture; whose first draw's functions reach textures through their slots alone, none of them
+  rendered by such a pass, and write no memory. Behind a pass that wrote memory or may have read
+  through more than its slots every pass waits, as does one with `wait_for_fence` or
+  `barrier_after_queue_stages`. A later draw that samples what such a pass rendered, or that may
+  read through more than its slots, ends the rendering once for the barrier
+  (`Metrics::rendering_interrupts`). The command buffer keeps 12 images rendered and 32 bound as
+  textures since its last barrier; one more has the next pass wait. One bound and never sampled
+  counts as read. Images are compared whole: a pass that
+  samples another level or slice of one waits. Without unified image layouts it gains nothing, as
+  each pass moves its attachments.
 - The first mesh draw of a `VkCommandBuffer` has a barrier before it there, of every earlier command
   against the task stage and the indirect read, where none of all memory was recorded there yet;
   ahead of the rendering, and behind draws of vertex functions in one encoder the rendering ends

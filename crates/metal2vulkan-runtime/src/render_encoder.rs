@@ -13,7 +13,8 @@
 //! every earlier command too. A pass with no attachment left to move records none after such work,
 //! after a blit, nor where it opens its segment's command buffer: every earlier command is then
 //! ordered before every later one already (`Building::order`; an earlier command buffer's by its
-//! end barrier, `record::end`). The second barrier, where it moves nothing, is owed
+//! end barrier, `record::end`). Nor does one record any that touches nothing the passes before it
+//! touched ([`RenderCommandEncoder::beside`]). The second barrier, where it moves nothing, is owed
 //! (`Building::owe_pass`) to the segment's next command. What the pass's barriers and the one after
 //! it name of the memory is `crate::unordered`'s: the images earlier renderings wrote where they
 //! wrote nothing else, every write where they may have. An attachment's home is `Core::home`'s
@@ -978,6 +979,57 @@ enum Settled {
     Past,
 }
 
+/// What a pass's first draw asks of the earlier passes no barrier ordered
+/// ([`RenderCommandEncoder::behind`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum First {
+    /// No draw was asked yet.
+    None,
+    /// It touches nothing such a pass wrote.
+    Beside,
+    /// It has to run behind them, or is not known not to.
+    Behind,
+}
+
+/// What a pass has to do with the earlier passes no barrier ordered, but for what a state reaches
+/// past its slots.
+#[derive(Default)]
+struct EarlierSlots {
+    /// Whether there is anything: none of the slots is set, and [`queue`](Self::queue) isn't, where
+    /// this isn't.
+    any: bool,
+    /// The program asked that the pass run after earlier work of the queue, whatever the two touch
+    /// (`waitForFence:beforeStages:`, `barrierAfterQueueStages:beforeStages:`).
+    queue: bool,
+    /// The texture slots whose image such a pass wrote, a bit each, by table.
+    slots: [u128; TABLES],
+}
+
+impl EarlierSlots {
+    /// Sets slot `slot` of `table` to `wrote`.
+    #[cold]
+    #[inline(never)]
+    fn set(&mut self, table: usize, slot: u32, wrote: bool) {
+        self.any |= wrote;
+        let slots = &mut self.slots[table];
+        *slots = *slots & !(1 << slot) | u128::from(wrote) << slot;
+    }
+
+    /// A barrier ordered every earlier pass: the pass waits for none.
+    fn ordered(&mut self) {
+        if self.any {
+            *self = EarlierSlots::default();
+        }
+    }
+
+    /// Whether a draw of a state that reads `slots` runs behind one.
+    #[cold]
+    #[inline(never)]
+    fn meets(&self, slots: &[u128; TABLES]) -> bool {
+        self.queue || (self.slots.iter().zip(slots)).any(|(wrote, slots)| wrote & slots != 0)
+    }
+}
+
 /// What has the next draw of an encoder ask all a draw asks ([`RenderCommandEncoder::unsettle`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Unsettles {
@@ -1596,6 +1648,14 @@ pub struct RenderCommandEncoder {
     /// pass of the own inputs form a colour read waits on the draws that wrote its colour alone
     /// ([`unordered`](Self::unordered)).
     pixel_owed: bool,
+    /// Whether the pass's first draw may run beside the earlier passes no barrier ordered
+    /// ([`behind`](Self::behind)).
+    first: First,
+    /// What the pass has to do with the earlier passes no barrier ordered. Each texture is noted as
+    /// one the pass reads, and asked whether such a pass wrote it, as it is bound
+    /// ([`reads_texture`]), so a draw of another state, or of another texture, asks no more than this
+    /// ([`reads`](Self::reads)).
+    earlier: EarlierSlots,
     /// Where the draws that wrote a colour since the pass's last such barrier may have rendered, in
     /// a pass that moved an image to the feedback layout: a draw that reads through the feedback
     /// loop at its fragments' own pixels, none of them near one of these, records no barrier and
@@ -1855,6 +1915,8 @@ impl CommandBuffer {
             shadow_slots: Vec::new(),
             in_place: InPlace::default(),
             pixel_owed: state.pixel_owed,
+            first: First::None,
+            earlier: EarlierSlots::default(),
             drawn_since: Vec::new(),
             cleared: state.cleared,
             keeps_unordered,
@@ -3441,9 +3503,20 @@ impl RenderCommandEncoder {
                 || self.pass.may_render(hazard)
                     && (self.pass.targets()).any(|t| t.texture.hazard_id() == hazard)
         });
+        // The pass reads it from here on. Where an earlier pass wrote it, the next draw asks again.
+        let wrote = lent.as_deref().is_some_and(|texture| {
+            reads_texture(
+                recording(&mut self.building).unordered(),
+                TextureObject::object(texture),
+            )
+        });
+        if wrote || self.earlier.any {
+            self.earlier.set(table, index, wrote);
+        }
         // Neither it nor what the slot holds is of a kind the tables mark.
         if !odd && !self.tables[table].is_odd(index) {
-            match self.plain_place(table, index) {
+            let place = self.plain_place(table, index);
+            match place.filter(|_| !wrote) {
                 Some(at) => {
                     let id = lent.as_deref().map_or(0, |t| t.gpu_resource_id().to_bits());
                     let size = || lent.as_deref().map_or(0, |t| t.size_word());
@@ -4454,9 +4527,13 @@ impl RenderCommandEncoder {
     /// (`crate::visibility`), as a blit's copy writes it, for textures over it in images of their
     /// own, and for the host where it is Shared; before the pass's
     /// second barrier, which orders the writes before every later command. Behind a barrier of
-    /// every stage first where the passes before may still run, as this one's barriers had its
-    /// fragment stages alone wait for them (`Unordered::waits`): one may read the words.
-    fn copy_results(&self, building: &mut Building) {
+    /// every stage first where the passes before may still run (`beside`): one may read the words.
+    ///
+    /// The pass's other writes after its rendering need no such barrier here. A pass that resolves,
+    /// or that stores a stand-in or an image of floats, never begins beside another
+    /// ([`beside`](Self::beside)); the copies of a texture over a buffer have a barrier of their
+    /// own (`crate::over`).
+    fn copy_results(&self, building: &mut Building, beside: bool) {
         let Some(buffer) = &self.visibility else {
             return;
         };
@@ -4474,8 +4551,7 @@ impl RenderCommandEncoder {
                 building.alias_marks(&uses);
             }
         }
-        if building.unordered().waits() && building.order(self.command, &[], Metric::OtherBarriers)
-        {
+        if beside && building.order(self.command, &[], Metric::OtherBarriers) {
             building.reached();
         }
         // SAFETY: every segment ended; the command buffer is the current segment's, records
@@ -5043,13 +5119,14 @@ impl RenderCommandEncoder {
     }
 
     /// Before a draw of a pass whose every stage waits (`early`): where the pass's barriers so far
-    /// had the fragment stages alone wait for an earlier pass, as its draws so far needed no more,
-    /// the rendering ends and one barrier of every stage goes before the draw, and the next pass
-    /// that the same state begins waits with every stage from its start. Where the pass's first
-    /// barrier is still to come, it is that one.
+    /// had the fragment stages alone wait for an earlier pass, or the pass began beside one, as its
+    /// draws so far needed no more, the rendering ends and one barrier of every stage goes before
+    /// the draw, and the next pass that the same state begins waits with every stage from its
+    /// start. Where the pass's first barrier is still to come, it is that one.
     fn early_ordered(&mut self) -> Result<(), Error> {
         let to_come = !self.begun && self.away_deferred;
-        match to_come || !self.building().unordered().waits() {
+        let unordered = self.building().unordered();
+        match to_come || !(unordered.waits() || unordered.beside()) {
             true => Ok(()),
             false => {
                 if let Some(began) = &self.began {
@@ -5637,28 +5714,42 @@ impl RenderCommandEncoder {
     }
 
     /// `waitForFence:beforeStages:`: this encoder sees what the encoders up to each update of
-    /// `fence` submitted before it wrote, of any queue. It records nothing ([`Fence`]):
-    /// everything submitted before the pass is ordered before it, by its first barrier or the one
-    /// that ends each earlier segment.
+    /// `fence` submitted before it wrote, of any queue. It records nothing itself ([`Fence`]):
+    /// everything submitted before the pass is ordered before it, by its first barrier, which a
+    /// pass that waits for a fence never goes without, or the one that ends each earlier segment.
     ///
     /// Err: as [`update_fence`](Self::update_fence).
     pub fn wait_for_fence(&mut self, fence: &Fence) -> Result<(), Error> {
         fence.check(&self.core)?;
         self.building().fences().wait(fence);
+        self.waits_for_queue();
         Ok(())
     }
 
     /// `barrierAfterQueueStages:beforeStages:`, which takes no stages here: the pass's later draws
     /// run after the queue's work encoded before the encoder, whatever its stages. It records
-    /// nothing, as the pass's first barrier runs it after every earlier command, and where the pass
-    /// opens a Vulkan command buffer with no attachment to move and records none, every earlier
-    /// command is in a command buffer whose end barrier orders it before every later command, of
-    /// this queue or another (each goes to the device's one `VkQueue`); the module's documentation
-    /// has both. Metal's stage masks narrow the wait; this one never waits for less. A parallel
-    /// render encoder (`parallelRenderCommandEncoderWithDescriptor:`, not built) must keep the
-    /// pass's two barriers, its first before the first sub-encoder and its second after the last,
-    /// for the same to hold of its sub-encoders.
-    pub fn barrier_after_queue_stages(&mut self) {}
+    /// nothing itself: the pass's first barrier, which a pass told so always waits at, runs it
+    /// after every earlier command, or, once the rendering began without one, the barrier the
+    /// rendering ends for before the next draw. Where the pass opens a Vulkan command buffer with
+    /// no attachment to move and records none, every earlier command is in a command buffer whose
+    /// end barrier orders it before every later command, of this queue or another (each goes to the
+    /// device's one `VkQueue`); the module's documentation has both. Metal's stage masks narrow the
+    /// wait; this one never waits for less. A parallel render encoder
+    /// (`parallelRenderCommandEncoderWithDescriptor:`, not built) must keep the pass's two
+    /// barriers, its first before the first sub-encoder and its second after the last, for the same
+    /// to hold of its sub-encoders.
+    pub fn barrier_after_queue_stages(&mut self) {
+        self.waits_for_queue();
+    }
+
+    /// The pass's later draws run behind every earlier pass, whatever they touch.
+    fn waits_for_queue(&mut self) {
+        (self.earlier.any, self.earlier.queue) = (true, true);
+        // A rendering that began beside an earlier pass ends for the barrier before its next draw.
+        if self.begun && self.building().unordered().beside() {
+            self.changed();
+        }
+    }
 
     /// `drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:` (the shorter forms are
     /// this call with one instance and a base instance of 0): one `vkCmdDraw`. A draw of no
@@ -6374,6 +6465,10 @@ impl RenderCommandEncoder {
         }
         if !self.facts.held {
             self.find_facts()?;
+            // An execution has every stage wait (`early_ordered`) and counts as a write of memory.
+            if !(executes || matches!(call, Call::MeshCommand(_))) {
+                self.behind()?;
+            }
         }
         let Some(state) = &self.pipeline else {
             return Err(Error::Refused(Refusal::NoPipeline));
@@ -7246,6 +7341,78 @@ impl RenderCommandEncoder {
         Ok(())
     }
 
+    /// Whether a draw of the facts found may touch what an earlier pass wrote with no barrier since
+    /// (`crate::unordered`): it samples an image such a pass wrote, or it reaches more than its
+    /// slots hold, which the passes after this one are told.
+    fn reads(&mut self) -> bool {
+        let Some(state) =
+            (self.pipeline.as_ref()).filter(|state| state.inner.compiled.draws.slots_alone)
+        else {
+            recording(&mut self.building).unordered().read_any();
+            return true;
+        };
+        self.earlier.any
+            && self
+                .earlier
+                .meets(&state.inner.compiled.draws.texture_slots)
+    }
+
+    /// Before a draw whose facts were found: where it has to run behind an earlier pass that no
+    /// barrier ordered, the pass's first barrier is recorded as the rendering begins, or, in a
+    /// rendering that began without one, the rendering ends and one goes before the draw. What a
+    /// stage before the fragments touches is [`early_ordered`](Self::early_ordered)'s there.
+    ///
+    /// Err: as [`ordered`](Self::ordered).
+    fn behind(&mut self) -> Result<(), Error> {
+        let behind = self.reads();
+        if !self.begun {
+            self.first = match behind {
+                true => First::Behind,
+                false => First::Beside,
+            };
+            return Ok(());
+        }
+        // One a stage of which waits before the fragments ends it for a barrier of every stage.
+        let early = (self.pipeline.as_ref())
+            .is_some_and(|state| state.inner.compiled.draws.early.is_some());
+        match behind && !early && self.building().unordered().beside() {
+            true => {
+                self.ordered()?;
+                self.earlier.ordered();
+                Ok(())
+            }
+            false => Ok(()),
+        }
+    }
+
+    /// [`behind`](Self::behind) for a draw after another, in the rendering: whether it has to run
+    /// behind an earlier pass that no barrier ordered. Asked where
+    /// [`earlier`](Self::earlier) has anything; [`past_slots_again`](Self::past_slots_again) asks of
+    /// a state that reaches textures past its slots.
+    #[inline(never)]
+    fn behind_again(&mut self) -> bool {
+        self.reads() && self.building().unordered().beside()
+    }
+
+    /// Whether the pass, whose first barrier would move nothing, needs none though earlier passes
+    /// wrote images no barrier ordered: it touches none of them (`Unordered::apart`). A pass whose first draw was
+    /// not asked ([`behind`](Self::behind)) is not known to, and so is not.
+    fn beside(&mut self) -> bool {
+        let asked = match self.first {
+            First::None => self.pipeline.is_none(),
+            First::Beside => true,
+            First::Behind => false,
+        };
+        if !asked || self.earlier.queue || self.pass.resolving {
+            return false;
+        }
+        let unordered = recording(&mut self.building).unordered();
+        unordered.beside()
+            && (self.pass.targets())
+                .all(|t| t.stand_in.is_none() && t.ycbcr.is_none() && t.texture.memory_alone())
+            && unordered.apart(self.pass.targets().map(|t| t.attachment.image))
+    }
+
     /// Checks the addresses the facts found name, and makes what a draw reads where nothing is
     /// bound; not the slots an execution's commands bind (`binds`).
     ///
@@ -7383,12 +7550,12 @@ impl RenderCommandEncoder {
         if !compiled.draws.plain {
             return Ok(false);
         }
-        let past = compiled.past_slots;
-        if past && !self.past_slots_again() {
+        let past = compiled.looks_again && compiled.past_slots;
+        if compiled.looks_again && !self.past_slots_again() {
             return Ok(false);
         }
         self.find_facts()?;
-        if self.facts.attachments {
+        if self.facts.attachments || self.earlier.any && self.behind_again() {
             return Ok(false);
         }
         self.check_facts(false)?;
@@ -7404,14 +7571,26 @@ impl RenderCommandEncoder {
     }
 
     /// Notes what the state set, one that may reach more than its slots hold, may reach. False
-    /// where it asks a full draw: its content is one made for what its handles may reach, or its
-    /// pass waits with every stage from here.
+    /// where it asks a full draw: its content is one made for what its handles may reach, its pass
+    /// waits with every stage from here, or it may touch what an earlier pass wrote with no barrier
+    /// since.
     #[inline(never)]
     fn past_slots_again(&mut self) -> bool {
         let Some(state) = &self.pipeline else {
             return false;
         };
-        let draws = &state.inner.compiled.draws;
+        let compiled = &state.inner.compiled;
+        let draws = &compiled.draws;
+        if !draws.slots_alone {
+            let unordered = recording(&mut self.building).unordered();
+            unordered.read_any();
+            if unordered.beside() {
+                return false;
+            }
+        }
+        if !compiled.past_slots {
+            return true;
+        }
         if self.chroma.any() || (draws.early.is_some() && self.early.is_none()) {
             return false;
         }
@@ -7560,6 +7739,8 @@ impl RenderCommandEncoder {
             leaves: _,
             early: _,
             began: _,
+            first: _,
+            earlier: _,
             // A copy back left the target's bytes in its buffer, and no draw drew since: the first
             // that rasterizes marks them written (`written_again`), whatever state it has.
             took_back,
@@ -9612,6 +9793,11 @@ impl RenderCommandEncoder {
         if let Some(waits) = early.and_then(Early::metric) {
             building.count(waits);
         }
+        if away.is_empty() && early.is_none() && self.beside() {
+            self.building().count(Metric::PassesApart);
+            return;
+        }
+        let building = self.building();
         // Each attachment and resolve texture marked `at_home` until now is in its home layout,
         // which no copy or move ahead of the rendering left.
         building.order_rendering(
@@ -9621,6 +9807,7 @@ impl RenderCommandEncoder {
             early.is_some(),
         );
         building.count_by(Metric::HomeMoves, home_moves(away.as_slice()));
+        self.earlier.ordered();
     }
 
     /// Begins the pass's rendering, with its load actions, where it has not begun: at the
@@ -10207,6 +10394,11 @@ impl RenderCommandEncoder {
             return;
         };
         building.overs_attachments_ordered();
+        // The passes before may still run beside this one's later stages, which waited for them
+        // with its fragment stages alone, or beside all of it.
+        let unordered = building.unordered();
+        let beside = unordered.waits() || unordered.beside();
+        unordered.pass_ended();
         if self.stays_open(&mut building) {
             self.leave_open(building);
             return;
@@ -10277,7 +10469,7 @@ impl RenderCommandEncoder {
                 self.pass.end(device, self.command);
             }
         }
-        self.copy_results(&mut building);
+        self.copy_results(&mut building, beside);
         if self.pass.resolving {
             for _ in self.pass.resolves() {
                 building.count(Metric::Resolves);
@@ -10635,6 +10827,30 @@ pub(crate) fn end_open(building: &mut Building, pass: &Pass, command: vk::Comman
         pass.end(&core.device, command);
     }
     ended(building, command, &back);
+}
+
+/// Notes in `unordered` that the pass being encoded reads `texture`, its second plane too, and
+/// answers whether an earlier rendering wrote either with no barrier since. A texture buffer's
+/// bytes are a buffer's, whose writes order themselves.
+#[inline]
+fn reads_texture(unordered: &mut Unordered, texture: &Arc<TextureInner>) -> bool {
+    // Such a one has an image and no second plane.
+    match texture.plain() {
+        true => unordered.reads(texture.hazard_id(), texture.image()),
+        false => reads_odd_texture(unordered, texture),
+    }
+}
+
+/// [`reads_texture`] of one that is not [`plain`](TextureObject::plain).
+#[inline(never)]
+fn reads_odd_texture(unordered: &mut Unordered, texture: &Arc<TextureInner>) -> bool {
+    if texture.texels() {
+        return false;
+    }
+    let mut reads = |of: &Arc<TextureInner>| unordered.reads(of.hazard_id(), of.image());
+    let own = reads(texture);
+    let plane = (texture.plane_texture()).is_some_and(reads);
+    own || plane
 }
 
 /// The store of converted attachment `y` of target `t`, `planes`, as its pass ends, after the

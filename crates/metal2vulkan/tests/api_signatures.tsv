@@ -3356,6 +3356,7 @@ macro-member	metal2vulkan-runtime::Metrics::partial_variant_whole_grids	partial_
 macro-member	metal2vulkan-runtime::Metrics::pass_home_barriers	pass_home_barriers: u64 = PassHomeBarriers,
 macro-member	metal2vulkan-runtime::Metrics::pass_start_barriers	pass_start_barriers: u64 = PassStartBarriers,
 macro-member	metal2vulkan-runtime::Metrics::passes	passes: u64 = Passes,
+macro-member	metal2vulkan-runtime::Metrics::passes_apart	passes_apart: u64 = PassesApart,
 macro-member	metal2vulkan-runtime::Metrics::pipeline_cache_hits	pipeline_cache_hits: u64 = PipelineCacheHits,
 macro-member	metal2vulkan-runtime::Metrics::pipeline_cache_lock_wait_max_nanos	pipeline_cache_lock_wait_max_nanos: u64 = PipelineCacheLockWaitMaxNanos,
 macro-member	metal2vulkan-runtime::Metrics::pipeline_cache_lock_wait_nanos	pipeline_cache_lock_wait_nanos: u64 = PipelineCacheLockWaitNanos,

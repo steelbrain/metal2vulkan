@@ -203,6 +203,86 @@ fn a_barrier_before_a_rendering_leaves_its_images_waiting() {
     );
 }
 
+/// Which renderings may run beside the earlier ones: those whose attachments no such one wrote or
+/// read since the last barrier. What the pass being encoded reads counts for the passes after it,
+/// also behind a barrier in its middle; what it cannot name, or more than is held, for every image.
+#[test]
+fn a_rendering_is_apart_from_the_earlier_ones_that_touched_none_of_its_images() {
+    let image = vk::Image::from_raw;
+    let apart = |unordered: &Unordered, of: u64| unordered.apart([image(of)].into_iter());
+    // Of a texture whose id is the image's number.
+    let reads = |unordered: &mut Unordered, of: u64| unordered.reads(of as u32, image(of));
+    let mut unordered = Unordered::default();
+    assert!(!unordered.beside(), "nothing before");
+    unordered.image(image(1), range(0, 0, 1));
+    assert!(unordered.beside() && reads(&mut unordered, 1));
+    assert!(!apart(&unordered, 1), "written");
+    assert!(!reads(&mut unordered, 2), "not written");
+    assert!(apart(&unordered, 2), "read by the pass itself");
+    unordered.pass_ended();
+    assert!(!apart(&unordered, 2), "read by an earlier one");
+    assert!(list(|list| unordered.fragment_barriers(&[], list)).is_some());
+    assert!(!unordered.beside(), "ordered");
+    assert!(
+        apart(&unordered, 1) && apart(&unordered, 2),
+        "behind a barrier of the fragment stages"
+    );
+    reads(&mut unordered, 3);
+    unordered.clear();
+    unordered.pass_ended();
+    assert!(!apart(&unordered, 3), "read by a pass with a barrier in it");
+    unordered.clear();
+    assert!(apart(&unordered, 3), "behind a barrier of every stage");
+    for held in 1..=32 {
+        reads(&mut unordered, held);
+        reads(&mut unordered, held);
+    }
+    unordered.pass_ended();
+    assert!(
+        !apart(&unordered, 32) && apart(&unordered, 33),
+        "32 images read"
+    );
+    reads(&mut unordered, 33);
+    assert!(apart(&unordered, 34), "one more, by the pass itself");
+    unordered.pass_ended();
+    assert!(!apart(&unordered, 34), "one more, by an earlier one");
+    unordered.clear();
+    unordered.read_any();
+    unordered.clear();
+    unordered.pass_ended();
+    assert!(
+        !apart(&unordered, 34),
+        "any image, by a pass with a barrier in it"
+    );
+    unordered.clear();
+    assert!(apart(&unordered, 34));
+    unordered.memory();
+    assert!(!apart(&unordered, 34), "memory written");
+    // One asked before is asked again once a rendering wrote it, and is noted for each pass that
+    // reads it; two of one place in turn are noted once.
+    unordered.clear();
+    unordered.pass_ended();
+    unordered.clear();
+    assert!(!reads(&mut unordered, 4) && !reads(&mut unordered, 4));
+    unordered.image(image(4), range(0, 0, 1));
+    assert!(reads(&mut unordered, 4), "written since it was asked");
+    unordered.clear();
+    unordered.pass_ended();
+    unordered.clear();
+    for _ in 0..20 {
+        assert!(!reads(&mut unordered, 5) && !reads(&mut unordered, 5 + 8));
+    }
+    unordered.pass_ended();
+    assert!(
+        !apart(&unordered, 5) && !apart(&unordered, 13) && apart(&unordered, 6),
+        "two of one place"
+    );
+    unordered.clear();
+    reads(&mut unordered, 5);
+    unordered.pass_ended();
+    assert!(!apart(&unordered, 5), "read again behind a barrier");
+}
+
 /// How a write recorded outside the pass's rendering is ordered before what comes after it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Ordered {

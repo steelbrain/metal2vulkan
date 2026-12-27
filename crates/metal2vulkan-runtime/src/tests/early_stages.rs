@@ -14,7 +14,7 @@
 //! has every stage wait, so nothing runs ahead there and the values alone are held.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use crate::command::LoopEvent;
     use crate::tests::command::on_device::ran;
     use crate::tests::command::on_device::{each_device, each_device_with};
@@ -34,20 +34,20 @@ mod on_device {
     use metal2vulkan::pipeline::TessellationDescriptor;
     use metal2vulkan_devtools::{engine_dir, fixtures_dir};
 
-    const FORMAT: PixelFormat = PixelFormat::RGBA8Unorm;
+    pub(crate) const FORMAT: PixelFormat = PixelFormat::RGBA8Unorm;
     /// The long pass's target, texels a side, and how many times it is drawn over.
-    const LONG: u32 = 512;
-    const TIMES: u32 = 256;
+    pub(crate) const LONG: u32 = 512;
+    pub(crate) const TIMES: u32 = 256;
     /// The corners of clip space, as `var_rect` takes them.
-    const WHOLE: [f32; 4] = [-1.0, -1.0, 1.0, 1.0];
+    pub(crate) const WHOLE: [f32; 4] = [-1.0, -1.0, 1.0, 1.0];
 
-    fn done<T>(name: &str, result: Result<T, Error>) -> T {
+    pub(crate) fn done<T>(name: &str, result: Result<T, Error>) -> T {
         result.unwrap_or_else(|error| panic!("{name}: {error}"))
     }
 
     /// A pipeline of `vertex` and `fragment` that renders `colors` attachments and, past the first,
     /// writes them where `writes`.
-    fn pipeline(
+    pub(crate) fn pipeline(
         library: &Library,
         [vertex, fragment]: [&str; 2],
         (colors, samples): (usize, u32),
@@ -67,7 +67,7 @@ mod on_device {
     }
 
     /// A Private target of `side` texels a side, which shaders read through index `index`.
-    fn target(device: &Device, side: u32, index: Option<u32>) -> Texture {
+    pub(crate) fn target(device: &Device, side: u32, index: Option<u32>) -> Texture {
         let mut d = TextureDescriptor::new(TextureType::Type2D, FORMAT, side, side);
         d.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
         d.storage_mode = StorageMode::Private;
@@ -79,7 +79,7 @@ mod on_device {
     }
 
     /// A pass over `colors` that clears each to blue and stores it.
-    fn blue(colors: &[Texture]) -> RenderPassDescriptor {
+    pub(crate) fn blue(colors: &[Texture]) -> RenderPassDescriptor {
         let mut d = RenderPassDescriptor::default();
         for (c, texture) in d.color_attachments.iter_mut().zip(colors) {
             c.texture = Some(texture.clone());
@@ -93,7 +93,7 @@ mod on_device {
 
     /// The long pass: `color` cleared blue, then drawn over green [`TIMES`] times, the colour read
     /// from `from` where it is given.
-    fn long(
+    pub(crate) fn long(
         name: &str,
         cb: &CommandBuffer,
         color: &Texture,
@@ -104,7 +104,7 @@ mod on_device {
     }
 
     /// The encoder of [`long`], not ended.
-    fn long_open(
+    pub(crate) fn long_open(
         name: &str,
         cb: &CommandBuffer,
         color: &Texture,
@@ -129,7 +129,7 @@ mod on_device {
     }
 
     /// Texel `at` of `texture`, copied by a command buffer of its own.
-    fn texel(name: &str, device: &Device, texture: &Texture, at: u32) -> [u8; 4] {
+    pub(crate) fn texel(name: &str, device: &Device, texture: &Texture, at: u32) -> [u8; 4] {
         let mut buffers = Buffers::new(device);
         let into = buffers.of(device, &[7; 256]);
         let queue = device.new_command_queue(1).expect("a queue");
@@ -140,7 +140,7 @@ mod on_device {
     }
 
     /// Records the copy of texel `at` of `texture` to the start of `into`.
-    fn copy(name: &str, cb: &CommandBuffer, texture: &Texture, at: u32, into: &Buffer) {
+    pub(crate) fn copy(name: &str, cb: &CommandBuffer, texture: &Texture, at: u32, into: &Buffer) {
         let mut blit = done(name, cb.blit_command_encoder());
         let from = TexturePlace {
             origin: [at, at, 0],
@@ -158,13 +158,13 @@ mod on_device {
         blit.end_encoding();
     }
 
-    fn first(buffer: &Buffer) -> [u8; 4] {
+    pub(crate) fn first(buffer: &Buffer) -> [u8; 4] {
         let held = buffer.contents().expect("a Shared buffer");
         // SAFETY: the buffer is alive, at least 4 bytes long, and no pending command reaches it.
         unsafe { held.cast::<[u8; 4]>().as_ptr().read() }
     }
 
-    const GREEN8: [u8; 4] = [0, 255, 0, 255];
+    pub(crate) const GREEN8: [u8; 4] = [0, 255, 0, 255];
 
     /// The barriers of the fragment stages alone before `passes` passes, the first of which finds
     /// nothing unordered. Without unified image layouts each pass moves its target from home by one
@@ -197,7 +197,7 @@ mod on_device {
 
     /// The draw whose vertex function reads the long pass's last texel through a texture and whose
     /// fragments write it to the pass's second colour.
-    fn read_last(
+    pub(crate) fn read_last(
         name: &str,
         encoder: &mut crate::RenderCommandEncoder,
         reading: &RenderPipelineState,
@@ -230,12 +230,12 @@ mod on_device {
             let solid = state(name, &device, &solid);
             let reading = state(name, &device, &reading);
             assert!(early(&reading), "{name}: the state reads early");
-            let (fresh, first) = (target(&device, LONG, Some(4096)), target(&device, 8, None));
+            let fresh = target(&device, LONG, Some(4096));
             let seen = [0; 2].map(|_: i32| target(&device, 8, None));
             let queue = device.new_command_queue(4).expect("a queue");
             let before = fragment_barriers(handle);
             let cb = queue.command_buffer().expect("a command buffer");
-            long(name, &cb, &first, &solid, None);
+            long(name, &cb, &fresh, &solid, None);
             long(name, &cb, &fresh, &solid, None);
             let mut encoder = done(name, cb.render_command_encoder(&blue(&seen)));
             read_last(name, &mut encoder, &reading, &fresh);
@@ -282,6 +282,9 @@ mod on_device {
             let queue = device.new_command_queue(4).expect("a queue");
             let behind = device.core().capabilities.unified_layouts;
             for samples in [1, 4] {
+                // The pass shares nothing with the one before until that draw, and waits for
+                // nothing where it resolves nothing (`crate::unordered`).
+                let apart = u64::from(behind && samples == 1);
                 let of = |names, writes| pipeline(&library, names, (2, samples), writes);
                 let solid = state(name, &device, &of(["var_rect", "var_solid"], false));
                 let reading = state(name, &device, &of(["var_probe_read", "var_seen"], true));
@@ -301,7 +304,7 @@ mod on_device {
                 }
                 let interrupts = || device.counters().metrics().rendering_interrupts;
                 for (time, ahead_expected, ended) in [
-                    ("first", ahead_of(&device, 2), u64::from(behind)),
+                    ("first", ahead_of(&device, 2) - apart, u64::from(behind)),
                     ("next", ahead_of(&device, if behind { 1 } else { 2 }), 0),
                 ] {
                     let what = format!("{name}: {samples} samples: the {time} pass");
@@ -348,7 +351,7 @@ mod on_device {
                 let before = fragment_barriers(handle);
                 let cb = queue.command_buffer().expect("a command buffer");
                 long(name, &cb, &fresh, &long_state, None);
-                long(name, &cb, &seen[0], &long_state, None);
+                long(name, &cb, &fresh, &long_state, None);
                 ran(name, &cb);
                 assert_eq!(
                     fragment_barriers(handle) - before,
@@ -670,9 +673,10 @@ mod on_device {
         });
     }
 
-    /// Long passes that read nothing before the fragments: the vertex stage of each after the first
-    /// does not wait. The copies after them wait for all, whose images a barrier of every stage
-    /// names, and the next command buffer has nothing left to wait for.
+    /// Long passes that read nothing before the fragments, each over a target a pass cleared: the
+    /// fragment stages of each wait for the clear, and its vertex stage does not. The copies after
+    /// them wait for all, whose images a barrier of every stage names, and the next command buffer
+    /// has nothing left to wait for.
     #[test]
     fn every_device_copies_the_images_of_two_passes_whose_vertex_stages_ran_ahead() {
         let library = library(&engine_dir().join("var_reads.ll"));
@@ -688,6 +692,8 @@ mod on_device {
             let before = fragment_barriers(handle);
             let cb = queue.command_buffer().expect("a command buffer");
             for color in &colors {
+                let clear = blue(std::slice::from_ref(color));
+                done(name, cb.render_command_encoder(&clear)).end_encoding();
                 long(name, &cb, color, &solid, None);
             }
             assert_eq!(
@@ -707,7 +713,10 @@ mod on_device {
             }
             assert_eq!(
                 ahead,
-                ahead_of(&device, 3),
+                match device.core().capabilities.unified_layouts {
+                    true => 3,
+                    false => ahead_of(&device, 6),
+                },
                 "{name}: barriers of the fragment stages alone"
             );
             let next = queue.command_buffer().expect("a command buffer");
@@ -885,15 +894,15 @@ mod on_device {
                 indirect::encode_on_cpu(name, &commands, &scene, i, true);
             }
             let range = buffers.of(&device, &indirect::words(&[0, indirect::N]));
-            let colors = [0; 2].map(|_: i32| target(&device, 8, None));
+            let color = target(&device, 8, None);
             let (wide, usage) = (PixelFormat::RGBA32Uint, TextureUsage::RENDER_TARGET);
             let queue = device.new_command_queue(4).expect("a queue");
             for held in [false, true] {
                 let drawn = draw::target(&device, wide, usage);
                 let before = fragment_barriers(handle);
                 let cb = queue.command_buffer().expect("a command buffer");
-                for color in &colors {
-                    long(name, &cb, color, &solid, None);
+                for _ in 0..2 {
+                    long(name, &cb, &color, &solid, None);
                 }
                 let mut encoder = done(name, cb.render_command_encoder(&draw::pass(&drawn, None)));
                 encoder.set_cull_mode(CullMode::None);
@@ -927,10 +936,10 @@ mod on_device {
         });
     }
 
-    /// A pass with a visibility result buffer runs ahead of the long pass as any other, whose
-    /// fragments read their colour from that buffer. Where the pass counts its samples, one barrier
-    /// of every stage goes before the copy of the count, and the long pass read the words before
-    /// it; where it sets no mode, none does, and the words stay.
+    /// A pass with a visibility result buffer runs beside the long pass as any other that shares no
+    /// image with it, whose fragments read their colour from that buffer. Where the pass counts its
+    /// samples, one barrier of every stage goes before the copy of the count, and the long pass
+    /// read the words before it; where it sets no mode, none does, and the words stay.
     #[test]
     fn every_device_runs_a_pass_with_a_visibility_buffer_ahead() {
         let reads = library(&engine_dir().join("var_reads.ll"));
@@ -986,7 +995,10 @@ mod on_device {
                 }
                 assert_eq!(
                     [ahead, others],
-                    [ahead_of(&device, 2), u64::from(counts && unified)],
+                    [
+                        ahead_of(&device, if unified { 1 } else { 2 }),
+                        u64::from(counts && unified)
+                    ],
                     "{name}: barriers of the fragment stages alone, and the one before the \
                      results' copy, the pass counting {counts}"
                 );

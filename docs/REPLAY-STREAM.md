@@ -754,9 +754,12 @@ contract (below) where the surface is made, and each check matches where the sta
   (`Metrics::rendering_interrupts`), its `early_passes_vertex_texture`, `early_passes_vertex_write`,
   `early_passes_vertex_address`, `early_passes_execution` and
   `early_passes_remembered` the passes that waited with every stage from their start, by cause
-  (`Metrics::early_passes_vertex_texture`), its `renderings_before_first_draw` those ended before the
-  encoder's first draw, and its `renderings_not_begun` the render encoders that began none (no draw,
-  no clear, no resolve and no visibility result query). Its `repeated_state_sets` counts the dynamic
+  (`Metrics::early_passes_vertex_texture`), its `passes_apart` those that began with no barrier
+  beside passes they share nothing with (`Metrics::passes_apart`), its
+  `renderings_before_first_draw` those ended before the encoder's first draw, and its
+  `renderings_not_begun` the render encoders that began none (no draw, no clear, no resolve and no
+  visibility result query).
+  Its `repeated_state_sets` counts the dynamic
   state setter calls that set the value the encoder held; and `over_copies_before_clears` and
   `over_copy_bytes_before_clears` the copies into a texture over a buffer in an image of its own
   that a pass whose load writes it whole would overwrite, which the runtime makes none of

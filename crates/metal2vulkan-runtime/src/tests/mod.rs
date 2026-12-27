@@ -247,6 +247,7 @@ mod pass_barriers;
 mod pass_counts;
 mod pass_cut;
 mod pass_join;
+mod passes_apart;
 mod past;
 mod patch;
 mod payload_flags;

@@ -2268,8 +2268,9 @@ counted! {
     /// what is owed and moves the attachments from their home layouts to the pass's (none where the
     /// pass opens its command buffer or follows a blit, or an earlier barrier that no command came
     /// after, and moves nothing, where a copy or a move its first draw needs goes ahead of it and
-    /// leaves nothing to move, or where the pass neither begins a rendering nor resolves an image
-    /// directly).
+    /// leaves nothing to move, where the pass touches nothing the passes before it touched
+    /// ([`passes_apart`](Self::passes_apart)), or where the pass neither begins a rendering nor
+    /// resolves an image directly).
     pass_start_barriers: u64 = PassStartBarriers,
     /// Of [`barriers`](Self::barriers), the barrier at a render pass's end that moves its
     /// attachments back to their home layouts. A pass that moves none home owes its barrier: the
@@ -3796,6 +3797,12 @@ counted! {
     /// As [`early_passes_vertex_texture`](Self::early_passes_vertex_texture), passes whose first
     /// draw needs no such wait, of a state that began an earlier pass that came to a draw that did.
     early_passes_remembered: u64 = EarlyPassesRemembered,
+    /// Passes that began with no barrier behind passes no barrier had ordered: what they render
+    /// into and what their first draw reads, no such pass wrote, nor read what they render into. A
+    /// later draw of one that reads what such a pass wrote ends the rendering for the barrier and
+    /// counts in [`rendering_interrupts`](Self::rendering_interrupts). No Metal counterpart: Metal
+    /// orders two passes by the resources they share.
+    passes_apart: u64 = PassesApart,
     /// Mesh draws recorded of a state without an object function: each one task workgroup of the
     /// state's launcher, which emits the mesh grid (`drawMeshThreadgroups:`, `drawMeshThreads:` and
     /// `drawMeshThreadgroupsWithIndirectBuffer:`). A draw of an empty grid records nothing and is
