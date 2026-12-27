@@ -41,7 +41,7 @@ Its limits, measured rather than asserted:
 | of those exercised, a case reaching it loosens some site | 416 |
 | case modules | 452 |
 | committed recordings | 3611 |
-| of those, our side answers nothing of the case on any venue | 156 |
+| of those, our side answers nothing of the case on any venue | 154 |
 | distinct SDK items the Metal leg reaches, of any status | 1062 |
 | of those, reached only where this cannot name the family | 0 |
 
@@ -461,7 +461,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `command_queues` | 1 | 1 | 0 | every field | 7 |
 | `compositor_frames` | 6 | 6 | 0 | every field | 205 |
 | `compositor_layers` | 5 | 5 | 0 | every field | 121 |
-| `compressed_blits` | 4 | 4 | 2 | every field | 112 |
+| `compressed_blits` | 4 | 4 | 0 | every field | 112 |
 | `compressed_decode` | 10 | 10 | 0 | 1 tolerance(s): `Degradation` | 53 |
 | `compressed_moves` | 14 | 14 | 0 | every field | 105 |
 | `compressed_render_targets` | 1 | 1 | 0 | 1 tolerance(s): `Degradation` | 82 |

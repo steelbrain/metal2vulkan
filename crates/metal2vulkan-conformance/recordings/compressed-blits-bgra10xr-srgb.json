@@ -224,7 +224,7 @@
                   "name": "level-3-padded",
                   "observed": {
                     "value": {
-                      "bytes": "7u7u7gDiwKWApwBgAEHANwCegG3AfUCJgAwAYID2gAaAfABggAmAEEArwGMA9IDIwGRAZcCHQHjAdoDNQBNAhADlAGDu7u7u7u7u7u7u7u7AEABpgCkAYABpwEcAkYDfQCvAh4BsgN4At4CugBPArEDjQLeAGYB8gG4A28CQgGbAr0B7QJ/AyMBggAtAkwCq7u7u7u7u7u7u7u7uAGtAOgAwAGfA5UCYQNuAr4DhAEKAGgBgAMjAb8BkgN9AAYBfgIMAYIA7QMJAhQBggDmA4ECaQHvAh8ADAHhA1O7u7u7u7u7u7u7u7oB6gJGAYYDfwC7AEYCigKrAm4D6wHOAu4CkwN7A/4DfAAdA90B/QLdAE0BZwASA30BpQHEADICCAK5AQkBaAGDu7u7u7u7u7u7u7u4A14CHgPUAYECzQLZAuwCRACxA0QCUQGvAywAZgF/Al4C+QOTAMsCRwD7A14AMgN8AUEBGAGvAakDQgExAH4Bp7u7u7u7u7u7u7u7ugFWAQUBSAGBAWABnwHQAYMDZwP7ASoDfACZAjkDbAGAAosAPgEaAdgAuABJAb4CowGQAp4CAgJ2A8ABEQGEAYO7u7u7u7u7u7u7u7gDpgH3A70BrwK2AfQCFQMDA0sBbQKcAwUDsAHIAn8B1QNaAc0C0QJIAR0C7QBiAv8APwKDAlMCZgIXAIgBNgN/u7u7u7u7u7u7u7u6AwcDCAOnAd4AMAFXAYgBgwF9AR8D8wGdAE4DkAPdA1UClgP/AmYDfQJ8ATkB7AGBAggBkAMsAbwAZQKAA8wBg7u7u7u7u7u7u7u7u"
+                      "bytes": "7u7u7u7u7u4A4sClgKcAYABBwDcAnoBtwH1AiYAMAGCA9oAGgHwAYIAJgBBAK8BjAPSAyMBkQGXAh0B4wHaAzUATQIQA5QBg7u7u7u7u7u7u7u7u7u7u7sAQAGmAKQBgAGnARwCRgN9AK8CHgGyA3gC3gK6AE8CsQONAt4AZgHyAbgDbwJCAZsCvQHtAn8DIwGCAC0CTAKru7u7u7u7u7u7u7u7u7u7uAGtAOgAwAGfA5UCYQNuAr4DhAEKAGgBgAMjAb8BkgN9AAYBfgIMAYIA7QMJAhQBggDmA4ECaQHvAh8ADAHhA1O7u7u7u7u7u7u7u7u7u7u6AeoCRgGGA38AuwBGAooCqwJuA+sBzgLuApMDewP+A3wAHQPdAf0C3QBNAWcAEgN9AaUBxAAyAggCuQEJAWgBg7u7u7u7u7u7u7u7u7u7u7gDXgIeA9QBgQLNAtkC7AJEALEDRAJRAa8DLABmAX8CXgL5A5MAywJHAPsDXgAyA3wBQQEYAa8BqQNCATEAfgGnu7u7u7u7u7u7u7u7u7u7ugFWAQUBSAGBAWABnwHQAYMDZwP7ASoDfACZAjkDbAGAAosAPgEaAdgAuABJAb4CowGQAp4CAgJ2A8ABEQGEAYO7u7u7u7u7u7u7u7u7u7u4A6YB9wO9Aa8CtgH0AhUDAwNLAW0CnAMFA7AByAJ/AdUDWgHNAtECSAEdAu0AYgL/AD8CgwJTAmYCFwCIATYDf7u7u7u7u7u7u7u7u7u7u7oDBwMIA6cB3gAwAVcBiAGDAX0BHwPzAZ0ATgOQA90DVQKWA/8CZgN9AnwBOQHsAYECCAGQAywBvABlAoADzAGDu7u7u7u7u7u7u7u7u7u7u"
                     },
                     "shape": {
                       "bytes": {
@@ -247,11 +247,11 @@
                           }
                         },
                         "element": "u32",
-                        "row_offset": 4,
+                        "row_offset": 8,
                         "row_elements": 16,
-                        "row_pitch": 76,
+                        "row_pitch": 80,
                         "rows": 8,
-                        "image_pitch": 612,
+                        "image_pitch": 648,
                         "images": 1,
                         "gaps": "compared"
                       }
@@ -521,12 +521,7 @@
           }
         }
       ],
-      "validated": {
-        "stopped": {
-          "call": "work",
-          "message": "Copy From Texture Validation\ndestinationOffset (4) must be a multiple of 8 bytes.\nCopy From Buffer Validation\ndestinationBytesPerRow (76) must be a multiple of 8 bytes.\ndestinationBytesPerRow (76) must be a multiple of 8 bytes."
-        }
-      }
+      "validated": "ran"
     }
   ]
 }

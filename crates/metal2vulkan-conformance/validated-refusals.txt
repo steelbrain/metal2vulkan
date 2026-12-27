@@ -38,8 +38,6 @@ command-buffer-error-times
 command-buffer-error-work
 command-buffer-facts
 commands-moved-between-executions
-compressed-blits-bgra10xr
-compressed-blits-bgra10xr-srgb
 compressed-small-levels-bc1-rgba
 compressed-small-levels-bc3-rgba
 compressed-textures-over-a-private-buffer

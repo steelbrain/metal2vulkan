@@ -19,7 +19,8 @@
 //! - a buffer blitted into a private texture and back out, three ways: compressed, without
 //!   `allowGPUOptimizedContents`, and 8 texels high (the last two keep the bytes);
 //! - level 3 of a mipmapped compressed texture, blitted out at an offset of 4 with rows 12 bytes
-//!   past the texels', so the bytes outside the texels are compared as the layout's gaps;
+//!   past the texels' (8 and 16 for a texel of 8 bytes: Metal takes whole texels alone), so the
+//!   bytes outside the texels are compared as the layout's gaps;
 //! - a shared compressed texture written and read by the CPU (which keeps the bytes), then blitted
 //!   out (which does not), and the other way round;
 //! - the shared texture copied whole into a plain texture and back, texture to texture;
@@ -52,10 +53,12 @@ const SHORT: u64 = 8;
 /// recorded value rather than whatever the allocator left.
 const BLANK: u8 = 0xee;
 
-/// The bytes a copy out at an offset starts past the buffer's first byte.
+/// The bytes a copy out at an offset starts past the buffer's first byte, brought up to a whole
+/// texel ([`CompressedBlits::offset`]).
 const OFFSET: u64 = 4;
 
-/// The bytes the level-3 copy's rows run past its texels'.
+/// The bytes the level-3 copy's rows run past its texels', brought up to a whole texel
+/// ([`CompressedBlits::past`]).
 const PAST: u64 = 12;
 
 /// The bytes the over-a-buffer texture's rows run past its texels'.
@@ -173,6 +176,16 @@ impl CompressedBlits {
         }
     }
 
+    /// Where the level-3 copy starts in its buffer: Metal takes an offset of whole texels alone.
+    fn offset(&self) -> u64 {
+        OFFSET.next_multiple_of(self.texel())
+    }
+
+    /// What the level-3 copy's rows run past their texels: Metal takes rows of whole texels alone.
+    fn past(&self) -> u64 {
+        PAST.next_multiple_of(self.texel())
+    }
+
     /// Every byte the case feeds, in the order the program uses them: one stream per format.
     fn fed(&self) -> Fed {
         let per = self.texel();
@@ -208,7 +221,7 @@ impl CompressedBlits {
             held
         };
         let small = (SIDE >> 3) * per;
-        let level_3 = spread(&fed.small, OFFSET, small, small + PAST);
+        let level_3 = spread(&fed.small, self.offset(), small, small + self.past());
         let over = spread(&fed.over_a_buffer, 0, SIDE * per, SIDE * per + OVER_PAST);
         [
             ("tall", fed.tall),
@@ -286,8 +299,8 @@ impl CompressedBlits {
             spec: compressed.levels(4),
         });
         let source = work.buffer(fed.small.clone());
-        let row = small * per + PAST;
-        let out = work.buffer(vec![BLANK; (OFFSET + row * small) as usize]);
+        let (offset, row) = (self.offset(), small * per + self.past());
+        let out = work.buffer(vec![BLANK; (offset + row * small) as usize]);
         work.step(Step::CopyBufferToTexture {
             buffer: source,
             offset: 0,
@@ -307,7 +320,7 @@ impl CompressedBlits {
             origin: [0, 0, 0],
             size: [small, small, 1],
             buffer: out,
-            offset: OFFSET,
+            offset,
             bytes_per_row: row,
             bytes_per_image: 0,
             plane: crate::work::Plane::Whole,
@@ -316,14 +329,14 @@ impl CompressedBlits {
         work.step(Step::ReadBuffer {
             buffer: out,
             offset: 0,
-            length: (OFFSET + row * small) as usize,
+            length: (offset + row * small) as usize,
         });
         reads.push(Read {
             at: "level-3-padded",
             layout: rows(
                 3,
                 [small as u32, small as u32],
-                OFFSET as u32,
+                offset as u32,
                 row as u32,
                 texel_bytes,
                 Gaps::Compared,
