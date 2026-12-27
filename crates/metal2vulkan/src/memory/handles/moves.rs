@@ -56,7 +56,7 @@ impl Closeness {
 }
 
 /// The work units of a walk of `n` steps.
-fn units(n: usize) -> u32 {
+pub(super) fn units(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
@@ -85,6 +85,11 @@ impl Place {
                 ahead < i128::from(size) || every - ahead < i128::from(len)
             }
         }
+    }
+
+    /// Whether it may lie in `object`.
+    pub(super) fn may_lie_in(self, object: InstId) -> bool {
+        self.object.is_none_or(|own| own == object)
     }
 
     /// The place `bytes` past this one.

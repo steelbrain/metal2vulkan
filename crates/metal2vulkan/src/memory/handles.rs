@@ -85,6 +85,7 @@ use super::union_find::UnionFind;
 use crate::budget::Meter;
 
 mod held;
+mod kept;
 mod moves;
 
 use moves::{places_of, Closeness, Moves, Place};
@@ -918,6 +919,22 @@ impl Within {
         };
         Some(Within { offsets, ..self })
     }
+
+    /// The argument buffer an address here points to, one at a known place in it. An element of an
+    /// array of them, whichever it is, is as the first (`located_in`).
+    fn pointee(self) -> Option<Pointee> {
+        let size = self.element.map(i64::from).filter(|size| *size > 0);
+        let base = match self.offsets {
+            Offsets::Span { lo, hi } if lo == hi => lo,
+            Offsets::Strided { base, strides } => {
+                let size = u64::from(self.element?);
+                (size > 0 && strides.iter().all(|s| s % size == 0)).then_some(base)?
+            }
+            Offsets::Span { .. } => return None,
+        };
+        let base = size.map_or(base, |size| base.rem_euclid(size));
+        Some((self.param, self.layout, self.element, base))
+    }
 }
 
 /// The offsets a pointer may have from the start of its argument buffer.
@@ -1019,7 +1036,9 @@ fn located_in<'e>(
 /// steps ([`ends`]), through at most `LAYOUT_NESTING` such loads. A list's next element is loaded
 /// from the element before it, so the argument buffers each load's address may point into are the
 /// least set that holds what every member it may read points to: it grows by argument buffers the
-/// metadata declares alone. A pointer that comes any other way (from memory that no such member
+/// metadata declares alone. An address loaded from thread memory is any that may have been put where
+/// the load reads: one stored there, or one an argument buffer holds that a copy brought
+/// ([`kept::sources`]). A pointer that comes any other way (from memory that no such member
 /// describes) has no known member.
 ///
 /// Where the run-time indices of an address in a nested argument buffer, read one way ([`Read`]),
@@ -1089,9 +1108,8 @@ fn within_read(
     use crate::air::abi::{IndirectArg, MemberKind};
     let read = |of| reads.get(&of).copied().unwrap_or(Read::Index);
     let first = ends(e, mp, body, ptr, read(None), m)?;
-    // Each load of an address the pointer may come from: its alignment, and where its own pointer
-    // points.
-    let mut loads: BTreeMap<InstId, (u64, Vec<End>)> = BTreeMap::new();
+    // Each load of an address the pointer may come from, and what may have put it where it reads.
+    let mut loads: BTreeMap<InstId, Vec<Given>> = BTreeMap::new();
     let mut pending: Vec<InstId> = first.iter().filter_map(End::load).collect();
     while let Some(id) = pending.pop() {
         if loads.contains_key(&id) {
@@ -1103,37 +1121,77 @@ fn within_read(
         if loads.len() as u64 >= crate::budget::LAYOUT_NESTING {
             return Err(refused(Abc::NestedAddress).into());
         }
-        let from = ends(e, mp, body, *ptr, read(Some(id)), m)?;
-        pending.extend(from.iter().filter_map(End::load));
-        loads.insert(id, (align.map_or(1, |a| a.bytes()), from));
+        let read = read(Some(id));
+        let mut from = Vec::new();
+        if matches!(mp.repr(*ptr), Some(Repr::PrivPtr(_))) {
+            let sources = kept::sources(e, body, mp, *ptr, m)?;
+            for source in sources.ok_or_else(|| refused(Abc::PointerRoots))? {
+                from.push(match source {
+                    kept::Source::Address(v) => Given {
+                        at: ends(e, mp, body, v, read, m)?,
+                        member: None,
+                    },
+                    kept::Source::Copied(v, past) => Given {
+                        at: ends(e, mp, body, v, read, m)?,
+                        member: Some((past, HANDLE_BYTES.into())),
+                    },
+                });
+            }
+        } else {
+            from.push(Given {
+                at: ends(e, mp, body, *ptr, read, m)?,
+                member: Some((0, align.map_or(1, |a| a.bytes()))),
+            });
+        }
+        pending.extend(
+            from.iter()
+                .flat_map(|from| from.at.iter().filter_map(End::load)),
+        );
+        loads.insert(id, from);
     }
     let mut held: BTreeMap<InstId, BTreeSet<Pointee>> = BTreeMap::new();
     loop {
         let mut grew = false;
-        for (load, (align, from)) in &loads {
-            for place in places(from, &held) {
+        for (load, from) in &loads {
+            let mut all = held.get(load).cloned().unwrap_or_default();
+            let had = all.len();
+            let from = from.iter().flat_map(|from| {
+                (places(&from.at, &held).into_iter()).map(|place| (place, from.member))
+            });
+            for (place, member) in from {
                 m.tick(1).map_err(Error::from)?;
-                let outer = located_in(e, mp, place, *align).map_err(|why| Unnamed {
-                    why,
-                    of: Some(Some(*load)),
-                })?;
-                let MemberKind::Indirect(IndirectArg {
-                    role: ParamRole::ArgumentBuffer(arg),
-                    ty,
-                    ..
-                }) = &outer.mem.kind
-                else {
-                    return Err(refused(Abc::NotArgumentBuffer).into());
+                let pointee = match member {
+                    None => place.pointee().ok_or_else(|| refused(Abc::NestedAddress))?,
+                    Some((past, align)) => {
+                        let place = place
+                            .ahead(past)
+                            .ok_or_else(|| refused(Abc::MemberOffset))?;
+                        let outer = located_in(e, mp, place, align).map_err(|why| Unnamed {
+                            why,
+                            of: Some(Some(*load)),
+                        })?;
+                        let MemberKind::Indirect(IndirectArg {
+                            role: ParamRole::ArgumentBuffer(arg),
+                            ty,
+                            ..
+                        }) = &outer.mem.kind
+                        else {
+                            return Err(refused(Abc::NotArgumentBuffer).into());
+                        };
+                        let layout = arg.layout.ok_or_else(|| refused(Abc::NoLayout))?;
+                        if outer.last != outer.member.1 {
+                            return Err(refused(Abc::NestedAddress).into());
+                        }
+                        (outer.param, layout, ty.size, 0)
+                    }
                 };
-                let layout = arg.layout.ok_or_else(|| refused(Abc::NoLayout))?;
-                if outer.last != outer.member.1 {
+                all.insert(pointee);
+                if all.len() > NESTED_ADDRESS_STEPS {
                     return Err(refused(Abc::NestedAddress).into());
                 }
-                grew |= held
-                    .entry(*load)
-                    .or_default()
-                    .insert((outer.param, layout, ty.size));
             }
+            grew |= all.len() > had;
+            held.insert(*load, all);
         }
         if !grew {
             break;
@@ -1148,8 +1206,17 @@ fn within_read(
 }
 
 /// An argument buffer an address loaded from memory points to: the outermost argument buffer's
-/// parameter, its layout, and its size.
-type Pointee = (u32, crate::air::abi::StructRef, Option<u32>);
+/// parameter, its layout, its size, and how far past its start the address is.
+type Pointee = (u32, crate::air::abi::StructRef, Option<u32>, i64);
+
+/// What may have put an address where a load reads it.
+struct Given {
+    /// Where the pointer of it may come from.
+    at: Vec<End>,
+    /// For an address an argument buffer holds, how many bytes past there it lies and how the read
+    /// of it is aligned; `None` for the pointer itself, which thread memory keeps.
+    member: Option<(i64, u64)>,
+}
 
 /// One place a buffer pointer may come from.
 enum End {
@@ -1176,14 +1243,19 @@ fn places(ends: &[End], held: &BTreeMap<InstId, BTreeSet<Pointee>>) -> Vec<Withi
     for end in ends {
         match end {
             End::Bound(at) => all.push(*at),
-            End::Loaded(load, offsets) => all.extend(held.get(load).into_iter().flatten().map(
-                |&(param, layout, element)| Within {
-                    param,
-                    layout,
-                    element,
-                    offsets: *offsets,
-                },
-            )),
+            End::Loaded(load, offsets) => {
+                all.extend(held.get(load).into_iter().flatten().filter_map(
+                    |&(param, layout, element, base)| {
+                        Within {
+                            param,
+                            layout,
+                            element,
+                            offsets: *offsets,
+                        }
+                        .ahead(base)
+                    },
+                ))
+            }
         }
     }
     all

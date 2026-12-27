@@ -160,6 +160,25 @@ fn an_array_of_texture_arrays_holds_each_of_their_textures() {
     );
 }
 
+/// The addresses of argument buffers that thread memory keeps, in a copy of one that holds them, in
+/// what the kernel stores beside it, or in an array: one read back at an index of the run names the
+/// textures of each it may be.
+#[test]
+fn addresses_of_argument_buffers_are_read_back_from_thread_memory() {
+    compiled_of(
+        "copied_scenes",
+        &[
+            "a_layer_of_a_copied_scene",
+            "a_scene_passed_by_value",
+            "scenes_copied_in_rounds",
+            "a_layer_copied_from_a_copy",
+            "a_layer_put_into_a_copy",
+            "a_copied_scene_of_device_memory",
+            "a_scene_of_an_array",
+        ],
+    );
+}
+
 /// An element `k % 3` whose quotient the compiler folded into the index of the member in front, which
 /// is as large: the member is the one it lies in. The member in front of two of them holds sampled
 /// images, and those functions declare none.
