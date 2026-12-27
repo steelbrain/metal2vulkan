@@ -7129,13 +7129,14 @@ waits for (microseconds). Then, off every guest thread, it reads the keys of the
 holds, takes the latest one that is not full up again as the open part, and reads the full parts the
 last device to end made pipelines through. A creation meanwhile goes through the part that lists it,
 or, until the open part is taken up, through the empty one (`Metrics::creations_before_seed` counts
-those), and what those compiled is in no part: a later run compiles those pipelines again, once. A
-creation whose full part is not read yet reads it, and waits for that part alone. A part that does
-not check, whose data does not begin with the device's pipeline cache header (whole, the
-`pipelineCacheUUID` a new driver version changes included), or that the driver refuses, is removed. A
-pipeline the driver does not find in the part that lists it is listed in the open part from then on,
-so one that a part lost costs a compile in at most two runs. A pipeline library that takes no shader
-stage stays where it is listed: ANV answers for one each time that the cache did not hold it.
+those), and what those compiled is in no part: a later run compiles those pipelines again, and so
+does each run that makes them before the part is taken up. A creation whose full part is not read
+yet reads it, and waits for that part alone. A part that does not check, whose data does not begin
+with the device's pipeline cache header (whole, the `pipelineCacheUUID` a new driver version changes
+included), or that the driver refuses, is removed. A pipeline the driver does not find in the part
+that lists it is listed in the open part from then on, so one that a part lost costs a compile in at
+most two runs. A pipeline library that takes no shader stage stays where it is listed: ANV answers
+for one each time that the cache did not hold it.
 
 Once pipeline creation has been quiet for 20 ms (no creation running and none ending) after a
 creation, the cache thread looks at the open part: it reads its size (`vkGetPipelineCacheData` with no
