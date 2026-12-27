@@ -17,12 +17,12 @@ use State::{Clamp, Repeat};
 use Word::{Address, Plain, Sampler, Texture};
 
 /// Every case of this module.
-pub fn all() -> [ShaderPrograms; 16] {
+pub fn all() -> [ShaderPrograms; 18] {
     CASES
 }
 
 /// The cases of this module.
-const CASES: [ShaderPrograms; 16] = [
+const CASES: [ShaderPrograms; 18] = [
     ShaderPrograms {
         name: "shader-argument-buffer-elements",
         rows: elements,
@@ -101,6 +101,16 @@ const CASES: [ShaderPrograms; 16] = [
     ShaderPrograms {
         name: "handles-of-two-objects-without-optimization",
         rows: || two_objects("shader_programs/handles_of_two_objects_unoptimized"),
+        allowances: both_samplers,
+    },
+    ShaderPrograms {
+        name: "structures-of-handles-with-functions",
+        rows: || with_functions("shader_programs/handles_with_functions"),
+        allowances: both_samplers,
+    },
+    ShaderPrograms {
+        name: "structures-of-handles-with-functions-without-optimization",
+        rows: || with_functions("shader_programs/handles_with_functions_unoptimized"),
         allowances: both_samplers,
     },
 ];
@@ -345,6 +355,41 @@ fn two_objects(fixture: &'static str) -> Vec<Row> {
         run(&["an_element_of_either"]).buffers([table.clone().at(1, 0)]),
         run(&["an_element_through_a_reference"]).buffers([table.clone().at(1, 0)]),
         run(&["a_table_filled", "a_table_read"]).buffers([table.at(1, 0), filled]),
+    ]
+}
+
+/// Structures of a texture and a sampler with functions of their own, of `fixture`: swapped, kept on
+/// a stack, pointed at, captured and copied.
+fn with_functions(fixture: &'static str) -> Vec<Row> {
+    let run = |entries: &'static [&'static str]| {
+        Row::new(entries[0], fixture, entries, 8)
+            .buffers([answer(0, 8, F32)])
+            .textures([(0, Square), (1, Colour(5)), (2, Colour(2)), (3, Colour(3))])
+            .samplers([(0, Clamp), (1, Repeat)])
+    };
+    // Two scenes, their weights the buffer before them.
+    let scene = |first: u32, sampler, weights| {
+        let mut words: Vec<Word> = (first..first + 8).map(|n| Texture(Colour(n))).collect();
+        words.extend([Sampler(sampler), Address(1, weights)]);
+        words
+    };
+    let scenes = || {
+        let weights = Buffer::of(f32s((1..17u8).map(f32::from)));
+        let scenes = Buffer::argument([scene(0, Repeat, 0), scene(7, Repeat, 32)].concat());
+        [weights, scenes.at(1, 0)]
+    };
+    vec![
+        run(&["layers_nested"]),
+        run(&["layers_swapped"]),
+        run(&["layers_on_a_stack"]),
+        run(&["a_layer_pointed_at"]),
+        run(&["layers_walked"]),
+        run(&["a_layer_captured"]),
+        run(&["the_first_that_fits"]),
+        run(&["a_scene_copied"]).buffers(scenes()),
+        run(&["a_scene_s_or_a_bound_one"]).buffers(scenes()),
+        run(&["a_group_s_cells"]).threadgroup_memory(32),
+        run(&["a_texture_a_switch_returns"]),
     ]
 }
 
