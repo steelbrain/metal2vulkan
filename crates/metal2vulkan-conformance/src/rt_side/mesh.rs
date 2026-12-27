@@ -336,15 +336,19 @@ impl RtSide<'_> {
                 *mesh,
             ))
             .map_err(of_rt),
-            // The scope, the stages and the buffers only narrow what Metal orders: the runtime's
-            // barrier, which serves both of Metal's calls, orders every access of the encoder's
-            // draws so far before its later ones.
-            MeshStep::BarrierScope { .. } => encoder.memory_barrier().map_err(of_rt),
+            // The runtime's calls take no stages: a barrier orders every one.
+            MeshStep::BarrierScope { scope: bits, .. } => {
+                let named = (u32::try_from(*bits).ok())
+                    .and_then(|bits| metal2vulkan::metal::BarrierScope::try_from(bits).ok());
+                let scope = named
+                    .ok_or_else(|| Failure::named("NoSuchBarrierScope", format!("{bits:#x}")))?;
+                encoder.memory_barrier_with_scope(scope).map_err(of_rt)
+            }
             MeshStep::BarrierResources { buffers, .. } => {
-                for &buffer in buffers {
-                    self.held(buffer)?;
-                }
-                encoder.memory_barrier().map_err(of_rt)
+                let held: Answer<Vec<_>> = (buffers.iter())
+                    .map(|&buffer| self.held(buffer).map(rt::Resource::Buffer))
+                    .collect();
+                encoder.memory_barrier_with_resources(&held?).map_err(of_rt)
             }
         }
     }

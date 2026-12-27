@@ -23,7 +23,9 @@
 //! of each value a draw, a clear or a load writes there, read back by a blit and held bit for bit
 //! to a reference worked in `f64` over a table of the `half`'s edges. A target a pass loads beside
 //! such a texture keeps its texels, by the layouts its barriers name. No such texture holds a
-//! handle of the device in its planes or its images. The tests run under the layer, its
+//! handle of the device in its planes or its images. A draw that reads the texture its pass renders
+//! reads what the planes held before the pass, behind a barrier of buffers and textures too, and is
+//! refused behind one that orders what the pass rendered. The tests run under the layer, its
 //! synchronization validation where the job turns it on.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
@@ -31,18 +33,20 @@ pub(crate) mod on_device {
     use crate::tests::command::on_device::{each_device, fill, finished, ran, shared_event};
     use crate::tests::compute::on_device::{step as adding, words, WORDS};
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, library, state, vertices, Buffers,
+        descriptor, examples, floats, library, state, vertices, Buffers, CONSTEXPR,
     };
     use crate::tests::layouts::{followed, named, submitted, Ordered, Recording};
+    use crate::tests::linear_planes::on_device::BARRIERS;
     use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
-        Buffer, BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandBufferError,
-        CommandQueue, Device, DispatchType, Error, FunctionDescriptor, Gap, IndexClass, LoadAction,
-        MemoryClass, PixelFormat, PrimitiveType, Refusal, Region, RenderCommandEncoder,
-        RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineState, StageSource,
-        StorageMode, StoreAction, Texture, TextureDescriptor, TexturePlace, TextureType,
-        TextureUsage, YCbCrMatrix, YCbCrPlanesGap, YCbCrRange,
+        AttachmentReadCause, Buffer, BufferLayout, ClearColor, ColorAttachmentDescriptor,
+        CommandBufferError, CommandQueue, Device, DispatchType, DrawKind, Error,
+        FunctionDescriptor, Gap, IndexClass, LoadAction, MemoryClass, PixelFormat, PrimitiveType,
+        Refusal, Region, RenderCommandEncoder, RenderPassDescriptor, RenderPipelineDescriptor,
+        RenderPipelineState, ScissorRect, StageSource, StorageMode, StoreAction, Texture,
+        TextureDescriptor, TexturePlace, TextureType, TextureUsage, YCbCrMatrix, YCbCrPlanesGap,
+        YCbCrRange,
     };
     use ash::vk;
     use metal2vulkan::metal::BlendFactor;
@@ -738,6 +742,82 @@ pub(crate) mod on_device {
                     "{name}: {what}: the target's texels, from {:?}",
                     &bytes[..4]
                 );
+            }
+        });
+    }
+
+    /// A draw that reads the `RGB8_444_2P` texture its pass renders, over a quarter of the rows,
+    /// after a white draw over another, reads the colour the planes held before the pass, with no
+    /// barrier between them or one that orders nothing the pass rendered ([`BARRIERS`]), and is
+    /// refused behind any other.
+    #[test]
+    fn every_device_reads_two_planes_its_pass_renders_as_they_were_before_it() {
+        const HELD: [u8; 3] = [51, 102, 204];
+        const QUARTER: u32 = SIDE / 4;
+        let library = examples();
+        let pf = PixelFormat::RGB84442P;
+        let drawing = descriptor(&library, "colored_fragment", pf);
+        let reading = descriptor(&library, "first_level_fragment", pf);
+        each_device(|name, _, device| {
+            if !device.core().translator.profile().second_planes() {
+                skipped(name, "no second-plane array, no texture held as its planes");
+                return;
+            }
+            let first = IndexClass::Texture.range().start;
+            for (class, at) in [(IndexClass::Texture, first), (IndexClass::Sampler, 1)] {
+                (device.grant_indices(class, at, 4))
+                    .unwrap_or_else(|error| panic!("{name}: a grant: {error}"));
+            }
+            let surface = surface(name, &device);
+            let usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
+            let texture = planes(&surface, pf, usage, first)
+                .unwrap_or_else(|error| panic!("{name}: the texture: {error}"));
+            let queue = (device.new_command_queue(4)).expect("a queue");
+            let [drawing, reading] = [(&drawing, vec![]), (&reading, vec![CONSTEXPR])].map(
+                |(d, samplers): (_, Vec<u32>)| {
+                    (device.new_render_pipeline_state(d, |_| Ok(samplers.clone())))
+                        .unwrap_or_else(|error| panic!("{name}: a pipeline: {error}"))
+                },
+            );
+            let mut buffers = Buffers::new(&device);
+            let (positions, colors) = vertices(&device, &mut buffers);
+            for (at, (barrier, late)) in BARRIERS.into_iter().enumerate() {
+                let mut pass = cleared(&texture);
+                pass.color_attachments[0].clear_color = color(HELD);
+                run(name, &device, &queue, &pass, |_| {});
+                pass.color_attachments[0].load_action = LoadAction::Load;
+                let mut refused = false;
+                run(name, &device, &queue, &pass, |encoder| {
+                    let rows = |quarter: u32| ScissorRect {
+                        x: 0,
+                        y: u64::from(quarter * QUARTER),
+                        width: u64::from(SIDE),
+                        height: u64::from(QUARTER),
+                    };
+                    encoder.set_scissor_rect(rows(0));
+                    triangle(name, encoder, &drawing, (&positions, &colors), 6);
+                    barrier(encoder, &texture)
+                        .unwrap_or_else(|error| panic!("{name}: barrier {at}: {error}"));
+                    encoder.set_scissor_rect(rows(1));
+                    let drew = (encoder.set_render_pipeline_state(&reading))
+                        .and_then(|()| encoder.set_fragment_texture(Some(&texture), 0))
+                        .and_then(|()| {
+                            encoder.draw_primitives(PrimitiveType::Triangle, 6, 3, 1, 0)
+                        });
+                    refused = match drew {
+                        Ok(()) => false,
+                        Err(Error::Unsupported(Gap::Draw {
+                            kind: DrawKind::AttachmentRead { cause },
+                        })) => cause == AttachmentReadCause::StoredPlane,
+                        Err(error) => panic!("{name}: barrier {at}: {error}"),
+                    };
+                });
+                assert_eq!(refused, late, "{name}: barrier {at}");
+                let want = want(|_, y| match y / QUARTER {
+                    0 => [255; 3],
+                    _ => HELD,
+                });
+                check(name, &format!("barrier {at}"), &codes(&surface), &want);
             }
         });
     }

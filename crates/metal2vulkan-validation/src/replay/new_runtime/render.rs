@@ -1095,7 +1095,8 @@ impl NewRuntime {
                 self.render(id).encoder.wait_for_fence(&fence)
             }
             "memoryBarrierWithScope:afterStages:beforeStages:" => {
-                self.render(id).encoder.memory_barrier()
+                let scope = metal(call, uint(call, 0)?)?;
+                self.render(id).encoder.memory_barrier_with_scope(scope)
             }
             // Its two stage words go unread: the runtime takes no stages.
             "barrierAfterQueueStages:beforeStages:" => {

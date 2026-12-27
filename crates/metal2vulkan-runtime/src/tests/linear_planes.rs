@@ -27,7 +27,7 @@
 //! is marked, through its stand-in, copied in and out, 1920 x 1080 bytes each way.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use crate::tests::command::on_device::ran;
     use crate::tests::command::on_device::{each_device, each_device_and_without, within, Without};
     use crate::tests::draw::on_device::{
@@ -38,12 +38,13 @@ mod on_device {
     use crate::tests::surface::on_device::{exports_for, OPAQUE};
     use crate::texture::TextureObject;
     use crate::{
-        AttachmentReadCause, BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandQueue,
-        CompareFunction, DepthStencilDescriptor, Device, DrawKind, Error, ExportHandle,
-        FunctionDescriptor, Gap, IndexClass, Library, LoadAction, MemoryClass, PixelFormat,
-        PlaneSpec, PrimitiveType, RenderCommandEncoder, RenderPassDescriptor,
-        RenderPipelineDescriptor, ScissorRect, StageSource, StorageMode, StoreAction, SurfaceForm,
-        SurfaceSpec, Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
+        AttachmentReadCause, BarrierScope, BufferLayout, ClearColor, ColorAttachmentDescriptor,
+        CommandQueue, CompareFunction, DepthStencilDescriptor, Device, DrawKind, Error,
+        ExportHandle, FunctionDescriptor, Gap, IndexClass, Library, LoadAction, MemoryClass,
+        PixelFormat, PlaneSpec, PrimitiveType, RenderCommandEncoder, RenderPassDescriptor,
+        RenderPipelineDescriptor, Resource, ScissorRect, StageSource, StorageMode, StoreAction,
+        SurfaceForm, SurfaceSpec, Texture, TextureDescriptor, TexturePlace, TextureType,
+        TextureUsage,
     };
     use ash::vk;
     use metal2vulkan_devtools::llvm_assemble_text;
@@ -778,12 +779,45 @@ mod on_device {
         });
     }
 
+    /// A barrier of a pass that renders the texture, between two of its draws.
+    type Barrier = fn(&mut RenderCommandEncoder, &Texture) -> Result<(), Error>;
+
+    /// No barrier and each form of one, and whether it orders a read of the texture after what the
+    /// pass rendered before it: a barrier of no scope, one of a scope with render targets, or one
+    /// that names the texture.
+    pub(crate) const BARRIERS: [(Barrier, bool); 7] = [
+        (|_, _| Ok(()), false),
+        (|e, _| e.memory_barrier(), true),
+        (
+            |e, _| e.memory_barrier_with_scope(BarrierScope::BUFFERS | BarrierScope::TEXTURES),
+            false,
+        ),
+        (
+            |e, _| e.memory_barrier_with_scope(BarrierScope::RENDER_TARGETS),
+            true,
+        ),
+        // The scopes add up: the second barrier, with no draw behind the first, covers the draw.
+        (
+            |e, _| {
+                e.memory_barrier_with_scope(BarrierScope::BUFFERS)?;
+                e.memory_barrier_with_scope(BarrierScope::RENDER_TARGETS)
+            },
+            true,
+        ),
+        (|e, _| e.memory_barrier_with_resources(&[]), false),
+        (
+            |e, texture| e.memory_barrier_with_resources(&[Resource::Texture(texture)]),
+            true,
+        ),
+    ];
+
     /// A draw that reads the plane its pass renders beside a depth attachment. The plane is red
     /// over a last quarter of blue; one draw of the pass turns the first quarter white, and the
     /// next fills the second with what it samples at the plane's last rows, which no draw of the
     /// pass writes. A marked plane, whose stand-in holds what the pass renders, is read as it was
-    /// before the pass, and refused after a memory barrier that follows the first draw; any other
-    /// is read in place.
+    /// before the pass, behind a memory barrier of buffers and textures too, and refused after one
+    /// over render targets, or over the plane by name, that follows the first draw; any other is
+    /// read in place.
     #[test]
     fn every_device_reads_a_plane_its_pass_renders_beside_a_depth_attachment() {
         const WHITE: [u8; 4] = [255; 4];
@@ -831,7 +865,7 @@ mod on_device {
                 });
                 e.draw_primitives(PrimitiveType::Triangle, first, 3, 1, 0)
             };
-            for barrier in [false, true] {
+            for (barrier, late) in BARRIERS {
                 let command_buffer = queue.command_buffer().expect("a command buffer");
                 let begun = |pass: &RenderPassDescriptor| {
                     (command_buffer.render_command_encoder(pass))
@@ -847,9 +881,7 @@ mod on_device {
                 pass.depth_attachment.clear_depth = 1.0;
                 let mut encoder = begun(&pass);
                 ok(draw(&mut encoder, &colored, 0, 6));
-                if barrier {
-                    ok(encoder.memory_barrier());
-                }
+                ok(barrier(&mut encoder, plane));
                 ok(encoder.set_fragment_texture(Some(plane), 0));
                 let read_back = draw(&mut encoder, &reading, 1, 6);
                 encoder.end_encoding();
@@ -862,7 +894,7 @@ mod on_device {
                         }
                     }))
                 );
-                assert_eq!(refused, marked && barrier, "{name}: {read_back:?}");
+                assert_eq!(refused, marked && late, "{name}: {read_back:?}");
                 assert!(refused || read_back.is_ok(), "{name}: {read_back:?}");
                 texels_are(
                     name,

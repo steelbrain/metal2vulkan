@@ -13000,9 +13000,8 @@ pub(crate) trait TextureObject {
             // SAFETY: each view is live, of the device and of the texture's image, which is in the
             // general layout whenever work uses its storage views, until the texture's drop gives
             // back the run before its views.
-            let placed = unsafe {
-                (core.arrays).place_levels(&core.device, &core.counters, levels, &views)
-            };
+            let placed =
+                unsafe { (core.arrays).place_levels(&core.device, &core.counters, levels, &views) };
             match placed {
                 Ok(first) => Ok(LevelRun {
                     first,

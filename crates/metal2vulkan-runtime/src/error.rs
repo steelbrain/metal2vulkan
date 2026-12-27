@@ -2710,12 +2710,16 @@ pub enum AttachmentReadCause {
     /// (a plane whose format the device's `LINEAR` tiling renders only beside other such planes, in
     /// a pass that sets another attachment beside it or resolves into it), so the plane holds what
     /// the pass rendered only after its end. A draw reads what the plane held before the pass, and
-    /// is refused after a memory barrier that follows a draw of the pass, which orders the read
-    /// after what that draw rendered. A read of another plane of the surface is not refused. Metal's counterpart is a texture over an `IOSurface` plane that the pass renders.
+    /// is refused after a memory barrier over render targets that follows a draw of the pass
+    /// ([`memory_barrier_with_scope`](crate::RenderCommandEncoder::memory_barrier_with_scope)),
+    /// which orders the read after what that draw rendered. A read of another plane of the surface
+    /// is not refused. Metal's counterpart is a texture over an `IOSurface` plane that the pass
+    /// renders.
     StandIn,
     /// A plane of a two-plane RGB or converted YCbCr texture that the pass renders through its
     /// image of floats: the pass's end stores that image into the planes. Refused as
-    /// [`StandIn`](Self::StandIn)'s is, after a memory barrier that follows a draw of the pass.
+    /// [`StandIn`](Self::StandIn)'s is, after a memory barrier over render targets that follows a
+    /// draw of the pass.
     /// Metal's counterpart is a texture of the two-plane format that the pass renders.
     StoredPlane,
     /// The depth or the stencil of the pass's attachment, read by a draw whose own depth and

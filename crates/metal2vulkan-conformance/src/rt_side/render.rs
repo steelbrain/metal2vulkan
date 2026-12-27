@@ -22,7 +22,7 @@ use crate::values::{
     StoreActionOptions, VisibilityResultMode, VisibilityResultType,
 };
 use crate::work::Plane;
-use metal2vulkan::metal::{DataType, PixelFormat, PrimitiveType, TriangleFillMode};
+use metal2vulkan::metal::{BarrierScope, DataType, PixelFormat, PrimitiveType, TriangleFillMode};
 use metal2vulkan::pipeline::LinkedFunctions;
 use metal2vulkan_runtime as rt;
 
@@ -1766,18 +1766,17 @@ impl RtSide<'_> {
             RenderStep::UpdateFence { fence, .. } => {
                 (encoder.update_fence(self.held_fence(*fence)?)).map_err(of_rt)
             }
-            // The scope and the stages only narrow what Metal orders: the runtime's barrier orders
-            // every access of the encoder's draws so far before its later ones.
-            RenderStep::BarrierScope { .. } | RenderStep::TextureBarrier => {
-                encoder.memory_barrier().map_err(of_rt)
+            RenderStep::BarrierScope { scope, .. } => {
+                encoder.memory_barrier_with_scope(*scope).map_err(of_rt)
+            }
+            RenderStep::TextureBarrier => {
+                (encoder.memory_barrier_with_scope(BarrierScope::RENDER_TARGETS)).map_err(of_rt)
             }
             // The runtime's calls name no stages: a use declares the access for every one, and a
             // barrier orders every one.
             RenderStep::BarrierResources { resources, .. } => {
-                for held in resources {
-                    resource(held)?;
-                }
-                encoder.memory_barrier().map_err(of_rt)
+                let held: Answer<Vec<_>> = resources.iter().map(resource).collect();
+                encoder.memory_barrier_with_resources(&held?).map_err(of_rt)
             }
             RenderStep::TileBuffer { .. }
             | RenderStep::TileTexture { .. }

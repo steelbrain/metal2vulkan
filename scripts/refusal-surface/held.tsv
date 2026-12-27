@@ -270,8 +270,8 @@ rt:Gap	Draw:DividedBaseInstance	case vertex-step-rate-instances
 rt:Gap	Draw:StencilOutput	case stencil-output
 rt:Gap	Draw:SamplePositions	case interpolated-at-samples-of-custom-positions
 rt:Gap	Draw:VertexStride	consumer
-rt:Gap	Draw:AttachmentRead/StandIn	case a-surface-drawn-and-read-in-one-pass
-rt:Gap	Draw:AttachmentRead/StoredPlane	case two-planes-drawn-and-read-after-a-barrier
+rt:Gap	Draw:AttachmentRead/StandIn	no-oracle	Only a barrier over render targets leaves such a read refused, and Apple's feature set tables say that no Apple GPU supports `MTLBarrierScope.renderTargets`
+rt:Gap	Draw:AttachmentRead/StoredPlane	no-oracle	Only a barrier over render targets leaves such a read refused, and Apple's feature set tables say that no Apple GPU supports `MTLBarrierScope.renderTargets`
 rt:Gap	Draw:AttachmentRead/DepthStencil	metal	An M3 Max's validation layer stops it (macOS 27.0.1): "uses Texture binding at index 0 ... which is also the depth attachment. This may be a conflict as the depth attachment's storeAction == MTLStoreActionStore and depth writes are enabled"
 rt:Gap	Draw:AttachmentRead/ImageWithoutReads	case target-read-through-a-texture-buffer
 rt:Gap	Draw:AttachmentRead/NoShadowView	none	A texture a function reads has a sampled view and an index, and so a view of the shadow

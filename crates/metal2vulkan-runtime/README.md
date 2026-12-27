@@ -4919,8 +4919,9 @@ same colour with the larger mantissas.
   image of floats, the load's draw, the store's draws (one for `RGB8_444_2P`, two for
   `RGB8_420_2P`) and the band's clear are copies Metal does not make. A draw's read of the
   planes inside the pass reads what they held before it, and is refused after a memory barrier
-  that follows a draw of the pass (`Gap::Draw` of `AttachmentRead`, `StoredPlane`). A pass into the
-  texture is refused once a texture made later took its index (`YCbCrPlanesGap::Displaced`).
+  over render targets that follows a draw of the pass (`Gap::Draw` of `AttachmentRead`,
+  `StoredPlane`). A pass into the texture is refused once a texture made later took its index
+  (`YCbCrPlanesGap::Displaced`).
 - A texture of `YCBCR8_420_2P`, `YCBCR8_444_2P` or `YCBCR10_420_2P` held as its planes, of
   render-target usage or Metal's unknown usage, renders through an image of floats as a two-plane
   RGB texture does (above), its planes made for shader read and write, never as attachments. A
@@ -9756,31 +9757,32 @@ cache is answered compile-required on both.
   records what it did. A draw that reads the depth or the stencil through an argument buffer
   (`use_resource`), and no slot, changes nothing: it reads the image as the pass holds it
   (`Metrics::unslotted_attachment_reads`).
-- `memory_barrier` after a draw of the encoder that wrote memory ends the rendering, records one
-  barrier and begins the rendering again, loading what it stored. After draws that only rendered,
-  in a pass that moved an image to the feedback layout, the barrier is owed to the next draw that
-  reads an attachment through the loop. A draw whose every such read is at its fragments' own
-  pixels (a slot the fragment function reads only at its own pixel, or a colour read; a vertex
-  function's read is beyond them, as no barrier inside a rendering reaches the vertex stage,
-  VUID-vkCmdPipelineBarrier2-srcStageMask-09556, and so is a pixel of another texture over other
-  rows of the attachment's buffer), in a pass
-  of one layer and one sample, records one global memory barrier inside the rendering, by region,
-  from the colour attachments' writes to the fragment shader's sampled reads
-  (`Metrics::in_pass_barriers`, of `Metrics::other_barriers`), which `dynamicRenderingLocalRead`
-  allows (Floor, Attachment reads); the rendering does not end. So does a draw whose every such read
-  is a colour read in a layered pass of one sample. Its regions are each one pixel of one layer, so
-  it orders the pixels the draw reads and no other, and the memory barrier stays owed to a later
-  draw that reads beyond its own pixels. A draw that reads beyond them, reads a slot in a layered
-  pass or reads in a multisampled one pays it by ending the rendering: one global barrier is
-  recorded and the rendering begins again, which orders every pixel the draw reads. Elsewhere it
-  records nothing: everything before the pass is ordered before it, and a move orders everything
-  before it. On a device without the feedback loop it records nothing either, and after draws every
-  shadow holds nothing from then: the next draw that reads an attachment copies what it reads again,
-  after what the earlier draws rendered, and the next draw that reads one in place records the
-  in-pass barrier first (above). A draw that needs a copy first, of a texture over a buffer in an
-  image of its own or over a Managed buffer's device copy, records it the same way, between the
-  rendering's end and its new beginning. Each such end and new beginning inside one encoder counts
-  in `Metrics::rendering_interrupts`. Fences record nothing, as in a compute encoder.
+- `memory_barrier`, `memory_barrier_with_scope` and `memory_barrier_with_resources` order alike,
+  whatever the scope or the resources leave out. One after a draw of the encoder that wrote memory
+  ends the rendering, records one barrier and begins the rendering again, loading what it stored.
+  After draws that only rendered, in a pass that moved an image to the feedback layout, the barrier
+  is owed to the next draw that reads an attachment through the loop. A draw whose every such read
+  is at its fragments' own pixels (a slot the fragment function reads only at its own pixel, or a
+  colour read; a vertex function's read is beyond them, as no barrier inside a rendering reaches the
+  vertex stage, VUID-vkCmdPipelineBarrier2-srcStageMask-09556, and so is a pixel of another texture
+  over other rows of the attachment's buffer), in a pass of one layer and one sample, records one
+  global memory barrier inside the rendering, by region, from the colour attachments' writes to the
+  fragment shader's sampled reads (`Metrics::in_pass_barriers`, of `Metrics::other_barriers`), which
+  `dynamicRenderingLocalRead` allows (Floor, Attachment reads); the rendering does not end. So does
+  a draw whose every such read is a colour read in a layered pass of one sample. Its regions are
+  each one pixel of one layer, so it orders the pixels the draw reads and no other, and the memory
+  barrier stays owed to a later draw that reads beyond its own pixels. A draw that reads beyond
+  them, reads a slot in a layered pass or reads in a multisampled one pays it by ending the
+  rendering: one global barrier is recorded and the rendering begins again, which orders every pixel
+  the draw reads. Elsewhere it records nothing: everything before the pass is ordered before it, and
+  a move orders everything before it. On a device without the feedback loop it records nothing
+  either, and after draws every shadow holds nothing from then: the next draw that reads an
+  attachment copies what it reads again, after what the earlier draws rendered, and the next draw
+  that reads one in place records the in-pass barrier first (above). A draw that needs a copy first,
+  of a texture over a buffer in an image of its own or over a Managed buffer's device copy, records
+  it the same way, between the rendering's end and its new beginning. Each such end and new
+  beginning inside one encoder counts in `Metrics::rendering_interrupts`. Fences record nothing, as
+  in a compute encoder.
 - Refused, as Metal's validation stops them: a draw with no pipeline state
   (`Refusal::NoPipeline`), a vertex buffer the vertex descriptor reads that is not bound
   (`Refusal::NoBufferAtIndex`) or bound at an offset past its length
@@ -10053,7 +10055,9 @@ cache is answered compile-required on both.
   texture, two attachments of one image that overlap, and, without the feedback loop, two
   attachments of one image at different levels or layers read through a view of more than one level
   or slice, and an attachment over a buffer whose bytes meet the texture's but whose rows are not
-  the texture's own; after a memory barrier that follows a draw of the pass, one of a surface plane
+  the texture's own; after a memory barrier over render targets that follows a draw of the pass
+  (`memory_barrier`, `memory_barrier_with_scope` of `RENDER_TARGETS` or
+  `memory_barrier_with_resources` of a texture the pass renders), one of a surface plane
   the pass renders in its stand-in (below) and one of a two-plane texture's plane the pass stores as
   it ends; on a device whose format query takes neither
   the feedback usage nor a shadow for the image (its format's image, or in place over a buffer its
@@ -10186,7 +10190,8 @@ cache is answered compile-required on both.
   `plane_stand_in_bytes`); that recording's eight rotating surfaces held at most 8 stand-ins,
   59,768,832 bytes. The plane holds what the pass rendered only after its end. So a draw of such a
   pass that reads the plane through a texture reads what it held before the pass, which is all
-  Metal orders that read after until a memory barrier follows a draw; after one it is `Gap::Draw`
+  Metal orders that read after until a memory barrier over render targets follows a draw; after
+  one it is `Gap::Draw`
   of `AttachmentRead` (`StandIn`). A draw whose fragment function fetches the plane
   (`[[color(n)]]`) is `Gap::Draw` of `FetchedAttachment`. A device whose linear tiling offers the plane's format as a colour attachment
   renders it in place in every pass, with no copy and no stand-in.

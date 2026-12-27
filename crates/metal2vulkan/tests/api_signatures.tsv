@@ -2754,6 +2754,7 @@ macro-decl	metal2vulkan-air::ir::Sym	ir_id! Sym
 macro-decl	metal2vulkan-air::ir::TypeId	ir_id! TypeId
 macro-decl	metal2vulkan-air::metal::DataType	metal_enum! DataType
 macro-decl	metal2vulkan-runtime::ArgumentBuffersTier	metal_enum! ArgumentBuffersTier
+macro-decl	metal2vulkan-runtime::BarrierScope	metal_flags! BarrierScope
 macro-decl	metal2vulkan-runtime::BindingAccess	metal_enum! BindingAccess
 macro-decl	metal2vulkan-runtime::CompareFunction	metal_enum! CompareFunction
 macro-decl	metal2vulkan-runtime::CullMode	metal_enum! CullMode
@@ -3016,6 +3017,12 @@ macro-member	metal2vulkan-runtime::ArgumentBuffersTier::ArgumentBuffersTier	Argu
 macro-member	metal2vulkan-runtime::ArgumentBuffersTier::Tier1	Tier1 = 0, "MTLArgumentBuffersTier1";
 macro-member	metal2vulkan-runtime::ArgumentBuffersTier::Tier2	Tier2 = 1, "MTLArgumentBuffersTier2";
 macro-member	metal2vulkan-runtime::ArgumentBuffersTier::aliases	aliases
+macro-member	metal2vulkan-runtime::BarrierScope::BUFFERS	BUFFERS = 0x1, "MTLBarrierScopeBuffers";
+macro-member	metal2vulkan-runtime::BarrierScope::BarrierScope	BarrierScope = "MTLBarrierScope"
+macro-member	metal2vulkan-runtime::BarrierScope::RENDER_TARGETS	RENDER_TARGETS = 0x4, "MTLBarrierScopeRenderTargets";
+macro-member	metal2vulkan-runtime::BarrierScope::TEXTURES	TEXTURES = 0x2, "MTLBarrierScopeTextures";
+macro-member	metal2vulkan-runtime::BarrierScope::aliases	aliases
+macro-member	metal2vulkan-runtime::BarrierScope::dropped	dropped
 macro-member	metal2vulkan-runtime::BindingAccess::BindingAccess	BindingAccess = "MTLBindingAccess"
 macro-member	metal2vulkan-runtime::BindingAccess::ReadOnly	ReadOnly = 0, "MTLBindingAccessReadOnly";
 macro-member	metal2vulkan-runtime::BindingAccess::ReadWrite	ReadWrite = 1, "MTLBindingAccessReadWrite";
@@ -6563,6 +6570,8 @@ method	metal2vulkan-runtime::RenderCommandEncoder::end_encoding	pub fn end_encod
 method	metal2vulkan-runtime::RenderCommandEncoder::execute_commands_in_buffer	pub fn execute_commands_in_buffer(&mut self, buffer: &IndirectCommandBuffer, range: std::ops::Range<u32>) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::execute_commands_in_buffer_with_range	pub fn execute_commands_in_buffer_with_range(&mut self, buffer: &IndirectCommandBuffer, range_buffer: &Buffer, offset: u64) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::memory_barrier	pub fn memory_barrier(&mut self) -> Result<(), Error>
+method	metal2vulkan-runtime::RenderCommandEncoder::memory_barrier_with_resources	pub fn memory_barrier_with_resources(&mut self, resources: &[Resource<'_>]) -> Result<(), Error>
+method	metal2vulkan-runtime::RenderCommandEncoder::memory_barrier_with_scope	pub fn memory_barrier_with_scope(&mut self, scope: BarrierScope) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::pass_kept_whole	pub fn pass_kept_whole(&self) -> Option<KeptWhole>
 method	metal2vulkan-runtime::RenderCommandEncoder::set_alpha_test_reference_value	pub fn set_alpha_test_reference_value(&mut self, value: f32)
 method	metal2vulkan-runtime::RenderCommandEncoder::set_blend_color	pub fn set_blend_color(&mut self, red: f32, green: f32, blue: f32, alpha: f32)

@@ -124,8 +124,8 @@ use metal2vulkan::bind::{alpha_test_code, tessellation_factor_scale};
 use metal2vulkan::metal::format::FormatEmulation;
 use metal2vulkan::metal::state::{self, input_assembly};
 use metal2vulkan::metal::{
-    CullMode, DepthClipMode, IndexType, PrimitiveType, TessellationControlPointIndexType,
-    TriangleFillMode, Winding,
+    BarrierScope, CullMode, DepthClipMode, IndexType, PrimitiveType,
+    TessellationControlPointIndexType, TriangleFillMode, Winding,
 };
 use metal2vulkan::pipeline::{
     in_place_word, ConvertedPlanes, OwnKernel, PrecisionNote, Stage, XrSrgbState, YCbCrDraw,
@@ -1459,8 +1459,9 @@ pub struct RenderCommandEncoder {
     fresh_pass: bool,
     /// A draw read, through a texture, a surface plane the pass's end writes: that write waits for it.
     planes_read: bool,
-    /// A memory barrier came after a draw: a surface plane the pass's end writes no longer holds what
-    /// Metal's texture does ([`attachment_reads`](Self::attachment_reads)).
+    /// A memory barrier over what the pass renders came after a draw: a surface plane the pass's
+    /// end writes no longer holds what Metal's texture does
+    /// ([`attachment_reads`](Self::attachment_reads)).
     planes_late: bool,
     /// What the pass's load and draws wrote is a later draw's to read: a memory barrier came in the
     /// pass, or the encoder goes on in a rendering an earlier one began (`crate::joined`). A draw
@@ -4518,8 +4519,61 @@ impl RenderCommandEncoder {
     /// query pool or the ring takes no page for a split query; [`Error::Translation`] or
     /// [`Error::Vulkan`] where the visibility results' sum kernel cannot be made.
     pub fn memory_barrier(&mut self) -> Result<(), Error> {
+        self.planes_late |= self.pass_drew;
+        self.order_draws()
+    }
+
+    /// `memoryBarrierWithScope:afterStages:beforeStages:`, which takes no stages here: a
+    /// [`memory_barrier`](Self::memory_barrier), which orders every access of the encoder's draws
+    /// so far before its later ones, whatever `scope` names. Metal orders the writes to resources
+    /// of the types in the scope alone, so a program whose scope leaves out what a later draw
+    /// reads has no order Metal promises, though this barrier gives one. The scope tells one thing
+    /// apart: a later draw's read of planes that hold what the pass rendered only after its end
+    /// ([`AttachmentReadCause::StoredPlane`], [`AttachmentReadCause::StandIn`]) is refused behind a
+    /// scope with [`BarrierScope::RENDER_TARGETS`] after a draw of the pass, and behind any other
+    /// reads what they held before the pass, as with no barrier. The deprecated `textureBarrier` is
+    /// a barrier of that scope.
+    ///
+    /// Err: as [`memory_barrier`](Self::memory_barrier).
+    pub fn memory_barrier_with_scope(&mut self, scope: BarrierScope) -> Result<(), Error> {
+        self.planes_late |= self.pass_drew && scope.contains(BarrierScope::RENDER_TARGETS);
+        self.order_draws()
+    }
+
+    /// `memoryBarrierWithResources:count:afterStages:beforeStages:`, which takes no stages here: as
+    /// [`memory_barrier_with_scope`](Self::memory_barrier_with_scope), where a texture of
+    /// `resources` over bytes an attachment of the pass renders stands for the render targets of a
+    /// scope.
+    ///
+    /// Err: [`Refusal::OtherDevice`] for another device's resource, with no barrier; else as
+    /// [`memory_barrier`](Self::memory_barrier).
+    pub fn memory_barrier_with_resources(
+        &mut self,
+        resources: &[Resource<'_>],
+    ) -> Result<(), Error> {
+        let mut rendered = false;
+        for resource in resources {
+            let of_device = match *resource {
+                Resource::Buffer(buffer) => buffer.is_of(&self.core),
+                Resource::Texture(texture) => {
+                    let bytes = texture.texel_bytes_in();
+                    rendered |= self.pass.targets().any(|t| bytes.meet(&t.texture));
+                    texture.is_of(&self.core)
+                }
+                Resource::IndirectCommandBuffer(commands) => commands.is_of(&self.core),
+            };
+            if !of_device {
+                return Err(Error::Refused(Refusal::OtherDevice));
+            }
+        }
+        self.planes_late |= self.pass_drew && rendered;
+        self.order_draws()
+    }
+
+    /// Orders the encoder's draws so far before its later ones, as
+    /// [`memory_barrier`](Self::memory_barrier) states.
+    fn order_draws(&mut self) -> Result<(), Error> {
         self.building().overs_attachments_ordered();
-        self.planes_late |= self.drew;
         self.contents_ordered = true;
         if self.drew {
             for shadowed in &mut self.shadowed {
@@ -8354,9 +8408,9 @@ impl RenderCommandEncoder {
             // pass's store writes as it ends (`crate::pass::YCbCrTarget`). Until then they hold
             // what they held before the pass, and a draw reads that: Metal orders no draw's read of
             // a render target after another draw's writes of it but by a memory barrier, so what a
-            // draw before one rendered is not the read's to see. After a barrier it is, and the
-            // read is refused. A read of another of the surface's planes (which share one hazard
-            // id) does not reach what the stand-in renders.
+            // draw before one rendered is not the read's to see. After a barrier over render
+            // targets it is, and the read is refused. A read of another of the surface's planes
+            // (which share one hazard id) does not reach what the stand-in renders.
             let image = (!texture.texels()).then(|| texture.image());
             let stored = |t: &Target| {
                 let planes = t.ycbcr.as_deref().map_or(&[][..], |y| &y.planes[..]);

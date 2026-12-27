@@ -1638,7 +1638,7 @@ MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	drawPrimitives:vertexSt
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:baseVertex:baseInstance:		I	runtime	RenderCommandEncoder::draw_indexed_primitives			
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	drawPrimitives:indirectBuffer:indirectBufferOffset:		I	runtime	RenderCommandEncoder::draw_primitives_indirect			
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	drawIndexedPrimitives:indexType:indexBuffer:indexBufferOffset:indirectBuffer:indirectBufferOffset:		I	runtime	RenderCommandEncoder::draw_indexed_primitives_indirect			
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	textureBarrier	yes	M			deprecated; Metal states it as `memoryBarrierWithScope:` of textures from fragment to fragment, which the runtime has	S	barriers
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	textureBarrier	yes	M			deprecated; its header names `memoryBarrierWithScope:` of `MTLBarrierScopeRenderTargets` in its place, which the runtime has	S	barriers
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	updateFence:afterStages:		I	runtime	RenderCommandEncoder::update_fence			
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	waitForFence:beforeStages:		I	runtime	RenderCommandEncoder::wait_for_fence			
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setTessellationFactorBuffer:offset:instanceStride:		I	runtime	RenderCommandEncoder::set_tessellation_factor_buffer			
@@ -1676,8 +1676,8 @@ MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	useHeap:stages:		I	runt
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	useHeaps:count:stages:		I	runtime	RenderCommandEncoder::use_heap	a loop of it		
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	executeCommandsInBuffer:withRange:		I	runtime	RenderCommandEncoder::execute_commands_in_buffer			
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	executeCommandsInBuffer:indirectBuffer:indirectBufferOffset:		I	runtime	RenderCommandEncoder::execute_commands_in_buffer_with_range			
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	memoryBarrierWithScope:afterStages:beforeStages:		I	runtime	RenderCommandEncoder::memory_barrier	one global memory barrier		
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	memoryBarrierWithResources:count:afterStages:beforeStages:		I	runtime	RenderCommandEncoder::memory_barrier	one global memory barrier		
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	memoryBarrierWithScope:afterStages:beforeStages:		I	runtime	RenderCommandEncoder::memory_barrier_with_scope	one global memory barrier		
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	memoryBarrierWithResources:count:afterStages:beforeStages:		I	runtime	RenderCommandEncoder::memory_barrier_with_resources	one global memory barrier		
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	sampleCountersInBuffer:atSampleIndex:withBarrier:		M			counter sample buffers	M	counters
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setColorAttachmentMap:		O			the consumer's (metal2vulkan-runtime's README, What the consumer implements): a map changes nothing for a pipeline a device makes (an Apple M3 Max, macOS 27.0.1)		
 MTLRenderPass.h	MTLRenderPassAttachmentDescriptor	class	MTLRenderPassAttachmentDescriptor		I	runtime	RenderPassColorAttachmentDescriptor			
