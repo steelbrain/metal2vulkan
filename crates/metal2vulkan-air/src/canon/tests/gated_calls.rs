@@ -489,3 +489,38 @@ fn an_argument_can_still_change_a_float_answer() {
     assert!(text.contains("store i32 7, %a0"), "{text}");
     assert!(!text.contains("unreachable"), "{text}");
 }
+
+#[test]
+fn an_unsupplied_constant_a_call_passes_leaves_a_vector_its_other_lanes() {
+    // `h(p, x)`: stores 7 where lane 1 of `<0, 0>` with `x` in lane 0 is not zero, else 9. `x` is
+    // the constant, which nobody supplies: lane 1 is still 0.
+    let mut m = ModuleBuilder::new();
+    let (void, dev) = (m.void(), m.ptr(AddrSpace::Device));
+    let gate = Gate::new(&mut m);
+    let pair = m.vector(gate.i32t, 2);
+    let zeros = Value::Const(m.constant(pair, Const::Null));
+    let [one, seven, nine] = [1, 7, 9].map(|v| m.const_int(gate.i32t, v));
+    let hty = m.fn_ty(void, &[dev, gate.i32t]);
+    let mut h = m.define("h", hty);
+    let (vec, elt, idx) = (zeros, arg(1), gate.zero);
+    let vec = h.push(pair, InstKind::InsertElement { vec, elt, idx });
+    let lane = h.push(gate.i32t, InstKind::ExtractElement { vec, idx: one });
+    let on = gate.differ(&mut h, lane, gate.zero);
+    let (t, e) = (h.block(), h.block());
+    h.cond_br(on, t, e);
+    for (b, v) in [(t, seven), (e, nine)] {
+        h.switch_to(b);
+        store(&mut h, v, arg(0));
+        h.ret(None);
+    }
+    let h = h.finish();
+    let fty = m.fn_ty(void, &[dev]);
+    let mut f = m.define("k", fty);
+    let x = load(&mut f, gate.i32t, gate.addr);
+    call(&mut f, void, Callee::Direct(h), &[arg(0), x]);
+    f.ret(None);
+    let k = f.finish();
+    let text = body_text(&gate.specialize(m, k, None, &mut meter()).unwrap());
+    assert!(text.contains("store i32 9, %a0"), "{text}");
+    assert!(!text.contains("i32 7"), "{text}");
+}

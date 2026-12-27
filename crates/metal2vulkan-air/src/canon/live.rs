@@ -127,7 +127,9 @@ pub(super) fn narrow(
         let taint = sccp::undefined_constants(&parts.consts, fcs, m, scratch)?;
         for f in order.rpo().filter_map(func) {
             m.tick(1)?;
-            let Some(body) = parts.funcs.get(f).and_then(|f| f.body.as_deref()) else {
+            let Some((of, body)) =
+                (parts.funcs.get(f)).and_then(|f| Some((f.ty, f.body.as_deref()?)))
+            else {
                 continue;
             };
             if !found.reached.get(f.index()).copied().unwrap_or(false) {
@@ -150,7 +152,7 @@ pub(super) fn narrow(
                     ways: filled(m, held, body.blocks.len(), Way::None)?,
                     copies,
                 };
-                let ours = (body, args.as_slice());
+                let ours = (of, body, args.as_slice());
                 let demand = Demand::new(ours, &parts.funcs, &taint, &mut returns, m, held)?;
                 match run.follow(demand, &mut cx, &mut found, m, held)? {
                     true if run.pays(&parts.funcs, m)? => {

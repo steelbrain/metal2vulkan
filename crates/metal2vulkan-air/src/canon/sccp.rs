@@ -424,10 +424,10 @@ pub(super) struct Returns {
 const CALLS: usize = 8;
 
 impl<'b> Demand<'b> {
-    /// Over `body`, whose arguments hold `args` (those past its end vary), one of the module's
-    /// functions `funcs`, with its [`undefined_constants`].
+    /// Over `body` of a function typed `of`, whose arguments hold `args` (those past its end vary),
+    /// one of the module's functions `funcs`, with its [`undefined_constants`].
     pub(super) fn new(
-        (body, args): (&'b Body, &'b [Lat]),
+        (of, body, args): (TypeId, &'b Body, &'b [Lat]),
         funcs: &'b Arena<FuncId, Function>,
         taint: &'b [Option<Undefined>],
         returns: &'b mut Returns,
@@ -436,6 +436,7 @@ impl<'b> Demand<'b> {
     ) -> Result<Demand<'b>, Error> {
         let solver = Solver {
             body,
+            of: Some(of),
             block_of: Vec::new(),
             users: Users::default(),
             args,
@@ -596,15 +597,16 @@ impl<'b> Demand<'b> {
     }
 
     /// The function of one block `call` calls and what it returns, where its result is looked for.
-    fn one_block(&self, call: &Call) -> Option<(FuncId, &'b Body, Value)> {
+    fn one_block(&self, call: &Call) -> Option<(FuncId, &'b Function, &'b Body, Value)> {
         let Callee::Direct(f) = call.callee else {
             return None;
         };
-        let body = self.funcs.get(f)?.body.as_ref()?;
+        let func = self.funcs.get(f)?;
+        let body = func.body.as_ref()?;
         let last = body.insts.ids().last()?;
         match body.insts.get(last).map(|i| &i.kind) {
             Some(InstKind::Ret(Some(v))) if body.blocks.len() == 1 && self.depth < CALLS => {
-                Some((f, body, *v))
+                Some((f, func, body, *v))
             }
             _ => None,
         }
@@ -612,7 +614,7 @@ impl<'b> Demand<'b> {
 
     /// What `call` of a one-block function returns, its arguments' values computed.
     fn returned(&mut self, call: &Call, cx: &mut Context<'_>, m: &mut Meter) -> Result<Lat, Error> {
-        let Some((f, body, v)) = self.one_block(call) else {
+        let Some((f, func, body, v)) = self.one_block(call) else {
             return Ok(Lat::Bottom);
         };
         let args = call.args.iter().map(|&v| outside(self.solver.lat(v)));
@@ -622,7 +624,8 @@ impl<'b> Demand<'b> {
         }
         let lat = scoped(m, |m, held| {
             let (funcs, taint) = (self.funcs, &*self.solver.taint);
-            let mut inner = Demand::new((body, &key.1), funcs, taint, self.returns, m, held)?;
+            let ours = (func.ty, body, &*key.1);
+            let mut inner = Demand::new(ours, funcs, taint, self.returns, m, held)?;
             inner.depth = self.depth + 1;
             inner.value(v, cx, no_phi, m, held)
         })?;
@@ -1226,6 +1229,8 @@ fn entering(
 
 struct Solver<'b> {
     body: &'b Body,
+    /// The type of the function the body is of, where `args` says what its arguments hold.
+    of: Option<TypeId>,
     block_of: Vec<BlockId>,
     users: Users,
     /// What the first arguments hold; every other one varies.
@@ -1299,6 +1304,7 @@ impl<'b> Solver<'b> {
         let edges = Edges::new(body, m, held)?;
         Ok(Solver {
             body,
+            of: None,
             block_of,
             users,
             args: &[],
@@ -1624,9 +1630,13 @@ impl<'b> Solver<'b> {
         }
     }
 
-    /// The type of `v`, an instruction's value or a constant.
+    /// The type of `v`, an instruction's value, a constant or an argument `args` holds.
     fn value_ty(&self, v: Value, cx: &Context<'_>) -> Result<TypeId, Error> {
-        let ty = self.body.value_ty(cx.folder.consts, &[], v);
+        let params = match self.of.and_then(|ty| cx.folder.types.get(ty)) {
+            Some(Type::Function { params, .. }) => &**params,
+            _ => &[],
+        };
+        let ty = self.body.value_ty(cx.folder.consts, params, v);
         ty.ok_or_else(|| invariant("an undefined value without a type"))
     }
 
