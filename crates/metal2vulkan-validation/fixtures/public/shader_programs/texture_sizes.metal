@@ -72,6 +72,10 @@ kernel void sizes_of_members_written(SETS(write)) {
     sizes<constant Shapes<access::write> &>(all.of[i & 1], out + 33 * i);
 }
 
+kernel void levels_of_members_written(SETS(write)) {
+    levels<constant Shapes<access::write> &>(all.of[i & 1], out + 33 * i);
+}
+
 kernel void sizes_of_members_updated(SETS(read_write)) {
     sizes<constant Shapes<access::read_write> &>(all.of[i & 1], out + 33 * i);
     levels<constant Shapes<access::read_write> &>(all.of[i & 1], out + 33 * i);
@@ -86,4 +90,9 @@ kernel void sizes_of_copies_updated(SETS(read_write)) {
     Shapes<access::read_write> held = a_copy(all, i);
     sizes<thread Shapes<access::read_write> &>(held, out + 33 * i);
     levels<thread Shapes<access::read_write> &>(held, out + 33 * i);
+}
+
+kernel void levels_of_copies_written(SETS(write)) {
+    Shapes<access::write> held = a_copy(all, i);
+    levels<thread Shapes<access::write> &>(held, out + 33 * i);
 }

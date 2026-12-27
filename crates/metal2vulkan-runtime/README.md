@@ -2843,8 +2843,11 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   an unknown usage is every usage), and every texture made with it has that view: one of a format
   the device does not sample is refused at its making (`Gap::TextureFormat` of
   `TextureFormatCause::FormatQuery`), as is a view of it. An element no texture owns, a null
-  descriptor, answers 0. The same query of a `write` texture from an argument buffer is refused
-  (`Unsupported{Lowering(Texture)}`): such a texture need not have a sampled view.
+  descriptor, answers 0. The same query of a `write` texture from an argument buffer is answered
+  there too: a texture made with `ShaderWrite` usage and not `ShaderRead` has a sampled view where it
+  has more than one level, for this query alone, and one without it, whose storage view has a size,
+  has one level. A `ShaderWrite` texture of several levels in a format the device stores and does not
+  sample would answer 1.
 - A shader masks the index of a texture ID it reads from an argument buffer to its low 16 bits,
   so a bad ID there reads the element at `index & 0xFFFF`, never one outside the arrays. A slot's
   index is the runtime's own push, unmasked, and no argument buffer's ID reaches the feedback

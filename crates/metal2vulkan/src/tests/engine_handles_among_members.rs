@@ -142,6 +142,16 @@ fn the_sizes_of_written_textures_need_no_sampled_view() {
     }
 }
 
+/// The level counts of textures of each type an argument buffer holds for writes alone, of the
+/// members and of copies.
+#[test]
+fn the_levels_of_written_textures_are_counted() {
+    compiled_of(
+        "texture_sizes",
+        &["levels_of_members_written", "levels_of_copies_written"],
+    );
+}
+
 /// Members that are arrays of `array<texture2d, N>` or of `array<sampler, N>`: each element of each is
 /// a place of its own.
 #[test]

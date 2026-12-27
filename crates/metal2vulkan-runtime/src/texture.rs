@@ -4549,6 +4549,24 @@ impl Plan {
         usage
     }
 
+    /// Gives a texture of `d` made for shader writes and not for reads a sampled view where it has
+    /// more than one level: a function that asks an argument buffer's `write` texture for its level
+    /// count reads it there, as no storage view has one (VUID-StandaloneSpirv-
+    /// OpImageQuerySizeLod-04659). One of a single level needs none: the function takes 1 where its
+    /// storage view has a size. Whether it does.
+    fn count_levels(&mut self, d: &TextureDescriptor) -> bool {
+        let counted = !self.read
+            && self.storage
+            && d.mipmap_level_count > 1
+            && self.supported.contains(vk::ImageUsageFlags::SAMPLED);
+        if counted {
+            self.usage |= vk::ImageUsageFlags::SAMPLED;
+            let view = (d.swizzle.compose(self.natural), vk::ImageAspectFlags::COLOR);
+            self.sampled.get_or_insert(view);
+        }
+        counted
+    }
+
     /// Whether a draw may read an attachment of its own pass through a texture of the plan, where
     /// its image takes the feedback usage or a shadow: a colour render target, read by shaders or
     /// not, with a storage view or not, as Metal reads any render target. Vulkan's feedback layout
@@ -6011,6 +6029,7 @@ fn planned(
         return Err(gap(TextureFormatCause::Conversion));
     }
     let mut plan = kept.form(core, d, usage, Some(extend))?;
+    let counted = plan.count_levels(d);
     // A texture of a format with a second plane that shaders read or a pass renders holds the
     // plane in an image of its own ([`Image`]'s `plane`): one of a type but 2D, or that shaders
     // read on a device that holds no set 2 layout (`crate::arrays`), whose element the plane's
@@ -6196,7 +6215,7 @@ fn planned(
         plan.plane_inputs = true;
         plan.plane_inputs = plan.second_of(d).is_some_and(plane_fits);
     }
-    if !plan.read && !attachment_reads {
+    if !plan.read && !attachment_reads && !counted {
         plan.sampled = None;
     }
     Ok(plan)
@@ -10168,6 +10187,7 @@ impl Texture {
         // makes of a texture's own descriptor alone.
         let (shape, usage) = checked(&d)?;
         let mut plan = view_form(&inner.core, &d, usage)?;
+        plan.count_levels(&d);
         // A view of a format with a second plane, or of a texture holding one, that shaders read
         // or a pass renders: in the texture's own format, over a second plane the texture holds
         // (its image's, or a surface's alpha plane), it takes that plane of its own levels and

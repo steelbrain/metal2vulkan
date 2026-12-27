@@ -33,111 +33,146 @@ define void @sizes_of_members_written(ptr addrspace(2) noundef align 8 dereferen
   %7 = mul i32 %2, 33
   %8 = zext i32 %7 to i64
   %9 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 %8
-  tail call void @_Z5sizesIRU11MTLconstantK6ShapesILN5metal6accessE2EEEvT_PU9MTLdevicej(ptr addrspace(2) noundef align 8 dereferenceable(64) %6, ptr addrspace(1) noundef %9) #7
+  tail call void @_Z5sizesIRU11MTLconstantK6ShapesILN5metal6accessE2EEEvT_PU9MTLdevicej(ptr addrspace(2) noundef align 8 dereferenceable(64) %6, ptr addrspace(1) noundef %9) #8
   ret void
 }
 
 ; Function Attrs: mustprogress nounwind
 define linkonce_odr void @_Z5sizesIRU11MTLconstantK6ShapesILN5metal6accessE2EEEvT_PU9MTLdevicej(ptr addrspace(2) noundef align 8 dereferenceable(64) %0, ptr addrspace(1) noundef %1) local_unnamed_addr #1 {
   %3 = getelementptr inbounds %struct.Shapes, ptr addrspace(2) %0, i64 0, i32 0, i32 0
-  %4 = load ptr addrspace(1), ptr addrspace(2) %3, align 8, !tbaa !46
-  %5 = tail call i32 @air.get_width_texture_1d(ptr addrspace(1) readonly captures(none) %4, i32 0) #8
-  store i32 %5, ptr addrspace(1) %1, align 4, !tbaa !51
+  %4 = load ptr addrspace(1), ptr addrspace(2) %3, align 8, !tbaa !48
+  %5 = tail call i32 @air.get_width_texture_1d(ptr addrspace(1) readonly captures(none) %4, i32 0) #9
+  store i32 %5, ptr addrspace(1) %1, align 4, !tbaa !53
   %6 = getelementptr inbounds %struct.Shapes, ptr addrspace(2) %0, i64 0, i32 1, i32 0
-  %7 = load ptr addrspace(1), ptr addrspace(2) %6, align 8, !tbaa !53
-  %8 = tail call i32 @air.get_width_texture_1d_array(ptr addrspace(1) readonly captures(none) %7, i32 0) #8
+  %7 = load ptr addrspace(1), ptr addrspace(2) %6, align 8, !tbaa !55
+  %8 = tail call i32 @air.get_width_texture_1d_array(ptr addrspace(1) readonly captures(none) %7, i32 0) #9
   %9 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 1
-  store i32 %8, ptr addrspace(1) %9, align 4, !tbaa !51
-  %10 = tail call i32 @air.get_array_size_texture_1d_array(ptr addrspace(1) readonly captures(none) %7) #8
+  store i32 %8, ptr addrspace(1) %9, align 4, !tbaa !53
+  %10 = tail call i32 @air.get_array_size_texture_1d_array(ptr addrspace(1) readonly captures(none) %7) #9
   %11 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 2
-  store i32 %10, ptr addrspace(1) %11, align 4, !tbaa !51
+  store i32 %10, ptr addrspace(1) %11, align 4, !tbaa !53
   %12 = getelementptr inbounds %struct.Shapes, ptr addrspace(2) %0, i64 0, i32 2, i32 0
-  %13 = load ptr addrspace(1), ptr addrspace(2) %12, align 8, !tbaa !56
-  %14 = tail call i32 @air.get_width_texture_2d(ptr addrspace(1) readonly captures(none) %13, i32 0) #8
+  %13 = load ptr addrspace(1), ptr addrspace(2) %12, align 8, !tbaa !58
+  %14 = tail call i32 @air.get_width_texture_2d(ptr addrspace(1) readonly captures(none) %13, i32 0) #9
   %15 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 3
-  store i32 %14, ptr addrspace(1) %15, align 4, !tbaa !51
-  %16 = tail call i32 @air.get_height_texture_2d(ptr addrspace(1) readonly captures(none) %13, i32 0) #8
+  store i32 %14, ptr addrspace(1) %15, align 4, !tbaa !53
+  %16 = tail call i32 @air.get_height_texture_2d(ptr addrspace(1) readonly captures(none) %13, i32 0) #9
   %17 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 4
-  store i32 %16, ptr addrspace(1) %17, align 4, !tbaa !51
-  %18 = tail call i32 @air.get_width_texture_2d(ptr addrspace(1) readonly captures(none) %13, i32 1) #8
+  store i32 %16, ptr addrspace(1) %17, align 4, !tbaa !53
+  %18 = tail call i32 @air.get_width_texture_2d(ptr addrspace(1) readonly captures(none) %13, i32 1) #9
   %19 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 5
-  store i32 %18, ptr addrspace(1) %19, align 4, !tbaa !51
-  %20 = tail call i32 @air.get_height_texture_2d(ptr addrspace(1) readonly captures(none) %13, i32 1) #8
+  store i32 %18, ptr addrspace(1) %19, align 4, !tbaa !53
+  %20 = tail call i32 @air.get_height_texture_2d(ptr addrspace(1) readonly captures(none) %13, i32 1) #9
   %21 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 6
-  store i32 %20, ptr addrspace(1) %21, align 4, !tbaa !51
+  store i32 %20, ptr addrspace(1) %21, align 4, !tbaa !53
   %22 = getelementptr inbounds %struct.Shapes, ptr addrspace(2) %0, i64 0, i32 3, i32 0
-  %23 = load ptr addrspace(1), ptr addrspace(2) %22, align 8, !tbaa !59
-  %24 = tail call i32 @air.get_width_texture_2d_array(ptr addrspace(1) readonly captures(none) %23, i32 0) #8
+  %23 = load ptr addrspace(1), ptr addrspace(2) %22, align 8, !tbaa !61
+  %24 = tail call i32 @air.get_width_texture_2d_array(ptr addrspace(1) readonly captures(none) %23, i32 0) #9
   %25 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 7
-  store i32 %24, ptr addrspace(1) %25, align 4, !tbaa !51
-  %26 = tail call i32 @air.get_height_texture_2d_array(ptr addrspace(1) readonly captures(none) %23, i32 0) #8
+  store i32 %24, ptr addrspace(1) %25, align 4, !tbaa !53
+  %26 = tail call i32 @air.get_height_texture_2d_array(ptr addrspace(1) readonly captures(none) %23, i32 0) #9
   %27 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 8
-  store i32 %26, ptr addrspace(1) %27, align 4, !tbaa !51
-  %28 = tail call i32 @air.get_array_size_texture_2d_array(ptr addrspace(1) readonly captures(none) %23) #8
+  store i32 %26, ptr addrspace(1) %27, align 4, !tbaa !53
+  %28 = tail call i32 @air.get_array_size_texture_2d_array(ptr addrspace(1) readonly captures(none) %23) #9
   %29 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 9
-  store i32 %28, ptr addrspace(1) %29, align 4, !tbaa !51
-  %30 = tail call i32 @air.get_width_texture_2d_array(ptr addrspace(1) readonly captures(none) %23, i32 1) #8
+  store i32 %28, ptr addrspace(1) %29, align 4, !tbaa !53
+  %30 = tail call i32 @air.get_width_texture_2d_array(ptr addrspace(1) readonly captures(none) %23, i32 1) #9
   %31 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 10
-  store i32 %30, ptr addrspace(1) %31, align 4, !tbaa !51
-  %32 = tail call i32 @air.get_height_texture_2d_array(ptr addrspace(1) readonly captures(none) %23, i32 1) #8
+  store i32 %30, ptr addrspace(1) %31, align 4, !tbaa !53
+  %32 = tail call i32 @air.get_height_texture_2d_array(ptr addrspace(1) readonly captures(none) %23, i32 1) #9
   %33 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 11
-  store i32 %32, ptr addrspace(1) %33, align 4, !tbaa !51
+  store i32 %32, ptr addrspace(1) %33, align 4, !tbaa !53
   %34 = getelementptr inbounds %struct.Shapes, ptr addrspace(2) %0, i64 0, i32 4, i32 0
-  %35 = load ptr addrspace(1), ptr addrspace(2) %34, align 8, !tbaa !62
-  %36 = tail call i32 @air.get_width_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 0) #8
+  %35 = load ptr addrspace(1), ptr addrspace(2) %34, align 8, !tbaa !64
+  %36 = tail call i32 @air.get_width_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 0) #9
   %37 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 12
-  store i32 %36, ptr addrspace(1) %37, align 4, !tbaa !51
-  %38 = tail call i32 @air.get_height_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 0) #8
+  store i32 %36, ptr addrspace(1) %37, align 4, !tbaa !53
+  %38 = tail call i32 @air.get_height_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 0) #9
   %39 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 13
-  store i32 %38, ptr addrspace(1) %39, align 4, !tbaa !51
-  %40 = tail call i32 @air.get_depth_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 0) #8
+  store i32 %38, ptr addrspace(1) %39, align 4, !tbaa !53
+  %40 = tail call i32 @air.get_depth_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 0) #9
   %41 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 14
-  store i32 %40, ptr addrspace(1) %41, align 4, !tbaa !51
-  %42 = tail call i32 @air.get_width_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 1) #8
+  store i32 %40, ptr addrspace(1) %41, align 4, !tbaa !53
+  %42 = tail call i32 @air.get_width_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 1) #9
   %43 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 15
-  store i32 %42, ptr addrspace(1) %43, align 4, !tbaa !51
-  %44 = tail call i32 @air.get_height_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 1) #8
+  store i32 %42, ptr addrspace(1) %43, align 4, !tbaa !53
+  %44 = tail call i32 @air.get_height_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 1) #9
   %45 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 16
-  store i32 %44, ptr addrspace(1) %45, align 4, !tbaa !51
-  %46 = tail call i32 @air.get_depth_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 1) #8
+  store i32 %44, ptr addrspace(1) %45, align 4, !tbaa !53
+  %46 = tail call i32 @air.get_depth_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 1) #9
   %47 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 17
-  store i32 %46, ptr addrspace(1) %47, align 4, !tbaa !51
+  store i32 %46, ptr addrspace(1) %47, align 4, !tbaa !53
   %48 = getelementptr inbounds %struct.Shapes, ptr addrspace(2) %0, i64 0, i32 5, i32 0
-  %49 = load ptr addrspace(1), ptr addrspace(2) %48, align 8, !tbaa !65
-  %50 = tail call i32 @air.get_width_texture_cube(ptr addrspace(1) readonly captures(none) %49, i32 0) #8
+  %49 = load ptr addrspace(1), ptr addrspace(2) %48, align 8, !tbaa !67
+  %50 = tail call i32 @air.get_width_texture_cube(ptr addrspace(1) readonly captures(none) %49, i32 0) #9
   %51 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 18
-  store i32 %50, ptr addrspace(1) %51, align 4, !tbaa !51
-  %52 = tail call i32 @air.get_height_texture_cube(ptr addrspace(1) readonly captures(none) %49, i32 0) #8
+  store i32 %50, ptr addrspace(1) %51, align 4, !tbaa !53
+  %52 = tail call i32 @air.get_height_texture_cube(ptr addrspace(1) readonly captures(none) %49, i32 0) #9
   %53 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 19
-  store i32 %52, ptr addrspace(1) %53, align 4, !tbaa !51
-  %54 = tail call i32 @air.get_width_texture_cube(ptr addrspace(1) readonly captures(none) %49, i32 1) #8
+  store i32 %52, ptr addrspace(1) %53, align 4, !tbaa !53
+  %54 = tail call i32 @air.get_width_texture_cube(ptr addrspace(1) readonly captures(none) %49, i32 1) #9
   %55 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 20
-  store i32 %54, ptr addrspace(1) %55, align 4, !tbaa !51
-  %56 = tail call i32 @air.get_height_texture_cube(ptr addrspace(1) readonly captures(none) %49, i32 1) #8
+  store i32 %54, ptr addrspace(1) %55, align 4, !tbaa !53
+  %56 = tail call i32 @air.get_height_texture_cube(ptr addrspace(1) readonly captures(none) %49, i32 1) #9
   %57 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 21
-  store i32 %56, ptr addrspace(1) %57, align 4, !tbaa !51
+  store i32 %56, ptr addrspace(1) %57, align 4, !tbaa !53
   %58 = getelementptr inbounds %struct.Shapes, ptr addrspace(2) %0, i64 0, i32 6, i32 0
-  %59 = load ptr addrspace(1), ptr addrspace(2) %58, align 8, !tbaa !68
-  %60 = tail call i32 @air.get_width_texture_cube_array(ptr addrspace(1) readonly captures(none) %59, i32 0) #8
+  %59 = load ptr addrspace(1), ptr addrspace(2) %58, align 8, !tbaa !70
+  %60 = tail call i32 @air.get_width_texture_cube_array(ptr addrspace(1) readonly captures(none) %59, i32 0) #9
   %61 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 22
-  store i32 %60, ptr addrspace(1) %61, align 4, !tbaa !51
-  %62 = tail call i32 @air.get_height_texture_cube_array(ptr addrspace(1) readonly captures(none) %59, i32 0) #8
+  store i32 %60, ptr addrspace(1) %61, align 4, !tbaa !53
+  %62 = tail call i32 @air.get_height_texture_cube_array(ptr addrspace(1) readonly captures(none) %59, i32 0) #9
   %63 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 23
-  store i32 %62, ptr addrspace(1) %63, align 4, !tbaa !51
-  %64 = tail call i32 @air.get_array_size_texture_cube_array(ptr addrspace(1) readonly captures(none) %59) #8
+  store i32 %62, ptr addrspace(1) %63, align 4, !tbaa !53
+  %64 = tail call i32 @air.get_array_size_texture_cube_array(ptr addrspace(1) readonly captures(none) %59) #9
   %65 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 24
-  store i32 %64, ptr addrspace(1) %65, align 4, !tbaa !51
-  %66 = tail call i32 @air.get_width_texture_cube_array(ptr addrspace(1) readonly captures(none) %59, i32 1) #8
+  store i32 %64, ptr addrspace(1) %65, align 4, !tbaa !53
+  %66 = tail call i32 @air.get_width_texture_cube_array(ptr addrspace(1) readonly captures(none) %59, i32 1) #9
   %67 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 25
-  store i32 %66, ptr addrspace(1) %67, align 4, !tbaa !51
-  %68 = tail call i32 @air.get_height_texture_cube_array(ptr addrspace(1) readonly captures(none) %59, i32 1) #8
+  store i32 %66, ptr addrspace(1) %67, align 4, !tbaa !53
+  %68 = tail call i32 @air.get_height_texture_cube_array(ptr addrspace(1) readonly captures(none) %59, i32 1) #9
   %69 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 26
-  store i32 %68, ptr addrspace(1) %69, align 4, !tbaa !51
+  store i32 %68, ptr addrspace(1) %69, align 4, !tbaa !53
   %70 = getelementptr inbounds %struct.Shapes, ptr addrspace(2) %0, i64 0, i32 7, i32 0
-  %71 = load ptr addrspace(1), ptr addrspace(2) %70, align 8, !tbaa !71
-  %72 = tail call i32 @air.get_width_texture_buffer_1d(ptr addrspace(1) readonly captures(none) %71) #8
+  %71 = load ptr addrspace(1), ptr addrspace(2) %70, align 8, !tbaa !73
+  %72 = tail call i32 @air.get_width_texture_buffer_1d(ptr addrspace(1) readonly captures(none) %71) #9
   %73 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 27
-  store i32 %72, ptr addrspace(1) %73, align 4, !tbaa !51
+  store i32 %72, ptr addrspace(1) %73, align 4, !tbaa !53
+  ret void
+}
+
+; Function Attrs: mustprogress nofree nounwind willreturn
+define void @levels_of_members_written(ptr addrspace(2) noundef readonly align 8 captures(none) dereferenceable(128) "air-buffer-no-alias" %0, ptr addrspace(1) noundef writeonly captures(none) "air-buffer-no-alias" %1, i32 noundef %2) local_unnamed_addr #2 {
+  %4 = and i32 %2, 1
+  %5 = zext i32 %4 to i64
+  %6 = mul i32 %2, 33
+  %7 = zext i32 %6 to i64
+  %8 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 %7
+  %9 = getelementptr inbounds %struct.Sets, ptr addrspace(2) %0, i64 0, i32 0, i64 %5, i32 2, i32 0
+  %10 = load ptr addrspace(1), ptr addrspace(2) %9, align 8, !tbaa !58, !alias.scope !76, !noalias !79
+  %11 = tail call i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1) readonly captures(none) %10) #9
+  %12 = getelementptr inbounds i32, ptr addrspace(1) %8, i64 28
+  store i32 %11, ptr addrspace(1) %12, align 4, !tbaa !53, !alias.scope !79, !noalias !76
+  %13 = getelementptr inbounds %struct.Sets, ptr addrspace(2) %0, i64 0, i32 0, i64 %5, i32 3, i32 0
+  %14 = load ptr addrspace(1), ptr addrspace(2) %13, align 8, !tbaa !61, !alias.scope !76, !noalias !79
+  %15 = tail call i32 @air.get_num_mip_levels_texture_2d_array(ptr addrspace(1) readonly captures(none) %14) #9
+  %16 = getelementptr inbounds i32, ptr addrspace(1) %8, i64 29
+  store i32 %15, ptr addrspace(1) %16, align 4, !tbaa !53, !alias.scope !79, !noalias !76
+  %17 = getelementptr inbounds %struct.Sets, ptr addrspace(2) %0, i64 0, i32 0, i64 %5, i32 4, i32 0
+  %18 = load ptr addrspace(1), ptr addrspace(2) %17, align 8, !tbaa !64, !alias.scope !76, !noalias !79
+  %19 = tail call i32 @air.get_num_mip_levels_texture_3d(ptr addrspace(1) readonly captures(none) %18) #9
+  %20 = getelementptr inbounds i32, ptr addrspace(1) %8, i64 30
+  store i32 %19, ptr addrspace(1) %20, align 4, !tbaa !53, !alias.scope !79, !noalias !76
+  %21 = getelementptr inbounds %struct.Sets, ptr addrspace(2) %0, i64 0, i32 0, i64 %5, i32 5, i32 0
+  %22 = load ptr addrspace(1), ptr addrspace(2) %21, align 8, !tbaa !67, !alias.scope !76, !noalias !79
+  %23 = tail call i32 @air.get_num_mip_levels_texture_cube(ptr addrspace(1) readonly captures(none) %22) #9
+  %24 = getelementptr inbounds i32, ptr addrspace(1) %8, i64 31
+  store i32 %23, ptr addrspace(1) %24, align 4, !tbaa !53, !alias.scope !79, !noalias !76
+  %25 = getelementptr inbounds %struct.Sets, ptr addrspace(2) %0, i64 0, i32 0, i64 %5, i32 6, i32 0
+  %26 = load ptr addrspace(1), ptr addrspace(2) %25, align 8, !tbaa !70, !alias.scope !76, !noalias !79
+  %27 = tail call i32 @air.get_num_mip_levels_texture_cube_array(ptr addrspace(1) readonly captures(none) %26) #9
+  %28 = getelementptr inbounds i32, ptr addrspace(1) %8, i64 32
+  store i32 %27, ptr addrspace(1) %28, align 4, !tbaa !53, !alias.scope !79, !noalias !76
   ret void
 }
 
@@ -149,136 +184,136 @@ define void @sizes_of_members_updated(ptr addrspace(2) noundef align 8 dereferen
   %7 = mul i32 %2, 33
   %8 = zext i32 %7 to i64
   %9 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 %8
-  tail call void @_Z5sizesIRU11MTLconstantK6ShapesILN5metal6accessE3EEEvT_PU9MTLdevicej(ptr addrspace(2) noundef align 8 dereferenceable(64) %6, ptr addrspace(1) noundef %9) #7
+  tail call void @_Z5sizesIRU11MTLconstantK6ShapesILN5metal6accessE3EEEvT_PU9MTLdevicej(ptr addrspace(2) noundef align 8 dereferenceable(64) %6, ptr addrspace(1) noundef %9) #8
   %10 = getelementptr inbounds %struct.Sets.21, ptr addrspace(2) %0, i64 0, i32 0, i64 %5, i32 2, i32 0
-  %11 = load ptr addrspace(1), ptr addrspace(2) %10, align 8, !tbaa !74, !alias.scope !76, !noalias !79
-  %12 = tail call i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1) readonly captures(none) %11) #8
+  %11 = load ptr addrspace(1), ptr addrspace(2) %10, align 8, !tbaa !81, !alias.scope !83, !noalias !86
+  %12 = tail call i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1) readonly captures(none) %11) #9
   %13 = getelementptr inbounds i32, ptr addrspace(1) %9, i64 28
-  store i32 %12, ptr addrspace(1) %13, align 4, !tbaa !51, !alias.scope !79, !noalias !76
+  store i32 %12, ptr addrspace(1) %13, align 4, !tbaa !53, !alias.scope !86, !noalias !83
   %14 = getelementptr inbounds %struct.Sets.21, ptr addrspace(2) %0, i64 0, i32 0, i64 %5, i32 3, i32 0
-  %15 = load ptr addrspace(1), ptr addrspace(2) %14, align 8, !tbaa !81, !alias.scope !76, !noalias !79
-  %16 = tail call i32 @air.get_num_mip_levels_texture_2d_array(ptr addrspace(1) readonly captures(none) %15) #8
+  %15 = load ptr addrspace(1), ptr addrspace(2) %14, align 8, !tbaa !88, !alias.scope !83, !noalias !86
+  %16 = tail call i32 @air.get_num_mip_levels_texture_2d_array(ptr addrspace(1) readonly captures(none) %15) #9
   %17 = getelementptr inbounds i32, ptr addrspace(1) %9, i64 29
-  store i32 %16, ptr addrspace(1) %17, align 4, !tbaa !51, !alias.scope !79, !noalias !76
+  store i32 %16, ptr addrspace(1) %17, align 4, !tbaa !53, !alias.scope !86, !noalias !83
   %18 = getelementptr inbounds %struct.Sets.21, ptr addrspace(2) %0, i64 0, i32 0, i64 %5, i32 4, i32 0
-  %19 = load ptr addrspace(1), ptr addrspace(2) %18, align 8, !tbaa !83, !alias.scope !76, !noalias !79
-  %20 = tail call i32 @air.get_num_mip_levels_texture_3d(ptr addrspace(1) readonly captures(none) %19) #8
+  %19 = load ptr addrspace(1), ptr addrspace(2) %18, align 8, !tbaa !90, !alias.scope !83, !noalias !86
+  %20 = tail call i32 @air.get_num_mip_levels_texture_3d(ptr addrspace(1) readonly captures(none) %19) #9
   %21 = getelementptr inbounds i32, ptr addrspace(1) %9, i64 30
-  store i32 %20, ptr addrspace(1) %21, align 4, !tbaa !51, !alias.scope !79, !noalias !76
+  store i32 %20, ptr addrspace(1) %21, align 4, !tbaa !53, !alias.scope !86, !noalias !83
   %22 = getelementptr inbounds %struct.Sets.21, ptr addrspace(2) %0, i64 0, i32 0, i64 %5, i32 5, i32 0
-  %23 = load ptr addrspace(1), ptr addrspace(2) %22, align 8, !tbaa !85, !alias.scope !76, !noalias !79
-  %24 = tail call i32 @air.get_num_mip_levels_texture_cube(ptr addrspace(1) readonly captures(none) %23) #8
+  %23 = load ptr addrspace(1), ptr addrspace(2) %22, align 8, !tbaa !92, !alias.scope !83, !noalias !86
+  %24 = tail call i32 @air.get_num_mip_levels_texture_cube(ptr addrspace(1) readonly captures(none) %23) #9
   %25 = getelementptr inbounds i32, ptr addrspace(1) %9, i64 31
-  store i32 %24, ptr addrspace(1) %25, align 4, !tbaa !51, !alias.scope !79, !noalias !76
+  store i32 %24, ptr addrspace(1) %25, align 4, !tbaa !53, !alias.scope !86, !noalias !83
   %26 = getelementptr inbounds %struct.Sets.21, ptr addrspace(2) %0, i64 0, i32 0, i64 %5, i32 6, i32 0
-  %27 = load ptr addrspace(1), ptr addrspace(2) %26, align 8, !tbaa !87, !alias.scope !76, !noalias !79
-  %28 = tail call i32 @air.get_num_mip_levels_texture_cube_array(ptr addrspace(1) readonly captures(none) %27) #8
+  %27 = load ptr addrspace(1), ptr addrspace(2) %26, align 8, !tbaa !94, !alias.scope !83, !noalias !86
+  %28 = tail call i32 @air.get_num_mip_levels_texture_cube_array(ptr addrspace(1) readonly captures(none) %27) #9
   %29 = getelementptr inbounds i32, ptr addrspace(1) %9, i64 32
-  store i32 %28, ptr addrspace(1) %29, align 4, !tbaa !51, !alias.scope !79, !noalias !76
+  store i32 %28, ptr addrspace(1) %29, align 4, !tbaa !53, !alias.scope !86, !noalias !83
   ret void
 }
 
 ; Function Attrs: mustprogress nounwind
 define linkonce_odr void @_Z5sizesIRU11MTLconstantK6ShapesILN5metal6accessE3EEEvT_PU9MTLdevicej(ptr addrspace(2) noundef align 8 dereferenceable(64) %0, ptr addrspace(1) noundef %1) local_unnamed_addr #1 {
   %3 = getelementptr inbounds %struct.Shapes.22, ptr addrspace(2) %0, i64 0, i32 0, i32 0
-  %4 = load ptr addrspace(1), ptr addrspace(2) %3, align 8, !tbaa !89
-  %5 = tail call i32 @air.get_width_texture_1d(ptr addrspace(1) readonly captures(none) %4, i32 0) #8
-  store i32 %5, ptr addrspace(1) %1, align 4, !tbaa !51
+  %4 = load ptr addrspace(1), ptr addrspace(2) %3, align 8, !tbaa !96
+  %5 = tail call i32 @air.get_width_texture_1d(ptr addrspace(1) readonly captures(none) %4, i32 0) #9
+  store i32 %5, ptr addrspace(1) %1, align 4, !tbaa !53
   %6 = getelementptr inbounds %struct.Shapes.22, ptr addrspace(2) %0, i64 0, i32 1, i32 0
-  %7 = load ptr addrspace(1), ptr addrspace(2) %6, align 8, !tbaa !91
-  %8 = tail call i32 @air.get_width_texture_1d_array(ptr addrspace(1) readonly captures(none) %7, i32 0) #8
+  %7 = load ptr addrspace(1), ptr addrspace(2) %6, align 8, !tbaa !98
+  %8 = tail call i32 @air.get_width_texture_1d_array(ptr addrspace(1) readonly captures(none) %7, i32 0) #9
   %9 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 1
-  store i32 %8, ptr addrspace(1) %9, align 4, !tbaa !51
-  %10 = tail call i32 @air.get_array_size_texture_1d_array(ptr addrspace(1) readonly captures(none) %7) #8
+  store i32 %8, ptr addrspace(1) %9, align 4, !tbaa !53
+  %10 = tail call i32 @air.get_array_size_texture_1d_array(ptr addrspace(1) readonly captures(none) %7) #9
   %11 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 2
-  store i32 %10, ptr addrspace(1) %11, align 4, !tbaa !51
+  store i32 %10, ptr addrspace(1) %11, align 4, !tbaa !53
   %12 = getelementptr inbounds %struct.Shapes.22, ptr addrspace(2) %0, i64 0, i32 2, i32 0
-  %13 = load ptr addrspace(1), ptr addrspace(2) %12, align 8, !tbaa !74
-  %14 = tail call i32 @air.get_width_texture_2d(ptr addrspace(1) readonly captures(none) %13, i32 0) #8
+  %13 = load ptr addrspace(1), ptr addrspace(2) %12, align 8, !tbaa !81
+  %14 = tail call i32 @air.get_width_texture_2d(ptr addrspace(1) readonly captures(none) %13, i32 0) #9
   %15 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 3
-  store i32 %14, ptr addrspace(1) %15, align 4, !tbaa !51
-  %16 = tail call i32 @air.get_height_texture_2d(ptr addrspace(1) readonly captures(none) %13, i32 0) #8
+  store i32 %14, ptr addrspace(1) %15, align 4, !tbaa !53
+  %16 = tail call i32 @air.get_height_texture_2d(ptr addrspace(1) readonly captures(none) %13, i32 0) #9
   %17 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 4
-  store i32 %16, ptr addrspace(1) %17, align 4, !tbaa !51
-  %18 = tail call i32 @air.get_width_texture_2d(ptr addrspace(1) readonly captures(none) %13, i32 1) #8
+  store i32 %16, ptr addrspace(1) %17, align 4, !tbaa !53
+  %18 = tail call i32 @air.get_width_texture_2d(ptr addrspace(1) readonly captures(none) %13, i32 1) #9
   %19 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 5
-  store i32 %18, ptr addrspace(1) %19, align 4, !tbaa !51
-  %20 = tail call i32 @air.get_height_texture_2d(ptr addrspace(1) readonly captures(none) %13, i32 1) #8
+  store i32 %18, ptr addrspace(1) %19, align 4, !tbaa !53
+  %20 = tail call i32 @air.get_height_texture_2d(ptr addrspace(1) readonly captures(none) %13, i32 1) #9
   %21 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 6
-  store i32 %20, ptr addrspace(1) %21, align 4, !tbaa !51
+  store i32 %20, ptr addrspace(1) %21, align 4, !tbaa !53
   %22 = getelementptr inbounds %struct.Shapes.22, ptr addrspace(2) %0, i64 0, i32 3, i32 0
-  %23 = load ptr addrspace(1), ptr addrspace(2) %22, align 8, !tbaa !81
-  %24 = tail call i32 @air.get_width_texture_2d_array(ptr addrspace(1) readonly captures(none) %23, i32 0) #8
+  %23 = load ptr addrspace(1), ptr addrspace(2) %22, align 8, !tbaa !88
+  %24 = tail call i32 @air.get_width_texture_2d_array(ptr addrspace(1) readonly captures(none) %23, i32 0) #9
   %25 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 7
-  store i32 %24, ptr addrspace(1) %25, align 4, !tbaa !51
-  %26 = tail call i32 @air.get_height_texture_2d_array(ptr addrspace(1) readonly captures(none) %23, i32 0) #8
+  store i32 %24, ptr addrspace(1) %25, align 4, !tbaa !53
+  %26 = tail call i32 @air.get_height_texture_2d_array(ptr addrspace(1) readonly captures(none) %23, i32 0) #9
   %27 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 8
-  store i32 %26, ptr addrspace(1) %27, align 4, !tbaa !51
-  %28 = tail call i32 @air.get_array_size_texture_2d_array(ptr addrspace(1) readonly captures(none) %23) #8
+  store i32 %26, ptr addrspace(1) %27, align 4, !tbaa !53
+  %28 = tail call i32 @air.get_array_size_texture_2d_array(ptr addrspace(1) readonly captures(none) %23) #9
   %29 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 9
-  store i32 %28, ptr addrspace(1) %29, align 4, !tbaa !51
-  %30 = tail call i32 @air.get_width_texture_2d_array(ptr addrspace(1) readonly captures(none) %23, i32 1) #8
+  store i32 %28, ptr addrspace(1) %29, align 4, !tbaa !53
+  %30 = tail call i32 @air.get_width_texture_2d_array(ptr addrspace(1) readonly captures(none) %23, i32 1) #9
   %31 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 10
-  store i32 %30, ptr addrspace(1) %31, align 4, !tbaa !51
-  %32 = tail call i32 @air.get_height_texture_2d_array(ptr addrspace(1) readonly captures(none) %23, i32 1) #8
+  store i32 %30, ptr addrspace(1) %31, align 4, !tbaa !53
+  %32 = tail call i32 @air.get_height_texture_2d_array(ptr addrspace(1) readonly captures(none) %23, i32 1) #9
   %33 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 11
-  store i32 %32, ptr addrspace(1) %33, align 4, !tbaa !51
+  store i32 %32, ptr addrspace(1) %33, align 4, !tbaa !53
   %34 = getelementptr inbounds %struct.Shapes.22, ptr addrspace(2) %0, i64 0, i32 4, i32 0
-  %35 = load ptr addrspace(1), ptr addrspace(2) %34, align 8, !tbaa !83
-  %36 = tail call i32 @air.get_width_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 0) #8
+  %35 = load ptr addrspace(1), ptr addrspace(2) %34, align 8, !tbaa !90
+  %36 = tail call i32 @air.get_width_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 0) #9
   %37 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 12
-  store i32 %36, ptr addrspace(1) %37, align 4, !tbaa !51
-  %38 = tail call i32 @air.get_height_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 0) #8
+  store i32 %36, ptr addrspace(1) %37, align 4, !tbaa !53
+  %38 = tail call i32 @air.get_height_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 0) #9
   %39 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 13
-  store i32 %38, ptr addrspace(1) %39, align 4, !tbaa !51
-  %40 = tail call i32 @air.get_depth_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 0) #8
+  store i32 %38, ptr addrspace(1) %39, align 4, !tbaa !53
+  %40 = tail call i32 @air.get_depth_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 0) #9
   %41 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 14
-  store i32 %40, ptr addrspace(1) %41, align 4, !tbaa !51
-  %42 = tail call i32 @air.get_width_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 1) #8
+  store i32 %40, ptr addrspace(1) %41, align 4, !tbaa !53
+  %42 = tail call i32 @air.get_width_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 1) #9
   %43 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 15
-  store i32 %42, ptr addrspace(1) %43, align 4, !tbaa !51
-  %44 = tail call i32 @air.get_height_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 1) #8
+  store i32 %42, ptr addrspace(1) %43, align 4, !tbaa !53
+  %44 = tail call i32 @air.get_height_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 1) #9
   %45 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 16
-  store i32 %44, ptr addrspace(1) %45, align 4, !tbaa !51
-  %46 = tail call i32 @air.get_depth_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 1) #8
+  store i32 %44, ptr addrspace(1) %45, align 4, !tbaa !53
+  %46 = tail call i32 @air.get_depth_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 1) #9
   %47 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 17
-  store i32 %46, ptr addrspace(1) %47, align 4, !tbaa !51
+  store i32 %46, ptr addrspace(1) %47, align 4, !tbaa !53
   %48 = getelementptr inbounds %struct.Shapes.22, ptr addrspace(2) %0, i64 0, i32 5, i32 0
-  %49 = load ptr addrspace(1), ptr addrspace(2) %48, align 8, !tbaa !85
-  %50 = tail call i32 @air.get_width_texture_cube(ptr addrspace(1) readonly captures(none) %49, i32 0) #8
+  %49 = load ptr addrspace(1), ptr addrspace(2) %48, align 8, !tbaa !92
+  %50 = tail call i32 @air.get_width_texture_cube(ptr addrspace(1) readonly captures(none) %49, i32 0) #9
   %51 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 18
-  store i32 %50, ptr addrspace(1) %51, align 4, !tbaa !51
-  %52 = tail call i32 @air.get_height_texture_cube(ptr addrspace(1) readonly captures(none) %49, i32 0) #8
+  store i32 %50, ptr addrspace(1) %51, align 4, !tbaa !53
+  %52 = tail call i32 @air.get_height_texture_cube(ptr addrspace(1) readonly captures(none) %49, i32 0) #9
   %53 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 19
-  store i32 %52, ptr addrspace(1) %53, align 4, !tbaa !51
-  %54 = tail call i32 @air.get_width_texture_cube(ptr addrspace(1) readonly captures(none) %49, i32 1) #8
+  store i32 %52, ptr addrspace(1) %53, align 4, !tbaa !53
+  %54 = tail call i32 @air.get_width_texture_cube(ptr addrspace(1) readonly captures(none) %49, i32 1) #9
   %55 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 20
-  store i32 %54, ptr addrspace(1) %55, align 4, !tbaa !51
-  %56 = tail call i32 @air.get_height_texture_cube(ptr addrspace(1) readonly captures(none) %49, i32 1) #8
+  store i32 %54, ptr addrspace(1) %55, align 4, !tbaa !53
+  %56 = tail call i32 @air.get_height_texture_cube(ptr addrspace(1) readonly captures(none) %49, i32 1) #9
   %57 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 21
-  store i32 %56, ptr addrspace(1) %57, align 4, !tbaa !51
+  store i32 %56, ptr addrspace(1) %57, align 4, !tbaa !53
   %58 = getelementptr inbounds %struct.Shapes.22, ptr addrspace(2) %0, i64 0, i32 6, i32 0
-  %59 = load ptr addrspace(1), ptr addrspace(2) %58, align 8, !tbaa !87
-  %60 = tail call i32 @air.get_width_texture_cube_array(ptr addrspace(1) readonly captures(none) %59, i32 0) #8
+  %59 = load ptr addrspace(1), ptr addrspace(2) %58, align 8, !tbaa !94
+  %60 = tail call i32 @air.get_width_texture_cube_array(ptr addrspace(1) readonly captures(none) %59, i32 0) #9
   %61 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 22
-  store i32 %60, ptr addrspace(1) %61, align 4, !tbaa !51
-  %62 = tail call i32 @air.get_height_texture_cube_array(ptr addrspace(1) readonly captures(none) %59, i32 0) #8
+  store i32 %60, ptr addrspace(1) %61, align 4, !tbaa !53
+  %62 = tail call i32 @air.get_height_texture_cube_array(ptr addrspace(1) readonly captures(none) %59, i32 0) #9
   %63 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 23
-  store i32 %62, ptr addrspace(1) %63, align 4, !tbaa !51
-  %64 = tail call i32 @air.get_array_size_texture_cube_array(ptr addrspace(1) readonly captures(none) %59) #8
+  store i32 %62, ptr addrspace(1) %63, align 4, !tbaa !53
+  %64 = tail call i32 @air.get_array_size_texture_cube_array(ptr addrspace(1) readonly captures(none) %59) #9
   %65 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 24
-  store i32 %64, ptr addrspace(1) %65, align 4, !tbaa !51
-  %66 = tail call i32 @air.get_width_texture_cube_array(ptr addrspace(1) readonly captures(none) %59, i32 1) #8
+  store i32 %64, ptr addrspace(1) %65, align 4, !tbaa !53
+  %66 = tail call i32 @air.get_width_texture_cube_array(ptr addrspace(1) readonly captures(none) %59, i32 1) #9
   %67 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 25
-  store i32 %66, ptr addrspace(1) %67, align 4, !tbaa !51
-  %68 = tail call i32 @air.get_height_texture_cube_array(ptr addrspace(1) readonly captures(none) %59, i32 1) #8
+  store i32 %66, ptr addrspace(1) %67, align 4, !tbaa !53
+  %68 = tail call i32 @air.get_height_texture_cube_array(ptr addrspace(1) readonly captures(none) %59, i32 1) #9
   %69 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 26
-  store i32 %68, ptr addrspace(1) %69, align 4, !tbaa !51
+  store i32 %68, ptr addrspace(1) %69, align 4, !tbaa !53
   %70 = getelementptr inbounds %struct.Shapes.22, ptr addrspace(2) %0, i64 0, i32 7, i32 0
-  %71 = load ptr addrspace(1), ptr addrspace(2) %70, align 8, !tbaa !93
-  %72 = tail call i32 @air.get_width_texture_buffer_1d(ptr addrspace(1) readonly captures(none) %71) #8
+  %71 = load ptr addrspace(1), ptr addrspace(2) %70, align 8, !tbaa !100
+  %72 = tail call i32 @air.get_width_texture_buffer_1d(ptr addrspace(1) readonly captures(none) %71) #9
   %73 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 27
-  store i32 %72, ptr addrspace(1) %73, align 4, !tbaa !51
+  store i32 %72, ptr addrspace(1) %73, align 4, !tbaa !53
   ret void
 }
 
@@ -286,8 +321,8 @@ define linkonce_odr void @_Z5sizesIRU11MTLconstantK6ShapesILN5metal6accessE3EEEv
 define void @sizes_of_copies_written(ptr addrspace(2) noundef align 8 dereferenceable(128) "air-buffer-no-alias" %0, ptr addrspace(1) noundef "air-buffer-no-alias" %1, i32 noundef %2) local_unnamed_addr #0 {
   %4 = alloca %struct.Shapes, align 8
   %5 = bitcast ptr %4 to ptr
-  call void @llvm.lifetime.start.p0(i64 64, ptr nonnull %5) #9
-  %6 = tail call %struct.Shapes @_Z6a_copyILN5metal6accessE2EE6ShapesIXT_EERU11MTLconstantK4SetsIXT_EEj(ptr addrspace(2) noundef align 8 dereferenceable(128) %0, i32 noundef %2) #7
+  call void @llvm.lifetime.start.p0(i64 64, ptr nonnull %5) #10
+  %6 = tail call %struct.Shapes @_Z6a_copyILN5metal6accessE2EE6ShapesIXT_EERU11MTLconstantK4SetsIXT_EEj(ptr addrspace(2) noundef align 8 dereferenceable(128) %0, i32 noundef %2) #8
   %7 = extractvalue %struct.Shapes %6, 0
   %8 = extractvalue %"struct.metal::texture1d" %7, 0
   %9 = getelementptr inbounds %struct.Shapes, ptr %4, i64 0, i32 0, i32 0
@@ -323,16 +358,16 @@ define void @sizes_of_copies_written(ptr addrspace(2) noundef align 8 dereferenc
   %31 = mul i32 %2, 33
   %32 = zext i32 %31 to i64
   %33 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 %32
-  call void @_Z5sizesIR6ShapesILN5metal6accessE2EEEvT_PU9MTLdevicej(ptr noundef nonnull align 8 dereferenceable(64) %4, ptr addrspace(1) noundef %33) #7
-  call void @llvm.lifetime.end.p0(i64 64, ptr nonnull %5) #9
+  call void @_Z5sizesIR6ShapesILN5metal6accessE2EEEvT_PU9MTLdevicej(ptr noundef nonnull align 8 dereferenceable(64) %4, ptr addrspace(1) noundef %33) #8
+  call void @llvm.lifetime.end.p0(i64 64, ptr nonnull %5) #10
   ret void
 }
 
 ; Function Attrs: nounwind
-define linkonce_odr %struct.Shapes @_Z6a_copyILN5metal6accessE2EE6ShapesIXT_EERU11MTLconstantK4SetsIXT_EEj(ptr addrspace(2) noundef align 8 dereferenceable(128) %0, i32 noundef %1) local_unnamed_addr #2 {
+define linkonce_odr %struct.Shapes @_Z6a_copyILN5metal6accessE2EE6ShapesIXT_EERU11MTLconstantK4SetsIXT_EEj(ptr addrspace(2) noundef align 8 dereferenceable(128) %0, i32 noundef %1) local_unnamed_addr #3 {
   %3 = alloca [2 x %struct.Shapes], align 8
   %4 = bitcast ptr %3 to ptr
-  call void @llvm.lifetime.start.p0(i64 128, ptr nonnull %4) #9
+  call void @llvm.lifetime.start.p0(i64 128, ptr nonnull %4) #10
   %5 = getelementptr inbounds [2 x %struct.Shapes], ptr %3, i64 0, i64 0
   %6 = getelementptr inbounds [2 x %struct.Shapes], ptr %3, i64 0, i64 2
   br label %7
@@ -340,29 +375,29 @@ define linkonce_odr %struct.Shapes @_Z6a_copyILN5metal6accessE2EE6ShapesIXT_EERU
 7:                                                ; preds = %7, %2
   %8 = phi ptr [ %5, %2 ], [ %25, %7 ]
   %9 = getelementptr inbounds %struct.Shapes, ptr %8, i64 0, i32 0, i32 0
-  %10 = call ptr addrspace(1) @air.get_null_texture_1d() #10
-  store ptr addrspace(1) %10, ptr %9, align 8, !tbaa !46
+  %10 = call ptr addrspace(1) @air.get_null_texture_1d() #11
+  store ptr addrspace(1) %10, ptr %9, align 8, !tbaa !48
   %11 = getelementptr inbounds %struct.Shapes, ptr %8, i64 0, i32 1, i32 0
-  %12 = call ptr addrspace(1) @air.get_null_texture_1d_array() #10
-  store ptr addrspace(1) %12, ptr %11, align 8, !tbaa !53
+  %12 = call ptr addrspace(1) @air.get_null_texture_1d_array() #11
+  store ptr addrspace(1) %12, ptr %11, align 8, !tbaa !55
   %13 = getelementptr inbounds %struct.Shapes, ptr %8, i64 0, i32 2, i32 0
-  %14 = call ptr addrspace(1) @air.get_null_texture_2d() #10
-  store ptr addrspace(1) %14, ptr %13, align 8, !tbaa !56
+  %14 = call ptr addrspace(1) @air.get_null_texture_2d() #11
+  store ptr addrspace(1) %14, ptr %13, align 8, !tbaa !58
   %15 = getelementptr inbounds %struct.Shapes, ptr %8, i64 0, i32 3, i32 0
-  %16 = call ptr addrspace(1) @air.get_null_texture_2d_array() #10
-  store ptr addrspace(1) %16, ptr %15, align 8, !tbaa !59
+  %16 = call ptr addrspace(1) @air.get_null_texture_2d_array() #11
+  store ptr addrspace(1) %16, ptr %15, align 8, !tbaa !61
   %17 = getelementptr inbounds %struct.Shapes, ptr %8, i64 0, i32 4, i32 0
-  %18 = call ptr addrspace(1) @air.get_null_texture_3d() #10
-  store ptr addrspace(1) %18, ptr %17, align 8, !tbaa !62
+  %18 = call ptr addrspace(1) @air.get_null_texture_3d() #11
+  store ptr addrspace(1) %18, ptr %17, align 8, !tbaa !64
   %19 = getelementptr inbounds %struct.Shapes, ptr %8, i64 0, i32 5, i32 0
-  %20 = call ptr addrspace(1) @air.get_null_texture_cube() #10
-  store ptr addrspace(1) %20, ptr %19, align 8, !tbaa !65
+  %20 = call ptr addrspace(1) @air.get_null_texture_cube() #11
+  store ptr addrspace(1) %20, ptr %19, align 8, !tbaa !67
   %21 = getelementptr inbounds %struct.Shapes, ptr %8, i64 0, i32 6, i32 0
-  %22 = call ptr addrspace(1) @air.get_null_texture_cube_array() #10
-  store ptr addrspace(1) %22, ptr %21, align 8, !tbaa !68
+  %22 = call ptr addrspace(1) @air.get_null_texture_cube_array() #11
+  store ptr addrspace(1) %22, ptr %21, align 8, !tbaa !70
   %23 = getelementptr inbounds %struct.Shapes, ptr %8, i64 0, i32 7, i32 0
-  %24 = call ptr addrspace(1) @air.get_null_texture_buffer_1d() #10
-  store ptr addrspace(1) %24, ptr %23, align 8, !tbaa !71
+  %24 = call ptr addrspace(1) @air.get_null_texture_buffer_1d() #11
+  store ptr addrspace(1) %24, ptr %23, align 8, !tbaa !73
   %25 = getelementptr inbounds %struct.Shapes, ptr %8, i64 1
   %26 = icmp eq ptr %25, %6
   br i1 %26, label %27, label %7
@@ -401,7 +436,7 @@ define linkonce_odr %struct.Shapes @_Z6a_copyILN5metal6accessE2EE6ShapesIXT_EERU
   %56 = load ptr addrspace(1), ptr %55, align 8
   %57 = getelementptr inbounds [2 x %struct.Shapes], ptr %3, i64 0, i64 %42, i32 7, i32 0
   %58 = load ptr addrspace(1), ptr %57, align 8
-  call void @llvm.lifetime.end.p0(i64 128, ptr nonnull %4) #9
+  call void @llvm.lifetime.end.p0(i64 128, ptr nonnull %4) #10
   %59 = insertvalue %struct.Shapes poison, ptr addrspace(1) %44, 0, 0
   %60 = insertvalue %struct.Shapes %59, ptr addrspace(1) %46, 1, 0
   %61 = insertvalue %struct.Shapes %60, ptr addrspace(1) %48, 2, 0
@@ -416,104 +451,104 @@ define linkonce_odr %struct.Shapes @_Z6a_copyILN5metal6accessE2EE6ShapesIXT_EERU
 ; Function Attrs: mustprogress nounwind
 define linkonce_odr void @_Z5sizesIR6ShapesILN5metal6accessE2EEEvT_PU9MTLdevicej(ptr noundef nonnull align 8 dereferenceable(64) %0, ptr addrspace(1) noundef %1) local_unnamed_addr #1 {
   %3 = getelementptr inbounds %struct.Shapes, ptr %0, i64 0, i32 0, i32 0
-  %4 = load ptr addrspace(1), ptr %3, align 8, !tbaa !46
-  %5 = tail call i32 @air.get_width_texture_1d(ptr addrspace(1) readonly captures(none) %4, i32 0) #8
-  store i32 %5, ptr addrspace(1) %1, align 4, !tbaa !51
+  %4 = load ptr addrspace(1), ptr %3, align 8, !tbaa !48
+  %5 = tail call i32 @air.get_width_texture_1d(ptr addrspace(1) readonly captures(none) %4, i32 0) #9
+  store i32 %5, ptr addrspace(1) %1, align 4, !tbaa !53
   %6 = getelementptr inbounds %struct.Shapes, ptr %0, i64 0, i32 1, i32 0
-  %7 = load ptr addrspace(1), ptr %6, align 8, !tbaa !53
-  %8 = tail call i32 @air.get_width_texture_1d_array(ptr addrspace(1) readonly captures(none) %7, i32 0) #8
+  %7 = load ptr addrspace(1), ptr %6, align 8, !tbaa !55
+  %8 = tail call i32 @air.get_width_texture_1d_array(ptr addrspace(1) readonly captures(none) %7, i32 0) #9
   %9 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 1
-  store i32 %8, ptr addrspace(1) %9, align 4, !tbaa !51
-  %10 = tail call i32 @air.get_array_size_texture_1d_array(ptr addrspace(1) readonly captures(none) %7) #8
+  store i32 %8, ptr addrspace(1) %9, align 4, !tbaa !53
+  %10 = tail call i32 @air.get_array_size_texture_1d_array(ptr addrspace(1) readonly captures(none) %7) #9
   %11 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 2
-  store i32 %10, ptr addrspace(1) %11, align 4, !tbaa !51
+  store i32 %10, ptr addrspace(1) %11, align 4, !tbaa !53
   %12 = getelementptr inbounds %struct.Shapes, ptr %0, i64 0, i32 2, i32 0
-  %13 = load ptr addrspace(1), ptr %12, align 8, !tbaa !56
-  %14 = tail call i32 @air.get_width_texture_2d(ptr addrspace(1) readonly captures(none) %13, i32 0) #8
+  %13 = load ptr addrspace(1), ptr %12, align 8, !tbaa !58
+  %14 = tail call i32 @air.get_width_texture_2d(ptr addrspace(1) readonly captures(none) %13, i32 0) #9
   %15 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 3
-  store i32 %14, ptr addrspace(1) %15, align 4, !tbaa !51
-  %16 = tail call i32 @air.get_height_texture_2d(ptr addrspace(1) readonly captures(none) %13, i32 0) #8
+  store i32 %14, ptr addrspace(1) %15, align 4, !tbaa !53
+  %16 = tail call i32 @air.get_height_texture_2d(ptr addrspace(1) readonly captures(none) %13, i32 0) #9
   %17 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 4
-  store i32 %16, ptr addrspace(1) %17, align 4, !tbaa !51
-  %18 = tail call i32 @air.get_width_texture_2d(ptr addrspace(1) readonly captures(none) %13, i32 1) #8
+  store i32 %16, ptr addrspace(1) %17, align 4, !tbaa !53
+  %18 = tail call i32 @air.get_width_texture_2d(ptr addrspace(1) readonly captures(none) %13, i32 1) #9
   %19 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 5
-  store i32 %18, ptr addrspace(1) %19, align 4, !tbaa !51
-  %20 = tail call i32 @air.get_height_texture_2d(ptr addrspace(1) readonly captures(none) %13, i32 1) #8
+  store i32 %18, ptr addrspace(1) %19, align 4, !tbaa !53
+  %20 = tail call i32 @air.get_height_texture_2d(ptr addrspace(1) readonly captures(none) %13, i32 1) #9
   %21 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 6
-  store i32 %20, ptr addrspace(1) %21, align 4, !tbaa !51
+  store i32 %20, ptr addrspace(1) %21, align 4, !tbaa !53
   %22 = getelementptr inbounds %struct.Shapes, ptr %0, i64 0, i32 3, i32 0
-  %23 = load ptr addrspace(1), ptr %22, align 8, !tbaa !59
-  %24 = tail call i32 @air.get_width_texture_2d_array(ptr addrspace(1) readonly captures(none) %23, i32 0) #8
+  %23 = load ptr addrspace(1), ptr %22, align 8, !tbaa !61
+  %24 = tail call i32 @air.get_width_texture_2d_array(ptr addrspace(1) readonly captures(none) %23, i32 0) #9
   %25 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 7
-  store i32 %24, ptr addrspace(1) %25, align 4, !tbaa !51
-  %26 = tail call i32 @air.get_height_texture_2d_array(ptr addrspace(1) readonly captures(none) %23, i32 0) #8
+  store i32 %24, ptr addrspace(1) %25, align 4, !tbaa !53
+  %26 = tail call i32 @air.get_height_texture_2d_array(ptr addrspace(1) readonly captures(none) %23, i32 0) #9
   %27 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 8
-  store i32 %26, ptr addrspace(1) %27, align 4, !tbaa !51
-  %28 = tail call i32 @air.get_array_size_texture_2d_array(ptr addrspace(1) readonly captures(none) %23) #8
+  store i32 %26, ptr addrspace(1) %27, align 4, !tbaa !53
+  %28 = tail call i32 @air.get_array_size_texture_2d_array(ptr addrspace(1) readonly captures(none) %23) #9
   %29 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 9
-  store i32 %28, ptr addrspace(1) %29, align 4, !tbaa !51
-  %30 = tail call i32 @air.get_width_texture_2d_array(ptr addrspace(1) readonly captures(none) %23, i32 1) #8
+  store i32 %28, ptr addrspace(1) %29, align 4, !tbaa !53
+  %30 = tail call i32 @air.get_width_texture_2d_array(ptr addrspace(1) readonly captures(none) %23, i32 1) #9
   %31 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 10
-  store i32 %30, ptr addrspace(1) %31, align 4, !tbaa !51
-  %32 = tail call i32 @air.get_height_texture_2d_array(ptr addrspace(1) readonly captures(none) %23, i32 1) #8
+  store i32 %30, ptr addrspace(1) %31, align 4, !tbaa !53
+  %32 = tail call i32 @air.get_height_texture_2d_array(ptr addrspace(1) readonly captures(none) %23, i32 1) #9
   %33 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 11
-  store i32 %32, ptr addrspace(1) %33, align 4, !tbaa !51
+  store i32 %32, ptr addrspace(1) %33, align 4, !tbaa !53
   %34 = getelementptr inbounds %struct.Shapes, ptr %0, i64 0, i32 4, i32 0
-  %35 = load ptr addrspace(1), ptr %34, align 8, !tbaa !62
-  %36 = tail call i32 @air.get_width_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 0) #8
+  %35 = load ptr addrspace(1), ptr %34, align 8, !tbaa !64
+  %36 = tail call i32 @air.get_width_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 0) #9
   %37 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 12
-  store i32 %36, ptr addrspace(1) %37, align 4, !tbaa !51
-  %38 = tail call i32 @air.get_height_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 0) #8
+  store i32 %36, ptr addrspace(1) %37, align 4, !tbaa !53
+  %38 = tail call i32 @air.get_height_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 0) #9
   %39 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 13
-  store i32 %38, ptr addrspace(1) %39, align 4, !tbaa !51
-  %40 = tail call i32 @air.get_depth_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 0) #8
+  store i32 %38, ptr addrspace(1) %39, align 4, !tbaa !53
+  %40 = tail call i32 @air.get_depth_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 0) #9
   %41 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 14
-  store i32 %40, ptr addrspace(1) %41, align 4, !tbaa !51
-  %42 = tail call i32 @air.get_width_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 1) #8
+  store i32 %40, ptr addrspace(1) %41, align 4, !tbaa !53
+  %42 = tail call i32 @air.get_width_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 1) #9
   %43 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 15
-  store i32 %42, ptr addrspace(1) %43, align 4, !tbaa !51
-  %44 = tail call i32 @air.get_height_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 1) #8
+  store i32 %42, ptr addrspace(1) %43, align 4, !tbaa !53
+  %44 = tail call i32 @air.get_height_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 1) #9
   %45 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 16
-  store i32 %44, ptr addrspace(1) %45, align 4, !tbaa !51
-  %46 = tail call i32 @air.get_depth_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 1) #8
+  store i32 %44, ptr addrspace(1) %45, align 4, !tbaa !53
+  %46 = tail call i32 @air.get_depth_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 1) #9
   %47 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 17
-  store i32 %46, ptr addrspace(1) %47, align 4, !tbaa !51
+  store i32 %46, ptr addrspace(1) %47, align 4, !tbaa !53
   %48 = getelementptr inbounds %struct.Shapes, ptr %0, i64 0, i32 5, i32 0
-  %49 = load ptr addrspace(1), ptr %48, align 8, !tbaa !65
-  %50 = tail call i32 @air.get_width_texture_cube(ptr addrspace(1) readonly captures(none) %49, i32 0) #8
+  %49 = load ptr addrspace(1), ptr %48, align 8, !tbaa !67
+  %50 = tail call i32 @air.get_width_texture_cube(ptr addrspace(1) readonly captures(none) %49, i32 0) #9
   %51 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 18
-  store i32 %50, ptr addrspace(1) %51, align 4, !tbaa !51
-  %52 = tail call i32 @air.get_height_texture_cube(ptr addrspace(1) readonly captures(none) %49, i32 0) #8
+  store i32 %50, ptr addrspace(1) %51, align 4, !tbaa !53
+  %52 = tail call i32 @air.get_height_texture_cube(ptr addrspace(1) readonly captures(none) %49, i32 0) #9
   %53 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 19
-  store i32 %52, ptr addrspace(1) %53, align 4, !tbaa !51
-  %54 = tail call i32 @air.get_width_texture_cube(ptr addrspace(1) readonly captures(none) %49, i32 1) #8
+  store i32 %52, ptr addrspace(1) %53, align 4, !tbaa !53
+  %54 = tail call i32 @air.get_width_texture_cube(ptr addrspace(1) readonly captures(none) %49, i32 1) #9
   %55 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 20
-  store i32 %54, ptr addrspace(1) %55, align 4, !tbaa !51
-  %56 = tail call i32 @air.get_height_texture_cube(ptr addrspace(1) readonly captures(none) %49, i32 1) #8
+  store i32 %54, ptr addrspace(1) %55, align 4, !tbaa !53
+  %56 = tail call i32 @air.get_height_texture_cube(ptr addrspace(1) readonly captures(none) %49, i32 1) #9
   %57 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 21
-  store i32 %56, ptr addrspace(1) %57, align 4, !tbaa !51
+  store i32 %56, ptr addrspace(1) %57, align 4, !tbaa !53
   %58 = getelementptr inbounds %struct.Shapes, ptr %0, i64 0, i32 6, i32 0
-  %59 = load ptr addrspace(1), ptr %58, align 8, !tbaa !68
-  %60 = tail call i32 @air.get_width_texture_cube_array(ptr addrspace(1) readonly captures(none) %59, i32 0) #8
+  %59 = load ptr addrspace(1), ptr %58, align 8, !tbaa !70
+  %60 = tail call i32 @air.get_width_texture_cube_array(ptr addrspace(1) readonly captures(none) %59, i32 0) #9
   %61 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 22
-  store i32 %60, ptr addrspace(1) %61, align 4, !tbaa !51
-  %62 = tail call i32 @air.get_height_texture_cube_array(ptr addrspace(1) readonly captures(none) %59, i32 0) #8
+  store i32 %60, ptr addrspace(1) %61, align 4, !tbaa !53
+  %62 = tail call i32 @air.get_height_texture_cube_array(ptr addrspace(1) readonly captures(none) %59, i32 0) #9
   %63 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 23
-  store i32 %62, ptr addrspace(1) %63, align 4, !tbaa !51
-  %64 = tail call i32 @air.get_array_size_texture_cube_array(ptr addrspace(1) readonly captures(none) %59) #8
+  store i32 %62, ptr addrspace(1) %63, align 4, !tbaa !53
+  %64 = tail call i32 @air.get_array_size_texture_cube_array(ptr addrspace(1) readonly captures(none) %59) #9
   %65 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 24
-  store i32 %64, ptr addrspace(1) %65, align 4, !tbaa !51
-  %66 = tail call i32 @air.get_width_texture_cube_array(ptr addrspace(1) readonly captures(none) %59, i32 1) #8
+  store i32 %64, ptr addrspace(1) %65, align 4, !tbaa !53
+  %66 = tail call i32 @air.get_width_texture_cube_array(ptr addrspace(1) readonly captures(none) %59, i32 1) #9
   %67 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 25
-  store i32 %66, ptr addrspace(1) %67, align 4, !tbaa !51
-  %68 = tail call i32 @air.get_height_texture_cube_array(ptr addrspace(1) readonly captures(none) %59, i32 1) #8
+  store i32 %66, ptr addrspace(1) %67, align 4, !tbaa !53
+  %68 = tail call i32 @air.get_height_texture_cube_array(ptr addrspace(1) readonly captures(none) %59, i32 1) #9
   %69 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 26
-  store i32 %68, ptr addrspace(1) %69, align 4, !tbaa !51
+  store i32 %68, ptr addrspace(1) %69, align 4, !tbaa !53
   %70 = getelementptr inbounds %struct.Shapes, ptr %0, i64 0, i32 7, i32 0
-  %71 = load ptr addrspace(1), ptr %70, align 8, !tbaa !71
-  %72 = tail call i32 @air.get_width_texture_buffer_1d(ptr addrspace(1) readonly captures(none) %71) #8
+  %71 = load ptr addrspace(1), ptr %70, align 8, !tbaa !73
+  %72 = tail call i32 @air.get_width_texture_buffer_1d(ptr addrspace(1) readonly captures(none) %71) #9
   %73 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 27
-  store i32 %72, ptr addrspace(1) %73, align 4, !tbaa !51
+  store i32 %72, ptr addrspace(1) %73, align 4, !tbaa !53
   ret void
 }
 
@@ -521,8 +556,8 @@ define linkonce_odr void @_Z5sizesIR6ShapesILN5metal6accessE2EEEvT_PU9MTLdevicej
 define void @sizes_of_copies_updated(ptr addrspace(2) noundef align 8 dereferenceable(128) "air-buffer-no-alias" %0, ptr addrspace(1) noundef "air-buffer-no-alias" %1, i32 noundef %2) local_unnamed_addr #0 {
   %4 = alloca %struct.Shapes.22, align 8
   %5 = bitcast ptr %4 to ptr
-  call void @llvm.lifetime.start.p0(i64 64, ptr nonnull %5) #9
-  %6 = tail call %struct.Shapes.22 @_Z6a_copyILN5metal6accessE3EE6ShapesIXT_EERU11MTLconstantK4SetsIXT_EEj(ptr addrspace(2) noundef align 8 dereferenceable(128) %0, i32 noundef %2) #7
+  call void @llvm.lifetime.start.p0(i64 64, ptr nonnull %5) #10
+  %6 = tail call %struct.Shapes.22 @_Z6a_copyILN5metal6accessE3EE6ShapesIXT_EERU11MTLconstantK4SetsIXT_EEj(ptr addrspace(2) noundef align 8 dereferenceable(128) %0, i32 noundef %2) #8
   %7 = extractvalue %struct.Shapes.22 %6, 0
   %8 = extractvalue %"struct.metal::texture1d.23" %7, 0
   %9 = getelementptr inbounds %struct.Shapes.22, ptr %4, i64 0, i32 0, i32 0
@@ -558,36 +593,36 @@ define void @sizes_of_copies_updated(ptr addrspace(2) noundef align 8 dereferenc
   %31 = mul i32 %2, 33
   %32 = zext i32 %31 to i64
   %33 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 %32
-  call void @_Z5sizesIR6ShapesILN5metal6accessE3EEEvT_PU9MTLdevicej(ptr noundef nonnull align 8 dereferenceable(64) %4, ptr addrspace(1) noundef %33) #7
-  %34 = load ptr addrspace(1), ptr %15, align 8, !tbaa !74
-  %35 = call i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1) readonly captures(none) %34) #8
+  call void @_Z5sizesIR6ShapesILN5metal6accessE3EEEvT_PU9MTLdevicej(ptr noundef nonnull align 8 dereferenceable(64) %4, ptr addrspace(1) noundef %33) #8
+  %34 = load ptr addrspace(1), ptr %15, align 8, !tbaa !81
+  %35 = call i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1) readonly captures(none) %34) #9
   %36 = getelementptr inbounds i32, ptr addrspace(1) %33, i64 28
-  store i32 %35, ptr addrspace(1) %36, align 4, !tbaa !51, !alias.scope !95, !noalias !98
-  %37 = load ptr addrspace(1), ptr %18, align 8, !tbaa !81
-  %38 = call i32 @air.get_num_mip_levels_texture_2d_array(ptr addrspace(1) readonly captures(none) %37) #8
+  store i32 %35, ptr addrspace(1) %36, align 4, !tbaa !53, !alias.scope !102, !noalias !105
+  %37 = load ptr addrspace(1), ptr %18, align 8, !tbaa !88
+  %38 = call i32 @air.get_num_mip_levels_texture_2d_array(ptr addrspace(1) readonly captures(none) %37) #9
   %39 = getelementptr inbounds i32, ptr addrspace(1) %33, i64 29
-  store i32 %38, ptr addrspace(1) %39, align 4, !tbaa !51, !alias.scope !95, !noalias !98
-  %40 = load ptr addrspace(1), ptr %21, align 8, !tbaa !83
-  %41 = call i32 @air.get_num_mip_levels_texture_3d(ptr addrspace(1) readonly captures(none) %40) #8
+  store i32 %38, ptr addrspace(1) %39, align 4, !tbaa !53, !alias.scope !102, !noalias !105
+  %40 = load ptr addrspace(1), ptr %21, align 8, !tbaa !90
+  %41 = call i32 @air.get_num_mip_levels_texture_3d(ptr addrspace(1) readonly captures(none) %40) #9
   %42 = getelementptr inbounds i32, ptr addrspace(1) %33, i64 30
-  store i32 %41, ptr addrspace(1) %42, align 4, !tbaa !51, !alias.scope !95, !noalias !98
-  %43 = load ptr addrspace(1), ptr %24, align 8, !tbaa !85
-  %44 = call i32 @air.get_num_mip_levels_texture_cube(ptr addrspace(1) readonly captures(none) %43) #8
+  store i32 %41, ptr addrspace(1) %42, align 4, !tbaa !53, !alias.scope !102, !noalias !105
+  %43 = load ptr addrspace(1), ptr %24, align 8, !tbaa !92
+  %44 = call i32 @air.get_num_mip_levels_texture_cube(ptr addrspace(1) readonly captures(none) %43) #9
   %45 = getelementptr inbounds i32, ptr addrspace(1) %33, i64 31
-  store i32 %44, ptr addrspace(1) %45, align 4, !tbaa !51, !alias.scope !95, !noalias !98
-  %46 = load ptr addrspace(1), ptr %27, align 8, !tbaa !87
-  %47 = call i32 @air.get_num_mip_levels_texture_cube_array(ptr addrspace(1) readonly captures(none) %46) #8
+  store i32 %44, ptr addrspace(1) %45, align 4, !tbaa !53, !alias.scope !102, !noalias !105
+  %46 = load ptr addrspace(1), ptr %27, align 8, !tbaa !94
+  %47 = call i32 @air.get_num_mip_levels_texture_cube_array(ptr addrspace(1) readonly captures(none) %46) #9
   %48 = getelementptr inbounds i32, ptr addrspace(1) %33, i64 32
-  store i32 %47, ptr addrspace(1) %48, align 4, !tbaa !51, !alias.scope !95, !noalias !98
-  call void @llvm.lifetime.end.p0(i64 64, ptr nonnull %5) #9
+  store i32 %47, ptr addrspace(1) %48, align 4, !tbaa !53, !alias.scope !102, !noalias !105
+  call void @llvm.lifetime.end.p0(i64 64, ptr nonnull %5) #10
   ret void
 }
 
 ; Function Attrs: nounwind
-define linkonce_odr %struct.Shapes.22 @_Z6a_copyILN5metal6accessE3EE6ShapesIXT_EERU11MTLconstantK4SetsIXT_EEj(ptr addrspace(2) noundef align 8 dereferenceable(128) %0, i32 noundef %1) local_unnamed_addr #2 {
+define linkonce_odr %struct.Shapes.22 @_Z6a_copyILN5metal6accessE3EE6ShapesIXT_EERU11MTLconstantK4SetsIXT_EEj(ptr addrspace(2) noundef align 8 dereferenceable(128) %0, i32 noundef %1) local_unnamed_addr #3 {
   %3 = alloca [2 x %struct.Shapes.22], align 8
   %4 = bitcast ptr %3 to ptr
-  call void @llvm.lifetime.start.p0(i64 128, ptr nonnull %4) #9
+  call void @llvm.lifetime.start.p0(i64 128, ptr nonnull %4) #10
   %5 = getelementptr inbounds [2 x %struct.Shapes.22], ptr %3, i64 0, i64 0
   %6 = getelementptr inbounds [2 x %struct.Shapes.22], ptr %3, i64 0, i64 2
   br label %7
@@ -595,29 +630,29 @@ define linkonce_odr %struct.Shapes.22 @_Z6a_copyILN5metal6accessE3EE6ShapesIXT_E
 7:                                                ; preds = %7, %2
   %8 = phi ptr [ %5, %2 ], [ %25, %7 ]
   %9 = getelementptr inbounds %struct.Shapes.22, ptr %8, i64 0, i32 0, i32 0
-  %10 = call ptr addrspace(1) @air.get_null_texture_1d() #10
-  store ptr addrspace(1) %10, ptr %9, align 8, !tbaa !89
+  %10 = call ptr addrspace(1) @air.get_null_texture_1d() #11
+  store ptr addrspace(1) %10, ptr %9, align 8, !tbaa !96
   %11 = getelementptr inbounds %struct.Shapes.22, ptr %8, i64 0, i32 1, i32 0
-  %12 = call ptr addrspace(1) @air.get_null_texture_1d_array() #10
-  store ptr addrspace(1) %12, ptr %11, align 8, !tbaa !91
+  %12 = call ptr addrspace(1) @air.get_null_texture_1d_array() #11
+  store ptr addrspace(1) %12, ptr %11, align 8, !tbaa !98
   %13 = getelementptr inbounds %struct.Shapes.22, ptr %8, i64 0, i32 2, i32 0
-  %14 = call ptr addrspace(1) @air.get_null_texture_2d() #10
-  store ptr addrspace(1) %14, ptr %13, align 8, !tbaa !74
+  %14 = call ptr addrspace(1) @air.get_null_texture_2d() #11
+  store ptr addrspace(1) %14, ptr %13, align 8, !tbaa !81
   %15 = getelementptr inbounds %struct.Shapes.22, ptr %8, i64 0, i32 3, i32 0
-  %16 = call ptr addrspace(1) @air.get_null_texture_2d_array() #10
-  store ptr addrspace(1) %16, ptr %15, align 8, !tbaa !81
+  %16 = call ptr addrspace(1) @air.get_null_texture_2d_array() #11
+  store ptr addrspace(1) %16, ptr %15, align 8, !tbaa !88
   %17 = getelementptr inbounds %struct.Shapes.22, ptr %8, i64 0, i32 4, i32 0
-  %18 = call ptr addrspace(1) @air.get_null_texture_3d() #10
-  store ptr addrspace(1) %18, ptr %17, align 8, !tbaa !83
+  %18 = call ptr addrspace(1) @air.get_null_texture_3d() #11
+  store ptr addrspace(1) %18, ptr %17, align 8, !tbaa !90
   %19 = getelementptr inbounds %struct.Shapes.22, ptr %8, i64 0, i32 5, i32 0
-  %20 = call ptr addrspace(1) @air.get_null_texture_cube() #10
-  store ptr addrspace(1) %20, ptr %19, align 8, !tbaa !85
+  %20 = call ptr addrspace(1) @air.get_null_texture_cube() #11
+  store ptr addrspace(1) %20, ptr %19, align 8, !tbaa !92
   %21 = getelementptr inbounds %struct.Shapes.22, ptr %8, i64 0, i32 6, i32 0
-  %22 = call ptr addrspace(1) @air.get_null_texture_cube_array() #10
-  store ptr addrspace(1) %22, ptr %21, align 8, !tbaa !87
+  %22 = call ptr addrspace(1) @air.get_null_texture_cube_array() #11
+  store ptr addrspace(1) %22, ptr %21, align 8, !tbaa !94
   %23 = getelementptr inbounds %struct.Shapes.22, ptr %8, i64 0, i32 7, i32 0
-  %24 = call ptr addrspace(1) @air.get_null_texture_buffer_1d() #10
-  store ptr addrspace(1) %24, ptr %23, align 8, !tbaa !93
+  %24 = call ptr addrspace(1) @air.get_null_texture_buffer_1d() #11
+  store ptr addrspace(1) %24, ptr %23, align 8, !tbaa !100
   %25 = getelementptr inbounds %struct.Shapes.22, ptr %8, i64 1
   %26 = icmp eq ptr %25, %6
   br i1 %26, label %27, label %7
@@ -656,7 +691,7 @@ define linkonce_odr %struct.Shapes.22 @_Z6a_copyILN5metal6accessE3EE6ShapesIXT_E
   %56 = load ptr addrspace(1), ptr %55, align 8
   %57 = getelementptr inbounds [2 x %struct.Shapes.22], ptr %3, i64 0, i64 %42, i32 7, i32 0
   %58 = load ptr addrspace(1), ptr %57, align 8
-  call void @llvm.lifetime.end.p0(i64 128, ptr nonnull %4) #9
+  call void @llvm.lifetime.end.p0(i64 128, ptr nonnull %4) #10
   %59 = insertvalue %struct.Shapes.22 poison, ptr addrspace(1) %44, 0, 0
   %60 = insertvalue %struct.Shapes.22 %59, ptr addrspace(1) %46, 1, 0
   %61 = insertvalue %struct.Shapes.22 %60, ptr addrspace(1) %48, 2, 0
@@ -671,224 +706,259 @@ define linkonce_odr %struct.Shapes.22 @_Z6a_copyILN5metal6accessE3EE6ShapesIXT_E
 ; Function Attrs: mustprogress nounwind
 define linkonce_odr void @_Z5sizesIR6ShapesILN5metal6accessE3EEEvT_PU9MTLdevicej(ptr noundef nonnull align 8 dereferenceable(64) %0, ptr addrspace(1) noundef %1) local_unnamed_addr #1 {
   %3 = getelementptr inbounds %struct.Shapes.22, ptr %0, i64 0, i32 0, i32 0
-  %4 = load ptr addrspace(1), ptr %3, align 8, !tbaa !89
-  %5 = tail call i32 @air.get_width_texture_1d(ptr addrspace(1) readonly captures(none) %4, i32 0) #8
-  store i32 %5, ptr addrspace(1) %1, align 4, !tbaa !51
+  %4 = load ptr addrspace(1), ptr %3, align 8, !tbaa !96
+  %5 = tail call i32 @air.get_width_texture_1d(ptr addrspace(1) readonly captures(none) %4, i32 0) #9
+  store i32 %5, ptr addrspace(1) %1, align 4, !tbaa !53
   %6 = getelementptr inbounds %struct.Shapes.22, ptr %0, i64 0, i32 1, i32 0
-  %7 = load ptr addrspace(1), ptr %6, align 8, !tbaa !91
-  %8 = tail call i32 @air.get_width_texture_1d_array(ptr addrspace(1) readonly captures(none) %7, i32 0) #8
+  %7 = load ptr addrspace(1), ptr %6, align 8, !tbaa !98
+  %8 = tail call i32 @air.get_width_texture_1d_array(ptr addrspace(1) readonly captures(none) %7, i32 0) #9
   %9 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 1
-  store i32 %8, ptr addrspace(1) %9, align 4, !tbaa !51
-  %10 = tail call i32 @air.get_array_size_texture_1d_array(ptr addrspace(1) readonly captures(none) %7) #8
+  store i32 %8, ptr addrspace(1) %9, align 4, !tbaa !53
+  %10 = tail call i32 @air.get_array_size_texture_1d_array(ptr addrspace(1) readonly captures(none) %7) #9
   %11 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 2
-  store i32 %10, ptr addrspace(1) %11, align 4, !tbaa !51
+  store i32 %10, ptr addrspace(1) %11, align 4, !tbaa !53
   %12 = getelementptr inbounds %struct.Shapes.22, ptr %0, i64 0, i32 2, i32 0
-  %13 = load ptr addrspace(1), ptr %12, align 8, !tbaa !74
-  %14 = tail call i32 @air.get_width_texture_2d(ptr addrspace(1) readonly captures(none) %13, i32 0) #8
+  %13 = load ptr addrspace(1), ptr %12, align 8, !tbaa !81
+  %14 = tail call i32 @air.get_width_texture_2d(ptr addrspace(1) readonly captures(none) %13, i32 0) #9
   %15 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 3
-  store i32 %14, ptr addrspace(1) %15, align 4, !tbaa !51
-  %16 = tail call i32 @air.get_height_texture_2d(ptr addrspace(1) readonly captures(none) %13, i32 0) #8
+  store i32 %14, ptr addrspace(1) %15, align 4, !tbaa !53
+  %16 = tail call i32 @air.get_height_texture_2d(ptr addrspace(1) readonly captures(none) %13, i32 0) #9
   %17 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 4
-  store i32 %16, ptr addrspace(1) %17, align 4, !tbaa !51
-  %18 = tail call i32 @air.get_width_texture_2d(ptr addrspace(1) readonly captures(none) %13, i32 1) #8
+  store i32 %16, ptr addrspace(1) %17, align 4, !tbaa !53
+  %18 = tail call i32 @air.get_width_texture_2d(ptr addrspace(1) readonly captures(none) %13, i32 1) #9
   %19 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 5
-  store i32 %18, ptr addrspace(1) %19, align 4, !tbaa !51
-  %20 = tail call i32 @air.get_height_texture_2d(ptr addrspace(1) readonly captures(none) %13, i32 1) #8
+  store i32 %18, ptr addrspace(1) %19, align 4, !tbaa !53
+  %20 = tail call i32 @air.get_height_texture_2d(ptr addrspace(1) readonly captures(none) %13, i32 1) #9
   %21 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 6
-  store i32 %20, ptr addrspace(1) %21, align 4, !tbaa !51
+  store i32 %20, ptr addrspace(1) %21, align 4, !tbaa !53
   %22 = getelementptr inbounds %struct.Shapes.22, ptr %0, i64 0, i32 3, i32 0
-  %23 = load ptr addrspace(1), ptr %22, align 8, !tbaa !81
-  %24 = tail call i32 @air.get_width_texture_2d_array(ptr addrspace(1) readonly captures(none) %23, i32 0) #8
+  %23 = load ptr addrspace(1), ptr %22, align 8, !tbaa !88
+  %24 = tail call i32 @air.get_width_texture_2d_array(ptr addrspace(1) readonly captures(none) %23, i32 0) #9
   %25 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 7
-  store i32 %24, ptr addrspace(1) %25, align 4, !tbaa !51
-  %26 = tail call i32 @air.get_height_texture_2d_array(ptr addrspace(1) readonly captures(none) %23, i32 0) #8
+  store i32 %24, ptr addrspace(1) %25, align 4, !tbaa !53
+  %26 = tail call i32 @air.get_height_texture_2d_array(ptr addrspace(1) readonly captures(none) %23, i32 0) #9
   %27 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 8
-  store i32 %26, ptr addrspace(1) %27, align 4, !tbaa !51
-  %28 = tail call i32 @air.get_array_size_texture_2d_array(ptr addrspace(1) readonly captures(none) %23) #8
+  store i32 %26, ptr addrspace(1) %27, align 4, !tbaa !53
+  %28 = tail call i32 @air.get_array_size_texture_2d_array(ptr addrspace(1) readonly captures(none) %23) #9
   %29 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 9
-  store i32 %28, ptr addrspace(1) %29, align 4, !tbaa !51
-  %30 = tail call i32 @air.get_width_texture_2d_array(ptr addrspace(1) readonly captures(none) %23, i32 1) #8
+  store i32 %28, ptr addrspace(1) %29, align 4, !tbaa !53
+  %30 = tail call i32 @air.get_width_texture_2d_array(ptr addrspace(1) readonly captures(none) %23, i32 1) #9
   %31 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 10
-  store i32 %30, ptr addrspace(1) %31, align 4, !tbaa !51
-  %32 = tail call i32 @air.get_height_texture_2d_array(ptr addrspace(1) readonly captures(none) %23, i32 1) #8
+  store i32 %30, ptr addrspace(1) %31, align 4, !tbaa !53
+  %32 = tail call i32 @air.get_height_texture_2d_array(ptr addrspace(1) readonly captures(none) %23, i32 1) #9
   %33 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 11
-  store i32 %32, ptr addrspace(1) %33, align 4, !tbaa !51
+  store i32 %32, ptr addrspace(1) %33, align 4, !tbaa !53
   %34 = getelementptr inbounds %struct.Shapes.22, ptr %0, i64 0, i32 4, i32 0
-  %35 = load ptr addrspace(1), ptr %34, align 8, !tbaa !83
-  %36 = tail call i32 @air.get_width_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 0) #8
+  %35 = load ptr addrspace(1), ptr %34, align 8, !tbaa !90
+  %36 = tail call i32 @air.get_width_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 0) #9
   %37 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 12
-  store i32 %36, ptr addrspace(1) %37, align 4, !tbaa !51
-  %38 = tail call i32 @air.get_height_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 0) #8
+  store i32 %36, ptr addrspace(1) %37, align 4, !tbaa !53
+  %38 = tail call i32 @air.get_height_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 0) #9
   %39 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 13
-  store i32 %38, ptr addrspace(1) %39, align 4, !tbaa !51
-  %40 = tail call i32 @air.get_depth_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 0) #8
+  store i32 %38, ptr addrspace(1) %39, align 4, !tbaa !53
+  %40 = tail call i32 @air.get_depth_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 0) #9
   %41 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 14
-  store i32 %40, ptr addrspace(1) %41, align 4, !tbaa !51
-  %42 = tail call i32 @air.get_width_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 1) #8
+  store i32 %40, ptr addrspace(1) %41, align 4, !tbaa !53
+  %42 = tail call i32 @air.get_width_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 1) #9
   %43 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 15
-  store i32 %42, ptr addrspace(1) %43, align 4, !tbaa !51
-  %44 = tail call i32 @air.get_height_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 1) #8
+  store i32 %42, ptr addrspace(1) %43, align 4, !tbaa !53
+  %44 = tail call i32 @air.get_height_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 1) #9
   %45 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 16
-  store i32 %44, ptr addrspace(1) %45, align 4, !tbaa !51
-  %46 = tail call i32 @air.get_depth_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 1) #8
+  store i32 %44, ptr addrspace(1) %45, align 4, !tbaa !53
+  %46 = tail call i32 @air.get_depth_texture_3d(ptr addrspace(1) readonly captures(none) %35, i32 1) #9
   %47 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 17
-  store i32 %46, ptr addrspace(1) %47, align 4, !tbaa !51
+  store i32 %46, ptr addrspace(1) %47, align 4, !tbaa !53
   %48 = getelementptr inbounds %struct.Shapes.22, ptr %0, i64 0, i32 5, i32 0
-  %49 = load ptr addrspace(1), ptr %48, align 8, !tbaa !85
-  %50 = tail call i32 @air.get_width_texture_cube(ptr addrspace(1) readonly captures(none) %49, i32 0) #8
+  %49 = load ptr addrspace(1), ptr %48, align 8, !tbaa !92
+  %50 = tail call i32 @air.get_width_texture_cube(ptr addrspace(1) readonly captures(none) %49, i32 0) #9
   %51 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 18
-  store i32 %50, ptr addrspace(1) %51, align 4, !tbaa !51
-  %52 = tail call i32 @air.get_height_texture_cube(ptr addrspace(1) readonly captures(none) %49, i32 0) #8
+  store i32 %50, ptr addrspace(1) %51, align 4, !tbaa !53
+  %52 = tail call i32 @air.get_height_texture_cube(ptr addrspace(1) readonly captures(none) %49, i32 0) #9
   %53 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 19
-  store i32 %52, ptr addrspace(1) %53, align 4, !tbaa !51
-  %54 = tail call i32 @air.get_width_texture_cube(ptr addrspace(1) readonly captures(none) %49, i32 1) #8
+  store i32 %52, ptr addrspace(1) %53, align 4, !tbaa !53
+  %54 = tail call i32 @air.get_width_texture_cube(ptr addrspace(1) readonly captures(none) %49, i32 1) #9
   %55 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 20
-  store i32 %54, ptr addrspace(1) %55, align 4, !tbaa !51
-  %56 = tail call i32 @air.get_height_texture_cube(ptr addrspace(1) readonly captures(none) %49, i32 1) #8
+  store i32 %54, ptr addrspace(1) %55, align 4, !tbaa !53
+  %56 = tail call i32 @air.get_height_texture_cube(ptr addrspace(1) readonly captures(none) %49, i32 1) #9
   %57 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 21
-  store i32 %56, ptr addrspace(1) %57, align 4, !tbaa !51
+  store i32 %56, ptr addrspace(1) %57, align 4, !tbaa !53
   %58 = getelementptr inbounds %struct.Shapes.22, ptr %0, i64 0, i32 6, i32 0
-  %59 = load ptr addrspace(1), ptr %58, align 8, !tbaa !87
-  %60 = tail call i32 @air.get_width_texture_cube_array(ptr addrspace(1) readonly captures(none) %59, i32 0) #8
+  %59 = load ptr addrspace(1), ptr %58, align 8, !tbaa !94
+  %60 = tail call i32 @air.get_width_texture_cube_array(ptr addrspace(1) readonly captures(none) %59, i32 0) #9
   %61 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 22
-  store i32 %60, ptr addrspace(1) %61, align 4, !tbaa !51
-  %62 = tail call i32 @air.get_height_texture_cube_array(ptr addrspace(1) readonly captures(none) %59, i32 0) #8
+  store i32 %60, ptr addrspace(1) %61, align 4, !tbaa !53
+  %62 = tail call i32 @air.get_height_texture_cube_array(ptr addrspace(1) readonly captures(none) %59, i32 0) #9
   %63 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 23
-  store i32 %62, ptr addrspace(1) %63, align 4, !tbaa !51
-  %64 = tail call i32 @air.get_array_size_texture_cube_array(ptr addrspace(1) readonly captures(none) %59) #8
+  store i32 %62, ptr addrspace(1) %63, align 4, !tbaa !53
+  %64 = tail call i32 @air.get_array_size_texture_cube_array(ptr addrspace(1) readonly captures(none) %59) #9
   %65 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 24
-  store i32 %64, ptr addrspace(1) %65, align 4, !tbaa !51
-  %66 = tail call i32 @air.get_width_texture_cube_array(ptr addrspace(1) readonly captures(none) %59, i32 1) #8
+  store i32 %64, ptr addrspace(1) %65, align 4, !tbaa !53
+  %66 = tail call i32 @air.get_width_texture_cube_array(ptr addrspace(1) readonly captures(none) %59, i32 1) #9
   %67 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 25
-  store i32 %66, ptr addrspace(1) %67, align 4, !tbaa !51
-  %68 = tail call i32 @air.get_height_texture_cube_array(ptr addrspace(1) readonly captures(none) %59, i32 1) #8
+  store i32 %66, ptr addrspace(1) %67, align 4, !tbaa !53
+  %68 = tail call i32 @air.get_height_texture_cube_array(ptr addrspace(1) readonly captures(none) %59, i32 1) #9
   %69 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 26
-  store i32 %68, ptr addrspace(1) %69, align 4, !tbaa !51
+  store i32 %68, ptr addrspace(1) %69, align 4, !tbaa !53
   %70 = getelementptr inbounds %struct.Shapes.22, ptr %0, i64 0, i32 7, i32 0
-  %71 = load ptr addrspace(1), ptr %70, align 8, !tbaa !93
-  %72 = tail call i32 @air.get_width_texture_buffer_1d(ptr addrspace(1) readonly captures(none) %71) #8
+  %71 = load ptr addrspace(1), ptr %70, align 8, !tbaa !100
+  %72 = tail call i32 @air.get_width_texture_buffer_1d(ptr addrspace(1) readonly captures(none) %71) #9
   %73 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 27
-  store i32 %72, ptr addrspace(1) %73, align 4, !tbaa !51
+  store i32 %72, ptr addrspace(1) %73, align 4, !tbaa !53
+  ret void
+}
+
+; Function Attrs: convergent mustprogress nounwind
+define void @levels_of_copies_written(ptr addrspace(2) noundef align 8 dereferenceable(128) "air-buffer-no-alias" %0, ptr addrspace(1) noundef writeonly captures(none) "air-buffer-no-alias" %1, i32 noundef %2) local_unnamed_addr #0 {
+  %4 = tail call %struct.Shapes @_Z6a_copyILN5metal6accessE2EE6ShapesIXT_EERU11MTLconstantK4SetsIXT_EEj(ptr addrspace(2) noundef align 8 dereferenceable(128) %0, i32 noundef %2) #8
+  %5 = extractvalue %struct.Shapes %4, 2
+  %6 = extractvalue %"struct.metal::texture2d" %5, 0
+  %7 = extractvalue %struct.Shapes %4, 3
+  %8 = extractvalue %"struct.metal::texture2d_array" %7, 0
+  %9 = extractvalue %struct.Shapes %4, 4
+  %10 = extractvalue %"struct.metal::texture3d" %9, 0
+  %11 = extractvalue %struct.Shapes %4, 5
+  %12 = extractvalue %"struct.metal::texturecube" %11, 0
+  %13 = extractvalue %struct.Shapes %4, 6
+  %14 = extractvalue %"struct.metal::texturecube_array" %13, 0
+  %15 = mul i32 %2, 33
+  %16 = zext i32 %15 to i64
+  %17 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 %16
+  %18 = tail call i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1) readonly captures(none) %6) #9
+  %19 = getelementptr inbounds i32, ptr addrspace(1) %17, i64 28
+  store i32 %18, ptr addrspace(1) %19, align 4, !tbaa !53, !alias.scope !107, !noalias !110
+  %20 = tail call i32 @air.get_num_mip_levels_texture_2d_array(ptr addrspace(1) readonly captures(none) %8) #9
+  %21 = getelementptr inbounds i32, ptr addrspace(1) %17, i64 29
+  store i32 %20, ptr addrspace(1) %21, align 4, !tbaa !53, !alias.scope !107, !noalias !110
+  %22 = tail call i32 @air.get_num_mip_levels_texture_3d(ptr addrspace(1) readonly captures(none) %10) #9
+  %23 = getelementptr inbounds i32, ptr addrspace(1) %17, i64 30
+  store i32 %22, ptr addrspace(1) %23, align 4, !tbaa !53, !alias.scope !107, !noalias !110
+  %24 = tail call i32 @air.get_num_mip_levels_texture_cube(ptr addrspace(1) readonly captures(none) %12) #9
+  %25 = getelementptr inbounds i32, ptr addrspace(1) %17, i64 31
+  store i32 %24, ptr addrspace(1) %25, align 4, !tbaa !53, !alias.scope !107, !noalias !110
+  %26 = tail call i32 @air.get_num_mip_levels_texture_cube_array(ptr addrspace(1) readonly captures(none) %14) #9
+  %27 = getelementptr inbounds i32, ptr addrspace(1) %17, i64 32
+  store i32 %26, ptr addrspace(1) %27, align 4, !tbaa !53, !alias.scope !107, !noalias !110
   ret void
 }
 
 ; Function Attrs: mustprogress nofree nounwind willreturn memory(argmem: read)
-declare i32 @air.get_width_texture_1d(ptr addrspace(1) readonly captures(none), i32) local_unnamed_addr #3
+declare i32 @air.get_width_texture_1d(ptr addrspace(1) readonly captures(none), i32) local_unnamed_addr #4
 
 ; Function Attrs: mustprogress nofree nounwind willreturn memory(argmem: read)
-declare i32 @air.get_width_texture_1d_array(ptr addrspace(1) readonly captures(none), i32) local_unnamed_addr #3
+declare i32 @air.get_width_texture_1d_array(ptr addrspace(1) readonly captures(none), i32) local_unnamed_addr #4
 
 ; Function Attrs: mustprogress nofree nounwind willreturn memory(argmem: read)
-declare i32 @air.get_array_size_texture_1d_array(ptr addrspace(1) readonly captures(none)) local_unnamed_addr #3
+declare i32 @air.get_array_size_texture_1d_array(ptr addrspace(1) readonly captures(none)) local_unnamed_addr #4
 
 ; Function Attrs: mustprogress nofree nounwind willreturn memory(argmem: read)
-declare i32 @air.get_width_texture_2d(ptr addrspace(1) readonly captures(none), i32) local_unnamed_addr #3
+declare i32 @air.get_width_texture_2d(ptr addrspace(1) readonly captures(none), i32) local_unnamed_addr #4
 
 ; Function Attrs: mustprogress nofree nounwind willreturn memory(argmem: read)
-declare i32 @air.get_height_texture_2d(ptr addrspace(1) readonly captures(none), i32) local_unnamed_addr #3
+declare i32 @air.get_height_texture_2d(ptr addrspace(1) readonly captures(none), i32) local_unnamed_addr #4
 
 ; Function Attrs: mustprogress nofree nounwind willreturn memory(argmem: read)
-declare i32 @air.get_width_texture_2d_array(ptr addrspace(1) readonly captures(none), i32) local_unnamed_addr #3
+declare i32 @air.get_width_texture_2d_array(ptr addrspace(1) readonly captures(none), i32) local_unnamed_addr #4
 
 ; Function Attrs: mustprogress nofree nounwind willreturn memory(argmem: read)
-declare i32 @air.get_height_texture_2d_array(ptr addrspace(1) readonly captures(none), i32) local_unnamed_addr #3
+declare i32 @air.get_height_texture_2d_array(ptr addrspace(1) readonly captures(none), i32) local_unnamed_addr #4
 
 ; Function Attrs: mustprogress nofree nounwind willreturn memory(argmem: read)
-declare i32 @air.get_array_size_texture_2d_array(ptr addrspace(1) readonly captures(none)) local_unnamed_addr #3
+declare i32 @air.get_array_size_texture_2d_array(ptr addrspace(1) readonly captures(none)) local_unnamed_addr #4
 
 ; Function Attrs: mustprogress nofree nounwind willreturn memory(argmem: read)
-declare i32 @air.get_width_texture_3d(ptr addrspace(1) readonly captures(none), i32) local_unnamed_addr #3
+declare i32 @air.get_width_texture_3d(ptr addrspace(1) readonly captures(none), i32) local_unnamed_addr #4
 
 ; Function Attrs: mustprogress nofree nounwind willreturn memory(argmem: read)
-declare i32 @air.get_height_texture_3d(ptr addrspace(1) readonly captures(none), i32) local_unnamed_addr #3
+declare i32 @air.get_height_texture_3d(ptr addrspace(1) readonly captures(none), i32) local_unnamed_addr #4
 
 ; Function Attrs: mustprogress nofree nounwind willreturn memory(argmem: read)
-declare i32 @air.get_depth_texture_3d(ptr addrspace(1) readonly captures(none), i32) local_unnamed_addr #3
+declare i32 @air.get_depth_texture_3d(ptr addrspace(1) readonly captures(none), i32) local_unnamed_addr #4
 
 ; Function Attrs: mustprogress nofree nounwind willreturn memory(argmem: read)
-declare i32 @air.get_width_texture_cube(ptr addrspace(1) readonly captures(none), i32) local_unnamed_addr #3
+declare i32 @air.get_width_texture_cube(ptr addrspace(1) readonly captures(none), i32) local_unnamed_addr #4
 
 ; Function Attrs: mustprogress nofree nounwind willreturn memory(argmem: read)
-declare i32 @air.get_height_texture_cube(ptr addrspace(1) readonly captures(none), i32) local_unnamed_addr #3
+declare i32 @air.get_height_texture_cube(ptr addrspace(1) readonly captures(none), i32) local_unnamed_addr #4
 
 ; Function Attrs: mustprogress nofree nounwind willreturn memory(argmem: read)
-declare i32 @air.get_width_texture_cube_array(ptr addrspace(1) readonly captures(none), i32) local_unnamed_addr #3
+declare i32 @air.get_width_texture_cube_array(ptr addrspace(1) readonly captures(none), i32) local_unnamed_addr #4
 
 ; Function Attrs: mustprogress nofree nounwind willreturn memory(argmem: read)
-declare i32 @air.get_height_texture_cube_array(ptr addrspace(1) readonly captures(none), i32) local_unnamed_addr #3
+declare i32 @air.get_height_texture_cube_array(ptr addrspace(1) readonly captures(none), i32) local_unnamed_addr #4
 
 ; Function Attrs: mustprogress nofree nounwind willreturn memory(argmem: read)
-declare i32 @air.get_array_size_texture_cube_array(ptr addrspace(1) readonly captures(none)) local_unnamed_addr #3
+declare i32 @air.get_array_size_texture_cube_array(ptr addrspace(1) readonly captures(none)) local_unnamed_addr #4
 
 ; Function Attrs: mustprogress nofree nounwind willreturn memory(argmem: read)
-declare i32 @air.get_width_texture_buffer_1d(ptr addrspace(1) readonly captures(none)) local_unnamed_addr #3
+declare i32 @air.get_width_texture_buffer_1d(ptr addrspace(1) readonly captures(none)) local_unnamed_addr #4
 
 ; Function Attrs: mustprogress nofree nounwind willreturn memory(argmem: read)
-declare i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1) readonly captures(none)) local_unnamed_addr #3
+declare i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1) readonly captures(none)) local_unnamed_addr #4
 
 ; Function Attrs: mustprogress nofree nounwind willreturn memory(argmem: read)
-declare i32 @air.get_num_mip_levels_texture_2d_array(ptr addrspace(1) readonly captures(none)) local_unnamed_addr #3
+declare i32 @air.get_num_mip_levels_texture_2d_array(ptr addrspace(1) readonly captures(none)) local_unnamed_addr #4
 
 ; Function Attrs: mustprogress nofree nounwind willreturn memory(argmem: read)
-declare i32 @air.get_num_mip_levels_texture_3d(ptr addrspace(1) readonly captures(none)) local_unnamed_addr #3
+declare i32 @air.get_num_mip_levels_texture_3d(ptr addrspace(1) readonly captures(none)) local_unnamed_addr #4
 
 ; Function Attrs: mustprogress nofree nounwind willreturn memory(argmem: read)
-declare i32 @air.get_num_mip_levels_texture_cube(ptr addrspace(1) readonly captures(none)) local_unnamed_addr #3
+declare i32 @air.get_num_mip_levels_texture_cube(ptr addrspace(1) readonly captures(none)) local_unnamed_addr #4
 
 ; Function Attrs: mustprogress nofree nounwind willreturn memory(argmem: read)
-declare i32 @air.get_num_mip_levels_texture_cube_array(ptr addrspace(1) readonly captures(none)) local_unnamed_addr #3
+declare i32 @air.get_num_mip_levels_texture_cube_array(ptr addrspace(1) readonly captures(none)) local_unnamed_addr #4
 
 ; Function Attrs: mustprogress nofree nounwind willreturn memory(inaccessiblemem: read)
-declare ptr addrspace(1) @air.get_null_texture_1d() local_unnamed_addr #4
+declare ptr addrspace(1) @air.get_null_texture_1d() local_unnamed_addr #5
 
 ; Function Attrs: mustprogress nofree nounwind willreturn memory(inaccessiblemem: read)
-declare ptr addrspace(1) @air.get_null_texture_1d_array() local_unnamed_addr #4
+declare ptr addrspace(1) @air.get_null_texture_1d_array() local_unnamed_addr #5
 
 ; Function Attrs: mustprogress nofree nounwind willreturn memory(inaccessiblemem: read)
-declare ptr addrspace(1) @air.get_null_texture_2d() local_unnamed_addr #4
+declare ptr addrspace(1) @air.get_null_texture_2d() local_unnamed_addr #5
 
 ; Function Attrs: mustprogress nofree nounwind willreturn memory(inaccessiblemem: read)
-declare ptr addrspace(1) @air.get_null_texture_2d_array() local_unnamed_addr #4
+declare ptr addrspace(1) @air.get_null_texture_2d_array() local_unnamed_addr #5
 
 ; Function Attrs: mustprogress nofree nounwind willreturn memory(inaccessiblemem: read)
-declare ptr addrspace(1) @air.get_null_texture_3d() local_unnamed_addr #4
+declare ptr addrspace(1) @air.get_null_texture_3d() local_unnamed_addr #5
 
 ; Function Attrs: mustprogress nofree nounwind willreturn memory(inaccessiblemem: read)
-declare ptr addrspace(1) @air.get_null_texture_cube() local_unnamed_addr #4
+declare ptr addrspace(1) @air.get_null_texture_cube() local_unnamed_addr #5
 
 ; Function Attrs: mustprogress nofree nounwind willreturn memory(inaccessiblemem: read)
-declare ptr addrspace(1) @air.get_null_texture_cube_array() local_unnamed_addr #4
+declare ptr addrspace(1) @air.get_null_texture_cube_array() local_unnamed_addr #5
 
 ; Function Attrs: mustprogress nofree nounwind willreturn memory(inaccessiblemem: read)
-declare ptr addrspace(1) @air.get_null_texture_buffer_1d() local_unnamed_addr #4
+declare ptr addrspace(1) @air.get_null_texture_buffer_1d() local_unnamed_addr #5
 
 ; Function Attrs: nocallback nofree nosync nounwind willreturn memory(argmem: readwrite)
-declare void @llvm.lifetime.start.p0(i64 immarg, ptr captures(none)) #5
+declare void @llvm.lifetime.start.p0(i64 immarg, ptr captures(none)) #6
 
 ; Function Attrs: nocallback nofree nosync nounwind willreturn memory(argmem: readwrite)
-declare void @llvm.lifetime.end.p0(i64 immarg, ptr captures(none)) #5
+declare void @llvm.lifetime.end.p0(i64 immarg, ptr captures(none)) #6
 
 ; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: readwrite)
-declare void @llvm.memcpy.p0.p2.i64(ptr noalias writeonly captures(none), ptr addrspace(2) noalias readonly captures(none), i64, i1 immarg) #6
+declare void @llvm.memcpy.p0.p2.i64(ptr noalias writeonly captures(none), ptr addrspace(2) noalias readonly captures(none), i64, i1 immarg) #7
 
 attributes #0 = { convergent mustprogress nounwind "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
 attributes #1 = { mustprogress nounwind "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
-attributes #2 = { nounwind "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
-attributes #3 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
-attributes #4 = { mustprogress nofree nounwind willreturn memory(inaccessiblemem: read) }
-attributes #5 = { nocallback nofree nosync nounwind willreturn memory(argmem: readwrite) }
-attributes #6 = { nocallback nofree nounwind willreturn memory(argmem: readwrite) }
-attributes #7 = { nobuiltin "no-builtins" }
-attributes #8 = { nounwind willreturn memory(argmem: read) }
-attributes #9 = { nounwind }
-attributes #10 = { nounwind willreturn memory(inaccessiblemem: read) }
+attributes #2 = { mustprogress nofree nounwind willreturn "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
+attributes #3 = { nounwind "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
+attributes #4 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
+attributes #5 = { mustprogress nofree nounwind willreturn memory(inaccessiblemem: read) }
+attributes #6 = { nocallback nofree nosync nounwind willreturn memory(argmem: readwrite) }
+attributes #7 = { nocallback nofree nounwind willreturn memory(argmem: readwrite) }
+attributes #8 = { nobuiltin "no-builtins" }
+attributes #9 = { nounwind willreturn memory(argmem: read) }
+attributes #10 = { nounwind }
+attributes #11 = { nounwind willreturn memory(inaccessiblemem: read) }
 
 !llvm.module.flags = !{!0, !1, !2, !3, !4, !5, !6, !7, !8}
-!air.kernel = !{!9, !25, !38, !39}
-!air.compile_options = !{!40, !41, !42}
-!llvm.ident = !{!43}
-!air.version = !{!44}
-!air.language_version = !{!45}
+!air.kernel = !{!9, !25, !26, !39, !40, !41}
+!air.compile_options = !{!42, !43, !44}
+!llvm.ident = !{!45}
+!air.version = !{!46}
+!air.language_version = !{!47}
 
 !0 = !{i32 2, !"SDK Version", [2 x i32] [i32 27, i32 3]}
 !1 = !{i32 1, !"wchar_size", i32 4}
@@ -915,78 +985,90 @@ attributes #10 = { nounwind willreturn memory(inaccessiblemem: read) }
 !22 = !{i32 7, !"air.texture", !"air.location_index", i32 7, i32 1, !"air.write", !"air.arg_type_name", !"texture_buffer<uint, write>", !"air.arg_name", !"texels"}
 !23 = !{i32 1, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"out"}
 !24 = !{i32 2, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"i"}
-!25 = !{ptr @sizes_of_members_updated, !10, !26}
-!26 = !{!27, !23, !24}
-!27 = !{i32 0, !"air.indirect_buffer", !"air.buffer_size", i32 128, !"air.location_index", i32 1, i32 1, !"air.read", !"air.address_space", i32 2, !"air.struct_type_info", !28, !"air.arg_type_size", i32 128, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"Sets", !"air.arg_name", !"all"}
-!28 = !{!"air.struct_type_info", !29, i32 0, i32 64, i32 2, !"Shapes", !"of", !"air.indirect_argument", i32 0}
-!29 = !{i32 0, i32 8, i32 0, !"texture1d<uint, read_write>", !"row", !"air.indirect_argument", !30, i32 8, i32 8, i32 0, !"texture1d_array<uint, read_write>", !"rows", !"air.indirect_argument", !31, i32 16, i32 8, i32 0, !"texture2d<uint, read_write>", !"flat", !"air.indirect_argument", !32, i32 24, i32 8, i32 0, !"texture2d_array<uint, read_write>", !"sheets", !"air.indirect_argument", !33, i32 32, i32 8, i32 0, !"texture3d<uint, read_write>", !"deep", !"air.indirect_argument", !34, i32 40, i32 8, i32 0, !"texturecube<uint, read_write>", !"box", !"air.indirect_argument", !35, i32 48, i32 8, i32 0, !"texturecube_array<uint, read_write>", !"boxes", !"air.indirect_argument", !36, i32 56, i32 8, i32 0, !"texture_buffer<uint, read_write>", !"texels", !"air.indirect_argument", !37}
-!30 = !{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.arg_type_name", !"texture1d<uint, read_write>", !"air.arg_name", !"row"}
-!31 = !{i32 1, !"air.texture", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.arg_type_name", !"texture1d_array<uint, read_write>", !"air.arg_name", !"rows"}
-!32 = !{i32 2, !"air.texture", !"air.location_index", i32 2, i32 1, !"air.read_write", !"air.arg_type_name", !"texture2d<uint, read_write>", !"air.arg_name", !"flat"}
-!33 = !{i32 3, !"air.texture", !"air.location_index", i32 3, i32 1, !"air.read_write", !"air.arg_type_name", !"texture2d_array<uint, read_write>", !"air.arg_name", !"sheets"}
-!34 = !{i32 4, !"air.texture", !"air.location_index", i32 4, i32 1, !"air.read_write", !"air.arg_type_name", !"texture3d<uint, read_write>", !"air.arg_name", !"deep"}
-!35 = !{i32 5, !"air.texture", !"air.location_index", i32 5, i32 1, !"air.read_write", !"air.arg_type_name", !"texturecube<uint, read_write>", !"air.arg_name", !"box"}
-!36 = !{i32 6, !"air.texture", !"air.location_index", i32 6, i32 1, !"air.read_write", !"air.arg_type_name", !"texturecube_array<uint, read_write>", !"air.arg_name", !"boxes"}
-!37 = !{i32 7, !"air.texture", !"air.location_index", i32 7, i32 1, !"air.read_write", !"air.arg_type_name", !"texture_buffer<uint, read_write>", !"air.arg_name", !"texels"}
-!38 = !{ptr @sizes_of_copies_written, !10, !11}
-!39 = !{ptr @sizes_of_copies_updated, !10, !26}
-!40 = !{!"air.compile.denorms_disable"}
-!41 = !{!"air.compile.fast_math_enable"}
-!42 = !{!"air.compile.framebuffer_fetch_enable"}
-!43 = !{!"Apple metal version 32023.928 (metalfe-32023.928.1)"}
-!44 = !{i32 2, i32 8, i32 0}
-!45 = !{!"Metal", i32 4, i32 0, i32 0}
-!46 = !{!47, !48, i64 0}
-!47 = !{!"_ZTSN5metal9texture1dIjLNS_6accessE2ELNS_16memory_coherenceE0EvEE", !48, i64 0}
-!48 = !{!"__metal_texture_1d_t", !49, i64 0}
-!49 = !{!"omnipotent char", !50, i64 0}
-!50 = !{!"Simple C++ TBAA"}
-!51 = !{!52, !52, i64 0}
-!52 = !{!"int", !49, i64 0}
-!53 = !{!54, !55, i64 0}
-!54 = !{!"_ZTSN5metal15texture1d_arrayIjLNS_6accessE2ELNS_16memory_coherenceE0EvEE", !55, i64 0}
-!55 = !{!"__metal_texture_1d_array_t", !49, i64 0}
-!56 = !{!57, !58, i64 0}
-!57 = !{!"_ZTSN5metal9texture2dIjLNS_6accessE2ELNS_16memory_coherenceE0EvEE", !58, i64 0}
-!58 = !{!"__metal_texture_2d_t", !49, i64 0}
-!59 = !{!60, !61, i64 0}
-!60 = !{!"_ZTSN5metal15texture2d_arrayIjLNS_6accessE2ELNS_16memory_coherenceE0EvEE", !61, i64 0}
-!61 = !{!"__metal_texture_2d_array_t", !49, i64 0}
-!62 = !{!63, !64, i64 0}
-!63 = !{!"_ZTSN5metal9texture3dIjLNS_6accessE2ELNS_16memory_coherenceE0EvEE", !64, i64 0}
-!64 = !{!"__metal_texture_3d_t", !49, i64 0}
-!65 = !{!66, !67, i64 0}
-!66 = !{!"_ZTSN5metal11texturecubeIjLNS_6accessE2ELNS_16memory_coherenceE0EvEE", !67, i64 0}
-!67 = !{!"__metal_texture_cube_t", !49, i64 0}
-!68 = !{!69, !70, i64 0}
-!69 = !{!"_ZTSN5metal17texturecube_arrayIjLNS_6accessE2ELNS_16memory_coherenceE0EvEE", !70, i64 0}
-!70 = !{!"__metal_texture_cube_array_t", !49, i64 0}
-!71 = !{!72, !73, i64 0}
-!72 = !{!"_ZTSN5metal14texture_bufferIjLNS_6accessE2ELNS_16memory_coherenceE0EvEE", !73, i64 0}
-!73 = !{!"__metal_texture_buffer_1d_t", !49, i64 0}
-!74 = !{!75, !58, i64 0}
-!75 = !{!"_ZTSN5metal9texture2dIjLNS_6accessE3ELNS_16memory_coherenceE0EvEE", !58, i64 0}
+!25 = !{ptr @levels_of_members_written, !10, !11}
+!26 = !{ptr @sizes_of_members_updated, !10, !27}
+!27 = !{!28, !23, !24}
+!28 = !{i32 0, !"air.indirect_buffer", !"air.buffer_size", i32 128, !"air.location_index", i32 1, i32 1, !"air.read", !"air.address_space", i32 2, !"air.struct_type_info", !29, !"air.arg_type_size", i32 128, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"Sets", !"air.arg_name", !"all"}
+!29 = !{!"air.struct_type_info", !30, i32 0, i32 64, i32 2, !"Shapes", !"of", !"air.indirect_argument", i32 0}
+!30 = !{i32 0, i32 8, i32 0, !"texture1d<uint, read_write>", !"row", !"air.indirect_argument", !31, i32 8, i32 8, i32 0, !"texture1d_array<uint, read_write>", !"rows", !"air.indirect_argument", !32, i32 16, i32 8, i32 0, !"texture2d<uint, read_write>", !"flat", !"air.indirect_argument", !33, i32 24, i32 8, i32 0, !"texture2d_array<uint, read_write>", !"sheets", !"air.indirect_argument", !34, i32 32, i32 8, i32 0, !"texture3d<uint, read_write>", !"deep", !"air.indirect_argument", !35, i32 40, i32 8, i32 0, !"texturecube<uint, read_write>", !"box", !"air.indirect_argument", !36, i32 48, i32 8, i32 0, !"texturecube_array<uint, read_write>", !"boxes", !"air.indirect_argument", !37, i32 56, i32 8, i32 0, !"texture_buffer<uint, read_write>", !"texels", !"air.indirect_argument", !38}
+!31 = !{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.arg_type_name", !"texture1d<uint, read_write>", !"air.arg_name", !"row"}
+!32 = !{i32 1, !"air.texture", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.arg_type_name", !"texture1d_array<uint, read_write>", !"air.arg_name", !"rows"}
+!33 = !{i32 2, !"air.texture", !"air.location_index", i32 2, i32 1, !"air.read_write", !"air.arg_type_name", !"texture2d<uint, read_write>", !"air.arg_name", !"flat"}
+!34 = !{i32 3, !"air.texture", !"air.location_index", i32 3, i32 1, !"air.read_write", !"air.arg_type_name", !"texture2d_array<uint, read_write>", !"air.arg_name", !"sheets"}
+!35 = !{i32 4, !"air.texture", !"air.location_index", i32 4, i32 1, !"air.read_write", !"air.arg_type_name", !"texture3d<uint, read_write>", !"air.arg_name", !"deep"}
+!36 = !{i32 5, !"air.texture", !"air.location_index", i32 5, i32 1, !"air.read_write", !"air.arg_type_name", !"texturecube<uint, read_write>", !"air.arg_name", !"box"}
+!37 = !{i32 6, !"air.texture", !"air.location_index", i32 6, i32 1, !"air.read_write", !"air.arg_type_name", !"texturecube_array<uint, read_write>", !"air.arg_name", !"boxes"}
+!38 = !{i32 7, !"air.texture", !"air.location_index", i32 7, i32 1, !"air.read_write", !"air.arg_type_name", !"texture_buffer<uint, read_write>", !"air.arg_name", !"texels"}
+!39 = !{ptr @sizes_of_copies_written, !10, !11}
+!40 = !{ptr @sizes_of_copies_updated, !10, !27}
+!41 = !{ptr @levels_of_copies_written, !10, !11}
+!42 = !{!"air.compile.denorms_disable"}
+!43 = !{!"air.compile.fast_math_enable"}
+!44 = !{!"air.compile.framebuffer_fetch_enable"}
+!45 = !{!"Apple metal version 32023.928 (metalfe-32023.928.1)"}
+!46 = !{i32 2, i32 8, i32 0}
+!47 = !{!"Metal", i32 4, i32 0, i32 0}
+!48 = !{!49, !50, i64 0}
+!49 = !{!"_ZTSN5metal9texture1dIjLNS_6accessE2ELNS_16memory_coherenceE0EvEE", !50, i64 0}
+!50 = !{!"__metal_texture_1d_t", !51, i64 0}
+!51 = !{!"omnipotent char", !52, i64 0}
+!52 = !{!"Simple C++ TBAA"}
+!53 = !{!54, !54, i64 0}
+!54 = !{!"int", !51, i64 0}
+!55 = !{!56, !57, i64 0}
+!56 = !{!"_ZTSN5metal15texture1d_arrayIjLNS_6accessE2ELNS_16memory_coherenceE0EvEE", !57, i64 0}
+!57 = !{!"__metal_texture_1d_array_t", !51, i64 0}
+!58 = !{!59, !60, i64 0}
+!59 = !{!"_ZTSN5metal9texture2dIjLNS_6accessE2ELNS_16memory_coherenceE0EvEE", !60, i64 0}
+!60 = !{!"__metal_texture_2d_t", !51, i64 0}
+!61 = !{!62, !63, i64 0}
+!62 = !{!"_ZTSN5metal15texture2d_arrayIjLNS_6accessE2ELNS_16memory_coherenceE0EvEE", !63, i64 0}
+!63 = !{!"__metal_texture_2d_array_t", !51, i64 0}
+!64 = !{!65, !66, i64 0}
+!65 = !{!"_ZTSN5metal9texture3dIjLNS_6accessE2ELNS_16memory_coherenceE0EvEE", !66, i64 0}
+!66 = !{!"__metal_texture_3d_t", !51, i64 0}
+!67 = !{!68, !69, i64 0}
+!68 = !{!"_ZTSN5metal11texturecubeIjLNS_6accessE2ELNS_16memory_coherenceE0EvEE", !69, i64 0}
+!69 = !{!"__metal_texture_cube_t", !51, i64 0}
+!70 = !{!71, !72, i64 0}
+!71 = !{!"_ZTSN5metal17texturecube_arrayIjLNS_6accessE2ELNS_16memory_coherenceE0EvEE", !72, i64 0}
+!72 = !{!"__metal_texture_cube_array_t", !51, i64 0}
+!73 = !{!74, !75, i64 0}
+!74 = !{!"_ZTSN5metal14texture_bufferIjLNS_6accessE2ELNS_16memory_coherenceE0EvEE", !75, i64 0}
+!75 = !{!"__metal_texture_buffer_1d_t", !51, i64 0}
 !76 = !{!77}
 !77 = distinct !{!77, !78, !"air-alias-scope-arg(0)"}
-!78 = distinct !{!78, !"air-alias-scopes(sizes_of_members_updated)"}
+!78 = distinct !{!78, !"air-alias-scopes(levels_of_members_written)"}
 !79 = !{!80}
 !80 = distinct !{!80, !78, !"air-alias-scope-arg(1)"}
-!81 = !{!82, !61, i64 0}
-!82 = !{!"_ZTSN5metal15texture2d_arrayIjLNS_6accessE3ELNS_16memory_coherenceE0EvEE", !61, i64 0}
-!83 = !{!84, !64, i64 0}
-!84 = !{!"_ZTSN5metal9texture3dIjLNS_6accessE3ELNS_16memory_coherenceE0EvEE", !64, i64 0}
-!85 = !{!86, !67, i64 0}
-!86 = !{!"_ZTSN5metal11texturecubeIjLNS_6accessE3ELNS_16memory_coherenceE0EvEE", !67, i64 0}
-!87 = !{!88, !70, i64 0}
-!88 = !{!"_ZTSN5metal17texturecube_arrayIjLNS_6accessE3ELNS_16memory_coherenceE0EvEE", !70, i64 0}
-!89 = !{!90, !48, i64 0}
-!90 = !{!"_ZTSN5metal9texture1dIjLNS_6accessE3ELNS_16memory_coherenceE0EvEE", !48, i64 0}
-!91 = !{!92, !55, i64 0}
-!92 = !{!"_ZTSN5metal15texture1d_arrayIjLNS_6accessE3ELNS_16memory_coherenceE0EvEE", !55, i64 0}
-!93 = !{!94, !73, i64 0}
-!94 = !{!"_ZTSN5metal14texture_bufferIjLNS_6accessE3ELNS_16memory_coherenceE0EvEE", !73, i64 0}
-!95 = !{!96}
-!96 = distinct !{!96, !97, !"air-alias-scope-arg(1)"}
-!97 = distinct !{!97, !"air-alias-scopes(sizes_of_copies_updated)"}
-!98 = !{!99}
-!99 = distinct !{!99, !97, !"air-alias-scope-arg(0)"}
+!81 = !{!82, !60, i64 0}
+!82 = !{!"_ZTSN5metal9texture2dIjLNS_6accessE3ELNS_16memory_coherenceE0EvEE", !60, i64 0}
+!83 = !{!84}
+!84 = distinct !{!84, !85, !"air-alias-scope-arg(0)"}
+!85 = distinct !{!85, !"air-alias-scopes(sizes_of_members_updated)"}
+!86 = !{!87}
+!87 = distinct !{!87, !85, !"air-alias-scope-arg(1)"}
+!88 = !{!89, !63, i64 0}
+!89 = !{!"_ZTSN5metal15texture2d_arrayIjLNS_6accessE3ELNS_16memory_coherenceE0EvEE", !63, i64 0}
+!90 = !{!91, !66, i64 0}
+!91 = !{!"_ZTSN5metal9texture3dIjLNS_6accessE3ELNS_16memory_coherenceE0EvEE", !66, i64 0}
+!92 = !{!93, !69, i64 0}
+!93 = !{!"_ZTSN5metal11texturecubeIjLNS_6accessE3ELNS_16memory_coherenceE0EvEE", !69, i64 0}
+!94 = !{!95, !72, i64 0}
+!95 = !{!"_ZTSN5metal17texturecube_arrayIjLNS_6accessE3ELNS_16memory_coherenceE0EvEE", !72, i64 0}
+!96 = !{!97, !50, i64 0}
+!97 = !{!"_ZTSN5metal9texture1dIjLNS_6accessE3ELNS_16memory_coherenceE0EvEE", !50, i64 0}
+!98 = !{!99, !57, i64 0}
+!99 = !{!"_ZTSN5metal15texture1d_arrayIjLNS_6accessE3ELNS_16memory_coherenceE0EvEE", !57, i64 0}
+!100 = !{!101, !75, i64 0}
+!101 = !{!"_ZTSN5metal14texture_bufferIjLNS_6accessE3ELNS_16memory_coherenceE0EvEE", !75, i64 0}
+!102 = !{!103}
+!103 = distinct !{!103, !104, !"air-alias-scope-arg(1)"}
+!104 = distinct !{!104, !"air-alias-scopes(sizes_of_copies_updated)"}
+!105 = !{!106}
+!106 = distinct !{!106, !104, !"air-alias-scope-arg(0)"}
+!107 = !{!108}
+!108 = distinct !{!108, !109, !"air-alias-scope-arg(1)"}
+!109 = distinct !{!109, !"air-alias-scopes(levels_of_copies_written)"}
+!110 = !{!111}
+!111 = distinct !{!111, !109, !"air-alias-scope-arg(0)"}

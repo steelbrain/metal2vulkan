@@ -546,6 +546,8 @@ fn sizes_of_members(fixture: &'static str) -> Vec<Row> {
         run(&["sizes_of_members_updated"], true),
         run(&["sizes_of_copies_written"], false),
         run(&["sizes_of_copies_updated"], true),
+        run(&["levels_of_members_written"], false),
+        run(&["levels_of_copies_written"], false),
     ]
 }
 

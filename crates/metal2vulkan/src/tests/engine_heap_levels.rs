@@ -1,14 +1,16 @@
-//! An argument buffer's `read_write` texture asked for its mip level count
+//! An argument buffer's `read_write` or `write` texture asked for its mip level count
 //! (`get_num_mip_levels`).
 //!
 //! A query of a storage image needs a sampled one (VUID-StandaloneSpirv-OpImageQuerySizeLod-04659),
 //! so the count is the level count of the sampled view the set-1 sampled array holds at the same
 //! element (`HeapPlan::levels`): the group declares a sampled class beside its storage class. A
-//! `write` member's texture need not have such a view, so its count stays refused. No GPU is used;
-//! the CPU interpreter runs the kernel; `llvm-as` assembles the kernels.
+//! texture made for shader writes alone has such a view where it has more than one level, so a `write`
+//! member's count is one at least where its storage view has a size. No GPU is used; the CPU
+//! interpreter runs the kernels; `llvm-as` assembles them.
 
 use std::collections::BTreeMap;
 
+use super::engine_handles::count;
 use super::engine_heap_groups::{push, ARGS, OUT, THREADS};
 use super::engine_word_phases::identity_profiles;
 use crate::metal::resource_word::TextureWord;
@@ -150,7 +152,19 @@ const ELEMENT: u32 = 3;
 /// so a count read from another element or from the storage view is another number.
 #[test]
 fn a_read_write_heap_textures_level_count_is_the_sampled_views_at_its_element() {
-    let bc = kernels();
+    counts(&kernels(), "heap_levels", 5, 5);
+}
+
+/// The same of a `write` member, and with no sampled view at its element (a level count of 0): the
+/// texture has one level then.
+#[test]
+fn a_write_heap_textures_level_count_is_one_without_a_sampled_view() {
+    counts(&write_kernels(), "heap_levels_write", 5, 5);
+    counts(&write_kernels(), "heap_levels_write", 0, 1);
+}
+
+/// `entry` stores `want` where the sampled view at its element has `held` levels.
+fn counts(bc: &[u8], entry: &str, held: u32, want: u32) {
     let word = TextureWord::of(PixelFormat::R32Uint, TextureSwizzleChannels::DEFAULT)
         .expect("a word")
         .0;
@@ -159,9 +173,9 @@ fn a_read_write_heap_textures_level_count_is_the_sampled_views_at_its_element() 
         .to_vec();
     let out = vec![0xA5; 4 * THREADS as usize + 4];
     for (stem, p) in identity_profiles() {
-        let what = format!("{stem}: heap_levels");
+        let what = format!("{stem}: {entry}: {held} levels");
         let (a, plan, module) =
-            compile_kept(&bc, "heap_levels", &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            compile_kept(bc, entry, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
         link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
         let linked = link(&[&a], &LinkInputs::standalone(), &p).unwrap_or_else(|e| panic!("{e}"));
         let mut images = Vec::new();
@@ -171,7 +185,7 @@ fn a_read_write_heap_textures_level_count_is_the_sampled_views_at_its_element() 
             };
             // The element the kernel's handle names holds the real count; the others are decoys.
             let (levels, decoy) = match c.access {
-                ImageAccess::Sampled => (5, 7),
+                ImageAccess::Sampled => (held, 7),
                 ImageAccess::Storage => (1, 1),
             };
             images.extend((0..=ELEMENT + 1).map(|e| {
@@ -192,28 +206,24 @@ fn a_read_write_heap_textures_level_count_is_the_sampled_views_at_its_element() 
         };
         let (got, _) = run_with_images(&module, &Config::default(), res, images)
             .unwrap_or_else(|e| panic!("{what}: {e}"));
-        let mut expect: Vec<u8> = (0..THREADS).flat_map(|_| 5u32.to_le_bytes()).collect();
+        let mut expect: Vec<u8> = (0..THREADS).flat_map(|_| want.to_le_bytes()).collect();
         expect.extend_from_slice(&[0xA5; 4]);
         assert_eq!(got.buffers[1], expect, "{what}");
     }
 }
 
-/// A `write` member's texture need not have been made for shader reads, in which case the runtime
-/// keeps no sampled view of it and the count would answer 0 where Metal answers the real one: it
-/// is refused, on every profile the identity domains derive.
-#[test]
-fn a_write_heap_textures_level_count_stays_refused() {
-    let bc = write_kernels();
+/// Whether `entry` of `bc` asks a storage image's size, as a level count does where a texture may be
+/// made for shader writes alone, on every profile the identity domains derive.
+fn asks_the_size(bc: &[u8], entry: &str) -> bool {
+    let mut asks = Vec::new();
     for (stem, p) in identity_profiles() {
-        let e = compile_kept(&bc, "heap_levels_write", &p)
-            .map(|_| ())
-            .expect_err(&stem);
-        let text = format!("{e}");
-        assert!(
-            text.contains("Lowering(Texture)") && text.contains("NotImplemented"),
-            "{stem}: {text}"
-        );
+        let (a, _, _) =
+            compile_kept(bc, entry, &p).unwrap_or_else(|e| panic!("{stem}: {entry}: {e}"));
+        link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: {entry}: L3: {e}"));
+        asks.push(count(&a, crate::spv::Op::ImageQuerySize as u16) > 0);
     }
+    assert!(asks.windows(2).all(|two| two[0] == two[1]), "{entry}");
+    *asks.first().expect("a profile the identity domains derive")
 }
 
 /// The kernel `heap_levels_run`: the two adjacent members of `first` and `second` access, loaded
@@ -267,33 +277,19 @@ declare i32 @air.get_num_mip_levels_texture_2d_array(ptr addrspace(1))
 }
 
 /// A load through a `select` of two adjacent members' addresses, or a `phi` of two loads of them,
-/// reads a run of members: the count is refused when any member of the run is `write`, in either
-/// order, and compiles for two `read_write` members, on every profile the identity domains derive.
+/// reads either: the count takes a texture made for shader writes alone when any of them is `write`,
+/// in either order, and not when both are `read_write`.
 #[test]
-fn a_run_of_members_with_a_write_one_stays_refused() {
+fn a_choice_of_members_with_a_write_one_counts_as_a_write_one() {
     for merge in [false, true] {
-        for (first, second, refused) in [
+        for (first, second, written) in [
             ("read_write", "write", true),
             ("write", "read_write", true),
             ("read_write", "read_write", false),
         ] {
             let bc = assemble(&run_kernel(first, second, merge));
-            for (stem, p) in identity_profiles() {
-                let r = compile_kept(&bc, "heap_levels_run", &p).map(|_| ());
-                let what = format!("{first}, {second}, phi {merge}: {stem}");
-                match (refused, r) {
-                    (true, Err(e)) => {
-                        let text = format!("{e}");
-                        assert!(
-                            text.contains("Lowering(Texture)") && text.contains("NotImplemented"),
-                            "{what}: {text}"
-                        );
-                    }
-                    (false, Ok(())) => {}
-                    (true, Ok(())) => panic!("{what}: compiled"),
-                    (false, Err(e)) => panic!("{what}: {e}"),
-                }
-            }
+            let what = format!("{first}, {second}, phi {merge}");
+            assert_eq!(asks_the_size(&bc, "heap_levels_run"), written, "{what}");
         }
     }
 }
@@ -334,45 +330,29 @@ declare i32 @air.get_num_mip_levels_texture_2d_array(ptr addrspace(1))
     )
 }
 
-/// A texture member inside a struct nested in the argument buffer takes its access from the
-/// nested struct's own layout, the one the load's offset resolves to (`memory::handles`,
-/// `loaded_member`): its level count is refused where that member is `write`, and compiles where
-/// it is `read_write`, declaring the sampled class of its shape beside the storage class, on every
-/// profile the identity domains derive. The argument buffer's own first member, which the kernel
-/// never loads, is of the other access each time, so an access read from the outer layout's member
-/// of the same index answers the other way.
+/// A texture member inside a struct nested in the argument buffer takes its access from the nested
+/// struct's own layout, the one the load's offset resolves to (`memory::handles`, `loaded_member`):
+/// its level count takes a texture made for shader writes alone where that member is `write`, and not
+/// where it is `read_write`. The argument buffer's own first member, which the kernel never loads, is
+/// of the other access each time, so an access read from the outer layout's member of the same index
+/// answers the other way.
 #[test]
 fn a_nested_structs_member_access_decides_its_level_count() {
-    for (outer, inner, refused) in [
+    for (outer, inner, written) in [
         ("read_write", "write", true),
         ("write", "read_write", false),
     ] {
         let bc = assemble(&nested_kernel(outer, inner));
-        let entry = "heap_levels_nested";
-        if refused {
-            for (stem, p) in identity_profiles() {
-                let e = compile_kept(&bc, entry, &p)
-                    .map(|_| ())
-                    .expect_err(&format!("{inner} in {outer}: {stem}"));
-                let text = format!("{e}");
-                assert!(
-                    text.contains("Lowering(Texture)") && text.contains("NotImplemented"),
-                    "{inner} in {outer}: {stem}: {text}"
-                );
-            }
-            continue;
-        }
+        let what = format!("{inner} in {outer}");
+        assert_eq!(asks_the_size(&bc, "heap_levels_nested"), written, "{what}");
         let want = |access, format| (access, ImageDim::D2, true, SampledType::Float, format);
-        for (stem, got) in classes(&bc, entry) {
-            let what = format!("{inner} in {outer}: {stem}: {got:?}");
-            assert!(
-                got.contains(&want(ImageAccess::Storage, StorageFormatClass::Unknown)),
-                "{what}"
-            );
-            assert!(
-                got.contains(&want(ImageAccess::Sampled, StorageFormatClass::NotStorage)),
-                "{what}"
-            );
+        for (stem, got) in classes(&bc, "heap_levels_nested") {
+            for class in [
+                want(ImageAccess::Storage, StorageFormatClass::Unknown),
+                want(ImageAccess::Sampled, StorageFormatClass::NotStorage),
+            ] {
+                assert!(got.contains(&class), "{what}: {stem}: {got:?}");
+            }
         }
     }
 }

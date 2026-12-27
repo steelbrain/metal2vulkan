@@ -1,4 +1,4 @@
-//! `get_num_mip_levels` of an argument buffer's `read_write` texture, under a device cfg on every
+//! `get_num_mip_levels` of an argument buffer's `read_write` or `write` texture, under a device cfg on every
 //! device of the cfg's kind, in each shape whose storage group the translator counts: a 2D, a 2D
 //! array and a 3D texture.
 //!
@@ -7,8 +7,8 @@
 //! levels, the 3D one 16 texels on a side and 5 levels. A kernel stores the count it answers into 4
 //! words, and on every device each is the texture's count. A view of levels 1 and 2 of the 2D
 //! texture answers its own 2 through the 2D kernel: the sampled view at its element is the view's
-//! own, over its levels. A `write` member's kernel is refused as `Unsupported`
-//! (`Lowering(Texture)`): its texture need not have a sampled view to count.
+//! own, over its levels. A `write` member's kernel answers the count of a 2D array made with
+//! `ShaderWrite` usage alone, of 3 levels and of 1, that of its view of levels 1 and 2, and 0 of nil.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -129,33 +129,42 @@ mod on_device {
     }
 
     /// An `R32Uint` texture of `texture_type`, `[width, height, depth]`, `slices` and `levels`,
-    /// made for shader reads and writes at `index`.
+    /// made for `usage` at `index`.
     fn texture(
         device: &Device,
         texture_type: TextureType,
         [width, height, depth]: [u32; 3],
         (slices, levels): (u32, u32),
-        index: u32,
+        (usage, index): (TextureUsage, u32),
     ) -> Result<Texture, crate::Error> {
         let mut d = TextureDescriptor::new(texture_type, PixelFormat::R32Uint, width, height);
         d.depth = depth;
         d.array_length = slices;
         d.mipmap_level_count = levels;
-        d.usage = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
+        d.usage = usage;
         device.new_texture(&d, Some(index))
     }
 
     /// The counts `pipeline` stores, one per thread, for `texture` placed in its argument buffer.
-    fn counted(device: &Device, pipeline: &ComputePipelineState, texture: &Texture) -> Vec<u32> {
+    /// Its bytes are zeros, nil's resource ID, for `None`.
+    fn counted(
+        device: &Device,
+        pipeline: &ComputePipelineState,
+        texture: Option<&Texture>,
+    ) -> Vec<u32> {
         let mut arena = Arena::new(device);
         let (argument, out) = (arena.buffer(), arena.buffer());
-        place_id(&argument, texture);
+        if let Some(texture) = texture {
+            place_id(&argument, texture);
+        }
         let queue = device.new_command_queue(1).expect("a queue");
         let command_buffer = queue.command_buffer().expect("a command buffer");
         let mut encoder =
             (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
         let usage = ResourceUsage::READ | ResourceUsage::WRITE;
-        (encoder.use_resource(Resource::Texture(texture), usage)).expect("a use");
+        if let Some(texture) = texture {
+            (encoder.use_resource(Resource::Texture(texture), usage)).expect("a use");
+        }
         encoder.set_buffer(Some(&argument), 0, 0).expect("a buffer");
         encoder.set_buffer(Some(&out), 0, 1).expect("a buffer");
         (encoder.set_compute_pipeline_state(pipeline)).expect("the state");
@@ -166,7 +175,7 @@ mod on_device {
     }
 
     #[test]
-    fn every_device_counts_the_levels_of_a_read_write_heap_texture() {
+    fn every_device_counts_the_levels_of_a_written_heap_texture() {
         let library = Library::from_air(&llvm_assemble_text(&module())).expect("the library");
         let mut wrong = Vec::new();
         each_device(|name, _, device| {
@@ -178,33 +187,39 @@ mod on_device {
                 device
                     .new_compute_pipeline_state(&descriptor, |samplers| Ok(vec![0; samplers.len()]))
             };
-            // A `write` member's texture need not have a sampled view to count: refused.
-            match state("levels_w") {
-                Err(crate::Error::Translation {
-                    error: metal2vulkan::error::Error::Unsupported(_),
-                    ..
-                }) => println!("{name}: levels_w: refused as unsupported"),
-                other => wrong.push(format!("{name}: levels_w: {:?}", other.map(|_| "compiled"))),
-            }
             let pipeline = |kernel: &str| {
                 state(kernel).unwrap_or_else(|error| panic!("{name}: {kernel}: {error}"))
             };
-            let _grant = (device.grant_indices(IndexClass::Texture, 1, 4))
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 7))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let made = |what: &str, made: Result<Texture, crate::Error>| {
                 made.unwrap_or_else(|error| panic!("{name}: {what}: {error}"))
             };
+            let write = TextureUsage::SHADER_WRITE;
+            let both = TextureUsage::SHADER_READ | write;
             let array = made(
                 "the 2D array",
-                texture(&device, TextureType::Type2DArray, [4, 4, 1], (2, 3), 1),
+                texture(
+                    &device,
+                    TextureType::Type2DArray,
+                    [4, 4, 1],
+                    (2, 3),
+                    (both, 1),
+                ),
             );
             let flat = made(
                 "the 2D texture",
-                texture(&device, TextureType::Type2D, [8, 8, 1], (1, 4), 2),
+                texture(&device, TextureType::Type2D, [8, 8, 1], (1, 4), (both, 2)),
             );
             let volume = made(
                 "the 3D texture",
-                texture(&device, TextureType::Type3D, [16, 16, 16], (1, 5), 3),
+                texture(
+                    &device,
+                    TextureType::Type3D,
+                    [16, 16, 16],
+                    (1, 5),
+                    (both, 3),
+                ),
             );
             let view = made(
                 "the view of levels 1 and 2",
@@ -216,11 +231,39 @@ mod on_device {
                     Some(4),
                 ),
             );
+            let written = |levels, index| {
+                let slices = (2, levels);
+                let kind = TextureType::Type2DArray;
+                made(
+                    "a 2D array made for writes alone",
+                    texture(&device, kind, [4, 4, 1], slices, (write, index)),
+                )
+            };
+            let (three, one) = (written(3, 5), written(1, 6));
+            let below = made(
+                "the view of the written array's levels 1 and 2",
+                three.new_texture_view(
+                    PixelFormat::R32Uint,
+                    TextureType::Type2DArray,
+                    1..3,
+                    0..2,
+                    Some(7),
+                ),
+            );
             for (what, kernel, texture, want) in [
-                ("the 2D array", "levels_rw", &array, 3),
-                ("the 2D texture", "levels_rw_2d", &flat, 4),
-                ("the 3D texture", "levels_rw_3d", &volume, 5),
-                ("the view of levels 1 and 2", "levels_rw_2d", &view, 2),
+                ("the 2D array", "levels_rw", Some(&array), 3),
+                ("the 2D texture", "levels_rw_2d", Some(&flat), 4),
+                ("the 3D texture", "levels_rw_3d", Some(&volume), 5),
+                ("the view of levels 1 and 2", "levels_rw_2d", Some(&view), 2),
+                (
+                    "three levels made for writes alone",
+                    "levels_w",
+                    Some(&three),
+                    3,
+                ),
+                ("one level made for writes alone", "levels_w", Some(&one), 1),
+                ("a view of two of the three", "levels_w", Some(&below), 2),
+                ("nil", "levels_w", None, 0),
             ] {
                 let stored = counted(&device, &pipeline(kernel), texture);
                 let bad = stored.iter().filter(|&&n| n != want).count();

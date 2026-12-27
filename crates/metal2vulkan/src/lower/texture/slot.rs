@@ -326,7 +326,7 @@ pub struct HeapPlan {
     /// write stores the words of a texture held through a view of another format
     /// (`super::alias`), set by [`finish`]: the same binding's.
     pub aliased: Option<(ImageHandleClass, ImageDecl)>,
-    /// A `read_write` storage group whose level count is queried: the sampled class of its shape
+    /// A storage group whose level count is queried: the sampled class of its shape
     /// and its declaration, set by [`finish`]. A query of a storage image needs a sampled one, so
     /// the count is the level count of the sampled view the set-1 sampled array holds at the same
     /// element.

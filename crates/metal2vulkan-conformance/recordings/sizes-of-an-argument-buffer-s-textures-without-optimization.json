@@ -6,42 +6,62 @@
     {
       "fixture": "shader_programs/texture_sizes_unoptimized.ll",
       "entry": "sizes_of_members_written",
-      "source_sha256": "3d37eff6e70d038d24e8b4dc6031f3bfd6151d133ef0a271db3526e420beb15a"
+      "source_sha256": "b79824684276d19465561b2453112d9d56d8eb5b0d4317779a00382ed3d34db3"
     },
     {
       "fixture": "shader_programs/texture_sizes_unoptimized.air.ll",
       "entry": "sizes_of_members_written",
-      "source_sha256": "8abf961fbd10af1cecee1c533f85eafc2e661da8cc1ba379f76685fbd154c92b"
+      "source_sha256": "b3a2bb4ebd75b1a64564e1b0d75662573c9b6a1fcab6bf31b1d3575f46bd9bf5"
     },
     {
       "fixture": "shader_programs/texture_sizes_unoptimized.ll",
       "entry": "sizes_of_members_updated",
-      "source_sha256": "3d37eff6e70d038d24e8b4dc6031f3bfd6151d133ef0a271db3526e420beb15a"
+      "source_sha256": "b79824684276d19465561b2453112d9d56d8eb5b0d4317779a00382ed3d34db3"
     },
     {
       "fixture": "shader_programs/texture_sizes_unoptimized.air.ll",
       "entry": "sizes_of_members_updated",
-      "source_sha256": "8abf961fbd10af1cecee1c533f85eafc2e661da8cc1ba379f76685fbd154c92b"
+      "source_sha256": "b3a2bb4ebd75b1a64564e1b0d75662573c9b6a1fcab6bf31b1d3575f46bd9bf5"
     },
     {
       "fixture": "shader_programs/texture_sizes_unoptimized.ll",
       "entry": "sizes_of_copies_written",
-      "source_sha256": "3d37eff6e70d038d24e8b4dc6031f3bfd6151d133ef0a271db3526e420beb15a"
+      "source_sha256": "b79824684276d19465561b2453112d9d56d8eb5b0d4317779a00382ed3d34db3"
     },
     {
       "fixture": "shader_programs/texture_sizes_unoptimized.air.ll",
       "entry": "sizes_of_copies_written",
-      "source_sha256": "8abf961fbd10af1cecee1c533f85eafc2e661da8cc1ba379f76685fbd154c92b"
+      "source_sha256": "b3a2bb4ebd75b1a64564e1b0d75662573c9b6a1fcab6bf31b1d3575f46bd9bf5"
     },
     {
       "fixture": "shader_programs/texture_sizes_unoptimized.ll",
       "entry": "sizes_of_copies_updated",
-      "source_sha256": "3d37eff6e70d038d24e8b4dc6031f3bfd6151d133ef0a271db3526e420beb15a"
+      "source_sha256": "b79824684276d19465561b2453112d9d56d8eb5b0d4317779a00382ed3d34db3"
     },
     {
       "fixture": "shader_programs/texture_sizes_unoptimized.air.ll",
       "entry": "sizes_of_copies_updated",
-      "source_sha256": "8abf961fbd10af1cecee1c533f85eafc2e661da8cc1ba379f76685fbd154c92b"
+      "source_sha256": "b3a2bb4ebd75b1a64564e1b0d75662573c9b6a1fcab6bf31b1d3575f46bd9bf5"
+    },
+    {
+      "fixture": "shader_programs/texture_sizes_unoptimized.ll",
+      "entry": "levels_of_members_written",
+      "source_sha256": "b79824684276d19465561b2453112d9d56d8eb5b0d4317779a00382ed3d34db3"
+    },
+    {
+      "fixture": "shader_programs/texture_sizes_unoptimized.air.ll",
+      "entry": "levels_of_members_written",
+      "source_sha256": "b3a2bb4ebd75b1a64564e1b0d75662573c9b6a1fcab6bf31b1d3575f46bd9bf5"
+    },
+    {
+      "fixture": "shader_programs/texture_sizes_unoptimized.ll",
+      "entry": "levels_of_copies_written",
+      "source_sha256": "b79824684276d19465561b2453112d9d56d8eb5b0d4317779a00382ed3d34db3"
+    },
+    {
+      "fixture": "shader_programs/texture_sizes_unoptimized.air.ll",
+      "entry": "levels_of_copies_written",
+      "source_sha256": "b3a2bb4ebd75b1a64564e1b0d75662573c9b6a1fcab6bf31b1d3575f46bd9bf5"
     }
   ],
   "answers": [
@@ -428,6 +448,26 @@
                         "digest": {
                           "kind": "sha256",
                           "hex": "7c9fe0909887f1117969a116ba5fee513850f970266e92c6a48a0c6b039c4c5e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row:levels_of_members_written",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d2d670f29a9064668b9f36a8abd9304b0b2fe117c4ce7a542b2e6fa1159518c7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "row:levels_of_copies_written",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "983bf40d13439e080ceebd189fb2b23d7eaaf064684846759aeeb990a4e1f12f"
                         }
                       }
                     },
@@ -1633,6 +1673,602 @@
                       "observed": {
                         "value": {
                           "bytes": "EAAAABAAAAADAAAAEAAAAAgAAAAIAAAABAAAABAAAAAIAAAAAwAAAAgAAAAEAAAAEAAAAAgAAAAEAAAACAAAAAQAAAACAAAAEAAAABAAAAAIAAAACAAAABAAAAAQAAAAAgAAAAgAAAAIAAAAIAAAAAIAAAACAAAAAgAAAAIAAAACAAAACAAAAAgAAAADAAAACAAAAAgAAAAEAAAABAAAAAgAAAAIAAAAAwAAAAQAAAAEAAAACAAAAAgAAAAEAAAABAAAAAQAAAACAAAACAAAAAgAAAAEAAAABAAAAAgAAAAIAAAAAgAAAAQAAAAEAAAAEAAAAAIAAAACAAAAAgAAAAIAAAACAAAACAAAAAgAAAADAAAACAAAAAgAAAAEAAAABAAAAAgAAAAIAAAAAwAAAAQAAAAEAAAACAAAAAgAAAAEAAAABAAAAAQAAAACAAAACAAAAAgAAAAEAAAABAAAAAgAAAAIAAAAAgAAAAQAAAAEAAAAEAAAAAIAAAACAAAAAgAAAAIAAAACAAAAEAAAABAAAAADAAAAEAAAAAgAAAAIAAAABAAAABAAAAAIAAAAAwAAAAgAAAAEAAAAEAAAAAgAAAAEAAAACAAAAAQAAAACAAAAEAAAABAAAAAIAAAACAAAABAAAAAQAAAAAgAAAAgAAAAIAAAAIAAAAAIAAAACAAAAAgAAAAIAAAACAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 528
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 132,
+                            "row_pitch": 528,
+                            "rows": 1,
+                            "image_pitch": 528,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "levels_of_members_written/pipeline/levels_of_members_written",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_members_written/texture/Sized { of: Type1D, read: false, narrow: false }",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_members_written/texture/Sized { of: Type1DArray, read: false, narrow: false }",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_members_written/texture/Sized { of: Type2D, read: false, narrow: false }",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_members_written/texture/Sized { of: Type2DArray, read: false, narrow: false }",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_members_written/texture/Sized { of: Type3D, read: false, narrow: false }",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_members_written/texture/Sized { of: Cube, read: false, narrow: false }",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_members_written/texture/Sized { of: CubeArray, read: false, narrow: false }",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_members_written/texture/Sized { of: TextureBuffer, read: false, narrow: false }/buffer",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_members_written/texture/Sized { of: TextureBuffer, read: false, narrow: false }",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_members_written/texture/Sized { of: Type1D, read: false, narrow: true }",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_members_written/texture/Sized { of: Type1DArray, read: false, narrow: true }",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_members_written/texture/Sized { of: Type2D, read: false, narrow: true }",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_members_written/texture/Sized { of: Type2DArray, read: false, narrow: true }",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_members_written/texture/Sized { of: Type3D, read: false, narrow: true }",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_members_written/texture/Sized { of: Cube, read: false, narrow: true }",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_members_written/texture/Sized { of: CubeArray, read: false, narrow: true }",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_members_written/texture/Sized { of: TextureBuffer, read: false, narrow: true }/buffer",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_members_written/texture/Sized { of: TextureBuffer, read: false, narrow: true }",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_members_written/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_members_written/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_members_written/pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_members_written/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_members_written",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAACAAAAAgAAAAIAAAACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAACAAAAAgAAAAIAAAACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAACAAAAAgAAAAIAAAACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAACAAAAAgAAAAIAAAACAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 528
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 132,
+                            "row_pitch": 528,
+                            "rows": 1,
+                            "image_pitch": 528,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "levels_of_copies_written/pipeline/levels_of_copies_written",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_copies_written/texture/Sized { of: Type1D, read: false, narrow: false }",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_copies_written/texture/Sized { of: Type1DArray, read: false, narrow: false }",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_copies_written/texture/Sized { of: Type2D, read: false, narrow: false }",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_copies_written/texture/Sized { of: Type2DArray, read: false, narrow: false }",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_copies_written/texture/Sized { of: Type3D, read: false, narrow: false }",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_copies_written/texture/Sized { of: Cube, read: false, narrow: false }",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_copies_written/texture/Sized { of: CubeArray, read: false, narrow: false }",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_copies_written/texture/Sized { of: TextureBuffer, read: false, narrow: false }/buffer",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_copies_written/texture/Sized { of: TextureBuffer, read: false, narrow: false }",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_copies_written/texture/Sized { of: Type1D, read: false, narrow: true }",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_copies_written/texture/Sized { of: Type1DArray, read: false, narrow: true }",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_copies_written/texture/Sized { of: Type2D, read: false, narrow: true }",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_copies_written/texture/Sized { of: Type2DArray, read: false, narrow: true }",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_copies_written/texture/Sized { of: Type3D, read: false, narrow: true }",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_copies_written/texture/Sized { of: Cube, read: false, narrow: true }",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_copies_written/texture/Sized { of: CubeArray, read: false, narrow: true }",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_copies_written/texture/Sized { of: TextureBuffer, read: false, narrow: true }/buffer",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_copies_written/texture/Sized { of: TextureBuffer, read: false, narrow: true }",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_copies_written/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_copies_written/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_copies_written/pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_copies_written/read-back/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "levels_of_copies_written",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAACAAAAAgAAAAIAAAACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAACAAAAAgAAAAIAAAACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAACAAAAAgAAAAIAAAACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAACAAAAAgAAAAIAAAACAAAA"
                         },
                         "shape": {
                           "bytes": {

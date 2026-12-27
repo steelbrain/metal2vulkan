@@ -2424,7 +2424,17 @@ fn query_value(
                             return Err(cx.fail("a heap storage image's level count is unplanned"));
                         };
                         let element = heap_element_of(cx, fb, levels, handle)?;
-                        fb.query(ImageQuery::Levels, element.img)?
+                        let n = fb.query(ImageQuery::Levels, element.img)?;
+                        match q.written {
+                            true => {
+                                let s = size(fb)?;
+                                let width = component(fb, s, 0)?;
+                                let one = u32s(fb, 1, 1)?;
+                                let own = umin(fb, width, one)?;
+                                fb.glsl(GlslOp::UMax, &[n, own])?
+                            }
+                            false => n,
+                        }
                     }
                 },
                 false => fb.query(ImageQuery::Levels, img)?,

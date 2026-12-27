@@ -602,6 +602,118 @@ define linkonce_odr void @_Z5sizesIRU11MTLconstantK6ShapesILN5metal6accessE2EEEv
 }
 
 ; Function Attrs: convergent mustprogress noinline nounwind
+define void @levels_of_members_written(%struct.Sets addrspace(2)* noundef align 8 dereferenceable(128) "air-buffer-no-alias" %0, i32 addrspace(1)* noundef "air-buffer-no-alias" %1, i32 noundef %2) #0 {
+  %4 = alloca %struct.Sets addrspace(2)*, align 8
+  %5 = alloca i32 addrspace(1)*, align 8
+  %6 = alloca i32, align 4
+  store %struct.Sets addrspace(2)* %0, %struct.Sets addrspace(2)** %4, align 8
+  store i32 addrspace(1)* %1, i32 addrspace(1)** %5, align 8
+  store i32 %2, i32* %6, align 4
+  %7 = load %struct.Sets addrspace(2)*, %struct.Sets addrspace(2)** %4, align 8
+  %8 = getelementptr inbounds %struct.Sets, %struct.Sets addrspace(2)* %7, i32 0, i32 0
+  %9 = load i32, i32* %6, align 4
+  %10 = and i32 %9, 1
+  %11 = zext i32 %10 to i64
+  %12 = getelementptr inbounds [2 x %struct.Shapes], [2 x %struct.Shapes] addrspace(2)* %8, i64 0, i64 %11
+  %13 = load i32 addrspace(1)*, i32 addrspace(1)** %5, align 8
+  %14 = load i32, i32* %6, align 4
+  %15 = mul i32 33, %14
+  %16 = zext i32 %15 to i64
+  %17 = getelementptr inbounds i32, i32 addrspace(1)* %13, i64 %16
+  call void @_Z6levelsIRU11MTLconstantK6ShapesILN5metal6accessE2EEEvT_PU9MTLdevicej(%struct.Shapes addrspace(2)* noundef align 8 dereferenceable(64) %12, i32 addrspace(1)* noundef %17) #5
+  ret void
+}
+
+; Function Attrs: convergent mustprogress noinline nounwind
+define linkonce_odr void @_Z6levelsIRU11MTLconstantK6ShapesILN5metal6accessE2EEEvT_PU9MTLdevicej(%struct.Shapes addrspace(2)* noundef align 8 dereferenceable(64) %0, i32 addrspace(1)* noundef %1) #0 {
+  %3 = alloca %"struct.metal::_texturecube_array" addrspace(2)*, align 8
+  %4 = alloca %"struct.metal::texturecube_array" addrspace(2)*, align 8
+  %5 = alloca %"struct.metal::_texturecube" addrspace(2)*, align 8
+  %6 = alloca %"struct.metal::texturecube" addrspace(2)*, align 8
+  %7 = alloca %"struct.metal::_texture3d" addrspace(2)*, align 8
+  %8 = alloca %"struct.metal::texture3d" addrspace(2)*, align 8
+  %9 = alloca %"struct.metal::_texture2d_array" addrspace(2)*, align 8
+  %10 = alloca %"struct.metal::texture2d_array" addrspace(2)*, align 8
+  %11 = alloca %"struct.metal::_texture2d" addrspace(2)*, align 8
+  %12 = alloca %"struct.metal::texture2d" addrspace(2)*, align 8
+  %13 = alloca %struct.Shapes addrspace(2)*, align 8
+  %14 = alloca i32 addrspace(1)*, align 8
+  store %struct.Shapes addrspace(2)* %0, %struct.Shapes addrspace(2)** %13, align 8
+  store i32 addrspace(1)* %1, i32 addrspace(1)** %14, align 8
+  %15 = load %struct.Shapes addrspace(2)*, %struct.Shapes addrspace(2)** %13, align 8
+  %16 = getelementptr inbounds %struct.Shapes, %struct.Shapes addrspace(2)* %15, i32 0, i32 2
+  %17 = bitcast %"struct.metal::texture2d" addrspace(2)* %16 to %"struct.metal::_texture2d" addrspace(2)*
+  store %"struct.metal::_texture2d" addrspace(2)* %17, %"struct.metal::_texture2d" addrspace(2)** %11, align 8
+  %18 = load %"struct.metal::_texture2d" addrspace(2)*, %"struct.metal::_texture2d" addrspace(2)** %11, align 8
+  %19 = bitcast %"struct.metal::_texture2d" addrspace(2)* %18 to %"struct.metal::texture2d" addrspace(2)*
+  store %"struct.metal::texture2d" addrspace(2)* %19, %"struct.metal::texture2d" addrspace(2)** %12, align 8
+  %20 = load %"struct.metal::texture2d" addrspace(2)*, %"struct.metal::texture2d" addrspace(2)** %12, align 8
+  %21 = getelementptr inbounds %"struct.metal::texture2d", %"struct.metal::texture2d" addrspace(2)* %20, i32 0, i32 0
+  %22 = load %struct._texture_2d_t addrspace(1)*, %struct._texture_2d_t addrspace(1)* addrspace(2)* %21, align 8
+  %23 = call i32 @air.get_num_mip_levels_texture_2d(%struct._texture_2d_t addrspace(1)* nocapture readonly %22) #1
+  %24 = load i32 addrspace(1)*, i32 addrspace(1)** %14, align 8
+  %25 = getelementptr inbounds i32, i32 addrspace(1)* %24, i64 28
+  store i32 %23, i32 addrspace(1)* %25, align 4
+  %26 = load %struct.Shapes addrspace(2)*, %struct.Shapes addrspace(2)** %13, align 8
+  %27 = getelementptr inbounds %struct.Shapes, %struct.Shapes addrspace(2)* %26, i32 0, i32 3
+  %28 = bitcast %"struct.metal::texture2d_array" addrspace(2)* %27 to %"struct.metal::_texture2d_array" addrspace(2)*
+  store %"struct.metal::_texture2d_array" addrspace(2)* %28, %"struct.metal::_texture2d_array" addrspace(2)** %9, align 8
+  %29 = load %"struct.metal::_texture2d_array" addrspace(2)*, %"struct.metal::_texture2d_array" addrspace(2)** %9, align 8
+  %30 = bitcast %"struct.metal::_texture2d_array" addrspace(2)* %29 to %"struct.metal::texture2d_array" addrspace(2)*
+  store %"struct.metal::texture2d_array" addrspace(2)* %30, %"struct.metal::texture2d_array" addrspace(2)** %10, align 8
+  %31 = load %"struct.metal::texture2d_array" addrspace(2)*, %"struct.metal::texture2d_array" addrspace(2)** %10, align 8
+  %32 = getelementptr inbounds %"struct.metal::texture2d_array", %"struct.metal::texture2d_array" addrspace(2)* %31, i32 0, i32 0
+  %33 = load %struct._texture_2d_array_t addrspace(1)*, %struct._texture_2d_array_t addrspace(1)* addrspace(2)* %32, align 8
+  %34 = call i32 @air.get_num_mip_levels_texture_2d_array(%struct._texture_2d_array_t addrspace(1)* nocapture readonly %33) #1
+  %35 = load i32 addrspace(1)*, i32 addrspace(1)** %14, align 8
+  %36 = getelementptr inbounds i32, i32 addrspace(1)* %35, i64 29
+  store i32 %34, i32 addrspace(1)* %36, align 4
+  %37 = load %struct.Shapes addrspace(2)*, %struct.Shapes addrspace(2)** %13, align 8
+  %38 = getelementptr inbounds %struct.Shapes, %struct.Shapes addrspace(2)* %37, i32 0, i32 4
+  %39 = bitcast %"struct.metal::texture3d" addrspace(2)* %38 to %"struct.metal::_texture3d" addrspace(2)*
+  store %"struct.metal::_texture3d" addrspace(2)* %39, %"struct.metal::_texture3d" addrspace(2)** %7, align 8
+  %40 = load %"struct.metal::_texture3d" addrspace(2)*, %"struct.metal::_texture3d" addrspace(2)** %7, align 8
+  %41 = bitcast %"struct.metal::_texture3d" addrspace(2)* %40 to %"struct.metal::texture3d" addrspace(2)*
+  store %"struct.metal::texture3d" addrspace(2)* %41, %"struct.metal::texture3d" addrspace(2)** %8, align 8
+  %42 = load %"struct.metal::texture3d" addrspace(2)*, %"struct.metal::texture3d" addrspace(2)** %8, align 8
+  %43 = getelementptr inbounds %"struct.metal::texture3d", %"struct.metal::texture3d" addrspace(2)* %42, i32 0, i32 0
+  %44 = load %struct._texture_3d_t addrspace(1)*, %struct._texture_3d_t addrspace(1)* addrspace(2)* %43, align 8
+  %45 = call i32 @air.get_num_mip_levels_texture_3d(%struct._texture_3d_t addrspace(1)* nocapture readonly %44) #1
+  %46 = load i32 addrspace(1)*, i32 addrspace(1)** %14, align 8
+  %47 = getelementptr inbounds i32, i32 addrspace(1)* %46, i64 30
+  store i32 %45, i32 addrspace(1)* %47, align 4
+  %48 = load %struct.Shapes addrspace(2)*, %struct.Shapes addrspace(2)** %13, align 8
+  %49 = getelementptr inbounds %struct.Shapes, %struct.Shapes addrspace(2)* %48, i32 0, i32 5
+  %50 = bitcast %"struct.metal::texturecube" addrspace(2)* %49 to %"struct.metal::_texturecube" addrspace(2)*
+  store %"struct.metal::_texturecube" addrspace(2)* %50, %"struct.metal::_texturecube" addrspace(2)** %5, align 8
+  %51 = load %"struct.metal::_texturecube" addrspace(2)*, %"struct.metal::_texturecube" addrspace(2)** %5, align 8
+  %52 = bitcast %"struct.metal::_texturecube" addrspace(2)* %51 to %"struct.metal::texturecube" addrspace(2)*
+  store %"struct.metal::texturecube" addrspace(2)* %52, %"struct.metal::texturecube" addrspace(2)** %6, align 8
+  %53 = load %"struct.metal::texturecube" addrspace(2)*, %"struct.metal::texturecube" addrspace(2)** %6, align 8
+  %54 = getelementptr inbounds %"struct.metal::texturecube", %"struct.metal::texturecube" addrspace(2)* %53, i32 0, i32 0
+  %55 = load %struct._texture_cube_t addrspace(1)*, %struct._texture_cube_t addrspace(1)* addrspace(2)* %54, align 8
+  %56 = call i32 @air.get_num_mip_levels_texture_cube(%struct._texture_cube_t addrspace(1)* nocapture readonly %55) #1
+  %57 = load i32 addrspace(1)*, i32 addrspace(1)** %14, align 8
+  %58 = getelementptr inbounds i32, i32 addrspace(1)* %57, i64 31
+  store i32 %56, i32 addrspace(1)* %58, align 4
+  %59 = load %struct.Shapes addrspace(2)*, %struct.Shapes addrspace(2)** %13, align 8
+  %60 = getelementptr inbounds %struct.Shapes, %struct.Shapes addrspace(2)* %59, i32 0, i32 6
+  %61 = bitcast %"struct.metal::texturecube_array" addrspace(2)* %60 to %"struct.metal::_texturecube_array" addrspace(2)*
+  store %"struct.metal::_texturecube_array" addrspace(2)* %61, %"struct.metal::_texturecube_array" addrspace(2)** %3, align 8
+  %62 = load %"struct.metal::_texturecube_array" addrspace(2)*, %"struct.metal::_texturecube_array" addrspace(2)** %3, align 8
+  %63 = bitcast %"struct.metal::_texturecube_array" addrspace(2)* %62 to %"struct.metal::texturecube_array" addrspace(2)*
+  store %"struct.metal::texturecube_array" addrspace(2)* %63, %"struct.metal::texturecube_array" addrspace(2)** %4, align 8
+  %64 = load %"struct.metal::texturecube_array" addrspace(2)*, %"struct.metal::texturecube_array" addrspace(2)** %4, align 8
+  %65 = getelementptr inbounds %"struct.metal::texturecube_array", %"struct.metal::texturecube_array" addrspace(2)* %64, i32 0, i32 0
+  %66 = load %struct._texture_cube_array_t addrspace(1)*, %struct._texture_cube_array_t addrspace(1)* addrspace(2)* %65, align 8
+  %67 = call i32 @air.get_num_mip_levels_texture_cube_array(%struct._texture_cube_array_t addrspace(1)* nocapture readonly %66) #1
+  %68 = load i32 addrspace(1)*, i32 addrspace(1)** %14, align 8
+  %69 = getelementptr inbounds i32, i32 addrspace(1)* %68, i64 32
+  store i32 %67, i32 addrspace(1)* %69, align 4
+  ret void
+}
+
+; Function Attrs: convergent mustprogress noinline nounwind
 define void @sizes_of_members_updated(%struct.Sets.21 addrspace(2)* noundef align 8 dereferenceable(128) "air-buffer-no-alias" %0, i32 addrspace(1)* noundef "air-buffer-no-alias" %1, i32 noundef %2) #0 {
   %4 = alloca %struct.Sets.21 addrspace(2)*, align 8
   %5 = alloca i32 addrspace(1)*, align 8
@@ -1353,7 +1465,7 @@ define linkonce_odr %struct.Shapes @_Z6a_copyILN5metal6accessE2EE6ShapesIXT_EERU
   %36 = load i32, i32* %7, align 4
   %37 = add i32 %36, 1
   store i32 %37, i32* %7, align 4
-  br label %16, !llvm.loop !46
+  br label %16, !llvm.loop !48
 
 38:                                               ; preds = %16
   %39 = load i32, i32* %5, align 4
@@ -2002,7 +2114,7 @@ define linkonce_odr %struct.Shapes.22 @_Z6a_copyILN5metal6accessE3EE6ShapesIXT_E
   %36 = load i32, i32* %7, align 4
   %37 = add i32 %36, 1
   store i32 %37, i32* %7, align 4
-  br label %16, !llvm.loop !48
+  br label %16, !llvm.loop !50
 
 38:                                               ; preds = %16
   %39 = load i32, i32* %5, align 4
@@ -2635,6 +2747,140 @@ define linkonce_odr void @_Z6levelsIR6ShapesILN5metal6accessE3EEEvT_PU9MTLdevice
   ret void
 }
 
+; Function Attrs: convergent mustprogress noinline nounwind
+define void @levels_of_copies_written(%struct.Sets addrspace(2)* noundef align 8 dereferenceable(128) "air-buffer-no-alias" %0, i32 addrspace(1)* noundef "air-buffer-no-alias" %1, i32 noundef %2) #0 {
+  %4 = alloca %struct.Sets addrspace(2)*, align 8
+  %5 = alloca i32 addrspace(1)*, align 8
+  %6 = alloca i32, align 4
+  %7 = alloca %struct.Shapes, align 8
+  store %struct.Sets addrspace(2)* %0, %struct.Sets addrspace(2)** %4, align 8
+  store i32 addrspace(1)* %1, i32 addrspace(1)** %5, align 8
+  store i32 %2, i32* %6, align 4
+  %8 = load %struct.Sets addrspace(2)*, %struct.Sets addrspace(2)** %4, align 8
+  %9 = load i32, i32* %6, align 4
+  %10 = call %struct.Shapes @_Z6a_copyILN5metal6accessE2EE6ShapesIXT_EERU11MTLconstantK4SetsIXT_EEj(%struct.Sets addrspace(2)* noundef align 8 dereferenceable(128) %8, i32 noundef %9) #5
+  %11 = getelementptr inbounds %struct.Shapes, %struct.Shapes* %7, i32 0, i32 0
+  %12 = extractvalue %struct.Shapes %10, 0
+  store %"struct.metal::texture1d" %12, %"struct.metal::texture1d"* %11, align 8
+  %13 = getelementptr inbounds %struct.Shapes, %struct.Shapes* %7, i32 0, i32 1
+  %14 = extractvalue %struct.Shapes %10, 1
+  store %"struct.metal::texture1d_array" %14, %"struct.metal::texture1d_array"* %13, align 8
+  %15 = getelementptr inbounds %struct.Shapes, %struct.Shapes* %7, i32 0, i32 2
+  %16 = extractvalue %struct.Shapes %10, 2
+  store %"struct.metal::texture2d" %16, %"struct.metal::texture2d"* %15, align 8
+  %17 = getelementptr inbounds %struct.Shapes, %struct.Shapes* %7, i32 0, i32 3
+  %18 = extractvalue %struct.Shapes %10, 3
+  store %"struct.metal::texture2d_array" %18, %"struct.metal::texture2d_array"* %17, align 8
+  %19 = getelementptr inbounds %struct.Shapes, %struct.Shapes* %7, i32 0, i32 4
+  %20 = extractvalue %struct.Shapes %10, 4
+  store %"struct.metal::texture3d" %20, %"struct.metal::texture3d"* %19, align 8
+  %21 = getelementptr inbounds %struct.Shapes, %struct.Shapes* %7, i32 0, i32 5
+  %22 = extractvalue %struct.Shapes %10, 5
+  store %"struct.metal::texturecube" %22, %"struct.metal::texturecube"* %21, align 8
+  %23 = getelementptr inbounds %struct.Shapes, %struct.Shapes* %7, i32 0, i32 6
+  %24 = extractvalue %struct.Shapes %10, 6
+  store %"struct.metal::texturecube_array" %24, %"struct.metal::texturecube_array"* %23, align 8
+  %25 = getelementptr inbounds %struct.Shapes, %struct.Shapes* %7, i32 0, i32 7
+  %26 = extractvalue %struct.Shapes %10, 7
+  store %"struct.metal::texture_buffer" %26, %"struct.metal::texture_buffer"* %25, align 8
+  %27 = load i32 addrspace(1)*, i32 addrspace(1)** %5, align 8
+  %28 = load i32, i32* %6, align 4
+  %29 = mul i32 33, %28
+  %30 = zext i32 %29 to i64
+  %31 = getelementptr inbounds i32, i32 addrspace(1)* %27, i64 %30
+  call void @_Z6levelsIR6ShapesILN5metal6accessE2EEEvT_PU9MTLdevicej(%struct.Shapes* noundef nonnull align 8 dereferenceable(64) %7, i32 addrspace(1)* noundef %31) #5
+  ret void
+}
+
+; Function Attrs: convergent mustprogress noinline nounwind
+define linkonce_odr void @_Z6levelsIR6ShapesILN5metal6accessE2EEEvT_PU9MTLdevicej(%struct.Shapes* noundef nonnull align 8 dereferenceable(64) %0, i32 addrspace(1)* noundef %1) #0 {
+  %3 = alloca %"struct.metal::_texturecube_array"*, align 8
+  %4 = alloca %"struct.metal::texturecube_array"*, align 8
+  %5 = alloca %"struct.metal::_texturecube"*, align 8
+  %6 = alloca %"struct.metal::texturecube"*, align 8
+  %7 = alloca %"struct.metal::_texture3d"*, align 8
+  %8 = alloca %"struct.metal::texture3d"*, align 8
+  %9 = alloca %"struct.metal::_texture2d_array"*, align 8
+  %10 = alloca %"struct.metal::texture2d_array"*, align 8
+  %11 = alloca %"struct.metal::_texture2d"*, align 8
+  %12 = alloca %"struct.metal::texture2d"*, align 8
+  %13 = alloca %struct.Shapes*, align 8
+  %14 = alloca i32 addrspace(1)*, align 8
+  store %struct.Shapes* %0, %struct.Shapes** %13, align 8
+  store i32 addrspace(1)* %1, i32 addrspace(1)** %14, align 8
+  %15 = load %struct.Shapes*, %struct.Shapes** %13, align 8
+  %16 = getelementptr inbounds %struct.Shapes, %struct.Shapes* %15, i32 0, i32 2
+  %17 = bitcast %"struct.metal::texture2d"* %16 to %"struct.metal::_texture2d"*
+  store %"struct.metal::_texture2d"* %17, %"struct.metal::_texture2d"** %11, align 8
+  %18 = load %"struct.metal::_texture2d"*, %"struct.metal::_texture2d"** %11, align 8
+  %19 = bitcast %"struct.metal::_texture2d"* %18 to %"struct.metal::texture2d"*
+  store %"struct.metal::texture2d"* %19, %"struct.metal::texture2d"** %12, align 8
+  %20 = load %"struct.metal::texture2d"*, %"struct.metal::texture2d"** %12, align 8
+  %21 = getelementptr inbounds %"struct.metal::texture2d", %"struct.metal::texture2d"* %20, i32 0, i32 0
+  %22 = load %struct._texture_2d_t addrspace(1)*, %struct._texture_2d_t addrspace(1)** %21, align 8
+  %23 = call i32 @air.get_num_mip_levels_texture_2d(%struct._texture_2d_t addrspace(1)* nocapture readonly %22) #1
+  %24 = load i32 addrspace(1)*, i32 addrspace(1)** %14, align 8
+  %25 = getelementptr inbounds i32, i32 addrspace(1)* %24, i64 28
+  store i32 %23, i32 addrspace(1)* %25, align 4
+  %26 = load %struct.Shapes*, %struct.Shapes** %13, align 8
+  %27 = getelementptr inbounds %struct.Shapes, %struct.Shapes* %26, i32 0, i32 3
+  %28 = bitcast %"struct.metal::texture2d_array"* %27 to %"struct.metal::_texture2d_array"*
+  store %"struct.metal::_texture2d_array"* %28, %"struct.metal::_texture2d_array"** %9, align 8
+  %29 = load %"struct.metal::_texture2d_array"*, %"struct.metal::_texture2d_array"** %9, align 8
+  %30 = bitcast %"struct.metal::_texture2d_array"* %29 to %"struct.metal::texture2d_array"*
+  store %"struct.metal::texture2d_array"* %30, %"struct.metal::texture2d_array"** %10, align 8
+  %31 = load %"struct.metal::texture2d_array"*, %"struct.metal::texture2d_array"** %10, align 8
+  %32 = getelementptr inbounds %"struct.metal::texture2d_array", %"struct.metal::texture2d_array"* %31, i32 0, i32 0
+  %33 = load %struct._texture_2d_array_t addrspace(1)*, %struct._texture_2d_array_t addrspace(1)** %32, align 8
+  %34 = call i32 @air.get_num_mip_levels_texture_2d_array(%struct._texture_2d_array_t addrspace(1)* nocapture readonly %33) #1
+  %35 = load i32 addrspace(1)*, i32 addrspace(1)** %14, align 8
+  %36 = getelementptr inbounds i32, i32 addrspace(1)* %35, i64 29
+  store i32 %34, i32 addrspace(1)* %36, align 4
+  %37 = load %struct.Shapes*, %struct.Shapes** %13, align 8
+  %38 = getelementptr inbounds %struct.Shapes, %struct.Shapes* %37, i32 0, i32 4
+  %39 = bitcast %"struct.metal::texture3d"* %38 to %"struct.metal::_texture3d"*
+  store %"struct.metal::_texture3d"* %39, %"struct.metal::_texture3d"** %7, align 8
+  %40 = load %"struct.metal::_texture3d"*, %"struct.metal::_texture3d"** %7, align 8
+  %41 = bitcast %"struct.metal::_texture3d"* %40 to %"struct.metal::texture3d"*
+  store %"struct.metal::texture3d"* %41, %"struct.metal::texture3d"** %8, align 8
+  %42 = load %"struct.metal::texture3d"*, %"struct.metal::texture3d"** %8, align 8
+  %43 = getelementptr inbounds %"struct.metal::texture3d", %"struct.metal::texture3d"* %42, i32 0, i32 0
+  %44 = load %struct._texture_3d_t addrspace(1)*, %struct._texture_3d_t addrspace(1)** %43, align 8
+  %45 = call i32 @air.get_num_mip_levels_texture_3d(%struct._texture_3d_t addrspace(1)* nocapture readonly %44) #1
+  %46 = load i32 addrspace(1)*, i32 addrspace(1)** %14, align 8
+  %47 = getelementptr inbounds i32, i32 addrspace(1)* %46, i64 30
+  store i32 %45, i32 addrspace(1)* %47, align 4
+  %48 = load %struct.Shapes*, %struct.Shapes** %13, align 8
+  %49 = getelementptr inbounds %struct.Shapes, %struct.Shapes* %48, i32 0, i32 5
+  %50 = bitcast %"struct.metal::texturecube"* %49 to %"struct.metal::_texturecube"*
+  store %"struct.metal::_texturecube"* %50, %"struct.metal::_texturecube"** %5, align 8
+  %51 = load %"struct.metal::_texturecube"*, %"struct.metal::_texturecube"** %5, align 8
+  %52 = bitcast %"struct.metal::_texturecube"* %51 to %"struct.metal::texturecube"*
+  store %"struct.metal::texturecube"* %52, %"struct.metal::texturecube"** %6, align 8
+  %53 = load %"struct.metal::texturecube"*, %"struct.metal::texturecube"** %6, align 8
+  %54 = getelementptr inbounds %"struct.metal::texturecube", %"struct.metal::texturecube"* %53, i32 0, i32 0
+  %55 = load %struct._texture_cube_t addrspace(1)*, %struct._texture_cube_t addrspace(1)** %54, align 8
+  %56 = call i32 @air.get_num_mip_levels_texture_cube(%struct._texture_cube_t addrspace(1)* nocapture readonly %55) #1
+  %57 = load i32 addrspace(1)*, i32 addrspace(1)** %14, align 8
+  %58 = getelementptr inbounds i32, i32 addrspace(1)* %57, i64 31
+  store i32 %56, i32 addrspace(1)* %58, align 4
+  %59 = load %struct.Shapes*, %struct.Shapes** %13, align 8
+  %60 = getelementptr inbounds %struct.Shapes, %struct.Shapes* %59, i32 0, i32 6
+  %61 = bitcast %"struct.metal::texturecube_array"* %60 to %"struct.metal::_texturecube_array"*
+  store %"struct.metal::_texturecube_array"* %61, %"struct.metal::_texturecube_array"** %3, align 8
+  %62 = load %"struct.metal::_texturecube_array"*, %"struct.metal::_texturecube_array"** %3, align 8
+  %63 = bitcast %"struct.metal::_texturecube_array"* %62 to %"struct.metal::texturecube_array"*
+  store %"struct.metal::texturecube_array"* %63, %"struct.metal::texturecube_array"** %4, align 8
+  %64 = load %"struct.metal::texturecube_array"*, %"struct.metal::texturecube_array"** %4, align 8
+  %65 = getelementptr inbounds %"struct.metal::texturecube_array", %"struct.metal::texturecube_array"* %64, i32 0, i32 0
+  %66 = load %struct._texture_cube_array_t addrspace(1)*, %struct._texture_cube_array_t addrspace(1)** %65, align 8
+  %67 = call i32 @air.get_num_mip_levels_texture_cube_array(%struct._texture_cube_array_t addrspace(1)* nocapture readonly %66) #1
+  %68 = load i32 addrspace(1)*, i32 addrspace(1)** %14, align 8
+  %69 = getelementptr inbounds i32, i32 addrspace(1)* %68, i64 32
+  store i32 %67, i32 addrspace(1)* %69, align 4
+  ret void
+}
+
 ; Function Attrs: argmemonly nounwind readonly willreturn
 declare i32 @air.get_width_texture_1d(%struct._texture_1d_t addrspace(1)* nocapture readonly, i32) #1
 
@@ -2949,11 +3195,11 @@ attributes #4 = { inaccessiblememonly nounwind readonly willreturn }
 attributes #5 = { convergent nobuiltin "no-builtins" }
 
 !llvm.module.flags = !{!0, !1, !2, !3, !4, !5, !6, !7, !8}
-!air.kernel = !{!9, !25, !38, !39}
-!air.compile_options = !{!40, !41, !42}
-!llvm.ident = !{!43}
-!air.version = !{!44}
-!air.language_version = !{!45}
+!air.kernel = !{!9, !25, !26, !39, !40, !41}
+!air.compile_options = !{!42, !43, !44}
+!llvm.ident = !{!45}
+!air.version = !{!46}
+!air.language_version = !{!47}
 
 !0 = !{i32 2, !"SDK Version", [2 x i32] [i32 27, i32 3]}
 !1 = !{i32 1, !"wchar_size", i32 4}
@@ -2980,27 +3226,29 @@ attributes #5 = { convergent nobuiltin "no-builtins" }
 !22 = !{i32 7, !"air.texture", !"air.location_index", i32 7, i32 1, !"air.write", !"air.arg_type_name", !"texture_buffer<uint, write>", !"air.arg_name", !"texels"}
 !23 = !{i32 1, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"out"}
 !24 = !{i32 2, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"i"}
-!25 = !{void (%struct.Sets.21 addrspace(2)*, i32 addrspace(1)*, i32)* @sizes_of_members_updated, !10, !26}
-!26 = !{!27, !23, !24}
-!27 = !{i32 0, !"air.indirect_buffer", !"air.buffer_size", i32 128, !"air.location_index", i32 1, i32 1, !"air.read", !"air.address_space", i32 2, !"air.struct_type_info", !28, !"air.arg_type_size", i32 128, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"Sets", !"air.arg_name", !"all"}
-!28 = !{!"air.struct_type_info", !29, i32 0, i32 64, i32 2, !"Shapes", !"of", !"air.indirect_argument", i32 0}
-!29 = !{i32 0, i32 8, i32 0, !"texture1d<uint, read_write>", !"row", !"air.indirect_argument", !30, i32 8, i32 8, i32 0, !"texture1d_array<uint, read_write>", !"rows", !"air.indirect_argument", !31, i32 16, i32 8, i32 0, !"texture2d<uint, read_write>", !"flat", !"air.indirect_argument", !32, i32 24, i32 8, i32 0, !"texture2d_array<uint, read_write>", !"sheets", !"air.indirect_argument", !33, i32 32, i32 8, i32 0, !"texture3d<uint, read_write>", !"deep", !"air.indirect_argument", !34, i32 40, i32 8, i32 0, !"texturecube<uint, read_write>", !"box", !"air.indirect_argument", !35, i32 48, i32 8, i32 0, !"texturecube_array<uint, read_write>", !"boxes", !"air.indirect_argument", !36, i32 56, i32 8, i32 0, !"texture_buffer<uint, read_write>", !"texels", !"air.indirect_argument", !37}
-!30 = !{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.arg_type_name", !"texture1d<uint, read_write>", !"air.arg_name", !"row"}
-!31 = !{i32 1, !"air.texture", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.arg_type_name", !"texture1d_array<uint, read_write>", !"air.arg_name", !"rows"}
-!32 = !{i32 2, !"air.texture", !"air.location_index", i32 2, i32 1, !"air.read_write", !"air.arg_type_name", !"texture2d<uint, read_write>", !"air.arg_name", !"flat"}
-!33 = !{i32 3, !"air.texture", !"air.location_index", i32 3, i32 1, !"air.read_write", !"air.arg_type_name", !"texture2d_array<uint, read_write>", !"air.arg_name", !"sheets"}
-!34 = !{i32 4, !"air.texture", !"air.location_index", i32 4, i32 1, !"air.read_write", !"air.arg_type_name", !"texture3d<uint, read_write>", !"air.arg_name", !"deep"}
-!35 = !{i32 5, !"air.texture", !"air.location_index", i32 5, i32 1, !"air.read_write", !"air.arg_type_name", !"texturecube<uint, read_write>", !"air.arg_name", !"box"}
-!36 = !{i32 6, !"air.texture", !"air.location_index", i32 6, i32 1, !"air.read_write", !"air.arg_type_name", !"texturecube_array<uint, read_write>", !"air.arg_name", !"boxes"}
-!37 = !{i32 7, !"air.texture", !"air.location_index", i32 7, i32 1, !"air.read_write", !"air.arg_type_name", !"texture_buffer<uint, read_write>", !"air.arg_name", !"texels"}
-!38 = !{void (%struct.Sets addrspace(2)*, i32 addrspace(1)*, i32)* @sizes_of_copies_written, !10, !11}
-!39 = !{void (%struct.Sets.21 addrspace(2)*, i32 addrspace(1)*, i32)* @sizes_of_copies_updated, !10, !26}
-!40 = !{!"air.compile.denorms_disable"}
-!41 = !{!"air.compile.fast_math_enable"}
-!42 = !{!"air.compile.framebuffer_fetch_enable"}
-!43 = !{!"Apple metal version 32023.928 (metalfe-32023.928.1)"}
-!44 = !{i32 2, i32 8, i32 0}
-!45 = !{!"Metal", i32 4, i32 0, i32 0}
-!46 = distinct !{!46, !47}
-!47 = !{!"llvm.loop.mustprogress"}
-!48 = distinct !{!48, !47}
+!25 = !{void (%struct.Sets addrspace(2)*, i32 addrspace(1)*, i32)* @levels_of_members_written, !10, !11}
+!26 = !{void (%struct.Sets.21 addrspace(2)*, i32 addrspace(1)*, i32)* @sizes_of_members_updated, !10, !27}
+!27 = !{!28, !23, !24}
+!28 = !{i32 0, !"air.indirect_buffer", !"air.buffer_size", i32 128, !"air.location_index", i32 1, i32 1, !"air.read", !"air.address_space", i32 2, !"air.struct_type_info", !29, !"air.arg_type_size", i32 128, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"Sets", !"air.arg_name", !"all"}
+!29 = !{!"air.struct_type_info", !30, i32 0, i32 64, i32 2, !"Shapes", !"of", !"air.indirect_argument", i32 0}
+!30 = !{i32 0, i32 8, i32 0, !"texture1d<uint, read_write>", !"row", !"air.indirect_argument", !31, i32 8, i32 8, i32 0, !"texture1d_array<uint, read_write>", !"rows", !"air.indirect_argument", !32, i32 16, i32 8, i32 0, !"texture2d<uint, read_write>", !"flat", !"air.indirect_argument", !33, i32 24, i32 8, i32 0, !"texture2d_array<uint, read_write>", !"sheets", !"air.indirect_argument", !34, i32 32, i32 8, i32 0, !"texture3d<uint, read_write>", !"deep", !"air.indirect_argument", !35, i32 40, i32 8, i32 0, !"texturecube<uint, read_write>", !"box", !"air.indirect_argument", !36, i32 48, i32 8, i32 0, !"texturecube_array<uint, read_write>", !"boxes", !"air.indirect_argument", !37, i32 56, i32 8, i32 0, !"texture_buffer<uint, read_write>", !"texels", !"air.indirect_argument", !38}
+!31 = !{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.arg_type_name", !"texture1d<uint, read_write>", !"air.arg_name", !"row"}
+!32 = !{i32 1, !"air.texture", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.arg_type_name", !"texture1d_array<uint, read_write>", !"air.arg_name", !"rows"}
+!33 = !{i32 2, !"air.texture", !"air.location_index", i32 2, i32 1, !"air.read_write", !"air.arg_type_name", !"texture2d<uint, read_write>", !"air.arg_name", !"flat"}
+!34 = !{i32 3, !"air.texture", !"air.location_index", i32 3, i32 1, !"air.read_write", !"air.arg_type_name", !"texture2d_array<uint, read_write>", !"air.arg_name", !"sheets"}
+!35 = !{i32 4, !"air.texture", !"air.location_index", i32 4, i32 1, !"air.read_write", !"air.arg_type_name", !"texture3d<uint, read_write>", !"air.arg_name", !"deep"}
+!36 = !{i32 5, !"air.texture", !"air.location_index", i32 5, i32 1, !"air.read_write", !"air.arg_type_name", !"texturecube<uint, read_write>", !"air.arg_name", !"box"}
+!37 = !{i32 6, !"air.texture", !"air.location_index", i32 6, i32 1, !"air.read_write", !"air.arg_type_name", !"texturecube_array<uint, read_write>", !"air.arg_name", !"boxes"}
+!38 = !{i32 7, !"air.texture", !"air.location_index", i32 7, i32 1, !"air.read_write", !"air.arg_type_name", !"texture_buffer<uint, read_write>", !"air.arg_name", !"texels"}
+!39 = !{void (%struct.Sets addrspace(2)*, i32 addrspace(1)*, i32)* @sizes_of_copies_written, !10, !11}
+!40 = !{void (%struct.Sets.21 addrspace(2)*, i32 addrspace(1)*, i32)* @sizes_of_copies_updated, !10, !27}
+!41 = !{void (%struct.Sets addrspace(2)*, i32 addrspace(1)*, i32)* @levels_of_copies_written, !10, !11}
+!42 = !{!"air.compile.denorms_disable"}
+!43 = !{!"air.compile.fast_math_enable"}
+!44 = !{!"air.compile.framebuffer_fetch_enable"}
+!45 = !{!"Apple metal version 32023.928 (metalfe-32023.928.1)"}
+!46 = !{i32 2, i32 8, i32 0}
+!47 = !{!"Metal", i32 4, i32 0, i32 0}
+!48 = distinct !{!48, !49}
+!49 = !{!"llvm.loop.mustprogress"}
+!50 = distinct !{!50, !49}
