@@ -388,6 +388,8 @@ mod wg_lattice;
 mod whole_copy_in;
 mod whole_surfaces;
 mod wide_lines;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod widened_shifts;
 mod word_sums;
 mod word_targets;
 mod write_after_read;

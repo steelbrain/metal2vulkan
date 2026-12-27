@@ -180,6 +180,45 @@ fn integer_and_float_arithmetic_derive_the_first_operand_type() {
     });
 }
 
+/// A widened word is known by its instruction, wherever that stands in its block and among
+/// instructions without results; no other 64-bit value is one, a widened 16-bit integer included.
+#[test]
+fn a_widened_word_is_known_by_its_extension() {
+    in_fn(|f, t| {
+        let place = Type::Pointer {
+            class: StorageClass::Function,
+            pointee: t.u32_,
+        };
+        let place = mty(f, place);
+        let place = p(f, place);
+        let (half, pair) = (p(f, t.u16_), p(f, t.uvec2));
+        let longs = f.module().vec_of(t.u64_, 2).expect("ulong2");
+        let mut made = Vec::new();
+        for k in 0..40u64 {
+            let word = cval(f, t.u32_, k);
+            for _ in 0..k % 5 {
+                f.store(place, word, MemAccess::default()).expect("store");
+            }
+            let word = p(f, t.u32_);
+            let (op, a, to) = match k % 4 {
+                0 => (ConvOp::UConvert, word, t.u64_),
+                1 => (ConvOp::SConvert, word, t.u64_),
+                2 => (ConvOp::UConvert, pair, longs),
+                _ => (ConvOp::UConvert, half, t.u64_),
+            };
+            let wide = f.convert(op, a, to).expect("widened");
+            let want = (a != half).then_some((a, op == ConvOp::SConvert));
+            made.push((wide, want));
+            made.push((f.binary(BinOp::IAdd, wide, wide).expect("sum"), None));
+        }
+        made.push((p(f, t.u64_), None));
+        made.push((cval(f, t.u64_, 7), None));
+        for (v, want) in made {
+            assert_eq!(f.widened_word(v), Ok(want), "{v:?}");
+        }
+    });
+}
+
 #[test]
 fn comparisons_derive_bool_of_the_component_count() {
     in_fn(|f, t| {

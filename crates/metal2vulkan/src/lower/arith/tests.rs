@@ -2825,6 +2825,104 @@ fn sign_of_a_nan_or_a_zero_is_positive_zero() {
     }
 }
 
+/// A 64-bit left shift by an amount the program gives, a rotate's and a funnel shift's among them,
+/// is of a word's two halves where its operand is a widened word, and by `(s | -64) + 64` where
+/// the operand may be one. A 32-bit shift, one by a constant and one of a constant are as they are.
+#[test]
+fn a_wide_left_shift_hides_a_widened_word_or_its_amount_s_mask() {
+    use crate::spv::Op;
+    // How many left shifts there are, of a bit-cast, and by a sum.
+    let read = |f: Form, count: usize, body: Body<'_>| {
+        let m = kernel(&vec![f; count], f, body).expect("kernel");
+        let words = crate::spirv::serialize::serialize(m).expect("words").words;
+        let (mut casts, mut sums, mut found) = (Vec::new(), Vec::new(), [0; 3]);
+        for inst in spirv_insts(&words) {
+            match inst[0] & 0xFFFF {
+                op if op == Op::Bitcast as u32 => casts.push(inst[2]),
+                op if op == Op::IAdd as u32 => sums.push(inst[2]),
+                op if op == Op::ShiftLeftLogical as u32 => {
+                    found[0] += 1;
+                    found[1] += usize::from(casts.contains(&inst[3]));
+                    found[2] += usize::from(sums.contains(&inst[4]));
+                }
+                _ => {}
+            }
+        }
+        found
+    };
+    let shl = |fb: &mut FunctionBuilder<'_>, f, x, s| {
+        ops::int_binary(fb, AirBin::Shl, IntFlags::NONE, f, true, x, s)
+    };
+    // A 64-bit operand is put together of two words: a shift by a constant for each.
+    let opaque = |f| read(f, 2, &|fb, x| shl(fb, f, x[0], x[1]));
+    assert_eq!(opaque(int(64)), [3, 0, 1]);
+    assert_eq!(opaque(int(40)), [3, 0, 1]);
+    assert_eq!(opaque(int(32)), [1, 0, 0]);
+    for op in [ConvOp::UConvert, ConvOp::SConvert] {
+        let widened = read(int(64), 2, &|fb, x| {
+            let (word, long) = (fb.uint_ty(32)?, fb.uint_ty(64)?);
+            let low = fb.convert(ConvOp::UConvert, x[0], word)?;
+            let wide = fb.convert(op, low, long)?;
+            shl(fb, int(64), wide, x[1])
+        });
+        assert_eq!(widened, [3, 1, 0], "{op:?}");
+    }
+    let one = |of: bool| {
+        read(int(64), 1, &|fb, x| {
+            let k = ops::splat(fb, int(64), 33)?;
+            let (x, s) = if of { (k, x[0]) } else { (x[0], k) };
+            shl(fb, int(64), x, s)
+        })
+    };
+    assert_eq!([one(true), one(false)], [[2, 0, 0]; 2], "a constant");
+    for (op, count) in [(IntFn::Rotate, 2), (IntFn::Fshl, 3)] {
+        let f = int(64);
+        let got = read(f, count, &|fb, x| math::int_fn(fb, op, f, x));
+        assert_eq!(got, [count + 1, 0, 1], "{op:?}");
+    }
+}
+
+/// A word widened by zeros or by its sign, alone and in a vector, shifts as the 64-bit number.
+#[test]
+fn a_widened_word_shifts_as_its_long() {
+    let amounts = [0u64, 1, 31, 32, 33, 47, 63];
+    let words = [1u64, 0xFFFF_FFFF, 0x8000_0001, 0x9E37_79B9];
+    let cases: Vec<Case> = (words.iter())
+        .flat_map(|&w| {
+            amounts
+                .iter()
+                .map(move |&s| vec![vec![w, w ^ 5], vec![s, s ^ 33]])
+        })
+        .collect();
+    let pair = Form {
+        lanes: 2,
+        ..int(32)
+    };
+    let long = Form {
+        lanes: 2,
+        ..int(64)
+    };
+    for op in [ConvOp::UConvert, ConvOp::SConvert] {
+        let extended = |w: u64| match op {
+            ConvOp::SConvert => i64::from(w as i32) as u64,
+            _ => w,
+        };
+        check(
+            &format!("{op:?} shifted"),
+            &[pair, long],
+            long,
+            &|fb, x| {
+                let t = ops::ty(fb, long)?;
+                let wide = fb.convert(op, x[0], t)?;
+                ops::shift_left(fb, long, wide, x[1])
+            },
+            &cases,
+            &|c| Some((0..2).map(|i| extended(c[0][i]) << c[1][i]).collect()),
+            false,
+        );
+    }
+}
+
 /// The functions the device has an instruction for are that instruction, on `float` and on a
 /// `half` held in `float`: `exp`, `log`, `pow` and `powr`'s magnitude, `sinh`, `cosh`, `tanh`
 /// (`Exp`, `Log`, `Pow`, `Sinh`, `Cosh`, `Tanh`, with no `Exp2` or `Log2` composition of Metal's),

@@ -32,7 +32,8 @@ use crate::spirv::builder::module::BlockDraft;
 use crate::spirv::error::{BResult, BuildError, EntryRule, OperandRule};
 use crate::spirv::ids::{ConstId, TypeId, Value};
 use crate::spirv::ir::{
-    ConstKind, Constant, EntryPoint, ExecModel, Inst, ModelNeed, Terminator, Type, ValueOrigin,
+    ConstKind, Constant, ConvOp, EntryPoint, ExecModel, Inst, ModelNeed, Terminator, Type,
+    ValueOrigin,
 };
 
 /// The component class of a scalar or vector.
@@ -249,6 +250,50 @@ impl FunctionBuilder<'_> {
             .ok_or(BuildError::Dangling(crate::spirv::error::Dangling::Value(
                 v,
             )))
+    }
+
+    /// The instruction whose result `v` is; `None` of a constant, a parameter, a variable and a phi. A
+    /// block's results rise in the order they were appended, so this is a binary search.
+    fn inst_of(&self, v: Value) -> BResult<Option<&Inst>> {
+        let ValueOrigin::Inst(block) = self.origin(v)? else {
+            return Ok(None);
+        };
+        let mut insts = self
+            .mb()
+            .blocks
+            .get(block.index())
+            .map_or(&[][..], |b| &b.insts);
+        loop {
+            let (low, high) = insts.split_at(insts.len() / 2);
+            // The first instruction from the middle on that has a result.
+            let first = (high.iter().enumerate()).find_map(|(k, n)| Some((k, n.result?, &n.inst)));
+            match first {
+                Some((_, of, inst)) if of == v => return Ok(Some(inst)),
+                Some((k, of, _)) if of < v => insts = high.get(k + 1..).unwrap_or_default(),
+                _ if low.is_empty() => return Ok(None),
+                _ => insts = low,
+            }
+        }
+    }
+
+    /// The 32-bit integer, or vector of them, that 64-bit `v` widens, and whether by its sign.
+    pub(crate) fn widened_word(&self, v: Value) -> BResult<Option<(Value, bool)>> {
+        let (a, signed) = match self.inst_of(v)? {
+            Some(&Inst::Convert {
+                op: ConvOp::UConvert,
+                a,
+                ..
+            }) => (a, false),
+            Some(&Inst::Convert {
+                op: ConvOp::SConvert,
+                a,
+                ..
+            }) => (a, true),
+            _ => return Ok(None),
+        };
+        let (from, to) = (self.num(a)?, self.num(v)?);
+        let words = from.is_some_and(|n| n.width == 32) && to.is_some_and(|n| n.width == 64);
+        Ok(words.then_some((a, signed)))
     }
 
     /// Append `inst` with a result of type `ty`.

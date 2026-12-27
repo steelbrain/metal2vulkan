@@ -3,7 +3,7 @@
 //! picks, through functions called from many places, into packed pixels, and in the forms of the
 //! older and the newest front ends; structures passed by value in a library built without
 //! optimization; the integer functions and operators where one operand is a literal; and the
-//! expressions a compiler's pattern tables look for.
+//! expressions a compiler's pattern tables look for; and 64-bit shifts of narrower words.
 
 use crate::allowance::Allowance;
 use crate::case::{StageInAttribute, StageInLayout, StageInput};
@@ -17,12 +17,12 @@ use crate::transcript::Element::{self, F32, U32, U8};
 use metal2vulkan::metal::{AttributeFormat, DataType, StepFunction};
 
 /// Every case of this module.
-pub fn all() -> [ShaderPrograms; 16] {
+pub fn all() -> [ShaderPrograms; 17] {
     CASES
 }
 
 /// The cases of this module.
-const CASES: [ShaderPrograms; 16] = [
+const CASES: [ShaderPrograms; 17] = [
     ShaderPrograms {
         name: "shader-constant-tables",
         rows: tables,
@@ -101,6 +101,12 @@ const CASES: [ShaderPrograms; 16] = [
     ShaderPrograms {
         name: "expressions-compilers-match",
         rows: idioms,
+        allowances: Vec::new,
+    },
+    // Row: none, core Metal
+    ShaderPrograms {
+        name: "shifts-of-widened-words",
+        rows: widened_shifts,
         allowances: Vec::new,
     },
 ];
@@ -206,6 +212,24 @@ fn products() -> Vec<Row> {
                 .buffers([Buffer::of(bytes.clone()).at(0, 0), answer(1, 8 * 128, U32)])
         })
         .collect()
+}
+
+/// 64-bit shifts, a rotate and a bit field of words widened from 32 and 16 bits, and shifts of 1, by
+/// sixteen amounts: each alone, beside its top bit, beside every bit above the low six and beside
+/// the seventh. The Metal Shading Language shifts by the low six bits.
+fn widened_shifts() -> Vec<Row> {
+    const THREADS: usize = 64;
+    let low = [0, 1, 7, 16, 31, 32, 33, 34, 40, 47, 48, 50, 56, 61, 62, 63];
+    let high = [0, 0x8000_0000, 0xFFFF_FFC0, 0x40];
+    let words = [1, u32::MAX, 0x8000_0001, 0x9E37_79B9];
+    let pairs = (0..THREADS).flat_map(|i| [words[(i + i / 16) % 4], low[i % 16] | high[i / 16]]);
+    vec![Row::new(
+        "shifts",
+        "shader_programs/shifts_of_widened_words",
+        &["shifts"],
+        THREADS as u32,
+    )
+    .buffers([given(0, pairs), answer(1, THREADS * 7 * 2, U32)])]
 }
 
 /// The expressions compilers' pattern tables look for, some thousand of them, each over sixteen

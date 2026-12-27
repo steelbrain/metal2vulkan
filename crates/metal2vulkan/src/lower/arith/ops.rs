@@ -160,6 +160,63 @@ pub fn sext(fb: &mut FunctionBuilder<'_>, f: Form, x: Value) -> BResult<Value> {
     fb.binary(BinOp::ShiftRightArithmetic, up, sh)
 }
 
+/// `x << s` on the lanes of form `f`, `s` below the width: every left shift by an amount the
+/// program gives.
+///
+/// A 64-bit shift by a run-time amount keeps a shape from Mesa's Intel compiler before 26.3.3, on a
+/// device without 64-bit integers in hardware. That compiler drops an amount's `& 63`, as its 64-bit
+/// shift reads the low six bits alone. Its rule for the shift of a zero- or sign-extended word
+/// (`nir_opt_algebraic_before_lower_int64`) then shifts by `abs(32 - s)`, which is the wrong amount
+/// from 32 up where bit 31, which the mask took away, is set. So a word widened right here is put
+/// together of its two halves instead, as that compiler lowers an extension itself. Where `x` may
+/// still turn out to be a widened word (a parameter, a phi, a member), the amount is
+/// `(s | -64) + 64`, which is `s` and ends in no mask. `min(s, 63)` does not do: `nir_opt_uub` sees
+/// that it changes nothing and removes it, and the mask after it.
+pub fn shift_left(fb: &mut FunctionBuilder<'_>, f: Form, x: Value, s: Value) -> BResult<Value> {
+    if f.container() != 64 || fb.is_const(s)? || fb.is_const(x)? {
+        return fb.binary(BinOp::ShiftLeftLogical, x, s);
+    }
+    if let Some((word, signed)) = fb.widened_word(x)? {
+        let x = of_halves(fb, f, word, signed)?;
+        return fb.binary(BinOp::ShiftLeftLogical, x, s);
+    }
+    let word = narrow::u32_form(f);
+    let above = splat(fb, word, u64::from(!63u32))?;
+    let (t, bits) = (ty(fb, word)?, splat(fb, word, 64)?);
+    let s = fb.convert(ConvOp::UConvert, s, t)?;
+    let s = fb.binary(BinOp::BitwiseOr, s, above)?;
+    let s = fb.binary(BinOp::IAdd, s, bits)?;
+    fb.binary(BinOp::ShiftLeftLogical, x, s)
+}
+
+/// The 32-bit lanes `word` widened to 64-bit form `f`, by their sign where `signed`: each lane's
+/// halves, bit-cast.
+fn of_halves(fb: &mut FunctionBuilder<'_>, f: Form, word: Value, signed: bool) -> BResult<Value> {
+    let (one, u32_) = (f.scalar_form(), narrow::u32_form(f.scalar_form()));
+    let (wide, halves) = (ty(fb, one)?, ty(fb, Form { lanes: 2, ..u32_ })?);
+    let (zero, top) = (splat(fb, u32_, 0)?, splat(fb, u32_, 31)?);
+    let mut lanes = Vec::with_capacity(usize::from(f.lanes));
+    for lane in 0..u32::from(f.lanes) {
+        let low = match f.lanes {
+            1 => word,
+            _ => fb.composite_extract(word, &[lane])?,
+        };
+        let high = match signed {
+            true => fb.binary(BinOp::ShiftRightArithmetic, low, top)?,
+            false => zero,
+        };
+        let both = fb.composite_construct(halves, &[low, high])?;
+        lanes.push(fb.convert(ConvOp::Bitcast, both, wide)?);
+    }
+    match lanes[..] {
+        [one] => Ok(one),
+        _ => {
+            let all = ty(fb, f)?;
+            fb.composite_construct(all, &lanes)
+        }
+    }
+}
+
 /// An integer binary operator with the AIR instruction's `flags` on two held integers of form
 /// `f`. An add, sub, mul or shl marked `nuw` is not masked: a result that would carry above the
 /// width is poison, so every other result already fits it. (`nsw` alone says nothing of the
@@ -203,7 +260,7 @@ pub fn int_binary(
             wrap_unsigned(fb, r)
         }
         AirBin::Shl => {
-            let r = bin(fb, BinOp::ShiftLeftLogical, a, b)?;
+            let r = shift_left(fb, f, a, b)?;
             wrap_unsigned(fb, r)
         }
         AirBin::UDiv => bin(fb, BinOp::UDiv, a, b),
