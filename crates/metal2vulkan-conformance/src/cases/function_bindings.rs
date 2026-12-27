@@ -118,11 +118,10 @@
 //!
 //! ## The values this sweep does not reach
 //!
-//! - the sixteen packed pixel types (`MTLDataTypeR8Unorm` through `MTLDataTypeRGB9E5Float`), which
-//!   a struct can state only as an imageblock member, and whose reflection a compute pipeline does
-//!   not answer — `function-bindings-imageblock` records what Metal does answer for a kernel's
-//!   imageblock, and it holds no struct type. Reaching them needs a render pipeline's tile
-//!   reflection, which `MTLArgument`'s deprecation puts out of this harness's reach (above);
+//! - the sixteen packed pixel types (`MTLDataTypeR8Unorm` through `MTLDataTypeRGB9E5Float`), whose
+//!   buffers and structure members `reflection-pixel-types` compares
+//!   ([`crate::cases::reflection_answers`]). A kernel's imageblock is no way to them:
+//!   `function-bindings-imageblock` records what Metal answers for it, and it holds no struct type;
 //! - `MTLDataTypeTensor`, Metal 4's, out of this project's scope.
 //!
 //! # Why this family is safe

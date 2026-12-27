@@ -40,9 +40,9 @@
 //! particular is Metal's own: an imageblock binds no argument-table slot and Metal answers 0 for
 //! it rather than the `NSUIntegerMax` it answers for an object payload.
 //!
-//! The sixteen packed pixel `MTLDataType` values are **not** reachable here and the fixture
-//! deliberately states none of them;
-//! [`crate::cases::tile_pipeline_reflection`] records that measurement in full.
+//! No packed pixel `MTLDataType` value is reachable through an imageblock's binding and the fixture
+//! states none of them: [`crate::cases::tile_pipeline_reflection`] records that measurement, and
+//! `reflection-pixel-types` compares the sixteen as buffers and structure members.
 //!
 //! # Why this family is safe
 //!

@@ -52,16 +52,16 @@
 //! # What this family does not reach, and why
 //!
 //! The sixteen packed pixel `MTLDataType` values (`MTLDataTypeR8Unorm` through
-//! `MTLDataTypeRGB9E5Float`) are **not** here, and a tile reflection is not the way to them. They
-//! are statable in MSL only as imageblock members, and Metal's imageblock binding — measured on
+//! `MTLDataTypeRGB9E5Float`) are **not** here, and a tile reflection is not the way to them:
+//! `reflection-pixel-types` compares them as buffers and as structure members
+//! ([`crate::cases::reflection_answers`]). Metal's imageblock binding — measured on
 //! an M3 Max under Metal 27.0.1, from both a tile pipeline's `tileBindings` and a compute
 //! pipeline's `bindings` — is an `MTLImageBlockArgument` that conforms to **none** of
 //! `MTLBinding`'s public subprotocols (`MTLBufferBinding`, `MTLThreadgroupBinding`,
 //! `MTLTextureBinding`, `MTLObjectPayloadBinding`), so no public getter reaches a struct type for
 //! it. Its member list sits behind `structType` and `imageBlockMasterStructMembers` on the
 //! private `MTLBindingInternal` superclass, which is not a surface a conformance comparison
-//! between two implementations can rest on. The sixteen values stay unreached by Metal's public
-//! API, not by this harness's choice.
+//! between two implementations can rest on.
 //!
 //! # Why every case of this family is safe
 //!

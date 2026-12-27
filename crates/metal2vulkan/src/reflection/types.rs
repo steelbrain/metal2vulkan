@@ -23,10 +23,34 @@ const SCALARS: [(&str, &str); 13] = [
     ("bool", "Bool"),
 ];
 
+/// The MSL packed pixel types (`rgba8unorm<half4>`) and the rest of each one's `MTLDataType` name.
+const PIXELS: [(&str, &str); 16] = [
+    ("r8unorm", "R8Unorm"),
+    ("r8snorm", "R8Snorm"),
+    ("r16unorm", "R16Unorm"),
+    ("r16snorm", "R16Snorm"),
+    ("rg8unorm", "RG8Unorm"),
+    ("rg8snorm", "RG8Snorm"),
+    ("rg16unorm", "RG16Unorm"),
+    ("rg16snorm", "RG16Snorm"),
+    ("rgba8unorm", "RGBA8Unorm"),
+    ("srgba8unorm", "RGBA8Unorm_sRGB"),
+    ("rgba8snorm", "RGBA8Snorm"),
+    ("rgba16unorm", "RGBA16Unorm"),
+    ("rgba16snorm", "RGBA16Snorm"),
+    ("rgb10a2", "RGB10A2Unorm"),
+    ("rg11b10f", "RG11B10Float"),
+    ("rgb9e5", "RGB9E5Float"),
+];
+
 /// The `MTLDataType` of an MSL scalar, vector or matrix type (`float`, `uint4`, `half3x3`,
-/// `packed_float3`), or of an OpenCL C `double` or vector of 8 or 16, or `None` for any other
-/// spelling.
+/// `packed_float3`), of a packed pixel type whatever type it is read as (`rg11b10f<float3>`), or of
+/// an OpenCL C `double` or vector of 8 or 16, or `None` for any other spelling.
 pub(crate) fn data_type(name: &str) -> Option<DataType> {
+    if let Some((pixel, _)) = name.split_once('<') {
+        let (_, stated) = PIXELS.iter().find(|(msl, _)| *msl == pixel)?;
+        return DataType::from_name(&format!("MTLDataType{stated}"));
+    }
     let name = name.strip_prefix("packed_").unwrap_or(name);
     let (base, family) = SCALARS
         .iter()

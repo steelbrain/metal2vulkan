@@ -33,6 +33,7 @@
 //! | `reflection-more-types` | the texture types of layers, faces and samples together, integer and `half` texels of each access, textures and buffers in raster order groups, and a structure five pointers below its argument buffer |
 //! | `reflection-of-a-library-for-macos-N` | one source of a binding of each kind, built for eight versions of macOS: 10.11 to 12 state no address space, 10.11 to 10.15 name an attribute's placeholder, 12 and older call a SIMD group's width otherwise, 10.11 has no constants and 10.12 no argument buffers |
 //! | `reflection-open-patch` | a quad patch whose function states no count of control points |
+//! | `reflection-pixel-types` | buffers, members, argument buffers and threadgroup memory of the sixteen packed pixel types (`rgba8unorm<half4>`) |
 //! | `reflection-render` | a vertex descriptor's buffers beside the functions' own: undeclared attributes, shared buffers, buffer order, a dynamic stride, an instance step |
 //! | `reflection-specialized-inputs`, `-reads` | what a false constant leaves unread: a stage input, a patch's fields, control points, and a binding of each kind |
 //! | `reflection-stage-in` | a stage input descriptor's buffers, its orders and strides |
@@ -411,6 +412,14 @@ fn of_an_old_library(
     }
 }
 
+/// The kernels whose buffers hold packed pixels.
+const PIXEL_TYPES: &[&str] = &[
+    "reflection_pixel_buffers",
+    "reflection_pixel_members",
+    "reflection_pixel_arguments",
+    "reflection_pixel_threadgroup",
+];
+
 /// Every case of the family.
 pub fn all() -> Vec<ReflectionAnswersCase> {
     vec![
@@ -650,6 +659,14 @@ pub fn all() -> Vec<ReflectionAnswersCase> {
                     "rty_vertex",
                     "rty_ordered",
                 ],
+            )
+        },
+        ReflectionAnswersCase {
+            pipelines: || kernels(PIXEL_TYPES),
+            ..of_functions(
+                "reflection-pixel-types",
+                "reflection/pixel_types",
+                PIXEL_TYPES,
             )
         },
         ReflectionAnswersCase {
