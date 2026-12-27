@@ -5,8 +5,7 @@
 //! `PixelFormatView`. A GPU blit that reads or writes such a texture moves its texels **through**
 //! that compression, so for three families the bytes the blit writes are not the bytes it read:
 //! the same value in its canonical encoding. The runtime's answer is the device's copy, which keeps
-//! the bytes, announced by the note of the encoding it keeps where the format has one
-//! (`kept_encoding_notice`).
+//! the bytes, as a Mac that keeps no texture compressed does (`docs/API.md`, section 10).
 //!
 //! Record mode runs the whole program on this M3 Max, because every call it makes is public Metal:
 //! a texture of any descriptor, a texture over a buffer, the blit copies, `replaceRegion:` and
@@ -37,7 +36,6 @@
 
 use crate::allowance::Allowance;
 use crate::case::{made, Abort, Case, Failure, Input, MetalSource, Side};
-use crate::degradation::Degradation;
 use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Observed, Region, Sites, Value};
 use crate::work::{Rect, Resource, Step, TextureSpec, Work};
 use metal2vulkan::metal::PixelFormat;
@@ -63,13 +61,11 @@ const PAST: u64 = 12;
 /// The bytes the over-a-buffer texture's rows run past its texels'.
 const OVER_PAST: u64 = 256;
 
-/// One format whose blits through the compression change bytes: the case's name, the raw
-/// `MTLPixelFormat`, and the note a blit through it announces where the device's copy keeps the
-/// bytes, where it announces one.
+/// One format whose blits through the compression change bytes: the case's name and the raw
+/// `MTLPixelFormat`.
 struct Format {
     name: &'static str,
     format: PixelFormat,
-    note: Option<Degradation>,
 }
 
 /// Every format whose blits through the compression change bytes.
@@ -77,40 +73,20 @@ const FORMATS: [Format; 4] = [
     Format {
         name: "compressed-blits-bgra10xr",
         format: PixelFormat::BGRA10XR,
-        note: None,
     },
     Format {
         name: "compressed-blits-bgra10xr-srgb",
         format: PixelFormat::BGRA10XRSRGB,
-        note: None,
     },
     Format {
         name: "compressed-blits-rg11b10f",
         format: PixelFormat::RG11B10Float,
-        note: Some(Degradation::DeviceNanEncoding),
     },
     Format {
         name: "compressed-blits-rgb9e5f",
         format: PixelFormat::RGB9E5Float,
-        note: Some(Degradation::SharedExponentKept),
     },
 ];
-
-/// The declaration of the note a blit through a texture of the raw `MTLPixelFormat` `format` that
-/// Metal keeps losslessly compressed announces (the device's copy keeps the bytes Metal's
-/// compression rewrites), where that note is not one of the device's native notes the suite
-/// declares for every case (`crate::replay::NATIVE_NOTES`): `shared-exponent-kept` for
-/// `RGB9E5Float`. Every case whose program blits through such a texture declares it, at the
-/// notices site alone: each value still compares against Metal's. A `BGRA10_XR` format has no
-/// such note.
-pub(crate) fn kept_encoding_notice(format: u32) -> Option<Allowance> {
-    FORMATS
-        .iter()
-        .find(|f| f.format.as_raw() == format)
-        .and_then(|f| f.note)
-        .filter(|note| !crate::replay::NATIVE_NOTES.contains(note))
-        .map(|note| crate::replay::notice_allowance(note.code()))
-}
 
 /// A splitmix64 stream of bytes, seeded per format.
 struct Rng(u64);
@@ -629,24 +605,15 @@ impl Case for CompressedBlits {
     }
 
     fn allowances(&self) -> Vec<Allowance> {
-        // Every byte of all four rows compares exactly with Metal's; the declarations cover the
-        // notices site alone.
-        //
-        // The note of the encoding the device's copy keeps ([`kept_encoding_notice`]).
-        let mut allowances: Vec<Allowance> = kept_encoding_notice(self.format().format.as_raw())
-            .into_iter()
-            .collect();
         // On a venue that presents no texture compression no texture is compressed: Metal's own
         // uncompressed texture keeps its bytes through every blit, so each site a blit reaches
         // through the texture the recording's Mac compressed holds the bytes the device's copy
         // kept ([`Self::kept`]), where the recording holds the compressor's
         // canonical encoding, and the runtime announces no note for it. Every format's: the RTX
         // 5080's run differs at exactly these seven sites for each.
-        allowances
-            .extend((self.kept().into_iter()).map(|(site, bytes)| {
-                crate::replay::without_compression(site, Value::Bytes(bytes))
-            }));
-        allowances
+        (self.kept().into_iter())
+            .map(|(site, bytes)| crate::replay::without_compression(site, Value::Bytes(bytes)))
+            .collect()
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
@@ -694,55 +661,19 @@ mod tests {
         assert_eq!(named.len(), FORMATS.len());
     }
 
-    /// Every case of the family declares exactly the notice codes it announces: the note of the
-    /// encoding its blits keep where it has one that is not a native one the suite declares
-    /// itself.
-    ///
-    /// Stated as the whole set rather than as "the codes are present", because a declaration fires
-    /// on its own code: a code announced and declared nowhere is a divergence at the notices site,
-    /// and a code declared that no row announces fires on no venue and names nothing the run
-    /// justifies. The set is the claim, in both directions.
+    /// Every case of the family loosens the sites a blit reaches through the texture the recording's
+    /// Mac compressed, on a venue without the compression, and nothing else.
     #[test]
-    fn every_case_declares_exactly_the_notices_it_announces() {
-        use crate::allowance::Justification;
+    fn every_case_loosens_the_compressed_sites_alone() {
         for case in all() {
-            let mut wanted = Vec::new();
-            let note = case.format().note;
-            if let Some(note) = note.filter(|note| !crate::replay::NATIVE_NOTES.contains(note)) {
-                wanted.push(note.code().to_owned());
-            }
-            let allowances = case.allowances();
-            // The value declarations of a venue without the compression, at the sites a blit
-            // reaches through the texture the recording's Mac compressed, for every format.
-            let venue: Vec<_> = (allowances.iter())
-                .filter(|allowance| {
-                    matches!(allowance.justified_by, Justification::WithoutCompression(_))
-                })
-                .collect();
-            let kept = case.kept();
-            assert_eq!(venue.len(), kept.len(), "{}", case.name());
-            for (allowance, (site, bytes)) in venue.iter().zip(kept) {
-                let kept = crate::replay::without_compression(site, Value::Bytes(bytes));
-                assert_eq!(**allowance, kept, "{}: {site}", case.name());
-            }
-            let codes: Vec<String> = (allowances.iter())
-                .filter(|allowance| {
-                    !matches!(allowance.justified_by, Justification::WithoutCompression(_))
-                })
-                .map(|allowance| {
-                    assert_eq!(
-                        allowance.path,
-                        format!("case/{}/*", crate::replay::NOTICES_SITE),
-                        "{}: an allowance outside the notices site",
-                        case.name()
-                    );
-                    match &allowance.justified_by {
-                        Justification::Degradation(code) => code.clone(),
-                        other => panic!("{}: an unexpected tolerance: {other:?}", case.name()),
-                    }
-                })
-                .collect();
-            assert_eq!(codes, wanted, "{}", case.name());
+            let kept = (case.kept().into_iter())
+                .map(|(site, bytes)| crate::replay::without_compression(site, Value::Bytes(bytes)));
+            assert_eq!(
+                case.allowances(),
+                kept.collect::<Vec<_>>(),
+                "{}",
+                case.name()
+            );
         }
     }
 

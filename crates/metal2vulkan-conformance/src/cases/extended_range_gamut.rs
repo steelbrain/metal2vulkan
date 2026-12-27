@@ -150,9 +150,8 @@ fn fill(pipeline: Handle, values: Handle, extent: Handle) -> [RenderStep; 4] {
     ]
 }
 
-/// The notice every case of the family may announce, with the reason it cannot loosen a code:
-/// `half-output-fast-math-blend` (the fixture is a fast-math module whose `half4` fill a pipeline
-/// stores). Every value still compares exactly.
+/// The notice of a pipeline that stores the fixture's `half4` fill, `half-output-fast-math-blend`
+/// (the fixture is a fast-math module). It loosens no code: every value still compares exactly.
 fn notices() -> Vec<Allowance> {
     vec![crate::replay::notice_allowance(
         Degradation::HalfOutputFastMathBlend.code(),
@@ -331,10 +330,10 @@ impl Case for GamutDraw {
         MetalSource::Run
     }
 
-    /// The family's notices, and a `BGRA10_XR` target's blend of its codes (`blend_notices`):
+    /// A `half4` fill's notice, and a `BGRA10_XR` target's blend of its codes (`blend_notices`):
     /// every texel compares exactly.
     fn allowances(&self) -> Vec<Allowance> {
-        let mut allowances = notices();
+        let mut allowances = if self.half { notices() } else { Vec::new() };
         allowances.extend(blend_notices(self.format.format, Some(&self.blend)));
         allowances
     }

@@ -97,9 +97,7 @@ impl Case for NilTextureSlots {
 
     fn allowances(&self) -> Vec<Allowance> {
         // The notices site alone: every value still compares exactly.
-        (super::usage_flags::HANDLE_NOTICES.iter())
-            .map(|kind| crate::replay::notice_allowance(kind.code()))
-            .collect()
+        vec![crate::replay::pixel_sampler_scaling_notice()]
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {

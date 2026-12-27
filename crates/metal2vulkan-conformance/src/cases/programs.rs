@@ -221,20 +221,6 @@ const NOTICES: &[(Degradation, &[&str])] = &[
         ],
     ),
     (
-        Degradation::QuadsSplitByClipping,
-        &[
-            "cfb-tile-norm",
-            "k10ts-alias-probe",
-            "k10ts-tile-grid",
-            "k10ts-tile-order",
-            "kernel-aliased-imageblock-planes",
-            "kernel-imageblock-extent",
-            "kernel-implicit-imageblock-half2",
-            "kernel-implicit-imageblock-half4",
-            "kernel-implicit-imageblock-three-widths",
-        ],
-    ),
-    (
         Degradation::ReductionOrder,
         &[
             "a3-matrix-thread-elements",

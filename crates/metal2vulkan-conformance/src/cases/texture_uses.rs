@@ -48,8 +48,8 @@ use metal2vulkan::metal::{
 use super::extended_range_targets::{fixture_inputs, program, shader_refs};
 use super::usage_flags::{
     colors, copied, drawn_from, first, library, positions, sampler, second, solids, step, texture,
-    Results, FORMATS, HANDLES, HANDLE_FRAGMENT, HANDLE_NOTICES, HANDLE_VERTEX, KERNEL, KERNELS,
-    READ, RECT, SAMPLE, SIDE, SOLID, TARGETS,
+    Results, FORMATS, HANDLES, HANDLE_FRAGMENT, HANDLE_VERTEX, KERNEL, KERNELS, READ, RECT, SAMPLE,
+    SIDE, SOLID, TARGETS,
 };
 
 /// The fixture that samples a cube and a cube array, and its kernel.
@@ -986,9 +986,9 @@ impl Case for TextureUses {
         // value compares exactly, as each magnifies.
         match self.0 {
             // What a sampler in an argument buffer announces.
-            Row::ManagedHandle => (HANDLE_NOTICES.iter())
-                .map(|kind| crate::replay::notice_allowance(kind.code()))
-                .collect(),
+            Row::ManagedHandle => vec![crate::replay::notice_allowance(
+                Degradation::ArgumentPixelSamplerScaling.code(),
+            )],
             Row::Swizzled => swizzle_allowances(),
             // The copy into a 16-bit depth is a draw of its codes.
             Row::WideSamples => vec![crate::replay::notice_allowance(

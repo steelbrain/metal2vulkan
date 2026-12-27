@@ -35,17 +35,17 @@ const CASES: [ShaderPrograms; 9] = [
     ShaderPrograms {
         name: "shader-argument-buffer-locals",
         rows: locals,
-        allowances: both_samplers,
+        allowances: argument_samplers,
     },
     ShaderPrograms {
         name: "shader-locals-not-optimized",
         rows: || locals_of("unoptimized_locals"),
-        allowances: both_samplers,
+        allowances: argument_samplers,
     },
     ShaderPrograms {
         name: "shader-structs-not-optimized",
         rows: structs,
-        allowances: both_samplers,
+        allowances: argument_samplers,
     },
     ShaderPrograms {
         name: "shader-chosen-handles",

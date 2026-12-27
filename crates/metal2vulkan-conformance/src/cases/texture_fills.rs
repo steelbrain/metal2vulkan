@@ -723,7 +723,11 @@ impl Case for TextureFills {
         // the rt side announces where it makes one (`bicubic-filter-arithmetic`). The format's own
         // digest still compares.
         use crate::degradation::Degradation as D;
-        let mut allowances = vec![notice_allowance(D::CompressedTexelDecode.code())];
+        let mut allowances = Vec::new();
+        // A block-compressed format's block holds more than one row; a 4:2:2 one's holds one.
+        if block(self.raw).2 > 1 {
+            allowances.push(notice_allowance(D::CompressedTexelDecode.code()));
+        }
         if matches!(self.raw, 252 | 260) {
             allowances.push(notice_allowance(D::RestrictedDepthUpload.code()));
         }

@@ -368,9 +368,8 @@ impl Case for ExtendedSwizzles {
     /// tolerance. `every_recorded_swizzle_is_the_unswizzled_texture_swizzled` and
     /// `every_recorded_packed_read_is_metals_rule` hold those words to Metal's own answers.
     fn allowances(&self) -> Vec<crate::allowance::Allowance> {
-        // An extended-range or padded 10-bit format's linear sample (`sl`) blends its decoded taps
-        // in the device's arithmetic, announced as `bicubic-filter-arithmetic` (the M3 Max, each
-        // of the four extended-range formats); its values move by it (`known-gaps-rt.tsv`).
+        // A padded 10-bit format's linear sample (`sl`) blends its decoded taps in the function,
+        // announced as `bicubic-filter-arithmetic`; its values move by it (`known-gaps-rt.tsv`).
         //
         // Every kernel samples or gathers through the runtime sampler at `[[sampler(0)]]`, which
         // the runtime's pipelines note as scaled (`crate::replay::pixel_sampler_scaling_notice`
@@ -379,11 +378,7 @@ impl Case for ExtendedSwizzles {
         let mut named = vec![crate::replay::pixel_sampler_scaling_notice()];
         if matches!(
             self.format().format,
-            PixelFormat::BGRA10XR
-                | PixelFormat::BGRA10XRSRGB
-                | PixelFormat::BGR10XR
-                | PixelFormat::BGR10XRSRGB
-                | PixelFormat::R10UnormX6
+            PixelFormat::R10UnormX6
                 | PixelFormat::R10UnormX6SRGB
                 | PixelFormat::RG10UnormX12
                 | PixelFormat::RG10UnormX12SRGB

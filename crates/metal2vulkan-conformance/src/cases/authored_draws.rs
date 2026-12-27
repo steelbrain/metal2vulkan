@@ -50,7 +50,6 @@ pub(super) const NOTICES: &[(Degradation, &[&str])] = &[
         &[
             "draws-coverage-loop",
             "draws-coverage-natural",
-            "draws-multisample",
             "draws-stx-stencil-ms",
         ],
     ),
@@ -58,7 +57,6 @@ pub(super) const NOTICES: &[(Degradation, &[&str])] = &[
         Degradation::DeviceInterpolation,
         &[
             "draws-coverage-loop",
-            "draws-coverage-natural",
             "draws-fca-vertex-absent-attribute",
             "draws-fragment-varying-color",
             "draws-k7-tess-quad-probe",
@@ -77,21 +75,11 @@ pub(super) const NOTICES: &[(Degradation, &[&str])] = &[
     ),
     (
         Degradation::ExtrapolatedInterpolation,
-        &[
-            "draws-coverage-loop",
-            "draws-coverage-natural",
-            "draws-pull-model-divergent",
-        ],
+        &["draws-coverage-loop", "draws-pull-model-divergent"],
     ),
     (
         Degradation::FragmentSimdgroupGrouping,
-        &[
-            "draws-fragment-discard-hoist",
-            "draws-gsm2-fill-moduli",
-            "draws-gsm2-helper-threads",
-            "draws-gsm2-helper-threads-msl22",
-            "draws-gsm2-quad-ops",
-        ],
+        &["draws-fragment-discard-hoist"],
     ),
     (
         Degradation::HalfOutputFastMathBlend,
@@ -115,7 +103,6 @@ pub(super) const NOTICES: &[(Degradation, &[&str])] = &[
         &[
             "draws-fragment-discard-hoist",
             "draws-gsm2-helper-threads",
-            "draws-gsm2-helper-threads-msl22",
             "draws-gsm2-quad-ops",
         ],
     ),

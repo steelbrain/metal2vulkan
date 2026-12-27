@@ -177,14 +177,6 @@ pub fn all() -> Vec<Box<dyn Case>> {
     .collect()
 }
 
-/// What a sampler in an argument buffer announces.
-pub(super) const HANDLE_NOTICES: [Degradation; 4] = [
-    Degradation::BicubicFilterArithmetic,
-    Degradation::PixelSamplerScaling,
-    Degradation::SwizzledOpaqueBlackBorder,
-    Degradation::ArgumentPixelSamplerScaling,
-];
-
 /// The layout of a texture of `texel` bytes a texel read back whole.
 fn layout(texel: u32) -> ByteLayout {
     ByteLayout::rows(
@@ -556,9 +548,12 @@ impl Case for UsageFlags {
 
     fn allowances(&self) -> Vec<Allowance> {
         match self.0 {
-            Row::Handles | Row::ExtendedHandles | Row::SampleUsage => (HANDLE_NOTICES.iter())
-                .map(|kind| crate::replay::notice_allowance(kind.code()))
-                .collect(),
+            // What a sampler in an argument buffer announces.
+            Row::Handles | Row::ExtendedHandles | Row::SampleUsage => {
+                vec![crate::replay::notice_allowance(
+                    Degradation::ArgumentPixelSamplerScaling.code(),
+                )]
+            }
             _ => Vec::new(),
         }
     }

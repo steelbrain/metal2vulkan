@@ -268,8 +268,14 @@ impl Case for NormSpecials {
     }
 
     fn allowances(&self) -> Vec<Allowance> {
+        use PixelFormat::{R8Snorm, RGBA16Snorm, RGBA8Snorm};
         // A device whose signed normalized store keeps the least code says so.
-        vec![notice_allowance(Degradation::SnormMinimumKept.code())]
+        match self.target {
+            Some((R8Snorm | RGBA8Snorm | RGBA16Snorm, ..)) => {
+                vec![notice_allowance(Degradation::SnormMinimumKept.code())]
+            }
+            _ => Vec::new(),
+        }
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {

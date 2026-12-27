@@ -1070,9 +1070,9 @@ impl Case for FreshTexture {
 
     fn allowances(&self) -> Vec<Allowance> {
         let mut allowances = Vec::new();
-        // A new `Private` texture on a device that presents no texture compression reads zero (the
-        // module docs), and nothing else.
-        if self.row.storage == Storage::Private {
+        // A new `Private` texture Metal compresses reads zero on a device that presents no texture
+        // compression (the module docs), and nothing else.
+        if self.row.storage == Storage::Private && self.row.shape.pattern.is_some() {
             allowances.push(self.row.shape.fresh_without_compression());
         }
         // A shape of blocks more than one texel square (`BC1_RGBA`) is a block-compressed
@@ -1332,17 +1332,9 @@ impl Case for FreshPattern {
     }
 
     fn allowances(&self) -> Vec<Allowance> {
-        // The read blits out of a new `Private` 64-square texture, which Metal keeps losslessly
-        // compressed: the note of the encoding the device's copy keeps, where it is not native
-        // (`compressed_blits::kept_encoding_notice`). The pattern's bytes are each format's
-        // canonical encoding, so every value still compares exactly.
         // A new `Private` texture on a device that presents no texture compression reads zero,
         // never the pattern (the module docs).
-        let mut allowances = vec![self.row.shape().fresh_without_compression()];
-        allowances.extend(super::compressed_blits::kept_encoding_notice(
-            self.row.format,
-        ));
-        allowances
+        vec![self.row.shape().fresh_without_compression()]
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
@@ -2051,7 +2043,7 @@ mod tests {
             }
         }
         for row in TEXTURES {
-            let private = row.storage == Storage::Private;
+            let private = row.storage == Storage::Private && row.shape.pattern.is_some();
             let compressed = row.shape.block.1 > 1;
             let depth = row.shape.format == DEPTH32FLOAT.format;
             let allowances = FreshTexture { row }.allowances();
@@ -2094,11 +2086,8 @@ mod tests {
             );
         }
         for row in PATTERNS {
-            let kept = row.case == "fresh-pattern-93";
-            let allowances = FreshPattern { row }.allowances();
-            assert_eq!(allowances.len(), 1 + usize::from(kept), "{}", row.case);
-            let fresh = row.shape().fresh_without_compression();
-            assert!(allowances.contains(&fresh), "{}", row.case);
+            let fresh = vec![row.shape().fresh_without_compression()];
+            assert_eq!(FreshPattern { row }.allowances(), fresh, "{}", row.case);
         }
     }
 

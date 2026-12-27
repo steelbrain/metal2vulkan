@@ -434,7 +434,11 @@ impl Case for PaddedPlaneDraws {
     }
 
     fn allowances(&self) -> Vec<Allowance> {
-        declared(&HANDLE_NOTICES)
+        // The function finds its one sampler, of no border, in an argument buffer.
+        declared(&[
+            Degradation::BicubicFilterArithmetic,
+            Degradation::ArgumentPixelSamplerScaling,
+        ])
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {

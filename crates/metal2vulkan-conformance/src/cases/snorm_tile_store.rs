@@ -33,7 +33,6 @@ use crate::recording::ShaderRef;
 use crate::render::{
     ColorState, PassColor, RenderPass, RenderPipelineSpec, RenderStep, TargetSpec,
 };
-use crate::replay::NOTICES_SITE;
 use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{ColorWriteMask, PixelFormat};
 
@@ -160,22 +159,6 @@ pub fn all() -> Vec<SnormTileStore> {
         .collect()
 }
 
-/// The degrade notices a pass that loads one of these attachments and draws may announce, each of
-/// which a case of this family loosens by.
-///
-/// It is a list and not a device query, because a case never branches on the device: a case asks by
-/// running and reads what came back. The list holds exactly the kinds measured on the two venues of
-/// this round, MoltenVK 1.4.2 on this M3 Max and lavapipe in the local container. A third venue
-/// that announces a kind not here fails the case until its kind is added, which is the model
-/// working: an announced difference nobody named is not an announced difference.
-const PASS_NOTICES: &[Degradation] = &[
-    // The device's own load and store keeps a signed normalized minimum code where Metal's store
-    // raises it.
-    Degradation::SnormMinimumKept,
-    // The same for an `RGB9E5Float` word Metal's store normalizes.
-    Degradation::SharedExponentKept,
-];
-
 /// The bytes of a `SIDE` by `SIDE` target of `texel` bytes a texel whose every channel holds
 /// `code`.
 fn filled(texel: u32, code: &[u8]) -> Vec<u8> {
@@ -288,25 +271,17 @@ impl Case for SnormTileStore {
 
     fn allowances(&self) -> Vec<Allowance> {
         // Each drawn element may be the code the host wrote, kept, and no other in place of
-        // Metal's, by the one kind that explains a differing texel: the
-        // notice the fast default announces where the device's store is not Metal's. The notices
-        // site is loosened by every kind a pass of this family may announce, because which one
-        // fires is the device's and the policy's answer rather than the case's. Nothing else is
-        // loosened: the pass's calls, its status, its command-buffer error and the codes a pass of
-        // no draw left are exact.
-        let mut allowances = vec![Allowance::new(
-            "case/drawn/texels",
-            Loosening::AnyOf(vec![self.subject.kept()]),
-            Justification::notice(self.subject.notice),
-        )];
-        for kind in PASS_NOTICES {
-            allowances.push(Allowance::new(
-                format!("case/{NOTICES_SITE}/*"),
-                Loosening::Unchecked,
-                Justification::notice(*kind),
-            ));
-        }
-        allowances
+        // Metal's, by the notice its format's store announces. Nothing else is loosened but the
+        // notices site: the pass's calls, its status, its command-buffer error and the codes a
+        // pass of no draw left are exact.
+        vec![
+            Allowance::new(
+                "case/drawn/texels",
+                Loosening::AnyOf(vec![self.subject.kept()]),
+                Justification::notice(self.subject.notice),
+            ),
+            crate::replay::notice_allowance(self.subject.notice.code()),
+        ]
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
@@ -383,6 +358,7 @@ mod tests {
 
     use super::*;
     use crate::recording::only_outcome;
+    use crate::replay::NOTICES_SITE;
     use crate::transcript::Transcript;
 
     /// The code Metal's store leaves in place of a signed normalized minimum: the code above it.
@@ -448,7 +424,7 @@ mod tests {
     }
 
     /// Every case of the family states its inputs and its pipeline, and loosens **only** the
-    /// drawing pass's texels and its notices site, each by a degrade notice it names.
+    /// drawing pass's texels, by the notice of its format's store, and its notices site.
     ///
     /// This is the family's whole tolerance story in one assertion: the pass's calls, its status,
     /// its command-buffer error and the codes a pass of no draw left are exact or they are a bug.
@@ -464,29 +440,11 @@ mod tests {
             );
             assert_eq!(case.metal_source(), MetalSource::Run);
             case.shaders().unwrap();
-            let kept = Loosening::AnyOf(vec![case.subject.kept()]);
-            for allowance in case.allowances() {
-                assert!(
-                    allowance.path != "case/drawn/texels" || allowance.loosening == kept,
-                    "{}: {allowance:?}",
-                    case.name()
-                );
-                assert!(
-                    allowance.path == "case/drawn/texels"
-                        || allowance.path == format!("case/{NOTICES_SITE}/*"),
-                    "{}: an allowance outside the drawn texels and the notices: {}",
-                    case.name(),
-                    allowance.path
-                );
-                match &allowance.justified_by {
-                    Justification::Degradation(code) => assert!(
-                        PASS_NOTICES.iter().any(|kind| kind.code() == code),
-                        "{}: {code} is not a tile-store notice",
-                        case.name()
-                    ),
-                    other => panic!("{}: an unexpected tolerance: {other:?}", case.name()),
-                }
-            }
+            let paths: Vec<String> = (case.allowances().into_iter())
+                .map(|allowance| allowance.path)
+                .collect();
+            let notices = format!("case/{NOTICES_SITE}/*");
+            assert_eq!(paths, ["case/drawn/texels", &notices], "{}", case.name());
         }
     }
 }

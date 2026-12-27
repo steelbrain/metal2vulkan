@@ -47,7 +47,7 @@ pub fn all() -> Vec<Scene> {
     vec![
         bordered("sampler-modes-of-a-volume", volumes),
         bordered("sampler-modes-of-an-array", arrays),
-        scene("sampler-modes-of-a-cube", cubes),
+        Scene::new("sampler-modes-of-a-cube", cubes),
         scene("sampler-gradients", gradients),
         scene("gathers-of-shapes", gathers),
         Scene::new("comparisons-of-shapes", comparisons).announcing(&[

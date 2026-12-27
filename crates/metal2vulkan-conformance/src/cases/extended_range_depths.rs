@@ -11,7 +11,6 @@
 //! Dispatches of one thread a texel or a point, over textures of 8 by 4 texels.
 
 use crate::compute_pass::ComputeStep;
-use crate::degradation::Degradation;
 use crate::scene::{Bench, Scene};
 use crate::texture::{TextureRequest, Upload};
 use crate::transcript::Element;
@@ -20,8 +19,7 @@ use metal2vulkan::metal::{PixelFormat, TextureType, TextureUsage};
 /// Every case of the family.
 pub fn all() -> Vec<Scene> {
     vec![
-        Scene::new("an-extended-array-sampled-at-a-slice", sampled)
-            .announcing(&[Degradation::PixelSamplerScaling]),
+        Scene::new("an-extended-array-sampled-at-a-slice", sampled),
         Scene::new("an-extended-volume-written-and-read", volume),
     ]
 }

@@ -1146,10 +1146,14 @@ impl Case for YCbCrConvertedTarget {
         // compared exactly.
         // A loaded pass's codes outside its draw's box in the tiles it touches are Metal's
         // rewrite there and the runtime's own codes ([`LOADED_BOX`]).
-        let mut allowances = vec![
-            crate::replay::notice_allowance(Degradation::PlaneSampleConversion.code()),
-            crate::replay::notice_allowance(Degradation::HalfOutputFastMathBlend.code()),
-        ];
+        let mut allowances = vec![crate::replay::notice_allowance(
+            Degradation::PlaneSampleConversion.code(),
+        )];
+        if self.kind.fills() && self.kind.fill() == FILL_HALF {
+            allowances.push(crate::replay::notice_allowance(
+                Degradation::HalfOutputFastMathBlend.code(),
+            ));
+        }
         allowances.extend(self.outside_box());
         allowances
     }

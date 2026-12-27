@@ -350,16 +350,18 @@ impl Case for PullModelReads {
 
     fn allowances(&self) -> Vec<Allowance> {
         // The notices site alone: every value still compares exactly.
-        [
-            Degradation::ClippedCoverageSplit,
+        let mut notes = vec![
             Degradation::DeviceInterpolation,
             Degradation::DeviceInterpolationOffset,
             Degradation::ExtrapolatedInterpolation,
-            Degradation::HalfOutputFastMathBlend,
-            Degradation::MultisamplePosition,
-        ]
-        .map(|note| crate::replay::notice_allowance(note.code()))
-        .to_vec()
+        ];
+        if *self == PullModelReads::Places {
+            notes.push(Degradation::HalfOutputFastMathBlend);
+            notes.push(Degradation::MultisamplePosition);
+        }
+        (notes.into_iter())
+            .map(|note| crate::replay::notice_allowance(note.code()))
+            .collect()
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {

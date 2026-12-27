@@ -59,7 +59,7 @@ use metal2vulkan::metal::{
 };
 
 use super::extended_range_targets::{fixture_inputs, shader_refs};
-use super::padded_plane_handles::{declared, ACCESSES, FIXTURE, HANDLE_NOTICES, NOTICES};
+use super::padded_plane_handles::{declared, ACCESSES, FIXTURE};
 
 /// Every texture's width and height.
 const N: u32 = 4;
@@ -398,10 +398,14 @@ impl Case for TextureRoutes {
     }
 
     fn allowances(&self) -> Vec<Allowance> {
-        let mut allowances = match self.1 {
-            Route::Slots => declared(&NOTICES),
-            Route::Handles => declared(&HANDLE_NOTICES),
-        };
+        let mut allowances = declared(&[Degradation::PixelSamplerScaling]);
+        // The taps' sum of a texture whose texels the function decodes, which no plane pair is.
+        if self.0 == Set::Formats {
+            allowances.extend(declared(&[Degradation::BicubicFilterArithmetic]));
+        }
+        if self.1 == Route::Handles {
+            allowances.extend(declared(&[Degradation::ArgumentPixelSamplerScaling]));
+        }
         // The two-plane textures' own note. Every value still compares exactly but a curved
         // texel's as a `half`, whose tie Metal rounds up and a device its own way.
         allowances.extend(declared(&[Degradation::PlaneSampleConversion]));
