@@ -67,15 +67,20 @@ mod on_device {
             any = true;
             let name = properties.device_name_as_c_str().expect("a device's name");
             let name = name.to_string_lossy();
-            // SAFETY: as above; the runtime's instance is of Vulkan 1.3 or later.
-            let tools = unsafe {
-                let len = raw.get_physical_device_tool_properties_len(physical.raw());
-                let len = len.unwrap_or_else(|error| panic!("{name}: the tools: {error}"));
-                let mut tools = vec![vk::PhysicalDeviceToolProperties::default(); len];
-                (raw.get_physical_device_tool_properties(physical.raw(), &mut tools))
-                    .unwrap_or_else(|error| panic!("{name}: the tools: {error}"));
-                tools
-            };
+            // The count starts at 0, through the entry point itself: the Windows Intel driver
+            // (Vulkan 1.3.215) answers success to a query of the count alone and writes none.
+            let tools_of = raw.fp_v1_3().get_physical_device_tool_properties;
+            let mut count = 0;
+            // SAFETY: as above; the runtime's instance is of Vulkan 1.3 or later; a count query.
+            unsafe { tools_of(physical.raw(), &mut count, std::ptr::null_mut()) }
+                .result()
+                .unwrap_or_else(|error| panic!("{name}: the tool count: {error}"));
+            let mut tools = vec![vk::PhysicalDeviceToolProperties::default(); count as usize];
+            // SAFETY: as above; `tools` holds `count` entries.
+            unsafe { tools_of(physical.raw(), &mut count, tools.as_mut_ptr()) }
+                .result()
+                .unwrap_or_else(|error| panic!("{name}: the tools: {error}"));
+            tools.truncate(count as usize);
             assert!(
                 (tools.iter()).all(|t| !t.purposes.contains(vk::ToolPurposeFlags::VALIDATION)),
                 "{name} lists a validation tool active: the count is the runtime's and the \
