@@ -71,6 +71,12 @@
 //! driver's fault and nothing else: [`parse`] takes it only of a divergence, on a named device, whose
 //! gap begins with [`DRIVERS_FAULT`]. A run whose bytes are the right ones reads the row as fixed.
 //!
+//! # A stage's weight
+//!
+//! The refusal of a stage past the stage bound names the stage's entry weight, a count of the module's
+//! instructions that a change of the translator moves without moving the gap. The ledger holds such a
+//! refusal at every weight: a row writes `N` for the number (`weight_unnamed`).
+//!
 //! # A write a driver loses now and then
 //!
 //! One word names no gap of a site: `loses`, of a case, a device and the driver's version, for a driver
@@ -125,6 +131,21 @@ pub const ANSWER_SEPARATOR: &str = " | ";
 
 /// What stands for our value in the answer of a row whose driver reads bytes nothing wrote.
 pub const BYTES_NOTHING_WROTE: &str = "ours the bytes nothing wrote";
+
+/// What stands before a stage's weight in the runtime's refusal of a stage past the stage bound.
+const WEIGHT: &str = "of entry weight ";
+
+/// `answer` with `N` in place of the stage's weight, where it names one.
+fn weight_unnamed(answer: &str) -> String {
+    let Some((head, tail)) = answer.split_once(WEIGHT) else {
+        return answer.to_owned();
+    };
+    let rest = tail.trim_start_matches(|digit: char| digit.is_ascii_digit());
+    match rest.len() == tail.len() {
+        true => answer.to_owned(),
+        false => format!("{head}{WEIGHT}N{rest}"),
+    }
+}
 
 /// The head of the gap of a row that ends in [`BYTES_NOTHING_WROTE`].
 pub const DRIVERS_FAULT: &str = "The driver's fault:";
@@ -934,7 +955,12 @@ fn gaps_of(row: &Replayed) -> impl Iterator<Item = Key<'_>> + '_ {
         .iter()
         .map(move |printed| {
             let (site, answer) = split_site(printed);
-            (case, Expects::Refused, site.to_owned(), answer.to_owned())
+            (
+                case,
+                Expects::Refused,
+                site.to_owned(),
+                weight_unnamed(answer),
+            )
         })
         .chain(diverged.iter().map(move |divergence| {
             (

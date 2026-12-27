@@ -5308,6 +5308,51 @@ fn a_row_of_bytes_nothing_wrote_covers_any_of_them_and_dies_with_the_fault() {
     }
 }
 
+/// The refusal of a stage past the stage bound names a weight every translator change may move: its row
+/// holds it at each weight, and holds no other refusal; a row that names a weight holds none.
+#[test]
+fn a_row_of_a_stage_past_the_bound_holds_it_at_every_weight() {
+    use crate::known_gaps::{against, parse, Expectation};
+    let case = LedgerCase::new("ledger-stage-weight");
+    let recording = recording_of(&case, case.metal(7), 3);
+    let refused = |why: &str| {
+        let mut side = StubSide::new(words(&[7]))
+            .refusing("texture", Failure::named("Error::Unsupported", why));
+        replay_against(&case, &mut side, &recording).unwrap()
+    };
+    let heavy =
+        |weight: &str| format!("a stage of entry weight {weight} past the stage bound is not made");
+    let first = refused(&heavy("262149"));
+    let found = against(std::slice::from_ref(&first), &[]);
+    let [Expectation::Unlisted { site, answer, .. }] = found.as_slice() else {
+        panic!("{found:?}");
+    };
+    assert!(answer.contains(&heavy("N")), "{answer}");
+    let rows = |answer: &str| {
+        let name = case.name();
+        parse(&format!(
+            "{name}\t*\trefused\t{site}\t{answer}\ta gap of ours\n"
+        ))
+        .unwrap()
+    };
+    let row = rows(answer);
+    for weight in ["262149", "262142", "7"] {
+        assert_eq!(
+            against(&[refused(&heavy(weight))], &row),
+            Vec::new(),
+            "{weight}"
+        );
+    }
+    for other in [
+        "a stage of entry weight past the stage bound is not made",
+        "no helper is set",
+    ] {
+        assert_eq!(against(&[refused(other)], &row).len(), 2, "{other}");
+    }
+    let named = rows(&answer.replace(&heavy("N"), &heavy("262149")));
+    assert_eq!(against(&[first], &named).len(), 2);
+}
+
 /// A divergence never launders a refusal of the same case: the verdict carries both, and the
 /// ledger holds a refusal row against a case that also diverges.
 ///
