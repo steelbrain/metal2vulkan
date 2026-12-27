@@ -3,13 +3,18 @@
 //! - Under a device cfg, on every device of the cfg's kind: the device's answer
 //!   (`programmableSamplePositionsSupported`) is yes exactly where it lists
 //!   `VK_EXT_sample_locations` with locations at every sample count above 1 it renders, a grid of
-//!   at least 1 x 1, every sixteenth of a pixel from 0 to 15/16 and variable locations; each
-//!   device prints its answer and the extension's properties.
+//!   at least 1 x 1, every sixteenth of a pixel from 0 to 15/16 and variable locations, and has
+//!   unified image layouts; each device prints its answer and the extension's properties.
+//! - On every device, the answer is one a program can plan by: where it is yes, a pass at positions
+//!   of its own with a depth and a stencil attachment runs, and a second pass at the same positions
+//!   finds each sample's depth and stencil as the first left them; where it is no, that pass, and
+//!   the same without the two attachments, is refused for the answer.
 //! - On every device: a pass is refused as Metal's validation stops it, with more positions than
 //!   samples, a coordinate outside `[0, 1)` (1, below 0, NaN), or a position other than the
 //!   centre in a pass of one sample; the default positions set, at 1 and at 4 samples, are taken
 //!   as none. A device that answers no refuses four other positions; one that answers yes takes
-//!   them, refuses them beside a depth attachment as a pass it does not build.
+//!   them, beside a depth attachment too, but beside one the pass resolves, which it does not
+//!   build.
 //! - On every device: a fragment function that interpolates at a sample reads its input at the
 //!   sample's position in the pass, the default ones and the pass's own: a sample it names
 //!   (`pm_sample`), and each covered sample of a function that loops over them
@@ -24,8 +29,8 @@
 //! With no device, on every build:
 //! - The answer's gates (`Locations::offered`): a device answers yes only where its
 //!   `sampleLocationSampleCounts` hold every count above 1 it renders, each alone, its grid is 1 x
-//!   1 or more, its coordinate range holds `[0, 15/16]`, its sub-pixel bits are 4 or more and its
-//!   locations vary; each property one short of that answers no.
+//!   1 or more, its coordinate range holds `[0, 15/16]`, its sub-pixel bits are 4 or more, its
+//!   locations vary and it has unified image layouts; each one short of that answers no.
 //! - Placement (`positions::locations`): every coordinate in `[0, 1)` lands on a sixteenth from 0
 //!   to 15/16, the nearest, a tie up (the rounding the conformance suite's rows measured on an
 //!   Apple M4), so no device that answers yes sees a location outside its range or finer than its
@@ -67,14 +72,17 @@ mod placed {
     #[test]
     fn the_answer_needs_every_count_it_renders_and_metal_s_grid() {
         let renders = vk::SampleCountFlags::TYPE_1 | TWO | FOUR;
-        assert!(Locations::offered(&at_minimum(TWO | FOUR), renders));
-        assert!(Locations::offered(
+        let offered = |properties: &_, renders| Locations::offered(properties, renders, true);
+        assert!(offered(&at_minimum(TWO | FOUR), renders));
+        assert!(offered(
             &at_minimum(FOUR),
             vk::SampleCountFlags::TYPE_1 | FOUR
         ));
         // Each count above 1 is gated alone.
-        assert!(!Locations::offered(&at_minimum(FOUR), renders));
-        assert!(!Locations::offered(&at_minimum(TWO), renders));
+        assert!(!offered(&at_minimum(FOUR), renders));
+        assert!(!offered(&at_minimum(TWO), renders));
+        // Without unified image layouts no pass keeps its depth, whatever the properties.
+        assert!(!Locations::offered(&at_minimum(TWO | FOUR), renders, false));
         let short: [fn(&mut vk::PhysicalDeviceSampleLocationsPropertiesEXT); 5] = [
             |p| p.max_sample_location_grid_size.width = 0,
             |p| p.max_sample_location_grid_size.height = 0,
@@ -85,7 +93,7 @@ mod placed {
         for (at, cut) in short.iter().enumerate() {
             let mut properties = at_minimum(TWO | FOUR);
             cut(&mut properties);
-            assert!(!Locations::offered(&properties, renders), "property {at}");
+            assert!(!offered(&properties, renders), "property {at}");
         }
     }
 
@@ -399,8 +407,8 @@ mod on_device {
         ColorAttachmentDescriptor, CompareFunction, CullMode, DepthStencilDescriptor, Device,
         Error, FunctionDescriptor, Gap, LoadAction, PassCut, PixelFormat, PrimitiveType, Refusal,
         Region, RenderCommandEncoder, RenderPassKind, RenderPipelineDescriptor, SamplePosition,
-        SamplePositionsKind, ScissorRect, StageSource, StorageMode, StoreAction, Texture,
-        TextureDescriptor, TextureType, TextureUsage, Viewport,
+        SamplePositionsKind, ScissorRect, StageSource, StencilOperation, StorageMode, StoreAction,
+        Texture, TextureDescriptor, TextureType, TextureUsage, Viewport,
     };
     use ash::vk;
     use metal2vulkan_devtools::engine_dir;
@@ -447,7 +455,8 @@ mod on_device {
         Some(locations)
     }
 
-    /// The device's answer, printed, held to its properties: yes exactly where it lists the
+    /// The device's answer, printed, held to its properties: yes exactly where it has unified image
+    /// layouts and lists the
     /// extension with locations at each count above 1 it renders (`supportsTextureSampleCount:`),
     /// a grid of at least 1 x 1, every sixteenth from 0 to 15/16, and variable locations.
     fn answer(name: &str, device: &Device) -> bool {
@@ -467,7 +476,13 @@ mod on_device {
                 && l.sample_location_sub_pixel_bits >= 4
                 && l.variable_sample_locations == vk::TRUE
         });
-        assert_eq!(answer, held, "{name}: the answer and the properties");
+        let unified = device.core().capabilities.unified_layouts;
+        println!("{name}: unified image layouts {unified}");
+        assert_eq!(
+            answer,
+            held && unified,
+            "{name}: the answer and the queries"
+        );
         answer
     }
 
@@ -947,11 +962,7 @@ mod on_device {
                     kind: RenderPassKind::SamplePositions,
                 })
             };
-            let want = match device.core().capabilities.unified_layouts {
-                true => Outcome::Taken,
-                false => gap(),
-            };
-            assert_eq!(got, want, "{what}");
+            assert_eq!(got, Outcome::Taken, "{what}");
             // No command names the positions a resolve of the depth reads.
             let resolved = target(&device, PixelFormat::Depth32Float, 1);
             let what = format!("{name}: four at 0.25 and a depth resolved");
@@ -971,6 +982,150 @@ mod on_device {
             let got = begin(&what, &queue, (&four_samples, Some(&depth)), defaults());
             println!("{what}: {got:?}");
             assert_eq!(got, Outcome::Taken, "{what}");
+        });
+    }
+
+    /// The answer is one a program can plan by. A device that says yes runs a pass of four samples
+    /// at positions of its own with a depth and a stencil attachment, and a second pass at the same
+    /// positions finds each sample's depth, and each sample's stencil, as the first left them: red
+    /// is drawn left of a slanted edge, then green over the whole target where the depth (or the
+    /// stencil) says nothing was drawn, and the two passes resolve to the bytes of one pass that
+    /// draws both, every texel's red and green one whole. A device that says no refuses that pass,
+    /// and the same without the two attachments, and names the question.
+    #[test]
+    fn every_device_that_says_yes_keeps_the_depth_and_stencil_of_a_pass_at_its_own_positions() {
+        let library = examples();
+        let both = PixelFormat::Depth32FloatStencil8;
+        let mut d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+        d.raster_sample_count = 4;
+        d.depth_format = Some(both);
+        d.stencil_format = Some(both);
+        each_device(|name, _, device| {
+            let queue = device.new_command_queue(1).expect("a queue");
+            let planned = |samples: &Texture, held: Option<&Texture>, load: LoadAction| {
+                let mut p = pass(samples, None);
+                p.color_attachments[0].load_action = load;
+                p.color_attachments[0].store_action = StoreAction::Store;
+                p.depth_attachment.texture = held.cloned();
+                p.depth_attachment.load_action = load;
+                p.depth_attachment.clear_depth = 1.0;
+                p.depth_attachment.store_action = StoreAction::Store;
+                p.stencil_attachment.texture = held.cloned();
+                p.stencil_attachment.load_action = load;
+                p.stencil_attachment.store_action = StoreAction::Store;
+                p.sample_positions = own();
+                p
+            };
+            let samples = color(&device, 4);
+            let held = target(&device, both, 4);
+            if !answer(name, &device) {
+                for held in [None, Some(&held)] {
+                    let p = planned(&samples, held, LoadAction::Clear);
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let refusal = (command_buffer.render_command_encoder(&p))
+                        .map(|encoder| encoder.end_encoding())
+                        .expect_err("a pass at positions of its own");
+                    let what = format!("{name}: beside a depth and a stencil {}", held.is_some());
+                    println!("{what}: {refusal}");
+                    assert!(
+                        (refusal.to_string()).contains("programmableSamplePositionsSupported"),
+                        "{what}: {refusal}"
+                    );
+                    let got = outcome(&what, Err(refusal));
+                    let want = refused(SamplePositionsKind::Unsupported, 4, 4);
+                    assert_eq!(got, want, "{what}");
+                }
+                return;
+            }
+            let state = state(name, &device, &d);
+            let mut buffers = Buffers::new(&device);
+            // A slanted edge from x 2.3 at the top to x 5.6 at the bottom, in pixels; and a
+            // triangle over the whole target.
+            let at = |pixels: f32| pixels / SIDE as f32 * 2.0 - 1.0;
+            let left = buffers.of(&device, &floats(&[at(2.3), -1.0, at(5.6), 1.0, -9.0, 0.0]));
+            let whole = buffers.of(&device, &floats(&[-1.0, -3.0, -1.0, 3.0, 9.0, 0.0]));
+            let red = buffers.of(&device, &floats(&[[1.0, 0.0, 0.0, 1.0]; 3].concat()));
+            let green = buffers.of(&device, &floats(&[[0.0, 1.0, 0.0, 1.0]; 3].concat()));
+            let mut kept = Vec::new();
+            for by_stencil in [false, true] {
+                // Drawn first, at reference 1; and drawn where nothing was, at reference 0.
+                let tests = [true, false].map(|first| {
+                    let mut test = DepthStencilDescriptor::default();
+                    test.depth_write_enabled = first;
+                    test.depth_compare_function = match first || by_stencil {
+                        true => CompareFunction::Always,
+                        false => CompareFunction::Less,
+                    };
+                    for face in [&mut test.front_face_stencil, &mut test.back_face_stencil] {
+                        face.stencil_compare_function = match first || !by_stencil {
+                            true => CompareFunction::Always,
+                            false => CompareFunction::Equal,
+                        };
+                        if first {
+                            face.depth_stencil_pass_operation = StencilOperation::Replace;
+                        }
+                    }
+                    device.new_depth_stencil_state(&test)
+                });
+                for passes in [1, 2] {
+                    let what = format!("{name}: by stencil {by_stencil}, in {passes} passes");
+                    let ok = |r: Result<(), Error>| r.unwrap_or_else(|e| panic!("{what}: {e}"));
+                    let samples = color(&device, 4);
+                    let held = target(&device, both, 4);
+                    let resolved = color(&device, 1);
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let draw = |encoder: &mut RenderCommandEncoder, first: bool| {
+                        ok(encoder.set_render_pipeline_state(&state));
+                        encoder.set_cull_mode(CullMode::None);
+                        ok(encoder.set_depth_stencil_state(Some(&tests[usize::from(!first)])));
+                        encoder.set_stencil_reference_value(u32::from(first));
+                        let (corners, colors) = match first {
+                            true => (&left, &red),
+                            false => (&whole, &green),
+                        };
+                        ok(encoder.set_vertex_buffer(Some(corners), 0, 0));
+                        ok(encoder.set_vertex_buffer(Some(colors), 0, 1));
+                        ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                    };
+                    for at in 0..passes {
+                        let load = match at {
+                            0 => LoadAction::Clear,
+                            _ => LoadAction::Load,
+                        };
+                        let mut p = planned(&samples, Some(&held), load);
+                        if at + 1 == passes {
+                            let c = &mut p.color_attachments[0];
+                            c.store_action = StoreAction::MultisampleResolve;
+                            c.resolve_texture = Some(resolved.clone());
+                        }
+                        let mut encoder = (command_buffer.render_command_encoder(&p))
+                            .unwrap_or_else(|error| panic!("{what}: {error}"));
+                        if at == 0 {
+                            draw(&mut encoder, true);
+                        }
+                        if at + 1 == passes {
+                            draw(&mut encoder, false);
+                        }
+                        encoder.end_encoding();
+                    }
+                    ran(&what, &command_buffer);
+                    let texels = texels(&resolved);
+                    let reds: Vec<u8> = texels.chunks(4).map(|texel| texel[0]).collect();
+                    println!("{what}: reds {reds:?}");
+                    assert!(
+                        reds.iter().any(|&red| red != 0 && red != 255),
+                        "{what}: the edge crosses a pixel's samples"
+                    );
+                    for (at, texel) in texels.chunks(4).enumerate() {
+                        let sum = u32::from(texel[0]) + u32::from(texel[1]);
+                        assert!((254..=256).contains(&sum), "{what}: texel {at}: {texel:?}");
+                    }
+                    kept.push((what, texels));
+                }
+            }
+            for (what, texels) in &kept {
+                assert_eq!(*texels, kept[0].1, "{what}, against {}", kept[0].0);
+            }
         });
     }
 

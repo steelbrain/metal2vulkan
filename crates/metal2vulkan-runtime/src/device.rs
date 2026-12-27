@@ -962,7 +962,8 @@ impl Device {
                 // The translator's flags are its own `vk`'s: the same bits.
                 let raster = translator.metal_properties().raster_sample_counts.as_raw();
                 let raster = vk::SampleCountFlags::from_raw(raster);
-                crate::positions::Locations::offered(locations, raster).then(|| {
+                let unified = capabilities.unified_layouts;
+                crate::positions::Locations::offered(locations, raster, unified).then(|| {
                     crate::positions::Locations {
                         loader: ash::ext::sample_locations::Device::new(vk_instance, &device),
                         counts: locations.sample_location_sample_counts,
@@ -1347,7 +1348,9 @@ impl Device {
     /// count above 1 that [`supports_texture_sample_count`](Device::supports_texture_sample_count)
     /// answers, one set for every pixel, every sixteenth of a pixel from 0 to 15/16 (Metal's
     /// grid), and locations that may differ between the pipelines of one command buffer
-    /// (`variableSampleLocations`). False elsewhere, where a pass whose positions differ from the
+    /// (`variableSampleLocations`), and where every image stays in the general layout
+    /// (`unifiedImageLayouts`), without which a pass could not keep its depth at positions of its
+    /// own. False elsewhere, where a pass whose positions differ from the
     /// defaults is refused ([`Refusal::SamplePositions`]), as Metal refuses positions on a device
     /// that does not support them.
     pub fn programmable_sample_positions_supported(&self) -> bool {

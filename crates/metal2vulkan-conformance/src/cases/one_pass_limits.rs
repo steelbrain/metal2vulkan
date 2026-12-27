@@ -7,6 +7,9 @@
 //!
 //! - `depth-at-custom-positions`: tested where the pass places its samples, in one pass and loaded
 //!   by a second.
+//! - `depth-resolved-at-custom-positions`: the depths of such a pass resolved by each filter, where a
+//!   box covers the first sample alone of a column of pixels, at the pass's positions and not at the
+//!   device's own.
 //! - `depth-ranges-past-the-viewport`: under the clamp mode, and two ranges or two directions of
 //!   viewports that a vertex function chooses from.
 //! - `color-fetched-from-a-level-slice-or-plane`: `[[color(0)]]` of an attachment past its
@@ -53,7 +56,7 @@ use crate::render::{
 use crate::scene::{draw, Bench, Scene};
 use crate::texture::{Over, TextureRequest};
 use crate::transcript::{Element, Value};
-use crate::values::{LoadAction, SamplePosition, StoreAction};
+use crate::values::{LoadAction, MultisampleDepthResolveFilter, SamplePosition, StoreAction};
 use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
 use metal2vulkan::metal::{
     CompareFunction, DepthClipMode, PixelFormat, PrimitiveTopologyClass, PrimitiveType,
@@ -64,6 +67,7 @@ use metal2vulkan::metal::{
 pub fn all() -> Vec<Scene> {
     vec![
         Scene::new("depth-at-custom-positions", depth_at_positions),
+        Scene::new("depth-resolved-at-custom-positions", depth_resolved),
         Scene::new("depth-ranges-past-the-viewport", ranges),
         Scene::new("color-fetched-from-a-level-slice-or-plane", fetched)
             .announcing(&[Degradation::UnorderedFetchWithinDraw]),
@@ -202,6 +206,39 @@ fn depth_at_positions(b: &mut Bench<'_>) {
             };
             b.render(&work)?;
             b.shows_texels("covered", into, SIZE, Element::F16, 4)
+        });
+    }
+}
+
+fn depth_resolved(b: &mut Bench<'_>) {
+    // A box whose right edge lies a quarter across pixel 5: past its first sample at the pass's
+    // positions, and left of the first of the device's own.
+    const EDGE: f32 = 5.25 / 8.0 - 1.0;
+    for (name, filter) in [
+        ("sample-0", MultisampleDepthResolveFilter::Sample0),
+        ("least", MultisampleDepthResolveFilter::Min),
+        ("greatest", MultisampleDepthResolveFilter::Max),
+    ] {
+        b.row(name, |b| {
+            let samples = b.target(&TargetSpec::plain(COLOR, SIZE).multisampled(4))?;
+            let depths = b.target(&TargetSpec::plain(DEPTH, SIZE).multisampled(4))?;
+            let into = b.target(&TargetSpec::read(COLOR, SIZE))?;
+            let deep = b.target(&TargetSpec::read(DEPTH, SIZE))?;
+            let writes = depth_state(b, CompareFunction::Always, true)?;
+            let mut steps = vec![
+                RenderStep::Pipeline(plain(b, Some(DEPTH), 4)?),
+                RenderStep::DepthStencilState(writes),
+            ];
+            steps.extend(boxed(b, [-1.0, -1.0, EDGE, 1.0], 0.25, RED)?);
+            let color = PassColor::cleared(samples, NOTHING).resolving(into);
+            b.render(&[whole(
+                RenderPass::clearing(vec![color])
+                    .with_depth(PassDepth::cleared(depths, 1.0).resolving(deep, filter))
+                    .at(apart())
+                    .drawing(steps),
+            )])?;
+            b.shows_texels("covered", into, SIZE, Element::F16, 4)?;
+            b.shows_texels("depth", deep, SIZE, Element::F32, 1)
         });
     }
 }

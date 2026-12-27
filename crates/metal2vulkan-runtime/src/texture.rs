@@ -4429,8 +4429,8 @@ pub(crate) struct Plan {
     /// (`VUID-vkCmdDraw-sampleLocationsEnable-02689`): a multisample depth render target on a
     /// device that offers positions, where its image format query makes it so. A move of such an
     /// image to another layout leaves its depth undefined unless it names the locations the depth
-    /// was last rendered at, so only under unified image layouts, where a depth image stays in the
-    /// general layout from its first use on (`Core::home`).
+    /// was last rendered at, so a device offers them only under unified image layouts, where a
+    /// depth image stays in the general layout from its first use on (`Core::home`).
     positions: bool,
     /// A draw may read an attachment of its own pass through the texture, and each sampled view
     /// has a second element ([`Image`]'s `attachment_reads`): the image has the feedback usage on
@@ -6181,7 +6181,6 @@ fn planned(
     if samples != vk::SampleCountFlags::TYPE_1
         && plan.aspects.contains(vk::ImageAspectFlags::DEPTH)
         && image_usage.contains(vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT)
-        && core.capabilities.unified_layouts
         && core.sample_locations.is_some()
     {
         let mut query = with(image_usage);

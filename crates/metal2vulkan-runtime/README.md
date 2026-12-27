@@ -141,7 +141,8 @@ them over this crate's items:
 - `Device::programmable_sample_positions_supported` answers `programmableSamplePositionsSupported`:
   true where the device lists `VK_EXT_sample_locations` with locations at every sample count above
   1 that `Device::supports_texture_sample_count` answers, one set for every pixel, every sixteenth
-  of a pixel from 0 to 15/16, and `variableSampleLocations`. A pass then rasterizes at the
+  of a pixel from 0 to 15/16, and `variableSampleLocations`, and has unified image layouts (Floor:
+  Image layouts), which a depth attachment of such a pass needs. A pass then rasterizes at the
   positions its descriptor sets (`RenderPassDescriptor::sample_positions`), each coordinate taken
   to the nearest sixteenth (a tie up, at most 15/16) and each sample past the positions given at
   the pixel's corner, as an Apple M4 takes them.
@@ -10480,13 +10481,16 @@ cache is answered compile-required on both.
   slices), and a pass with no attachment past the device's `maxFramebufferWidth` or
   `maxFramebufferHeight` (`NoAttachment`). The descriptor has no field for a
   rasterization rate map, tile sizes, imageblock and threadgroup memory, sample buffer
-  attachments or store action options. The replay
+  attachments or store action options (`MTLStoreActionOptionCustomSamplePositions`, deprecated,
+  changes nothing of a colour attachment, whose samples resolve to their average wherever they lie,
+  so the program that uses the runtime leaves it out there). The replay
   streams' passes render into one or two color attachments and a stencil attachment or a
   `Depth32Float` depth attachment, each a level of a 2D texture of one sample, with `Load`,
   `Clear` and `DontCare` loads and `Store`, `DontCare` and `Unknown` stores.
 - Programmable sample positions (`RenderPassDescriptor::sample_positions`) are built through
   `VK_EXT_sample_locations`, on a device whose properties hold Metal's grid at every sample count
-  it renders (`Device::programmable_sample_positions_supported`). A device without the extension,
+  it renders and that has unified image layouts (`Device::programmable_sample_positions_supported`).
+  A device without the extension or those layouts,
   or whose properties fall short of that (a sample count it renders missing from
   `sampleLocationSampleCounts`, a coordinate range short of 15/16, fewer than 4 sub-pixel bits,
   or no `variableSampleLocations`), answers no; a pass there that sets positions other than the
@@ -10496,17 +10500,20 @@ cache is answered compile-required on both.
   on every device: Vulkan has no instruction that reads them, so a draw through a state whose
   fragment function calls it pushes them, 16 bytes; no other draw does. An index past the pass's
   samples, undefined in Metal, answers another sample's position or the pixel's corner.
-  Such a pass renders a depth attachment too on a device with unified image layouts (Floor: Image
-  layouts), which makes every multisample depth render target sample-locations-compatible, as
+  Such a pass renders a depth attachment too: a device that answers yes makes every multisample
+  depth render target sample-locations-compatible, as
   Vulkan asks of the pass's: a move of such an image to another layout leaves its depth undefined
-  unless it names the locations the depth was last rendered at, and there its image never moves.
-  Three shapes are not built. On a device without unified image layouts, a pass that sets other
-  positions and has a depth attachment is `Gap::RenderPass` of `SamplePositions`: there a blit's copy
+  unless it names the locations the depth was last rendered at, and under unified image layouts its
+  image never moves.
+  A device without them (the Iris Xe, the RX 550, and with Mesa 26.3.2 every Radeon before GFX11)
+  answers no whatever its extension offers: there a blit's copy
   of the depth moves the image to a transfer layout and back, both moves would have to name the
-  positions the depth was last drawn at, and a blit encoder is told none. A pass with no depth
-  attachment runs at its positions there too. A pass that resolves its depth is that gap on every
-  device: no command of a dynamic rendering names the locations a resolve
-  reads the depth at. The third is a draw in such a pass whose fragment function interpolates at a
+  positions the depth was last drawn at, and a blit encoder is told none. What is lost there is the
+  pass with no depth attachment, which Vulkan would run at its positions and which is refused with
+  the rest. No program is known to ask for it; a report that names one opens it.
+  Two shapes are not built. A pass that resolves its depth is `Gap::RenderPass` of
+  `SamplePositions`: no command of a dynamic rendering names the locations a resolve
+  reads the depth at. The other is a draw in such a pass whose fragment function interpolates at a
   sample (`interpolate_at_sample`, or a sample-qualified input read per covered sample) and which
   the runtime does not lower again: a mesh pipeline state's, one the consumer compiled, or a state a
   command of an indirect command buffer sets. It is `Gap::Draw` of `SamplePositions`, as Vulkan

@@ -3,9 +3,10 @@
 //!
 //! A device offers them through `VK_EXT_sample_locations` (one of the floor's
 //! [`OPTIONAL_EXTENSIONS`](crate::floor::OPTIONAL_EXTENSIONS)), and answers
-//! `programmableSamplePositionsSupported` yes only where its properties hold what a pass needs
-//! ([`Locations::offered`]); a device that does not answers no, and a pass that sets other
-//! positions there is refused, as Metal refuses positions a device does not support.
+//! `programmableSamplePositionsSupported` yes only where its properties hold what a pass needs and
+//! its images stay in one layout, as a depth attachment's must ([`Locations::offered`]); a device
+//! that does not answers no, and a pass that sets other positions there is refused, as Metal
+//! refuses positions a device does not support.
 //!
 //! A pass's positions ([`locations`]) are taken as Metal takes them: each coordinate to the nearest
 //! sixteenth of a pixel, a tie up, at most 15/16 ([`on_grid`], the rule the conformance suite's
@@ -148,16 +149,23 @@ impl Locations {
     /// `sampleLocationSubPixelBits` of 4 or more), and locations that differ between the
     /// pipelines of one command buffer (`variableSampleLocations`). Vulkan requires all but the
     /// counts past 4 and the last of every device that lists the extension.
+    ///
+    /// And only where every image stays in the general layout (`unified_layouts`,
+    /// `Capabilities::unified_layouts`): a move of a depth image to another layout leaves its depth
+    /// undefined unless it names the locations the depth was last rendered at (vkspec, "Image
+    /// Layout Transitions", of `VkSampleLocationsInfoEXT`), and a move encoded in another command
+    /// buffer cannot know them. A device that took positions without a depth attachment alone would
+    /// answer yes for passes it refuses.
     pub(crate) fn offered(
         properties: &vk::PhysicalDeviceSampleLocationsPropertiesEXT,
         raster: vk::SampleCountFlags,
+        unified_layouts: bool,
     ) -> bool {
         let multisample = vk::SampleCountFlags::from_raw(raster.as_raw() & !1);
         let grid = properties.max_sample_location_grid_size;
         let [low, high] = properties.sample_location_coordinate_range;
-        properties
-            .sample_location_sample_counts
-            .contains(multisample)
+        unified_layouts
+            && (properties.sample_location_sample_counts).contains(multisample)
             && grid.width >= 1
             && grid.height >= 1
             && low <= 0.0

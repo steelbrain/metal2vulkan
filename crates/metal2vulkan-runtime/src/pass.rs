@@ -454,9 +454,8 @@ pub struct RenderPassDescriptor {
     /// positions than the pass's samples, a coordinate outside `[0, 1)`, other positions in a pass
     /// of one sample, or on a device that answers no. Not built
     /// ([`RenderPassKind::SamplePositions`]): other positions at a sample count whose locations the
-    /// device does not offer, in a pass that resolves its depth attachment, or in a pass with a
-    /// depth attachment on a device without unified image layouts (`unifiedImageLayouts`), or whose
-    /// image format query does not make its image for them. A
+    /// device does not offer, in a pass that resolves its depth attachment, or beside a depth
+    /// attachment whose image format query does not make its image for them. A
     /// fragment function that interpolates at a sample reads its input at the sample's position
     /// here, as on Metal; a mesh pipeline state's that does so is not built
     /// ([`DrawKind::SamplePositions`](crate::DrawKind::SamplePositions)).

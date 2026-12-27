@@ -4528,7 +4528,7 @@ impl fmt::Display for Refusal {
             } => {
                 let why = match kind {
                     SamplePositionsKind::Unsupported => {
-                        "the device has no programmable sample positions"
+                        "the device answers programmableSamplePositionsSupported no"
                     }
                     SamplePositionsKind::Count => "more positions than samples",
                     SamplePositionsKind::Coordinate => "a coordinate outside [0, 1)",

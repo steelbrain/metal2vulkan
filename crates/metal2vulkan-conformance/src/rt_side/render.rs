@@ -132,8 +132,10 @@ fn store(action: StoreAction) -> Answer<rt::StoreAction> {
     })
 }
 
-/// An attachment's store action options, refused where set: the runtime's attachments have no
-/// field for them.
+/// A depth or stencil attachment's store action options, refused where set: the runtime's
+/// attachments have no field for them. A colour attachment's one option,
+/// `MTLStoreActionOptionCustomSamplePositions`, is left out, as the program that uses the runtime
+/// leaves it out: the samples it keeps the positions of resolve to their average wherever they lie.
 fn optionless(options: StoreActionOptions) -> Answer<()> {
     if options != StoreActionOptions::default() {
         return Err(Failure::unavailable("storeActionOptions"));
@@ -1186,7 +1188,6 @@ impl RtSide<'_> {
         descriptor.render_target_array_length = pass.array_length;
         for (at, color) in pass.colors.iter().enumerate() {
             let Some(held) = color.texture else { continue };
-            optionless(color.options)?;
             let attachment = (descriptor.color_attachments.get_mut(at))
                 .ok_or_else(|| Failure::named("NoSuchAttachment", format!("color {at}")))?;
             attachment.texture = Some(self.held_texture(held)?.clone());
