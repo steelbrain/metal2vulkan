@@ -8,7 +8,10 @@
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
     use crate::tests::draw::on_device::{half_bits, library, Buffers};
-    use crate::{ComputePipelineDescriptor, Device, DispatchType, FunctionDescriptor, StageSource};
+    use crate::{
+        ComputePipelineDescriptor, Device, DispatchType, FunctionDescriptor, PrecisionNote,
+        StageSource,
+    };
     use metal2vulkan_devtools::engine_dir;
 
     /// The bases: zeros, values a hair and more below zero, and numbers.
@@ -37,8 +40,15 @@ mod on_device {
             .collect()
     }
 
-    /// What fixture `entry` writes for `input`: `bytes` a thread, a thread an element of `threads`.
-    fn run(name: &str, device: &Device, entry: &str, input: &[u8], bytes: usize) -> Vec<u8> {
+    /// What fixture `entry` writes for `input`, `bytes` a thread, and whether the kernel's state
+    /// notes that a `half` below the smallest normal one may be a zero.
+    fn run(
+        name: &str,
+        device: &Device,
+        entry: &str,
+        input: &[u8],
+        bytes: usize,
+    ) -> (Vec<u8>, bool) {
         let threads = pairs().len();
         let library = library(&engine_dir().join(format!("{entry}.ll")));
         let function = library.function(entry).expect("the kernel");
@@ -48,6 +58,12 @@ mod on_device {
         let state = device
             .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers)
             .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let flushes = [
+            PrecisionNote::NativeHalfQuantize,
+            PrecisionNote::DeviceHalfDenormals,
+        ]
+        .iter()
+        .any(|note| state.precision_notes().contains(note));
         let mut buffers = Buffers::new(device);
         let read = buffers.of(device, input);
         let output = buffers.of(device, &vec![0xEE; threads * bytes]);
@@ -67,10 +83,11 @@ mod on_device {
         finished(name, &command_buffer);
         assert_eq!(command_buffer.error(), None, "{name}");
         let contents = output.contents().expect("a Shared buffer").cast::<u8>();
-        (0..threads * bytes)
+        let written = (0..threads * bytes)
             // SAFETY: the byte lies in the buffer, which is alive, and its work completed.
             .map(|at| unsafe { contents.as_ptr().add(at).read_volatile() })
-            .collect()
+            .collect();
+        (written, flushes)
     }
 
     /// The value of the `half` of bits `bits`.
@@ -109,7 +126,7 @@ mod on_device {
             .flat_map(|(x, y)| [x.to_le_bytes(), y.to_le_bytes()].concat())
             .collect();
         each_device(|name, _, device| {
-            let got = run(name, &device, "trn_math_fast", &input, 128);
+            let (got, _) = run(name, &device, "trn_math_fast", &input, 128);
             let mut wrong = Vec::new();
             for (at, &pair) in pairs().iter().enumerate() {
                 let word = got[at * 128 + 88..][..4].try_into().expect("a word");
@@ -123,7 +140,8 @@ mod on_device {
         });
     }
 
-    /// `half`: the 12th `half` of the 16 `trn_half_fast` writes a thread.
+    /// `half`: the 12th `half` of the 16 `trn_half_fast` writes a thread. A power below the smallest
+    /// normal `half` may be a zero where the state notes it.
     #[test]
     fn every_device_answers_a_half_powr_of_zero_and_below_as_metal_does() {
         // The operand cut to a `half`'s bits, which moves it by under a thousandth.
@@ -136,12 +154,14 @@ mod on_device {
             .flat_map(|&(x, y)| [half(x), half(y)].concat())
             .collect();
         each_device(|name, _, device| {
-            let got = run(name, &device, "trn_half_fast", &input, 32);
+            let (got, flushes) = run(name, &device, "trn_half_fast", &input, 32);
             let mut wrong = Vec::new();
             for (at, &pair) in pairs().iter().enumerate() {
                 let word = got[at * 32 + 22..][..2].try_into().expect("a half");
                 let answer = half_value(u16::from_le_bytes(word));
-                if !holds(pair, answer, 0.01) {
+                let (x, y) = pair;
+                let flushed = flushes && answer == 0.0 && x > 0.0 && x.powf(y) < 2f32.powi(-14);
+                if !holds(pair, answer, 0.01) && !flushed {
                     wrong.push((pair, answer));
                 }
             }
