@@ -185,6 +185,7 @@ pub mod half_read_nans;
 pub mod half_storage_writes;
 pub mod half_texel_nans;
 pub mod half_write_nans;
+pub mod handle_levels;
 pub mod handler_probes;
 pub mod handler_waits;
 pub mod heap_facts;
@@ -605,6 +606,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(pixel_downscales::all()),
         boxed(half_write_nans::all()),
         boxed(half_read_nans::all()),
+        boxed(handle_levels::all()),
         boxed(read_through::all()),
         boxed(half_texel_nans::all()),
         boxed([denormal_word_fetches::all().remove(0)]),

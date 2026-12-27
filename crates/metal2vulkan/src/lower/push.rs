@@ -196,6 +196,7 @@ pub const fn shape(f: PushField) -> FieldShape {
         | PushField::PrivateArenaAddress
         | PushField::ConstantDataAddress
         | PushField::TexelSwizzles
+        | PushField::HandleLevels
         | PushField::StageInRegionAddress => FieldShape::U64,
         // A Metal address, low word first: the same eight bytes as a `u64`, readable without
         // `shaderInt64`.

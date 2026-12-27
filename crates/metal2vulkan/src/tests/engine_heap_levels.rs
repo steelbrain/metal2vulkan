@@ -7,6 +7,11 @@
 //! texture made for shader writes alone has such a view where it has more than one level, so a `write`
 //! member's count is one at least where its storage view has a size. No GPU is used; the CPU
 //! interpreter runs the kernels; `llvm-as` assembles them.
+//!
+//! And such a texture written and read at a level other than the constant 0, by the functions of the
+//! owned fixture `shader_programs/handle_levels`: each looks the texture's run of level views up in
+//! the table at `PushField::HandleLevels`. The conformance family `handle_levels` holds what they
+//! write to Metal's.
 
 use std::collections::BTreeMap;
 
@@ -17,9 +22,12 @@ use crate::metal::resource_word::TextureWord;
 use crate::metal::{PixelFormat, TextureSwizzleChannels};
 use crate::pipeline::link::{link, LinkInputs};
 use crate::pipeline::sym::{
-    HandleClass, ImageAccess, ImageDim, ResourceKind, SampledType, StorageFormatClass,
+    HandleClass, ImageAccess, ImageDim, PushField, ResourceKind, SampledType, StorageFormatClass,
 };
-use crate::pipeline::testing::{compile_kept, link_and_validate, llvm_assemble_text, HEADER};
+use crate::pipeline::testing::{
+    compile, compile_kept, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text,
+    profile, HEADER,
+};
 use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Resources};
 
 /// A kernel over the `texture2d_array<uint, read_write>` argument buffer 0 holds: `heap_levels`
@@ -354,5 +362,48 @@ fn a_nested_structs_member_access_decides_its_level_count() {
                 assert!(got.contains(&class), "{what}: {stem}: {got:?}");
             }
         }
+    }
+}
+
+/// The functions of `shader_programs/handle_levels` that reach an argument buffer's texture at a level.
+const LEVELLED: [&str; 10] = [
+    "hl_flat",
+    "hl_flat_third",
+    "hl_each",
+    "hl_layers",
+    "hl_volume",
+    "hl_box",
+    "hl_colours",
+    "hl_halved",
+    "hl_halved_seen",
+    "hl_halved_drawn",
+];
+
+/// Each function that writes or reads an argument buffer's texture at a level, of the run's or a
+/// constant one, compiles and passes L3 on a device of each of three vendors.
+#[test]
+fn a_handle_s_texture_is_written_and_read_at_a_level() {
+    let bc = llvm_assemble(&engine_dir().join("../shader_programs/handle_levels.ll"));
+    for stem in ["amd-780m-radv", "intel-irisxe-anv", "nvidia-rtx50-linux"] {
+        let p = profile(stem).expect("profile");
+        for entry in LEVELLED {
+            let what = format!("{stem}: {entry}");
+            let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+        }
+    }
+}
+
+/// Such a function has the level table's address pushed, once.
+#[test]
+fn a_level_of_a_handle_s_texture_is_looked_up_in_the_table() {
+    let bc = llvm_assemble(&engine_dir().join("../shader_programs/handle_levels.ll"));
+    let p = profile("amd-780m-radv").expect("profile");
+    for entry in LEVELLED {
+        let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{entry}: {e}"));
+        let tables = (a.interface.push.fields.iter())
+            .filter(|f| f.field == PushField::HandleLevels)
+            .count();
+        assert_eq!(tables, 1, "{entry}");
     }
 }

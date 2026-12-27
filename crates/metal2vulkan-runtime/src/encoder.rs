@@ -18,6 +18,7 @@ use crate::fence::Fence;
 use crate::floor;
 use crate::function_table::VisibleFunctionTable;
 use crate::hazard::{Access, Dependency, Hazards, Marked, OVER};
+use crate::index_tables::{address, IndexTable};
 use crate::indirect::IndirectCommandBuffer;
 use crate::indirect::UNCHECKED_BOUNDS;
 use crate::kept::{Handle, Lent, Loan, Uncounted};
@@ -404,8 +405,8 @@ struct DispatchFacts {
     moved: u8,
     /// The nil buffer's address where a buffer argument the kernels reach is bound to nothing
     /// (`Ring::nil`), else 0, and the zero range's where the kernels check a load (`Ring::zero`),
-    /// else 0, and the texture buffers' swizzle table's where they look one up
-    /// (`crate::texel_swizzles`), else 0, found with the alignments.
+    /// else 0, and the texture buffers' swizzle table's and the textures' level table's where they
+    /// look one up (`crate::index_tables`), else 0 each, found with the alignments.
     nil: Owns,
     /// A texture slot the kernel writes is bound to a view through the storage usage its image
     /// took for the view's format alone ([`TextureObject::extended_view`]), found with the
@@ -1853,6 +1854,16 @@ impl ComputeCommandEncoder {
                         levels = true;
                     }
                     FieldValue::TextureLevels(_) => levels = true,
+                    // Those of each texture it may reach through a handle: declared, or bound where
+                    // a choice takes a slot's beside an argument buffer's.
+                    FieldValue::HandleLevels => {
+                        self.declared.name_levels()?;
+                        for &(slot, _) in &ran.usages {
+                            if let Some(texture) = table.texture(slot) {
+                                texture.name_levels()?;
+                            }
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -2016,9 +2027,11 @@ impl ComputeCommandEncoder {
             // The nil buffer and the zero range where the module that runs reads them, which the
             // facts hold for the state's own module: each is one address, whichever asked.
             if !std::ptr::eq(interface, &state.compiled.whole.interface) {
-                let ((nil, zero, texels), _) = check_alignments(core, table, interface, false)?;
+                let ((nil, zero, [texels, levels]), _) =
+                    check_alignments(core, table, interface, false)?;
                 let held = &mut self.facts.nil;
-                *held = (held.0.max(nil), held.1.max(zero), held.2.max(texels));
+                let tables = [held.2[0].max(texels), held.2[1].max(levels)];
+                *held = (held.0.max(nil), held.1.max(zero), tables);
             }
             if interface.reaches_commands {
                 // What it encodes of commands that no record holds goes to each buffer it may
@@ -2717,14 +2730,14 @@ pub(crate) fn check_arguments(
 
 /// The addresses of the runtime's own memory a launch's parameters hold, each 0 where they hold
 /// none: the nil buffer's (`Ring::nil`), the zero range's (`Ring::zero`) and the texture buffers'
-/// swizzle table's (`crate::texel_swizzles`).
-type Owns = (u64, u64, u64);
+/// swizzle table's and the textures' level table's (`crate::index_tables`).
+type Owns = (u64, u64, [u64; 2]);
 
 /// [`check_alignment`] of each buffer bound in `slots` that `interface` reaches, its uniform views'
 /// by their masks (`Interface::uniform_masks`), the nil buffer's
 /// address where one it reaches is bound to nothing (`Ring::nil`), else 0, the zero range's
-/// where it checks a load (`Ring::zero`), else 0, and the texture buffers' swizzle table's where it
-/// looks one up, else 0. A `set_bytes` copy is at a multiple of 16 in the
+/// where it checks a load (`Ring::zero`), else 0, and the texture buffers' swizzle table's and the
+/// textures' level table's where it looks one up, else 0 each. A `set_bytes` copy is at a multiple of 16 in the
 /// ring, which every mask divides, and so is the nil buffer. Where `words`, a buffer whose
 /// argument's alignment is 8 or 16, bound at a multiple of 4 below it, is not refused: the mask
 /// of those slots, bit `i` slot `i`, which plain Metal runs, each element at its own address
@@ -2735,7 +2748,7 @@ fn check_alignments(
     interface: &Interface,
     words: bool,
 ) -> Result<(Owns, u32), Error> {
-    let (mut nil, mut zero, mut texels, mut bound) = (0, 0, 0, 0);
+    let (mut nil, mut zero, mut texels, mut levels, mut bound) = (0, 0, 0, 0, 0);
     let mut check = |slot: u32, mask: u64| -> Result<(), Error> {
         match table.buffers.get(slot as usize) {
             Some(Bound::Buffer { buffer, offset, .. }) => {
@@ -2762,7 +2775,8 @@ fn check_alignments(
             FieldValue::BufferAddress { slot, mask } => check(slot, mask)?,
             FieldValue::BindOffset { slot, mask } if set0(slot) => check(slot, mask)?,
             FieldValue::ZeroAddress => zero = core.ring.zero(core)?,
-            FieldValue::TexelSwizzles => texels = crate::texel_swizzles::address(core)?,
+            FieldValue::TexelSwizzles => texels = address(core, IndexTable::TexelSwizzles)?,
+            FieldValue::HandleLevels => levels = address(core, IndexTable::HandleLevels)?,
             _ => {}
         }
     }
@@ -2771,7 +2785,7 @@ fn check_alignments(
             check(slot, mask)?;
         }
     }
-    Ok(((nil, zero, texels), bound))
+    Ok(((nil, zero, [texels, levels]), bound))
 }
 
 /// The length of `set_bytes` data, which a shader reaches as it reaches a buffer argument's bytes:
@@ -2865,8 +2879,9 @@ impl Parameters {
     /// it, and whose state gave its numbered samplers `sampler_ids`.
     /// The block's address is written by [`Building::record_dispatch`] once the block is in the
     /// ring. A buffer argument bound to nothing takes `nil`, the nil buffer's address, and bounds
-    /// of 0 and 0; the zero range's address is `zero`, and the swizzle table's `texels`. The texture slots of `rows` push their
-    /// textures' rows' words ([`FieldValue::TextureRows`]).
+    /// of 0 and 0; the zero range's address is `zero`, the swizzle table's `texels` and the level
+    /// table's `levels`. The texture slots of `rows` push their textures' rows' words
+    /// ([`FieldValue::TextureRows`]).
     ///
     /// Every buffer address is a multiple of the alignment the module takes it to have, which the
     /// dispatch checked first ([`check_alignments`], which gave `nil`).
@@ -3059,7 +3074,7 @@ impl Parameters {
         &mut self,
         fields: &[Field],
         interface: &Interface,
-        (table, (nil, zero, texels), align, rows): (&Tables, Owns, Bases, u128),
+        (table, (nil, zero, [texels, levels]), align, rows): (&Tables, Owns, Bases, u128),
         sampler_ids: &[u32],
         (region, stage_in, [arena, counts]): (&[u8; 32], u64, [u64; 2]),
     ) {
@@ -3100,6 +3115,9 @@ impl Parameters {
                 FieldValue::ZeroAddress => bytes[at..at + 8].copy_from_slice(&zero.to_le_bytes()),
                 FieldValue::TexelSwizzles => {
                     bytes[at..at + 8].copy_from_slice(&texels.to_le_bytes());
+                }
+                FieldValue::HandleLevels => {
+                    bytes[at..at + 8].copy_from_slice(&levels.to_le_bytes());
                 }
                 FieldValue::TextureId(slot) => {
                     let id = match table.texture(slot) {

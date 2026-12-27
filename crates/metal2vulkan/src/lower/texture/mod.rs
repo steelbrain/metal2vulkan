@@ -114,8 +114,9 @@
 //! neutral (the out-of-bounds texel, its alpha from the slot's resource ID's word where the
 //! function observes it). `get_num_mip_levels` of a storage texture is the pushed count, 0 for a
 //! neutral; of a 1D texture or 1D texture array, sampled or storage, always 0 (Metal has no
-//! mipmapped 1D textures). Reads and writes of heap storage images take only the constant 0, and a
-//! texture atomic on a slot with level views is not implemented. A heap element's level count is
+//! mipmapped 1D textures). A heap storage image's access at such a level finds the same views and
+//! count in a table of the device by the texture's index ([`levels`]). A texture atomic on a slot with
+//! level views is not implemented. A heap element's level count is
 //! the level count of the sampled view at the same element of the set-1 sampled array
 //! (`HeapPlan::levels`): the group declares that sampled class beside its storage class (a query
 //! of a storage image needs a sampled one, VUID-StandaloneSpirv-OpImageQuerySizeLod-04659). A
@@ -169,7 +170,9 @@
 //! (`PushField::TextureLevelBase`) beside the level count, with no fact. An access at level `l`
 //! takes element `first + min(l, max(n, 1) − 1)` within the `l < n` check, `NonUniform` where `l`
 //! is not a constant, and the level 0 the first element. A texture of one level is its own run
-//! (its resource ID's element), and nil's run is element 0, the null descriptor, of count 0.
+//! (its resource ID's element), and nil's run is element 0, the null descriptor, of count 0. An
+//! access through a handle finds the texture's run in a table of the device by the index of its
+//! resource ID ([`levels`]).
 //!
 //! **Size queries at a level** (`emit::level_extent`). A width, height, or depth query at a level
 //! that is not the constant 0, of a sampled or storage texture, answers Metal's
@@ -199,9 +202,6 @@
 //! **Atomics** (`atomic`). `atomic_fetch_max` is `OpAtomic{U,S}Max` on the texel pointer of an
 //! `R32ui` / `R32i` storage image: a slot's, or a heap group's R32 class element
 //! (`slot::declare_heap`); only lane 0 of its result may be read.
-//!
-//! Not lowered yet (`Unsupported{Lowering(Texture), NotImplemented}`): reads and writes of a heap
-//! storage image at a level other than the constant 0.
 
 pub(crate) mod alias;
 mod alpha;
@@ -211,6 +211,7 @@ mod cooperative;
 mod emit;
 
 pub(crate) mod extended_unorm;
+mod levels;
 pub(crate) mod planes;
 mod rows;
 mod slice;
@@ -442,6 +443,11 @@ fn read_words(r: &Read) -> u32 {
     64 + if r.checked() { 80 } else { 0 }
         + if r.alpha { 12 } else { 0 }
         + if r.level_views { 48 } else { 0 }
+        + if r.level_views && r.image.heap() {
+            levels::WORDS
+        } else {
+            0
+        }
         + if r.image.heap() { 32 } else { 0 }
         + if r.padded {
             // The format test, unsigned fetch, check and conversion in the second arm.
@@ -907,6 +913,10 @@ impl TextureStrategy {
                         0
                     }
                     + if w.aliased { alias::WRITE_WORDS } else { 0 }
+                    + match (w.image.heap(), w.level) {
+                        (true, Some(_)) => levels::WORDS,
+                        _ => 0,
+                    }
                     // A two-plane 3D texture's first-slice coordinate and its test.
                     + if matches!(
                         w.extended,
@@ -2196,7 +2206,7 @@ fn coord(cx: &SelectCx<'_>, ops: &Operands<'_>, shape: ImageShape) -> Result<Coo
 }
 
 /// A level operand that must be the constant 0: a multisampled image and a texture buffer have
-/// one level, and a heap storage element is a view of its texture's base level.
+/// one level.
 fn level_zero(cx: &SelectCx<'_>, ops: &Operands<'_>) -> Result<(), Error> {
     match ops.get(TexRole::Lod) {
         None => Ok(()),
@@ -2206,8 +2216,8 @@ fn level_zero(cx: &SelectCx<'_>, ops: &Operands<'_>) -> Result<(), Error> {
 }
 
 /// The level operand of a storage access on `image`: `None` for the constant 0 (or none), which
-/// every view's base level is; any other level indexes the slot's level views, which it marks. A
-/// heap storage element takes only the constant 0.
+/// every view's base level is; any other level indexes the slot's level views, which it marks, or
+/// those of a heap handle's texture ([`levels`]).
 fn storage_level(
     cx: &mut SelectCx<'_>,
     ops: &Operands<'_>,
@@ -2220,10 +2230,11 @@ fn storage_level(
     if constant == Some(0) {
         return Ok(None);
     }
-    if image.heap() {
-        return Err(refuse());
-    }
     let level = id(cx, v)?;
+    if image.heap() {
+        cx.push.insert(PushField::HandleLevels);
+        return Ok(Some(level));
+    }
     mark(cx, image, |u| {
         u.level_views = true;
         match constant {

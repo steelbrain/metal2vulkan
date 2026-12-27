@@ -403,7 +403,9 @@ the runtime's, the command line's, the compile worker's and every validation too
   constant 0 (element `first + min(l, max(n, 1) - 1)` of set 1's storage-image array where the
   level `l` is below the bound texture's level count `n`, `PushField::TextureLevels`, and
   `first` its run's first element, `PushField::TextureLevelBase`:
-  [RESOURCE-ID.md](RESOURCE-ID.md)), reads, writes and updates atomically its texture buffers, slots and
+  [RESOURCE-ID.md](RESOURCE-ID.md)) and its argument buffers' textures so (the same of the level count
+  and run in the texture's entry of the table at `PushField::HandleLevels`, which the consumer writes
+  before it launches the function), reads, writes and updates atomically its texture buffers, slots and
   argument buffers' members alike (a uniform texel buffer where it reads one, a storage texel
   buffer where it writes one, the element of set 1's texel-buffer array at its ID's index; where
   the ID's word names a format the profile holds as words for the usage its bit 11 tells,

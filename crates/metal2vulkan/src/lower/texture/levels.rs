@@ -1,0 +1,55 @@
+//! The levels of a storage texture an argument buffer holds.
+//!
+//! A storage image's descriptor is a view of one level, and an argument buffer's texture is known
+//! by its resource ID alone, which says nothing of the views of its other levels. So an access
+//! through a handle at a level other than the constant 0 looks them up by the index of the ID: a
+//! table in device memory at the pushed `PushField::HandleLevels`, one
+//! [`HandleLevels`] an index. Its run is the one a slot of the same texture reads
+//! (`PushField::TextureLevelBase`), with the same clamp and test of the level; an entry of 0 is the
+//! texture's own element, of one level.
+
+use crate::lower::emit::EmitCx;
+use crate::metal::resource_word::HandleLevels;
+use crate::pipeline::sym::PushField;
+use crate::spirv::builder::FunctionBuilder;
+use crate::spirv::error::BResult;
+use crate::spirv::ids::Value as SValue;
+use crate::spirv::ir::{BinOp, ConvOp, GlslOp, MemAccess};
+
+/// The words a level of a handle's texture adds to an access, at most, in each of the arms a
+/// `float` access may have (a padded plane's and another format's views').
+pub(super) const WORDS: u32 = 3 * 96;
+
+/// The element of set 1's storage array that holds level `level` of the texture at index `element`,
+/// and whether the texture has the level: past its last one the element is the last one's.
+pub(super) fn element(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    element: SValue,
+    level: SValue,
+) -> BResult<(SValue, SValue)> {
+    let (u32_, u64_) = (fb.uint_ty(32)?, fb.uint_ty(64)?);
+    let table = cx.push_field(fb, PushField::HandleLevels)?;
+    let index = fb.convert(ConvOp::UConvert, element, u64_)?;
+    let four = fb.u64_value(4)?;
+    let at = fb.binary(BinOp::IMul, index, four)?;
+    let at = fb.binary(BinOp::IAdd, table, at)?;
+    let place = fb.device_place_read_only(at, u32_)?;
+    let aligned = MemAccess {
+        aligned: Some(4),
+        ..MemAccess::default()
+    };
+    let entry = fb.load(place, aligned)?;
+    let (zero, one) = (fb.u32_value(0)?, fb.u32_value(1)?);
+    let own = fb.binary(BinOp::IEqual, entry, zero)?;
+    let mask = fb.u32_value((1 << HandleLevels::COUNT_SHIFT) - 1)?;
+    let first = fb.binary(BinOp::BitwiseAnd, entry, mask)?;
+    let first = fb.select(own, element, first)?;
+    let shift = fb.u32_value(HandleLevels::COUNT_SHIFT)?;
+    let count = fb.binary(BinOp::ShiftRightLogical, entry, shift)?;
+    let count = fb.select(own, one, count)?;
+    let within = fb.binary(BinOp::ULessThan, level, count)?;
+    let top = fb.binary(BinOp::ISub, count, one)?;
+    let level = fb.glsl(GlslOp::UMin, &[level, top])?;
+    Ok((fb.binary(BinOp::IAdd, first, level)?, within))
+}

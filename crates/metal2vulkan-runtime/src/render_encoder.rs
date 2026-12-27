@@ -90,6 +90,7 @@ use crate::error::{
 use crate::fence::Fence;
 use crate::function_table::VisibleFunctionTable;
 use crate::hazard::Access;
+use crate::index_tables::{address, IndexTable};
 use crate::indirect::{
     direct_record, of_strips, CommandDraw, Counted, Execution, IndirectCommandBuffer, PartCounts,
     DIRECT_RECORD, UNCHECKED_BOUNDS,
@@ -381,8 +382,8 @@ struct Facts {
     /// The nil buffer's address where a buffer argument the draw reaches is bound to nothing
     /// (`Ring::nil`), else 0, the zero range's where the draw checks a load (`Ring::zero`), else
     /// 0, the whole execution range's where the vertex function reads an execution range
-    /// (`Ring::whole`), else 0, and the texture buffers' swizzle table's where the draw looks one up
-    /// (`crate::texel_swizzles`), else 0.
+    /// (`Ring::whole`), else 0, and the texture buffers' swizzle table's and the textures' level
+    /// table's where the draw looks one up (`crate::index_tables`), else 0 each.
     nil: Owns,
     /// The number (`Building::number`) of the last command whose heap placements, of what the
     /// encoder binds and declares, were looked at (`crate::alias`), where none of them asks more of
@@ -587,6 +588,16 @@ fn check_textures(
     for &(table, slot) in &draws.levels {
         if let Some(texture) = tables[table].texture(slot) {
             texture.hold_levels()?;
+        }
+    }
+    // And those of each texture a function may reach through a handle at such a level where a choice
+    // takes a slot's beside an argument buffer's; the declared ones' are named already
+    // (`RenderCommandEncoder::find_facts`).
+    if draws.addresses.levels {
+        for &(table, slot, _) in &draws.textures {
+            if let Some(texture) = tables[table].texture(slot) {
+                texture.name_levels()?;
+            }
         }
     }
     Ok(())
@@ -5548,10 +5559,16 @@ impl RenderCommandEncoder {
         if added.changed {
             self.facts.apart = None;
         }
-        // The facts a draw holds take the declared writes and what reaches a Managed buffer's device
-        // copy (`Facts::find`, `overs_after`), and one that adds nothing to those made leaves them
-        // as they are; each draw looks at the other declared reads itself.
-        if added.changed && (access.writes() || added.managed) {
+        // The facts a draw holds take the declared writes, what reaches a Managed buffer's device
+        // copy and, where its functions look one up, a texture's levels (`Facts::find`,
+        // `overs_after`), and one that adds nothing to those made leaves them as they are; each
+        // draw looks at the other declared reads itself.
+        let names = || {
+            (self.pipeline.as_ref())
+                .is_some_and(|state| state.inner.compiled.draws.addresses.levels)
+                && matches!(resource, Resource::Texture(texture) if texture.stores_levels())
+        };
+        if added.changed && (access.writes() || added.managed || names()) {
             self.changed();
         }
         Ok(())
@@ -7187,6 +7204,11 @@ impl RenderCommandEncoder {
             let building = self.building.as_deref_mut();
             reached_commands(draws, building, &mut self.declared.all)?;
         }
+        // The run of level elements of each texture declared, which a function may reach through a
+        // handle at a level other than the constant 0.
+        if draws.addresses.levels {
+            self.declared.all.name_levels()?;
+        }
         if let Some(building) = self.building.as_deref_mut() {
             building.last_draw.vertex = None;
         }
@@ -7235,7 +7257,7 @@ impl RenderCommandEncoder {
         // is in memory from here (`crate::constants`). The slots an
         // execution's commands bind themselves are neither read nor checked for it, and the
         // next draw checks them.
-        let (mut nil, mut zero, mut whole, mut texels) = (0, 0, 0, 0);
+        let (mut nil, mut zero, mut whole, mut texels, mut levels) = (0, 0, 0, 0, 0);
         let addresses = &draws.addresses;
         for &(table, slot, mask) in &addresses.slots {
             match self.tables[table].buffers.get(slot as usize) {
@@ -7253,12 +7275,15 @@ impl RenderCommandEncoder {
             whole = self.core.ring.whole(&self.core)?;
         }
         if addresses.texels {
-            texels = crate::texel_swizzles::address(&self.core)?;
+            texels = address(&self.core, IndexTable::TexelSwizzles)?;
+        }
+        if addresses.levels {
+            levels = address(&self.core, IndexTable::HandleLevels)?;
         }
         for (_, constants) in &draws.constant_data {
             constants.hold(&self.core)?;
         }
-        self.facts.nil = (nil, zero, whole, texels);
+        self.facts.nil = (nil, zero, whole, [texels, levels]);
         Ok(())
     }
 
@@ -10913,15 +10938,15 @@ fn primitives(primitive_type: PrimitiveType) -> (vk::PrimitiveTopology, bool) {
 
 /// The addresses of the runtime's own memory a draw's parameters hold, each 0 where they hold none:
 /// the nil buffer's (`Ring::nil`), the zero range's (`Ring::zero`), the whole
-/// execution range's (`Ring::whole`) and the texture buffers' swizzle table's
-/// (`crate::texel_swizzles`).
-type Owns = (u64, u64, u64, u64);
+/// execution range's (`Ring::whole`), and the texture buffers' swizzle table's and the textures'
+/// level table's (`crate::index_tables`).
+type Owns = (u64, u64, u64, [u64; 2]);
 
 /// Fills `push`, the push bytes of a draw of `state`, and `blocks`, each function's parameter block
 /// where its fields spill (`Draws::blocks`; their addresses the caller writes once they are in the
 /// ring), from the `tables`, a buffer argument bound to nothing taking `nil`, the nil buffer's
 /// address, and bounds of 0 and 0, a checked load's zero range at `zero`, the texture buffers'
-/// swizzle table at `texels`: a texture whose image the
+/// swizzle table at `texels` and the textures' level table at `levels`: a texture whose image the
 /// pass `moved` to the feedback layout reads through its second element in that layout, one of an
 /// image moved to the general layout through its element there, and one in `shadow_slots`, which
 /// reads a shadow, through its second element, the shadow's; a colour
@@ -10937,7 +10962,7 @@ type Owns = (u64, u64, u64, u64);
 #[inline(never)]
 fn fill_push(
     (push, blocks): (&mut Vec<u8>, &mut [Vec<u8>; TABLES]),
-    (tables, (nil, zero, whole, texels), [factors, patches, control_points]): (
+    (tables, (nil, zero, whole, [texels, levels]), [factors, patches, control_points]): (
         &[Tables; TABLES],
         Owns,
         [u64; 3],
@@ -10976,6 +11001,9 @@ fn fill_push(
             FieldValue::ZeroAddress => bytes[at..at + 8].copy_from_slice(&zero.to_le_bytes()),
             FieldValue::TexelSwizzles => {
                 bytes[at..at + 8].copy_from_slice(&texels.to_le_bytes());
+            }
+            FieldValue::HandleLevels => {
+                bytes[at..at + 8].copy_from_slice(&levels.to_le_bytes());
             }
             FieldValue::ConstantData => {
                 let data = (draws.constant_data.iter()).find(|&&(of, _)| of == table);

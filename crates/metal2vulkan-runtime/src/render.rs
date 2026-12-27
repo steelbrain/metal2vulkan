@@ -528,6 +528,8 @@ pub(crate) struct Addresses {
     pub(crate) whole: bool,
     /// A field is [`FieldValue::TexelSwizzles`].
     pub(crate) texels: bool,
+    /// A field is [`FieldValue::HandleLevels`].
+    pub(crate) levels: bool,
 }
 
 impl Addresses {
@@ -539,6 +541,7 @@ impl Addresses {
                 FieldValue::ZeroAddress => of.zero = true,
                 FieldValue::IndirectRange => of.whole = true,
                 FieldValue::TexelSwizzles => of.texels = true,
+                FieldValue::HandleLevels => of.levels = true,
                 _ => {}
             }
         }
@@ -2475,6 +2478,7 @@ fn draws(
                     texel_swizzles[at] = true;
                     FieldValue::TexelSwizzles
                 }
+                PushField::HandleLevels => FieldValue::HandleLevels,
                 PushField::TessellationFactorAddress => FieldValue::TessellationFactors,
                 PushField::TessellationFactorInstanceStride => FieldValue::TessellationFactorStride,
                 PushField::TessellationFactorScale => {

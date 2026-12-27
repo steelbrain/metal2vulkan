@@ -60,6 +60,7 @@ mod handed;
 mod hazard;
 mod host_bytes;
 mod import;
+mod index_tables;
 mod indirect;
 mod instance;
 mod joined;
@@ -104,7 +105,6 @@ mod surface;
 mod tables;
 #[cfg(test)]
 mod tests;
-mod texel_swizzles;
 mod texture;
 mod tiled;
 mod times;

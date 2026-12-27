@@ -56,6 +56,7 @@ use crate::error::{
 use crate::handed::Aliases;
 use crate::hazard::{Access, HeapId};
 use crate::host_bytes::HostBytes;
+use crate::index_tables::{self, IndexTable};
 use crate::last_used::take_idle;
 use crate::made::Made;
 use crate::memory::{self, Block, BlockId, MemoryClass, Own, Took};
@@ -77,7 +78,7 @@ use metal2vulkan::metal::format::{
     self as formats, bicubic_texels_word, ExtendedRange, FormatEmulation, WordAttachment,
     YCbCrMatrix, YCbCrRange,
 };
-use metal2vulkan::metal::resource_word::{TexelSwizzle, TextureWord};
+use metal2vulkan::metal::resource_word::{HandleLevels, TexelSwizzle, TextureWord};
 use metal2vulkan::metal::{
     PixelFormat, TextureSwizzle, TextureSwizzleChannels, TextureType, TextureUsage,
 };
@@ -622,6 +623,8 @@ pub(crate) struct LevelRun {
     /// Of a texture written through its storage alias, whether its storage element names the
     /// first of the views ([`TextureObject::stores_by_handle`]).
     stored: Made<()>,
+    /// Whether the textures' level table names the run ([`TextureObject::name_levels`]).
+    named: Made<()>,
 }
 
 /// What holds a texture's texels ([`TextureInner`]'s `body`).
@@ -9474,7 +9477,7 @@ impl TextureInner {
     /// with one that changes its format's read, past its width included: a texel buffer view maps
     /// none and its resource ID's word is the unswizzled one, so only a content lowered to look the
     /// swizzle up reads it as Metal does (`LoweringInputs::texel_swizzles`,
-    /// `crate::texel_swizzles`).
+    /// `crate::index_tables`).
     pub(crate) fn texel_swizzle(&self) -> Option<TextureSwizzleChannels> {
         let d = &self.descriptor;
         (matches!(self.body, Body::Texels(_))
@@ -9844,6 +9847,7 @@ impl Texture {
                 levels,
                 views: Vec::new(),
                 stored: Made::default(),
+                named: Made::default(),
             })
         });
         run.map(|run| run.first)
@@ -13073,6 +13077,42 @@ pub(crate) trait TextureObject {
         Ok(true)
     }
 
+    /// Whether functions store at levels of it other than the first through its resource ID: it has
+    /// more than one level and a storage element, or a storage alias that holds one, and shaders
+    /// reach it at an index.
+    fn stores_levels(&self) -> bool {
+        let inner = self.object();
+        inner.descriptor.mipmap_level_count > 1
+            && inner.index.is_some()
+            && (inner.stores() || inner.alias.is_some())
+    }
+
+    /// Names its run of level elements, taken as [`hold_levels`](Self::hold_levels) takes it, in the
+    /// textures' level table (`crate::index_tables`), once, where it stores levels
+    /// ([`stores_levels`](Self::stores_levels)): a function that reads or writes a storage texture
+    /// through a handle at a level other than the constant 0 finds the run there. Any other
+    /// texture's entry is 0, its own element.
+    ///
+    /// Err: as [`hold_levels`](Self::hold_levels).
+    fn name_levels(&self) -> Result<(), Error> {
+        if !self.stores_levels() {
+            return Ok(());
+        }
+        let inner = self.object();
+        let (Some(at), Some(run)) = (inner.index, self.level_run()?) else {
+            return Ok(());
+        };
+        run.named.ensure(|| {
+            // An entry written where there is no table would be lost.
+            index_tables::address(&inner.core, IndexTable::HandleLevels)?;
+            // A run holds 15 levels at most.
+            let entry = HandleLevels::of(run.first, run.levels as u8);
+            inner.core.arrays.name_levels(at, entry);
+            Ok::<_, Error>(())
+        })?;
+        Ok(())
+    }
+
     /// Its run of level elements ([`hold_levels`](Self::hold_levels)), `None` where it takes none.
     ///
     /// Err: as [`hold_levels`](Self::hold_levels).
@@ -13105,6 +13145,7 @@ pub(crate) trait TextureObject {
                     levels,
                     views,
                     stored: Made::default(),
+                    named: Made::default(),
                 }),
                 Err(error) => {
                     // SAFETY: nothing used the views.
@@ -14545,7 +14586,7 @@ impl Device {
             false => TexelSwizzle::of(d.swizzle),
         };
         if swizzle != TexelSwizzle::default() {
-            crate::texel_swizzles::address(core)?;
+            index_tables::address(core, IndexTable::TexelSwizzles)?;
         }
         // SAFETY: the buffer is the device's, of both texel-buffer usages, whose format features
         // the format holds (`texel_form`); the range lies in its block's bytes, at the alignment
@@ -14569,7 +14610,7 @@ impl Device {
                         &core.device,
                         &core.counters,
                         (index, views),
-                        (&core.texel_swizzles, swizzle),
+                        swizzle,
                     )
                 };
                 match placed {

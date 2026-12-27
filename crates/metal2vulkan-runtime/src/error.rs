@@ -3398,7 +3398,10 @@ pub enum Limit {
     /// writes or reads at a level other than the constant 0 (MSL `write(color, coord, lod)` at a
     /// level the function computes), or a texture written through its storage alias (the crate's
     /// README, known gaps of textures) to a slot its function writes or reads through
-    /// `access::read_write`, where no free run of set 1's level elements holds the texture's
+    /// `access::read_write`; or a dispatch or a draw of a function that writes or reads textures at
+    /// such a level through a handle (an argument buffer's texture, a resource ID), whose encoder
+    /// declares (`useResource:usage:`) or binds a texture of more than one level made for shader
+    /// writes: where no free run of set 1's level elements holds the texture's
     /// levels: each such texture holds the shortest run of 1, 2, 4, 8 or 16 elements that holds a
     /// single-level storage view of each of its levels, from its first such bind until it is
     /// released and its work retired, so 4,096 textures of 9 to 15 levels fill them, and 32,760 of

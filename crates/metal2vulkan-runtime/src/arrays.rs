@@ -24,7 +24,8 @@
 //! attachment feedback loop reads them (`crate::render_encoder`), or at the first draw that reads
 //! through the texture's shadow (`crate::shadow`). The storage-texture array's level elements are
 //! `floor::LEVEL_ELEMENTS`, in runs of 1 to `floor::LEVEL_RUN` elements, a power of two
-//! ([`LevelRuns`]), which `PushField::TextureLevelBase` names ([`Arrays::place_levels`]).
+//! ([`LevelRuns`]), which `PushField::TextureLevelBase` names ([`Arrays::place_levels`]), and for a
+//! texture reached through a handle its entry of the level table ([`Arrays::name_levels`]).
 //!
 //! Set 2 is the second-plane array (`pipeline::SECOND_PLANE_SET`), its last `floor::PLANE_FETCHES`
 //! elements each the alpha plane, in the attachment feedback layout, of a texture over a surface's
@@ -49,11 +50,11 @@ use crate::floor::{
     BelowFloor, Missing, LEVEL_ELEMENTS, LEVEL_RUN, PLANE_ELEMENTS, SAMPLERS, SAMPLER_ARRAYS,
     SAMPLER_ELEMENTS, SAMPLER_VARIANTS, TEXTURES,
 };
-use crate::texel_swizzles::{self, Table};
+use crate::index_tables::{IndexTable, IndexTables};
 use crate::Device;
 use ash::vk;
 use metal2vulkan::device::KERNEL_BUFFER_BINDINGS;
-use metal2vulkan::metal::resource_word::TexelSwizzle;
+use metal2vulkan::metal::resource_word::{HandleLevels, TexelSwizzle};
 use metal2vulkan::pipeline::{INPUT_ATTACHMENT_SET, IN_PLACE_COLORS, SECOND_PLANE_SET};
 use std::collections::BTreeSet;
 use std::ops::Range;
@@ -452,6 +453,9 @@ pub(crate) struct Arrays {
     /// Optional fetch-tail elements past [`SAMPLED_ELEMENTS`] in set 1's sampled-texture array.
     pub(crate) fetch_elements: u32,
     pub(crate) grants: Mutex<Grants>,
+    /// The tables by the index of a texture's resource ID, whose entries are written under the
+    /// grants' lock.
+    pub(crate) tables: IndexTables,
     /// The sampler each sampler array's element at each index holds, plain, comparison and
     /// integer texture, as last written: a default, or a sampler the index's owner holds, so a
     /// handle here is never one destroyed. Written under the grants' lock.
@@ -625,6 +629,9 @@ impl Arrays {
                 (None, _) if displaced => self.plane_set().map(|set| (set, NULL_SAMPLED)),
                 _ => None,
             };
+            if displaced {
+                (self.tables).write(IndexTable::HandleLevels, index, 0);
+            }
             elements.texels = texels.or(displaced.then_some([vk::BufferView::null(); 2]));
             // SAFETY: the caller's contract; the texture owns the index, and the lock is held.
             unsafe { self.write(device, index, &elements) };
@@ -638,7 +645,7 @@ impl Arrays {
     /// displaced, it writes the index's texture elements null too (the sampled, the storage, the
     /// second and set 2's), which a texture there may have held. The
     /// descriptor-slot gauge rises where no object held the index. The index's entry of the swizzle
-    /// `table` is `swizzle` from here. Its owner word, which [`Arrays::vacate_texels`] takes.
+    /// table is `swizzle` from here. Its owner word, which [`Arrays::vacate_texels`] takes.
     ///
     /// Err: [`Refusal::IndicesNotGranted`].
     ///
@@ -652,7 +659,7 @@ impl Arrays {
         device: &ash::Device,
         counters: &Counters,
         (index, views): (u32, [vk::BufferView; 2]),
-        (table, swizzle): (&Table, TexelSwizzle),
+        swizzle: TexelSwizzle,
     ) -> Result<Owner, Error> {
         let mut grants = lock(&self.grants);
         let Placed { owner, displaced } = grants.place(IndexClass::Texture, index)?;
@@ -664,16 +671,17 @@ impl Arrays {
             let null = vk::ImageView::null();
             elements = Elements::texture(None, Some(null), Some(NULL_SAMPLED));
             elements.plane = self.plane_set().map(|set| (set, NULL_SAMPLED));
+            (self.tables).write(IndexTable::HandleLevels, index, 0);
         }
         elements.texels = Some(views);
-        texel_swizzles::write(table, index, swizzle);
+        (self.tables).write(IndexTable::TexelSwizzles, index, swizzle.0);
         // SAFETY: the caller's contract; the texture buffer owns the index, and the lock is held.
         unsafe { self.write(device, index, &elements) };
         Ok(owner)
     }
 
     /// The texture buffer of `owner` goes from `index`: where it still owns the index, the index
-    /// is free, its texel-buffer elements are null again and its entry of the swizzle `table` is each
+    /// is free, its texel-buffer elements are null again and its entry of the swizzle table is each
     /// channel's own, and the descriptor-slot gauge falls.
     /// A displaced texture buffer's going touches nothing.
     ///
@@ -685,11 +693,10 @@ impl Arrays {
         device: &ash::Device,
         counters: &Counters,
         (index, owner): (u32, Owner),
-        table: &Table,
     ) {
         let mut grants = lock(&self.grants);
         if grants.vacate(IndexClass::Texture, index, owner) {
-            texel_swizzles::write(table, index, TexelSwizzle::default());
+            (self.tables).write(IndexTable::TexelSwizzles, index, 0);
             let elements = Elements {
                 texels: Some([vk::BufferView::null(); 2]),
                 ..Elements::default()
@@ -757,6 +764,7 @@ impl Arrays {
             let mut elements = Elements::texture(None, Some(null), second.then_some(NULL_SAMPLED));
             elements.plane = self.plane_set().map(|set| (set, NULL_SAMPLED));
             elements.texels = texels.then_some([vk::BufferView::null(); 2]);
+            (self.tables).write(IndexTable::HandleLevels, index, 0);
             // SAFETY: the caller's contract; the lock is held, so no object is placed there
             // before its elements are null.
             unsafe { self.write(device, index, &elements) };
@@ -1139,6 +1147,20 @@ impl Arrays {
         if grants.owns(IndexClass::Texture, index, owner) {
             // SAFETY: the caller's contract; the lock is held.
             unsafe { self.write_storage(device, index, &[view]) };
+        }
+    }
+
+    /// Names the run of level elements of the texture of `owner` at `index` in the textures' level
+    /// table, as `entry`, where the texture still owns the index. The entry goes as the texture
+    /// vacates the index, or as another object displaces it there.
+    ///
+    /// The run stays the texture's until then, and no pending work reads the entry but by a level
+    /// of a texture no program declared: the texture takes its entry at the first launch that may
+    /// read it.
+    pub(crate) fn name_levels(&self, (index, owner): (u32, Owner), entry: HandleLevels) {
+        let grants = lock(&self.grants);
+        if grants.owns(IndexClass::Texture, index, owner) {
+            (self.tables).write(IndexTable::HandleLevels, index, entry.0);
         }
     }
 
@@ -1535,6 +1557,7 @@ impl Made {
             compare,
             fetch_elements,
             grants: Mutex::new(grants),
+            tables: IndexTables::default(),
             samplers: Mutex::new(
                 vec![[plain, compare, plain]; SAMPLER_ELEMENTS as usize].into_boxed_slice(),
             ),

@@ -399,8 +399,6 @@ pub(crate) struct Core {
     pub(crate) places: Places,
     /// The zero source, once the block-maker thread made it ([`crate::fill::zeros`]).
     pub(crate) zero_source: Made<OwnBuffer>,
-    /// The texture buffers' swizzle table, once one that reads through a swizzle is made.
-    pub(crate) texel_swizzles: crate::texel_swizzles::Table,
     pub(crate) recorders: Recorders,
     pub(crate) work: Work,
     pub(crate) done: Done,
@@ -1125,7 +1123,6 @@ impl Device {
             claims: Mutex::default(),
             places: Places::new(),
             zero_source: Made::default(),
-            texel_swizzles: Made::default(),
             recorders: Recorders::new(family),
             work,
             done,
@@ -2794,8 +2791,8 @@ impl Drop for Core {
         unsafe { self.own.destroy(self) };
         // SAFETY: the device is idle; nothing reads the ring.
         let ring_blocks = unsafe { self.ring.destroy(&self.device) };
-        let owned = [self.zero_source.take(), self.texel_swizzles.take()];
-        let owned = owned.into_iter().flatten();
+        let mut owned: Vec<_> = self.arrays.tables.take().collect();
+        owned.extend(self.zero_source.take());
         // SAFETY: the device is idle, and nothing made from it is left but these objects.
         let owned = unsafe {
             self.device.destroy_pipeline_layout(self.layout, None);
@@ -2807,7 +2804,9 @@ impl Drop for Core {
             }
             self.arrays.destroy(&self.device, &self.counters);
             self.done.destroy(&self.device);
-            let owned = owned.map(|own| own.destroy(&self.device)).count();
+            let owned = (owned.into_iter())
+                .map(|own| own.destroy(&self.device))
+                .count();
             self.device.destroy_device(None);
             owned
         };

@@ -58,6 +58,7 @@ assoc-const	metal2vulkan::device::OpBits::SHUFFLE	pub const SHUFFLE: OpBits
 assoc-const	metal2vulkan::device::OpBits::SHUFFLE_RELATIVE	pub const SHUFFLE_RELATIVE: OpBits
 assoc-const	metal2vulkan::device::OpBits::VOTE	pub const VOTE: OpBits
 assoc-const	metal2vulkan::metal::TextureSwizzleChannels::DEFAULT	pub const DEFAULT: TextureSwizzleChannels
+assoc-const	metal2vulkan::metal::resource_word::HandleLevels::COUNT_SHIFT	pub const COUNT_SHIFT: u32
 assoc-const	metal2vulkan::metal::resource_word::TextureWord::BORDER_TEXELS	pub const BORDER_TEXELS: u32
 assoc-const	metal2vulkan::metal::resource_word::TextureWord::OUT_OF_BOUNDS_ALPHA_ONE	pub const OUT_OF_BOUNDS_ALPHA_ONE: u32
 assoc-const	metal2vulkan::metal::resource_word::TextureWord::PIXEL_FORMAT	pub const PIXEL_FORMAT: u32
@@ -222,6 +223,7 @@ assoc-const-value	metal2vulkan::device::OpBits::SHUFFLE	OpBits(1 <<4)
 assoc-const-value	metal2vulkan::device::OpBits::SHUFFLE_RELATIVE	OpBits(1 <<5)
 assoc-const-value	metal2vulkan::device::OpBits::VOTE	OpBits(1 <<1)
 assoc-const-value	metal2vulkan::metal::TextureSwizzleChannels::DEFAULT	TextureSwizzleChannels
+assoc-const-value	metal2vulkan::metal::resource_word::HandleLevels::COUNT_SHIFT	24
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::BORDER_TEXELS	0xfff
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::OUT_OF_BOUNDS_ALPHA_ONE	1 <<12
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::PIXEL_FORMAT	0xffff <<Self::PIXEL_FORMAT_SHIFT
@@ -6979,6 +6981,7 @@ method	metal2vulkan::metal::format::WordAttachment::of	pub fn of(pf: PixelFormat
 method	metal2vulkan::metal::format::WordAttachment::output_word	pub fn output_word(self, rgba: [f32; 4]) -> Option<u32>
 method	metal2vulkan::metal::format::WordAttachment::pack	pub fn pack(self, codes: [u32; 4]) -> u32
 method	metal2vulkan::metal::format::WordAttachment::word_format	pub fn word_format(self) -> vk::Format
+method	metal2vulkan::metal::resource_word::HandleLevels::of	pub const fn of(first: u32, count: u8) -> HandleLevels
 method	metal2vulkan::metal::resource_word::TexelSwizzle::of	pub fn of(swizzle: TextureSwizzleChannels) -> TexelSwizzle
 method	metal2vulkan::metal::resource_word::TextureWord::of	pub fn of(pixel_format: PixelFormat, swizzle: TextureSwizzleChannels) -> Option<TextureWord>
 method	metal2vulkan::metal::resource_word::TextureWord::of_texture_buffer	pub fn of_texture_buffer(pixel_format: PixelFormat, width: u32, usage: TextureUsage) -> Option<TextureWord>
@@ -7558,6 +7561,7 @@ struct	metal2vulkan::metal::format::TexelField	#[derive(Clone, Copy, Debug, Part
 struct	metal2vulkan::metal::format::TexelWords	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct TexelWords
 struct	metal2vulkan::metal::format::WordField	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct WordField
 struct	metal2vulkan::metal::format::YCbCrFormat	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct YCbCrFormat
+struct	metal2vulkan::metal::resource_word::HandleLevels	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct HandleLevels(pub u32)
 struct	metal2vulkan::metal::resource_word::ReservedYCbCrMatrix	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct ReservedYCbCrMatrix
 struct	metal2vulkan::metal::resource_word::TexelSwizzle	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct TexelSwizzle(pub u32)
 struct	metal2vulkan::metal::resource_word::TextureWord	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct TextureWord(pub u32)
@@ -9418,6 +9422,7 @@ variant	metal2vulkan-runtime::ProvokingVertexMode::FirstVertex	FirstVertex = 0
 variant	metal2vulkan-runtime::ProvokingVertexMode::LastVertex	LastVertex = 1
 variant	metal2vulkan-runtime::RangeKind::Allocation	Allocation(AllocationId, MemoryClass)
 variant	metal2vulkan-runtime::RangeKind::Export	Export(BlockId)
+variant	metal2vulkan-runtime::RangeKind::HandleLevels	HandleLevels
 variant	metal2vulkan-runtime::RangeKind::Import	Import
 variant	metal2vulkan-runtime::RangeKind::Preprocess	Preprocess
 variant	metal2vulkan-runtime::RangeKind::RingBlock	RingBlock
@@ -10823,6 +10828,7 @@ variant	metal2vulkan::pipeline::PushField::DispatchRegion	DispatchRegion
 variant	metal2vulkan::pipeline::PushField::FetchedColor	FetchedColor { color: u32, texels: SampledType }
 variant	metal2vulkan::pipeline::PushField::FetchedPlane	FetchedPlane { color: u32 }
 variant	metal2vulkan::pipeline::PushField::GroupCountsAddress	GroupCountsAddress
+variant	metal2vulkan::pipeline::PushField::HandleLevels	HandleLevels
 variant	metal2vulkan::pipeline::PushField::IndirectBase	IndirectBase
 variant	metal2vulkan::pipeline::PushField::IndirectLayout	IndirectLayout
 variant	metal2vulkan::pipeline::PushField::IndirectRange	IndirectRange

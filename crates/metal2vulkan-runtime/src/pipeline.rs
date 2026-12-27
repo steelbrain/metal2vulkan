@@ -1368,8 +1368,12 @@ pub(crate) enum FieldValue {
     /// `PushField::ConstantDataAddress`).
     ConstantData,
     /// A `u64`: the address of the device's table of the texture buffers' swizzles
-    /// (`crate::texel_swizzles`, `PushField::TexelSwizzles`).
+    /// (`crate::index_tables`, `PushField::TexelSwizzles`).
     TexelSwizzles,
+    /// A `u64`: the address of the device's table of the textures' levels (`crate::index_tables`,
+    /// `PushField::HandleLevels`); the dispatch or the draw names in it first the levels of each
+    /// texture the function may reach through a handle (`TextureObject::name_levels`).
+    HandleLevels,
     /// A `u32`: the viewports the render encoder set (`setViewports:count:`, at least 1), at or
     /// past which a vertex function's `[[viewport_array_index]]` stores `ViewportIndex` 0
     /// (`PushField::ViewportCount`).
@@ -2367,6 +2371,7 @@ pub(crate) fn interface(
                     FieldValue::ConstantData
                 }
                 (PushField::TexelSwizzles, _) => FieldValue::TexelSwizzles,
+                (PushField::HandleLevels, _) => FieldValue::HandleLevels,
                 (
                     PushField::TextureRows(SlotRef {
                         stage: Stage::Kernel,
@@ -2526,7 +2531,8 @@ pub(crate) fn interface(
 }
 
 /// Those of `fields` a dispatch looks at a bound texture for before it runs: a bicubic sample's
-/// word, whose texture may be refused, and the levels and the run of level elements.
+/// word, whose texture may be refused, and the levels and the run of level elements, of a slot's
+/// texture and of those it may reach through a handle.
 pub(crate) fn of_textures(fields: &[Field]) -> Vec<Field> {
     let asks = |field: &&Field| {
         matches!(
@@ -2534,6 +2540,7 @@ pub(crate) fn of_textures(fields: &[Field]) -> Vec<Field> {
             FieldValue::BicubicTexels(_)
                 | FieldValue::TextureLevels(_)
                 | FieldValue::TextureLevelBase(_)
+                | FieldValue::HandleLevels
         )
     };
     fields.iter().filter(asks).copied().collect()

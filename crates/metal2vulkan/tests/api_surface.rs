@@ -605,6 +605,7 @@ surface! {
         struct TextureWord E;
         struct ReservedYCbCrMatrix E;
         struct TexelSwizzle E;
+        struct HandleLevels E;
     }
     "metal::sampler" => metal2vulkan::metal::sampler {
         struct SamplerUse N;

@@ -120,6 +120,8 @@ mod half_fma;
 mod half_simd_reductions;
 mod handed_back;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod handle_levels;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod handler_lines;
 mod hazard;
 mod heap;

@@ -66,6 +66,9 @@ pub(crate) struct DeclaredResources {
     pub(crate) samples_away: bool,
     /// Whether a command looks at the declarations' heap placements.
     pub(crate) apart: Apart,
+    /// How many of the declarations, from the first, have their textures' levels named
+    /// ([`DeclaredResources::name_levels`]).
+    named: usize,
 }
 
 /// What few encoders have of declarations.
@@ -361,6 +364,21 @@ impl DeclaredResources {
             changed: more,
             managed,
         }))
+    }
+
+    /// Names the levels of each texture declared in the textures' level table
+    /// ([`TextureObject::name_levels`]), for a function that reads or writes a storage texture
+    /// through a handle at a level other than the constant 0: of those declared since the last call.
+    ///
+    /// Err: as [`TextureObject::name_levels`]; the next call begins at the texture it met.
+    pub(crate) fn name_levels(&mut self) -> Result<(), Error> {
+        while let Some((_, _, texture, ..)) = self.each.get(self.named) {
+            if let Some(texture) = texture {
+                texture.name_levels()?;
+            }
+            self.named += 1;
+        }
+        Ok(())
     }
 
     /// Declares `one`, whose access already adds to the declarations where `changed`: whether they

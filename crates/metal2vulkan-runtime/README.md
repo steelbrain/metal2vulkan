@@ -2837,6 +2837,19 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   the level elements. `Metrics::level_field_commands` counts the dispatches and draws that push a
   texture's level count, these and those of a function that asks `get_num_mip_levels` of a storage
   texture.
+- A function that reads or writes a storage texture at such a level through a handle (an argument
+  buffer's texture, a resource ID) finds the texture's level count and run by the ID's index in a
+  table of the device, 256 KiB made with the first dispatch or draw of such a function
+  (`PushField::HandleLevels`), and takes the same element under the same test. That dispatch or draw
+  gives each texture the encoder declared (`useResource:usage:`), or bound at a slot the function
+  uses, a run where it has more than one level and storage views and holds none, writes its entry, and
+  is `Limit::LevelElements` where no free run holds its levels: Metal asks that declaration of a
+  program that writes a texture through an argument buffer, `useHeap:` declares none of a texture made
+  with `ShaderWrite` usage, and the runtime cannot tell which of the declared textures the function
+  reaches. Making a texture or a pipeline takes no run, and no other function looks at the table. The
+  entry goes back to 0 as the texture leaves its index, once its work has retired. An entry of 0 is a
+  texture of one level, its own element, so an access at another level of a texture no encoder
+  declared is dropped, or reads zeros.
 - A `get_num_mip_levels` of a `read_write` texture a function loads from an argument buffer is the
   level count of the sampled view the sampled array holds at the same element, a texture view's
   own over the view's levels. Every texture such a member may hold is made with `ShaderRead`

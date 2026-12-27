@@ -301,22 +301,11 @@ fn f32s(fb: &mut FunctionBuilder<'_>, n: u8, v: f32) -> BResult<SValue> {
 pub(super) struct Loaded {
     pub(super) decl: ImageDecl,
     img: SValue,
-    /// The level of a slot's level views is one of the bound texture's.
+    /// The level of a slot's level views, or of a handle's texture (`levels::element`), is one of
+    /// the texture's.
     within: Option<SValue>,
     /// A heap element's flags, where its handle carries the out-of-bounds-alpha flag.
     flagged: Option<HeapFlags>,
-}
-
-impl Loaded {
-    /// Image `img` of declaration `decl`, a heap element with no flags.
-    pub(super) fn plain(decl: ImageDecl, img: SValue) -> Loaded {
-        Loaded {
-            decl,
-            img,
-            within: None,
-            flagged: None,
-        }
-    }
 }
 
 /// The declaration of `image`.
@@ -348,8 +337,8 @@ fn planes_volume(decl: &ImageDecl) -> bool {
         )
 }
 
-/// The loaded image of `image`: for a slot's level views, the element of level `level` (`None`: the
-/// constant 0, the only level of every other storage access).
+/// The loaded image of `image`: for a slot's level views and a handle's storage texture, the
+/// element of level `level` (`None`: the constant 0, the only level of every other access).
 fn image(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -371,22 +360,18 @@ fn image_as(
     let index = match *image {
         ImageRef::Slot(index) => index,
         ImageRef::Heap { group, handle } => {
-            if padded {
-                let h = crate::lower::access::handle::heap_value(cx, fb, handle)?;
-                let (decl, img) = padded_image(cx, fb, group, h)?;
-                return Ok(Loaded {
-                    decl,
-                    img,
-                    within: None,
+            let h = crate::lower::access::handle::heap_value(cx, fb, handle)?;
+            let declared = match padded {
+                true => padded_declared(cx, group)?,
+                false => heap_declared(cx, group)?,
+            };
+            let loaded = heap_loaded(cx, fb, declared, h, level)?;
+            return Ok(match padded {
+                true => Loaded {
                     flagged: None,
-                });
-            }
-            let h = heap_element(cx, fb, group, handle)?;
-            return Ok(Loaded {
-                decl: h.decl,
-                img: h.img,
-                within: None,
-                flagged: h.flagged,
+                    ..loaded
+                },
+                false => loaded,
             });
         }
     };
@@ -705,24 +690,48 @@ pub(crate) fn padded_image(
     group: u32,
     h: SValue,
 ) -> BResult<(ImageDecl, SValue)> {
-    let heap = cx.plan.families.texture.heap.get(&group);
-    let Some(declared) = heap.and_then(|h| h.padded) else {
-        return Err(cx.fail(format!("heap group {group} declares no unsigned planes")));
-    };
-    raw_heap_image(cx, fb, declared, h)
+    let declared = padded_declared(cx, group)?;
+    let Loaded { decl, img, .. } = heap_loaded(cx, fb, declared, h, None)?;
+    Ok((decl, img))
 }
 
-/// The unsigned image `declared` at the element heap handle `h` (a `u32`) names, and its
-/// declaration.
-pub(super) fn raw_heap_image(
+/// The unsigned class and declaration of the padded planes heap group `group` may hold.
+fn padded_declared(
+    cx: &mut EmitCx<'_>,
+    group: u32,
+) -> BResult<(crate::pipeline::sym::ImageHandleClass, ImageDecl)> {
+    let heap = cx.plan.families.texture.heap.get(&group);
+    match heap.and_then(|h| h.padded) {
+        Some(declared) => Ok(declared),
+        None => Err(cx.fail(format!("heap group {group} declares no unsigned planes"))),
+    }
+}
+
+/// The image `declared` at the element heap handle `h` (a `u32`) names, or, for level `level` of a
+/// storage texture other than the constant 0, at the element that holds it.
+pub(super) fn heap_loaded(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     declared: (crate::pipeline::sym::ImageHandleClass, ImageDecl),
     h: SValue,
-) -> BResult<(ImageDecl, SValue)> {
+    level: Option<ValueId>,
+) -> BResult<Loaded> {
     let element = heap_element_index(cx, fb, h)?;
+    let (element, within) = match level {
+        Some(level) => {
+            let level = cx.operand(fb, level)?;
+            let (element, within) = super::levels::element(cx, fb, element, level)?;
+            (element, Some(within))
+        }
+        None => (element, None),
+    };
     let e = heap_element_at(cx, fb, declared, (element, h))?;
-    Ok((e.decl, e.img))
+    Ok(Loaded {
+        decl: e.decl,
+        img: e.img,
+        within,
+        flagged: e.flagged,
+    })
 }
 
 /// The pointer to the element of heap handle `handle` in the array of heap group `group`'s `R32`
@@ -2030,13 +2039,14 @@ fn write_as(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, w: &Write) -> BRe
     write_texel(cx, fb, w, loaded)
 }
 
-/// Heap image `image` as its group declares it.
+/// Heap image `image` as its group declares it, at level `level`.
 pub(super) fn image_loaded(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     image_ref: &ImageRef,
+    level: Option<ValueId>,
 ) -> BResult<Loaded> {
-    image(cx, fb, image_ref, None)
+    image(cx, fb, image_ref, level)
 }
 
 /// Write `w` through image `loaded`, whose declaration converts the texel.

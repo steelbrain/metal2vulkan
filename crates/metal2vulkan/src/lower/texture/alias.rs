@@ -13,7 +13,7 @@
 //! Metal reads and writes none of these formats through one texture (they are of no read-write
 //! tier), so a read through the handle converts nothing.
 
-use super::emit::{image_loaded, raw_heap_image, write_texel, Loaded};
+use super::emit::{heap_loaded, image_loaded, write_texel};
 use super::{HeapPlan, ImageRef, ImageShape, TexelClass, Write, HANDLE_WORD_SHIFT};
 use crate::air::intrinsics::ImageDim;
 use crate::lower::emit::EmitCx;
@@ -146,10 +146,9 @@ fn stored(
             let Some(declared) = heap.and_then(|heap| heap.aliased) else {
                 return Err(cx.fail(format!("heap group {group} declares no image of words")));
             };
-            let (decl, img) = raw_heap_image(cx, fb, declared, h)?;
-            Loaded::plain(decl, img)
+            heap_loaded(cx, fb, declared, h, w.level)?
         }
-        false => image_loaded(cx, fb, &w.image)?,
+        false => image_loaded(cx, fb, &w.image, w.level)?,
     };
     let mut w = w.clone();
     match form {

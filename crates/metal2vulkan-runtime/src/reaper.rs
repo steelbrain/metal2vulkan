@@ -426,9 +426,7 @@ pub(crate) fn free(core: &Core, object: Free) {
             (core.arrays).vacate_texture(device, &core.counters, at, elements)
         },
         // SAFETY: as above.
-        Free::TexelIndex(at) => unsafe {
-            (core.arrays).vacate_texels(device, &core.counters, at, &core.texel_swizzles)
-        },
+        Free::TexelIndex(at) => unsafe { (core.arrays).vacate_texels(device, &core.counters, at) },
         Free::TexelView(view) => {
             // SAFETY: no pending work uses it: every command buffer that used the texture buffer
             // held it until it retired, and its elements of set 1 are null or another texture's.
