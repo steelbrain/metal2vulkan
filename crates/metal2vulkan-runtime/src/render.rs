@@ -54,7 +54,7 @@
 //! they ([`Refusal::MeshDraw`] for a draw of primitives or patches).
 
 use crate::cache::{self, Key, Lowerings};
-use crate::command_functions::Types;
+use crate::command_functions::Stated;
 use crate::constants::Constants;
 use crate::counters::{Counters, FirstUse, Gauge, LibraryPart, Metric, Origin, TranslatorCall};
 use crate::depth_stencil::EVERY_FRAGMENT;
@@ -640,9 +640,9 @@ pub(crate) struct Draws {
     /// Whether a function copies render commands (`RuntimeFact::CommandCopies`): what they hold goes
     /// to the buffers it may write (`crate::command_functions`).
     pub(crate) copies_commands: bool,
-    /// The primitive types of the draws its functions encode, which each draw joins to the buffers
-    /// they may write (`crate::command_functions`); none where they encode none.
-    pub(crate) encodes: Types,
+    /// What its functions encode that no command's record holds, which each draw joins to the
+    /// buffers they may write (`crate::command_functions`).
+    pub(crate) encodes: Stated,
     /// Whether a function does either, asked once where the facts are found.
     pub(crate) reaches_commands: bool,
     /// Whether a function may read, sample or gather a `float` colour texture through a handle
@@ -2280,7 +2280,7 @@ fn draws(
     };
     // The slot's address, rounded down to a multiple of its argument's alignment.
     let mut aligned = Vec::new();
-    let mut encodes = Types::default();
+    let mut encodes = Stated::default();
     for dependency in &pipeline.dependencies {
         match dependency.fact {
             RuntimeFact::AddressAlignment {
@@ -2299,7 +2299,7 @@ fn draws(
             RuntimeFact::StencilBitDraws => {}
             // A copy of a render command (`Draws::copies_commands`).
             RuntimeFact::CommandCopies => {}
-            // What a function encodes of draws that no record holds (`Draws::encodes`).
+            // What a function encodes that no command's record holds (`Draws::encodes`).
             fact if encodes.state(fact) => {}
             // An object or mesh function's workgroup of the state's maximum of threads in one row, a
             // multiple of its subgroup size, which the state's creation specializes

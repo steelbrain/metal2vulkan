@@ -1,4 +1,4 @@
-//! Mesh draws of an indirect command buffer that the CPU encodes
+//! Mesh draws of an indirect command buffer that the CPU or a kernel encodes
 //! (`crate::render_encoder`'s `execute_commands_in_buffer`), under a device cfg on every device of
 //! the cfg's kind. Where the device has the mesh set:
 //!
@@ -9,18 +9,22 @@
 //!   `supportIndirectCommandBuffers` draws an encoder's own draws as one made without does.
 //! - an object function's threadgroup memory holds the lengths its command set, whatever the
 //!   encoder's.
+//! - commands a kernel encodes over ones whose state the CPU set draw as the CPU's do, with the
+//!   object buffers and threadgroup memory the kernel gave them, and one it reset draws nothing.
 //! - what no execution can draw is refused by its type: a call of another kind of command, a state
-//!   made without the flag, a threadgroup past Metal's maximum, an object grid past one draw's, and
-//!   a buffer a function may write.
+//!   made without the flag, a threadgroup past Metal's maximum, and an object grid past one draw's;
+//!   and of a kernel's, a copy into the buffer, one the encoder does not declare, and a threadgroup
+//!   size the kernel found as it ran where the device runs fewer threads than Metal.
 //!
 //! Elsewhere a buffer of mesh draws is refused as `IndirectCommandsKind::MeshStages`.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, ran};
+    use crate::tests::command::on_device::{dispatched_on, each_device, ran};
     use crate::tests::draw::on_device::{
         first_words, library, pass, read, stage, target, Buffers, SIDE,
     };
+    use crate::tests::indirect::on_device::{kernel, ok, words};
     use crate::tests::skips::skipped;
     use crate::{
         Buffer, ColorAttachmentDescriptor, Device, DispatchType, Error, Gap, IndirectCommandBuffer,
@@ -396,6 +400,210 @@ mod on_device {
         });
     }
 
+    /// A buffer whose first word names `commands`.
+    fn argument(
+        device: &Device,
+        buffers: &mut Buffers,
+        commands: &IndirectCommandBuffer,
+    ) -> Buffer {
+        buffers.of(device, &commands.gpu_resource_id().to_le_bytes())
+    }
+
+    /// The draws kernels encode with the encoder's state draw as those draws do one by one.
+    #[test]
+    fn a_kernels_mesh_commands_draw_what_their_draws_do() {
+        each_device(|name, _, device| {
+            let (Some(plain), Some(flagged)) = (states(&device, false), states(&device, true))
+            else {
+                skipped(name, "no mesh set");
+                return;
+            };
+            let mut buffers = Buffers::new(&device);
+            let control = control(&device, &mut buffers);
+            let library = library(&engine_dir().join("icb_mesh_encode.ll"));
+            let draw = |threads, grid, mesh| {
+                Some(Drawn {
+                    threads,
+                    grid,
+                    sizes: [[1; 3], mesh],
+                    control: None,
+                })
+            };
+            let threads = draw(true, [12, 4, 1], [4, 2, 1]);
+            let groups = draw(false, [3, 2, 1], [4, 1, 1]);
+            let cleared = drawn(name, &device, |_| Ok(()));
+            for (entry, of) in [
+                ("icb_enc_groups", [groups, None]),
+                ("icb_enc_threads", [threads, None]),
+                ("icb_enc_reset", [groups, None]),
+            ] {
+                let mut d = descriptor();
+                d.max_mesh_buffer_bind_count = 1;
+                let made = (device.new_indirect_command_buffer(&d, 2)).expect("a buffer");
+                let argument = argument(&device, &mut buffers, &made);
+                let state = kernel(name, &device, &library, entry);
+                let queue = device.new_command_queue(2).expect("a queue");
+                dispatched_on(name, &queue, &state, |encoder| {
+                    let commands = Resource::IndirectCommandBuffer(&made);
+                    encoder.use_resource(commands, ResourceUsage::WRITE)?;
+                    encoder.set_buffer(Some(&argument), 0, 0)?;
+                    encoder.set_buffer(Some(&control), 0, 1)?;
+                    encoder.dispatch_threads([1; 3], [1; 3])
+                });
+                let want = drawn(name, &device, |encoder| {
+                    one_by_one(encoder, &plain, &control, &of)
+                });
+                assert!(want != cleared, "{name}: {entry} draws");
+                let executed = drawn(name, &device, |encoder| {
+                    encoder.set_render_pipeline_state(&flagged[1])?;
+                    encoder.execute_commands_in_buffer(&made, 0..2)
+                });
+                assert!(executed == want, "{name}: {entry}");
+            }
+        });
+    }
+
+    /// Commands whose state the CPU set and whose draws, object buffers and object threadgroup
+    /// memory a kernel did.
+    #[test]
+    fn a_kernels_mesh_commands_have_its_buffers_and_threadgroup_memory() {
+        each_device(|name, _, device| {
+            let functions = (Some("mol_object"), "mol_mesh", "mol_fragment");
+            let Some(state) = state(&device, "mesh_object_lengths.ll", functions, (1, true)) else {
+                skipped(name, "no mesh set");
+                return;
+            };
+            // The groups of each command, the second of none.
+            const GROUPS: [u32; 3] = [2, 0, 1];
+            let mut buffers = Buffers::new(&device);
+            let out = buffers.of(&device, &[0; 4 * 16]);
+            let uses = [[128, 64, 0, 0], [128, 64, 3, 1], [64, 32, 2, 2]];
+            let uses = buffers.of(&device, &words(&uses.concat()));
+            let grids = GROUPS.map(|n| [n, 1, 1, 0]).concat();
+            let grids = buffers.of(&device, &words(&grids));
+            let mut d = descriptor();
+            d.inherit_buffers = false;
+            d.inherit_pipeline_state = false;
+            d.max_object_buffer_bind_count = 2;
+            d.max_object_threadgroup_memory_bind_count = 2;
+            let made = (device.new_indirect_command_buffer(&d, 3)).expect("a buffer");
+            for at in 0..3 {
+                let command = made.indirect_render_command(at).expect("a command");
+                ok(name, command.set_render_pipeline_state(&state));
+            }
+            let argument = argument(&device, &mut buffers, &made);
+            let library = library(&engine_dir().join("icb_mesh_buffers.ll"));
+            let encode = kernel(name, &device, &library, "icb_mesh_lengths");
+            let queue = device.new_command_queue(2).expect("a queue");
+            dispatched_on(name, &queue, &encode, |encoder| {
+                let commands = Resource::IndirectCommandBuffer(&made);
+                encoder.use_resource(commands, ResourceUsage::WRITE)?;
+                for (at, buffer) in (0..).zip([&argument, &uses, &out, &grids]) {
+                    encoder.set_buffer(Some(buffer), 0, at)?;
+                }
+                encoder.dispatch_threads([3, 1, 1], [1; 3])
+            });
+            let usage = TextureUsage::RENDER_TARGET;
+            let color = target(&device, PixelFormat::RGBA32Uint, usage);
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            for (buffer, usage) in [(&uses, ResourceUsage::READ), (&out, ResourceUsage::WRITE)] {
+                ok(name, encoder.use_resource(Resource::Buffer(buffer), usage));
+            }
+            ok(name, encoder.execute_commands_in_buffer(&made, 0..3));
+            encoder.end_encoding();
+            ran(name, &command_buffer);
+            let records = first_words(&out, 16);
+            // The records of the first command's two groups, the third's, and none.
+            for (at, (words, others)) in [(128, 64), (128, 64), (64, 32)].into_iter().enumerate() {
+                let seed = (at as u32 + 1) * 0x10001;
+                let last = [seed ^ ((words - 1) * 7), seed + (others - 1) * 13];
+                assert_eq!(records[4 * at + 2..][..2], last, "{name}: record {at}");
+            }
+            assert_eq!(records[12..], [0; 4], "{name}: a command of no threadgroup");
+        });
+    }
+
+    /// What a kernel may not write of a buffer of mesh draws, and what no execution of one can
+    /// draw.
+    #[test]
+    fn a_kernels_mesh_commands_refuse_what_they_cannot_draw() {
+        each_device(|name, _, device| {
+            let Some([_, state]) = states(&device, true) else {
+                skipped(name, "no mesh set");
+                return;
+            };
+            let mut buffers = Buffers::new(&device);
+            let mut d = descriptor();
+            d.max_mesh_buffer_bind_count = 1;
+            d.max_fragment_buffer_bind_count = 1;
+            let made = (device.new_indirect_command_buffer(&d, 1)).expect("a buffer");
+            let of_commands = [made.gpu_resource_id(); 2].map(u64::to_le_bytes).concat();
+            let argument = buffers.of(&device, &of_commands);
+            let sizes = [[2u32, 2, 1, 16], [1, 1, 1, 0], [2, 1, 1, 0]].concat();
+            let zeros = buffers.of(&device, &[0; 64]);
+            let sizes = buffers.of(&device, &words(&sizes));
+            let encoded = |(file, entry): (&str, &str), declared: bool| {
+                let state = kernel(name, &device, &library(&engine_dir().join(file)), entry);
+                let queue = device.new_command_queue(1).expect("a queue");
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = command_buffer
+                    .compute_command_encoder(DispatchType::Serial)
+                    .expect("an encoder");
+                ok(name, encoder.set_compute_pipeline_state(&state));
+                if declared {
+                    let commands = Resource::IndirectCommandBuffer(&made);
+                    ok(name, encoder.use_resource(commands, ResourceUsage::WRITE));
+                }
+                for (at, buffer) in (0..).zip([&argument, &sizes, &zeros, &zeros, &zeros, &zeros]) {
+                    ok(name, encoder.set_buffer(Some(buffer), 0, at));
+                }
+                let answer = encoder.dispatch_threads([1; 3], [1; 3]);
+                encoder.end_encoding();
+                ran(name, &command_buffer);
+                answer
+            };
+            let slots = ("icb_mesh_buffers.ll", "icb_mesh_slots");
+            let undeclared = encoded(slots, false);
+            assert!(
+                refuses(&undeclared, IndirectCommandsKind::UndeclaredCommands),
+                "{name}: {undeclared:?}"
+            );
+            let copies = encoded(("icb_command_copies.ll", "icb_copies_render"), true);
+            assert!(
+                refuses(&copies, IndirectCommandsKind::CommandCopies),
+                "{name}: {copies:?}"
+            );
+            // Of sizes the kernel reads: a device that runs every size Metal lets a draw name
+            // takes them.
+            ok(name, encoded(slots, true));
+            let threads = state.inner.compiled.mesh.expect("a mesh state");
+            let color = [0; 2].map(|_| {
+                target(
+                    &device,
+                    PixelFormat::RGBA32Uint,
+                    TextureUsage::RENDER_TARGET,
+                )
+            });
+            let queue = device.new_command_queue(1).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder =
+                (command_buffer.render_command_encoder(&two_colors(&color))).expect("an encoder");
+            ok(name, encoder.set_render_pipeline_state(&state));
+            let executed = encoder.execute_commands_in_buffer(&made, 0..1);
+            match threads.mesh < threads.metal[1] {
+                true => assert!(
+                    refuses(&executed, IndirectCommandsKind::EncodedSizes),
+                    "{name}: {executed:?}"
+                ),
+                false => ok(name, executed),
+            }
+            encoder.end_encoding();
+            ran(name, &command_buffer);
+        });
+    }
+
     /// Whether `result` is the refusal of an indirect command buffer by `of`.
     fn refuses<T>(result: &Result<T, Error>, of: IndirectCommandsKind) -> bool {
         matches!(result, Err(Error::Unsupported(Gap::IndirectCommandBuffers { kind })) if *kind == of)
@@ -499,20 +707,6 @@ mod on_device {
                 ),
                 "{name}: {beyond:?}"
             );
-            // No function writes a mesh draw yet.
-            let queue = device.new_command_queue(2).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = command_buffer
-                .compute_command_encoder(DispatchType::Serial)
-                .expect("an encoder");
-            let declared =
-                encoder.use_resource(Resource::IndirectCommandBuffer(&made), ResourceUsage::WRITE);
-            assert!(
-                refuses(&declared, IndirectCommandsKind::EncodedMeshes),
-                "{name}: {declared:?}"
-            );
-            encoder.end_encoding();
-            ran(name, &command_buffer);
             const { assert!(SIDE >= 8) };
         });
     }

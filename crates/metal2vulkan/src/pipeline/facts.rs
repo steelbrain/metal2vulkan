@@ -3,7 +3,7 @@
 //! specialization constant, a descriptor, a built-in, a pulled attribute) is no fact beside it.
 
 use crate::metal::PrimitiveType;
-use crate::pipeline::sym::SlotRef;
+use crate::pipeline::sym::{SlotRef, Stage};
 
 /// A need of a pipeline that none of its push fields, specialization constants, descriptors and
 /// built-ins states.
@@ -195,6 +195,24 @@ pub enum RuntimeFact {
         primitive_type: Option<PrimitiveType>,
         indexed: bool,
     },
+    /// The function encodes a mesh draw (`render_command::draw_mesh_threadgroups` or
+    /// `draw_mesh_threads`) at a threadgroup size of `size` for `stage`, its object or its mesh
+    /// function: one fact for each size it names as a constant, or of one it finds as it runs
+    /// (`None`). A command's record holds its sizes, and the pipeline that draws it runs any its
+    /// device does: the consumer refuses the others at the execution of the commands the function
+    /// may write.
+    EncodedMeshThreadgroup {
+        stage: Stage,
+        size: Option<[u32; 3]>,
+    },
+    /// The function sets a mesh draw's object threadgroup memory length
+    /// (`render_command::set_object_threadgroup_memory_length`): `length` at `index`, `None` for
+    /// either it finds as it runs. No record holds one: the consumer makes the pipelines of the
+    /// commands the function may write with at least that much.
+    EncodedObjectMemory {
+        index: Option<u32>,
+        length: Option<u32>,
+    },
     /// The kernel sets a dispatch's barrier (`compute_command::set_barrier`). No record holds one:
     /// the consumer runs each command the kernel may write after the one before it.
     EncodedBarrier,
@@ -230,6 +248,8 @@ impl RuntimeFact {
             RuntimeFact::EncodedDispatch { .. } => "EncodedDispatch",
             RuntimeFact::EncodedThreadgroupMemory { .. } => "EncodedThreadgroupMemory",
             RuntimeFact::EncodedDraw { .. } => "EncodedDraw",
+            RuntimeFact::EncodedMeshThreadgroup { .. } => "EncodedMeshThreadgroup",
+            RuntimeFact::EncodedObjectMemory { .. } => "EncodedObjectMemory",
             RuntimeFact::EncodedBarrier => "EncodedBarrier",
         }
     }

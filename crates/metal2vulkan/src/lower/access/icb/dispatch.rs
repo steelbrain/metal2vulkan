@@ -41,7 +41,7 @@ const LOOKED: usize = 64;
 
 /// The most threads of a threadgroup along an axis: Metal's, and what a region's nominal size
 /// holds.
-const MOST_SIDE: u32 = 1024;
+pub(super) const MOST_SIDE: u32 = 1024;
 
 /// The tiles a function's dispatch may run in, by the powers of two of their sides, each of
 /// [`GRID_TILE_THREADS`] threads: of those that launch as few, the first.
@@ -117,8 +117,9 @@ pub(super) fn integers(cx: &SelectCx<'_>, v: Value) -> Vec<Option<u32>> {
     }
 }
 
-/// States the threadgroup sizes that reach `size`, a dispatch's, of threads where `threads`.
-pub(super) fn state_sizes(cx: &mut SelectCx<'_>, size: Value, threads: bool) {
+/// The threadgroup sizes that reach `size` (a `uint3`), each once; `[None]` where one is no
+/// constant.
+pub(super) fn sizes(cx: &SelectCx<'_>, size: Value) -> Vec<Option<[u32; 3]>> {
     let of = |constant: LoweredConst| match constant {
         LoweredConst::Vector { lanes, .. } => {
             let sides = lanes.iter().map(|&n| u32::try_from(n).ok());
@@ -128,11 +129,15 @@ pub(super) fn state_sizes(cx: &mut SelectCx<'_>, size: Value, threads: bool) {
     };
     let found: Option<Vec<[u32; 3]>> =
         constants(cx, size).and_then(|all| all.into_iter().map(of).collect());
-    let sizes = match found {
+    match found {
         Some(all) => all.into_iter().map(Some).collect(),
         None => vec![None],
-    };
-    for size in sizes {
+    }
+}
+
+/// States the threadgroup sizes that reach `size`, a dispatch's, of threads where `threads`.
+pub(super) fn state_sizes(cx: &mut SelectCx<'_>, size: Value, threads: bool) {
+    for size in sizes(cx, size) {
         cx.facts
             .insert(RuntimeFact::EncodedDispatch { size, threads });
     }
@@ -156,13 +161,44 @@ pub(super) fn pair(cx: &SelectCx<'_>, a: Value, b: Value) -> Result<[ValueId; 2]
 }
 
 /// The three lanes of `v`.
-fn lanes(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, v: ValueId) -> BResult<[SValue; 3]> {
+pub(super) fn lanes(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    v: ValueId,
+) -> BResult<[SValue; 3]> {
     let v = cx.operand(fb, v)?;
     Ok([
         fb.composite_extract(v, &[0])?,
         fb.composite_extract(v, &[1])?,
         fb.composite_extract(v, &[2])?,
     ])
+}
+
+/// Whether a region holds a threadgroup of `size` threads along an axis, at most `most`
+/// ([`MOST_SIDE`]), and that side, 1 where it does not.
+pub(super) fn side_of(
+    fb: &mut FunctionBuilder<'_>,
+    size: SValue,
+    most: SValue,
+) -> BResult<(SValue, SValue)> {
+    let one = fb.u32_value(1)?;
+    let less = fb.binary(BinOp::ISub, size, one)?;
+    let held = fb.binary(BinOp::ULessThan, less, most)?;
+    Ok((held, fb.select(held, size, one)?))
+}
+
+/// `nominal`, a region's packed size, with `side` as its axis from bit `shift` on.
+pub(super) fn packed(
+    fb: &mut FunctionBuilder<'_>,
+    nominal: SValue,
+    side: SValue,
+    shift: u32,
+) -> BResult<SValue> {
+    let one = fb.u32_value(1)?;
+    let side = fb.binary(BinOp::ISub, side, one)?;
+    let at = fb.u32_value(shift)?;
+    let side = fb.binary(BinOp::ShiftLeftLogical, side, at)?;
+    fb.binary(BinOp::BitwiseOr, nominal, side)
 }
 
 /// `n / 2^k` rounded up, and whether `2^k` does not divide `n`.
@@ -250,9 +286,7 @@ pub(super) fn put_dispatch(
     let axes = in_threads.iter_mut().zip(&mut groups);
     for ((axis_threads, axis_groups), (size, shift)) in axes.zip(size.into_iter().zip([0, 10, 20]))
     {
-        let less = fb.binary(BinOp::ISub, size, one)?;
-        let held = fb.binary(BinOp::ULessThan, less, most)?;
-        let side = fb.select(held, size, one)?;
+        let (held, side) = side_of(fb, size, most)?;
         match threads {
             false => *axis_threads = fb.binary(BinOp::IMul, *axis_groups, side)?,
             true => {
@@ -267,10 +301,7 @@ pub(super) fn put_dispatch(
         let any = fb.binary(BinOp::INotEqual, *axis_groups, zero)?;
         runs = fb.binary(BinOp::LogicalAnd, runs, held)?;
         runs = fb.binary(BinOp::LogicalAnd, runs, any)?;
-        let side = fb.binary(BinOp::ISub, side, one)?;
-        let at = fb.u32_value(shift)?;
-        let side = fb.binary(BinOp::ShiftLeftLogical, side, at)?;
-        nominal = fb.binary(BinOp::BitwiseOr, nominal, side)?;
+        nominal = packed(fb, nominal, side, shift)?;
     }
     let mut tiled = tiles(fb, in_threads)?;
     for count in tiled.counts.iter_mut().chain(&mut groups) {
@@ -332,8 +363,8 @@ pub(super) fn emit_copy(
     target: (SValue, SValue),
     source: (SValue, SValue),
 ) -> BResult<()> {
-    let to = headers(fb, target.0, None)?;
-    let from = headers(fb, source.0, None)?;
+    let to = headers(fb, target.0, &[])?;
+    let from = headers(fb, source.0, &[])?;
     let (&[written, to_slots, _, to_stride], &[read, from_slots, _, from_stride]) =
         (to.as_slice(), from.as_slice())
     else {

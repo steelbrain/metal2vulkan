@@ -77,10 +77,15 @@
 //! writes the dispatch over the command's, and the words of the slots both buffers' commands hold:
 //! a command that inherits its buffers holds none.
 //!
+//! A function's encoding of a buffer of mesh draws ([`mesh`]) writes an object or a mesh buffer's
+//! address and the draw, where the header says that the buffer is one. Its fragment buffer's word,
+//! its reset and its copy are the ones above: the record's layout is made for them
+//! (`pipeline::IndirectMeshLayout`).
+//!
 //! `command_buffer::size` reads the header's capacity, the commands the buffer was made to hold, 0
 //! for a nil command buffer. It writes nothing, so it needs no stage's store feature.
 //!
-//! Every other indirect-command operation (mesh draws, pipeline and render state setters, a
+//! Every other indirect-command operation (pipeline and render state setters, a
 //! dispatch's imageblock size, a render command's barrier, and a compute command of a vertex or
 //! fragment function) is
 //! `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`. A vertex or fragment function on a
@@ -109,6 +114,7 @@ use crate::spirv::ids::Value as SValue;
 use crate::spirv::ir::{BinOp, ConvOp, MemAccess};
 
 mod dispatch;
+mod mesh;
 
 use super::pointer::{emit_address, loaded_address, metal_address, Addr};
 use super::{dynamic, operand, refuse, SLOT_ADDRESS_BIAS};
@@ -167,6 +173,16 @@ pub enum Write {
         factors: Addr,
         scale: FactorScale,
     },
+    /// The address of a buffer at `slot` (`i32`) of the object function of a mesh draw, or of its
+    /// mesh function (`mesh`).
+    MeshBuffer {
+        mesh: bool,
+        address: Addr,
+        slot: ValueId,
+    },
+    /// A mesh draw: `draw` its grid, its object and its mesh threadgroup's size (each a `uint3`),
+    /// the grid in threads where `threads`.
+    Mesh { draw: [ValueId; 3], threads: bool },
     /// A reset.
     Reset,
     /// A dispatch: `grid` its grid and its threadgroup's size (each a `uint3`), the grid in threads
@@ -262,6 +278,9 @@ impl Command {
                 control_points: Some(_),
                 ..
             } => "access.commands.draw_indexed_patches".into(),
+            Write::MeshBuffer { mesh: false, .. } => "access.commands.object_buffer".into(),
+            Write::MeshBuffer { mesh: true, .. } => "access.commands.mesh_buffer".into(),
+            Write::Mesh { .. } => "access.commands.draw_mesh".into(),
             Write::Reset | Write::ResetDispatch => "access.commands.reset".into(),
             Write::Dispatch { .. } => "access.commands.dispatch".into(),
             Write::StageIn { .. } => "access.commands.stage_in_region".into(),
@@ -278,6 +297,7 @@ impl Command {
                 ..
             } => WORDS + SCALE_WORDS,
             Write::Dispatch { .. } => WORDS + dispatch::WORDS,
+            Write::Mesh { .. } => WORDS + mesh::WORDS,
             Write::Stated => 0,
             _ => WORDS,
         }
@@ -439,6 +459,33 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst, m: &mut Meter) -> Result<Optio
                 slot: value(cx, arg(if strided { 4 } else { 3 })?)?,
             }
         }
+        IndirectCommand::SetBuffer {
+            stage: stage @ (CommandStage::Object | CommandStage::Mesh),
+            ..
+        } => {
+            needs(cx)?;
+            Write::MeshBuffer {
+                mesh: stage == CommandStage::Mesh,
+                address: metal_address(cx, arg(2)?, m)?,
+                slot: value(cx, arg(3)?)?,
+            }
+        }
+        IndirectCommand::DrawMesh { threads } => {
+            needs(cx)?;
+            mesh::state_sizes(cx, arg(3)?, arg(4)?);
+            Write::Mesh {
+                draw: [
+                    value(cx, arg(2)?)?,
+                    value(cx, arg(3)?)?,
+                    value(cx, arg(4)?)?,
+                ],
+                threads,
+            }
+        }
+        IndirectCommand::SetObjectThreadgroupMemoryLength => {
+            mesh::state_lengths(cx, arg(2)?, arg(3)?);
+            Write::Stated
+        }
         IndirectCommand::DrawIndexedPrimitives { wide, .. } => {
             let primitive = primitive(cx, arg(2)?, true)?;
             needs(cx)?;
@@ -567,19 +614,19 @@ fn header(fb: &mut FunctionBuilder<'_>, records: SValue, at: u32) -> BResult<SVa
 }
 
 /// The header's capacity, vertex slots, fragment slots and stride at `records` (a `u64`), and the
-/// header's address at `address` (a `u64`: a reset's or a plain draw's reset index address, an
-/// address write's nil buffer address), each read only where `records` is not 0: a word of 0, a nil command buffer's
+/// header's address at each of `addresses` (a `u64`: a reset's or a plain draw's reset index
+/// address, an address write's nil buffer address, a mesh draw's mark), each read only where `records` is not 0: a word of 0, a nil command buffer's
 /// `gpuResourceID`, holds no records, and its header is all zeros, a capacity of 0, so the
 /// operation writes nothing and reads no byte at address 0.
 fn headers(
     fb: &mut FunctionBuilder<'_>,
     records: SValue,
-    address: Option<u32>,
+    addresses: &'static [u32],
 ) -> BResult<Vec<SValue>> {
     let zero = fb.u64_value(0)?;
     let present = fb.binary(BinOp::INotEqual, records, zero)?;
     let read: ArmFn<'_, ()> = Box::new(move |fb, _| {
-        let mut words = Vec::with_capacity(5);
+        let mut words = Vec::with_capacity(4 + addresses.len());
         for at in [
             Records::CAPACITY_AT,
             Records::VERTEX_SLOTS_AT,
@@ -588,7 +635,7 @@ fn headers(
         ] {
             words.push(header(fb, records, at)?);
         }
-        if let Some(at) = address {
+        for &at in addresses {
             let at = fb.u64_value(u64::from(at))?;
             let at = fb.binary(BinOp::IAdd, records, at)?;
             let u64_ = fb.uint_ty(64)?;
@@ -605,7 +652,7 @@ fn headers(
     });
     let none: ArmFn<'_, ()> = Box::new(move |fb, _| {
         let mut words = vec![fb.u32_value(0)?; 4];
-        if address.is_some() {
+        for _ in addresses {
             words.push(fb.u64_value(0)?);
         }
         Ok(ArmEnd::FallThrough(words))
@@ -644,6 +691,22 @@ fn or_nil(fb: &mut FunctionBuilder<'_>, address: SValue, nil: SValue) -> BResult
     let zero = fb.u64_value(0)?;
     let null = fb.binary(BinOp::IEqual, address, zero)?;
     fb.select(null, nil, address)
+}
+
+/// The word a command holds of a buffer at `address`, `nil` for a nil buffer's.
+fn buffer_word(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    address: &Addr,
+    nil: SValue,
+) -> BResult<SValue> {
+    let address = emit_address(cx, fb, address)?;
+    let address = or_nil(fb, address, nil)?;
+    // Added as its negative, a sign extension of 32 bits: AMD's Windows compiler writes the
+    // constant of a 64-bit add or subtraction as a 32-bit literal, which the hardware
+    // sign-extends, so a subtracted 2^31 would be 4 GiB off.
+    let bias = fb.u64_value(SLOT_ADDRESS_BIAS.wrapping_neg())?;
+    fb.binary(BinOp::IAdd, address, bias)
 }
 
 /// The bits a command holds of factor scale `scale` (a `float`), a `u32`, and `instances`, 0 under
@@ -755,8 +818,8 @@ fn emit_copy(
     target: (SValue, SValue),
     source: (SValue, SValue),
 ) -> BResult<()> {
-    let to = headers(fb, target.0, None)?;
-    let from = headers(fb, source.0, None)?;
+    let to = headers(fb, target.0, &[])?;
+    let from = headers(fb, source.0, &[])?;
     let (&[written, to_vertex, _, stride], &[read, from_vertex, _, from_stride]) =
         (to.as_slice(), from.as_slice())
     else {
@@ -858,24 +921,25 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
             false => emit_copy(cx, fb, target, source),
         };
     }
-    let address = match &c.write {
-        Write::Reset | Write::Plain { .. } => Some(Records::RESET_INDEX_AT),
-        Write::Buffer { .. } | Write::Indexed { .. } | Write::Patches { .. } => {
-            Some(Records::NIL_AT)
-        }
-        Write::Dispatch { .. } | Write::StageIn { .. } | Write::ResetDispatch => None,
+    let addresses: &[u32] = match &c.write {
+        Write::Reset | Write::Plain { .. } | Write::Mesh { .. } => &[Records::RESET_INDEX_AT],
+        Write::Buffer { .. } | Write::Indexed { .. } | Write::Patches { .. } => &[Records::NIL_AT],
+        Write::MeshBuffer { .. } => &[Records::NIL_AT, Records::RESET_INDEX_AT],
+        Write::Dispatch { .. } | Write::StageIn { .. } | Write::ResetDispatch => &[],
         Write::Copy { .. } | Write::Stated => {
             return Err(cx.fail("a command's copy past its own emission"))
         }
     };
-    let words = headers(fb, records, address)?;
+    let words = headers(fb, records, addresses)?;
     let [capacity, vertex_slots, fragment_slots, stride, extra @ ..] = words.as_slice() else {
         return Err(cx.fail("an indirect command buffer's header without its words"));
     };
     let (capacity, vertex_slots, fragment_slots, stride) =
         (*capacity, *vertex_slots, *fragment_slots, *stride);
-    // The reset index address of a reset or a plain draw, the nil buffer's address of an address
-    // write.
+    // A mesh buffer's mark, past the nil buffer's address.
+    let mark = extra.get(1).copied();
+    // The reset index address of a reset or a plain draw, a mesh draw's mark, the nil buffer's
+    // address of an address write.
     let extra = extra.first().copied();
     let nil = |cx: &mut EmitCx<'_>| {
         extra.ok_or_else(|| cx.fail("an address write without its header's nil buffer address"))
@@ -961,14 +1025,32 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
                 held = Some((holds, place, read));
             }
             let to = fb.binary(BinOp::IAdd, command, at)?;
-            let address = emit_address(cx, fb, address)?;
-            let address = or_nil(fb, address, nil(cx)?)?;
-            // Added as its negative, a sign extension of 32 bits: AMD's Windows compiler writes the
-            // constant of a 64-bit add or subtraction as a 32-bit literal, which the hardware
-            // sign-extends, so a subtracted 2^31 would be 4 GiB off.
-            let bias = fb.u64_value(SLOT_ADDRESS_BIAS.wrapping_neg())?;
-            let word = fb.binary(BinOp::IAdd, address, bias)?;
-            stores.push((to, word, 8));
+            let word = nil(cx)?;
+            stores.push((to, buffer_word(cx, fb, address, word)?, 8));
+        }
+        Write::MeshBuffer {
+            mesh,
+            address,
+            slot,
+        } => {
+            let Some(mark) = mark else {
+                return Err(cx.fail("a mesh buffer's write without its header's mark"));
+            };
+            let slot = cx.operand(fb, *slot)?;
+            let (at, holds) = mesh::slot(fb, mark, (slot, *mesh))?;
+            valid = fb.binary(BinOp::LogicalAnd, valid, holds)?;
+            let at = wide(fb, at)?;
+            let to = fb.binary(BinOp::IAdd, command, at)?;
+            let word = nil(cx)?;
+            stores.push((to, buffer_word(cx, fb, address, word)?, 8));
+        }
+        Write::Mesh { draw, threads } => {
+            let Some(mark) = extra else {
+                return Err(cx.fail("a mesh draw without its header's mark"));
+            };
+            let places = (command, token, mark);
+            let holds = mesh::put_draw(cx, fb, places, (*draw, *threads), &mut stores)?;
+            valid = fb.binary(BinOp::LogicalAnd, valid, holds)?;
         }
         Write::Indexed {
             primitive,

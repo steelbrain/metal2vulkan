@@ -131,8 +131,8 @@ fn what_two_kernels_encode_joins_by_size_and_index() {
         set_length(&mut own.lengths, 8, 2);
         own
     };
-    assert_eq!(both.lengths(&own(32)), [(0, 64), (2, 8)]);
-    assert_eq!(both.lengths(&own(80)), [(0, 80), (2, 8)]);
+    assert_eq!(both.lengths(&own(32).lengths), [(0, 64), (2, 8)]);
+    assert_eq!(both.lengths(&own(80).lengths), [(0, 80), (2, 8)]);
 }
 
 #[test]

@@ -6,7 +6,7 @@
 //!
 //! The buffer's memory starts with the header a buffer of draws has
 //! ([`IndirectDrawLayout::header`](super::IndirectDrawLayout::header)'s fields), of no vertex slots
-//! and with [`HEADER_MARK`] in the reset index address's place, by which a function that encodes a
+//! and with a mark in the reset index address's place, by which a function that encodes a
 //! mesh draw tells it from a buffer of other commands, whose address there is a multiple of 4.
 //! Command `i` starts at `HEADER_BYTES + i * stride`: the object and the mesh function's regions,
 //! then each slot's word (the `SlotGuestBase` form of the buffer's address), the object function's,
@@ -32,26 +32,15 @@ const REGION_BYTES: u32 = 2 * 32;
 /// mesh threadgroups, each a `VkDrawMeshTasksIndirectCommandEXT`.
 const COUNT_BYTES: u32 = 3 * 12;
 
-/// Where the counts lie past a command's slot words: over the words of the indexed and of the plain
-/// draw that a reset of a buffer of draws makes 0.
-pub(crate) const COUNTS_PAST_SLOTS: u32 = 28;
-
-const _: () = assert!(COUNTS_PAST_SLOTS + COUNT_BYTES <= IndirectDrawLayout::TAIL_BYTES);
-
-/// The bit set in the word at the header's reset index address of a buffer of mesh draws. The
-/// slots its commands hold are above it: the object function's from [`SLOTS_FROM`] on, then the
-/// mesh's, 8 bits each.
-pub(crate) const HEADER_MARK: u32 = 1;
-
-/// The first bit of [`HEADER_MARK`]'s word that holds slots.
-pub(crate) const SLOTS_FROM: u32 = 8;
-
 /// Where each field of a command lies, for a buffer of the buffer slots its commands hold
 /// (Metal's `maxObjectBufferBindCount`, `maxMeshBufferBindCount` and `maxFragmentBufferBindCount`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct IndirectMeshLayout {
     slots: [u32; 3],
 }
+
+const _: () =
+    assert!(IndirectMeshLayout::COUNTS_PAST_SLOTS + COUNT_BYTES <= IndirectDrawLayout::TAIL_BYTES);
 
 impl IndirectMeshLayout {
     /// The header's bytes, a buffer of draws' own.
@@ -68,6 +57,17 @@ impl IndirectMeshLayout {
     /// The bytes of a draw's counts.
     pub const COUNT_BYTES: u32 = COUNT_BYTES;
 
+    /// Where the counts lie past a command's slot words: over the words of the indexed and of the
+    /// plain draw that a reset of a buffer of draws makes 0.
+    pub(crate) const COUNTS_PAST_SLOTS: u32 = 28;
+    /// The bit that marks a buffer of mesh draws, in the word at its header's reset index address.
+    /// The slots its commands hold are above it: the object function's from [`Self::SLOTS_FROM`]
+    /// on, then the mesh's, [`Self::SLOTS_BITS`] each.
+    pub(crate) const MARK: u32 = 1;
+    /// The first bit of the mark's word that holds slots.
+    pub(crate) const SLOTS_FROM: u32 = 8;
+    /// The bits of each count of slots.
+    pub(crate) const SLOTS_BITS: u32 = 8;
     /// The offsets of the object and the mesh function's regions.
     pub(crate) const REGIONS: [u32; 2] = [0, 32];
 
@@ -101,7 +101,7 @@ impl IndirectMeshLayout {
 
     /// The offset in a command of its draw's counts ([`count_bytes`](Self::count_bytes)).
     pub fn counts(self) -> u32 {
-        self.past_slots() + COUNTS_PAST_SLOTS
+        self.past_slots() + Self::COUNTS_PAST_SLOTS
     }
 
     /// The offset in a command of its `VkDrawMeshTasksIndirectCommandEXT`: its object threadgroups
@@ -154,14 +154,14 @@ impl IndirectMeshLayout {
     pub fn header(self, capacity: u32, nil_address: u64) -> [u8; Self::HEADER_BYTES as usize] {
         let mut header = [0; Self::HEADER_BYTES as usize];
         let [object, mesh, fragment] = self.slots;
-        let slots = object | mesh << IndirectDrawLayout::PUSHED_BITS;
+        let slots = object | mesh << Self::SLOTS_BITS;
         for (at, word) in [
             (IndirectDrawLayout::CAPACITY_AT, capacity),
             (IndirectDrawLayout::FRAGMENT_SLOTS_AT, fragment),
             (IndirectDrawLayout::STRIDE_AT, self.stride()),
             (
                 IndirectDrawLayout::RESET_INDEX_AT,
-                HEADER_MARK | slots << SLOTS_FROM,
+                Self::MARK | slots << Self::SLOTS_FROM,
             ),
         ] {
             header[at as usize..][..4].copy_from_slice(&word.to_le_bytes());

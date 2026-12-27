@@ -19,7 +19,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::command::INDIRECT_DISPATCHES;
-    use crate::command_functions::Types;
+    use crate::command_functions::Stated;
     use crate::hazard::{Access, SPANS};
     use crate::pipeline::{Constant, Field, FieldValue, Interface, Memory, OwnMemory, Place};
     use crate::tests::budget::DriverBars;
@@ -78,8 +78,7 @@ pub(crate) mod on_device {
             reads_unbound: false,
             copies_commands: false,
             copies_dispatches: false,
-            encodes: None,
-            draws: Types::default(),
+            encodes: Stated::default(),
             reaches_commands: false,
             handle_float_images: false,
             handle_float_writes: false,

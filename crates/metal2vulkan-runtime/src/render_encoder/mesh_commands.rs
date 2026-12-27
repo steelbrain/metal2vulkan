@@ -8,12 +8,17 @@
 //! draw of the encoder's leaves to the next, a command leaves to the one after it, of its run
 //! (`crate::command_states`), whose state and object threadgroup memory they share.
 //!
+//! What functions encoded of the commands (`crate::command_functions`) an execution asks of its
+//! state too: that the device runs each threadgroup size they name, and their object threadgroup
+//! memory, the longest of each index.
+//!
 //! Over a range the GPU reads, the range kernel (`OwnKernel::RangeDispatches`) writes each
 //! command's counts ahead of the draws, none for one outside it, and the draws take those.
 
 use super::{DrawPlace, RenderCommandEncoder, TABLES, UNCHECKED_BOUNDS};
 use crate::buffer::{Buffer, BufferObject};
 use crate::command_dispatch::HeldCounts;
+use crate::command_functions::Encoded;
 use crate::command_states::{Meshed, Run};
 use crate::error::{Error, Gap, IndirectCommandsKind, Limit, Refusal};
 use crate::hazard::Access;
@@ -25,6 +30,9 @@ use crate::ring::Placed;
 use ash::vk;
 use metal2vulkan::pipeline::{total_count, IndirectMeshLayout, OwnKernel, Stage};
 use std::ops::Range;
+
+/// What the CPU encoded of a run's commands, and what functions may have.
+type Meshes<'a> = (&'a Meshed, Option<&'a Encoded>);
 
 /// One command of an execution, which a draw draws.
 pub(super) struct MeshCommand<'a> {
@@ -163,8 +171,11 @@ impl RenderCommandEncoder {
     /// `supportIndirectCommandBuffers`, or of a function the consumer compiled, which reads no
     /// record; [`Refusal::ThreadgroupSize`], [`Limit::MeshThreadgroupThreads`] and
     /// [`Limit::MeshOutputLayers`] as [`draw_mesh_threadgroups`](Self::draw_mesh_threadgroups);
-    /// [`Limit::ObjectThreadgroups`] for an object grid one draw of the device does not launch.
-    fn mesh_run<'r>(&self, run: &'r Run) -> Result<(MeshThreads, &'r Meshed), Error> {
+    /// [`Limit::ObjectThreadgroups`] for an object grid one draw of the device does not launch;
+    /// [`IndirectCommandsKind::EncodedSizes`] for a threadgroup size a function found as it ran,
+    /// where the device runs fewer threads than Metal, and for a length of the state's object
+    /// threadgroup memory that one did.
+    fn mesh_run<'r>(&self, run: &'r Run) -> Result<(MeshThreads, Meshes<'r>), Error> {
         let Some(state) = &self.base else {
             return Err(Error::Refused(Refusal::NoPipeline));
         };
@@ -177,7 +188,7 @@ impl RenderCommandEncoder {
                 kind: IndirectCommandsKind::UnflaggedState,
             }));
         }
-        let meshed = (run.meshed()).ok_or(Error::Refused(Refusal::CommandKind))?;
+        let (meshed, encoded) = (run.meshed()).ok_or(Error::Refused(Refusal::CommandKind))?;
         if let Some([object, mesh]) = meshed.sizes {
             if threads.object.is_some() {
                 checked(&threads, Stage::Object, object)?;
@@ -189,11 +200,25 @@ impl RenderCommandEncoder {
             }
             checked(&threads, Stage::Mesh, mesh)?;
         }
+        if let Some(encoded) = encoded {
+            let [object, mesh] = threads.metal;
+            let any = threads.object.is_none_or(|own| own >= object) && threads.mesh >= mesh;
+            let (objects, meshes) = encoded.mesh_sizes(any)?;
+            for &size in objects.iter().filter(|_| threads.object.is_some()) {
+                checked(&threads, Stage::Object, size)?;
+            }
+            for size in meshes {
+                checked(&threads, Stage::Mesh, size)?;
+            }
+            if compiled.object_memory.is_some() {
+                encoded.known_lengths()?;
+            }
+        }
         let layers = self.pass.layers;
         if let Some(max) = threads.layers.filter(|&max| layers > max) {
             return Err(Error::Limit(Limit::MeshOutputLayers { layers, max }));
         }
-        Ok((threads, meshed))
+        Ok((threads, (meshed, encoded)))
     }
 
     /// Draws the commands of `run`, of `buffer`, whose records lie as `layout` says, with the
@@ -210,10 +235,14 @@ impl RenderCommandEncoder {
         if run.barrier {
             self.memory_barrier()?;
         }
-        let (threads, meshed) = self.mesh_run(run)?;
+        let (threads, (meshed, encoded)) = self.mesh_run(run)?;
         let object = threads.object.is_some();
         // The commands' own lengths for them, and the encoder's again after them.
-        let lengths = std::mem::replace(&mut self.object_lengths, meshed.lengths.clone());
+        let own = match encoded {
+            Some(encoded) => encoded.lengths(&meshed.lengths),
+            None => meshed.lengths.clone(),
+        };
+        let lengths = std::mem::replace(&mut self.object_lengths, own);
         self.memory_unsized();
         let drew = run.commands.clone().try_for_each(|command| {
             let of = MeshCommand {

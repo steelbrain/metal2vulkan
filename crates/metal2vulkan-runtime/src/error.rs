@@ -2316,10 +2316,6 @@ pub enum IndirectCommandsKind {
     /// `MTLIndirectCommandTypeDrawMeshThreads`) on a device without the mesh stages
     /// (`VK_EXT_mesh_shader`), where a mesh render pipeline state is refused too.
     MeshStages,
-    /// A buffer of mesh draws an encoder declares written (`useResource:usage:`): a function
-    /// encodes none of them (`render_command::draw_mesh_threadgroups`), and one that wrote one of
-    /// another kind there would leave its record torn.
-    EncodedMeshes,
     /// Patch draws (`MTLIndirectCommandTypeDrawPatches`) or indexed patch draws
     /// (`MTLIndirectCommandTypeDrawIndexedPatches`), at the buffer's making where it holds no
     /// other kind and else at an execution of them, on a device whose
@@ -2357,6 +2353,9 @@ pub enum IndirectCommandsKind {
     /// where the commands it may have copied, and the one it copied over, have more than one
     /// pipeline state between them, or one of them has a kernel buffer's stride, an imageblock size
     /// or more workgroups than the device dispatches: no record holds those.
+    ///
+    /// A buffer of mesh draws declared written (`useResource:usage:`) by an encoder whose functions
+    /// copy render commands: no record holds a mesh draw's object threadgroup memory or its state.
     CommandCopies,
     /// More than 31 vertex, fragment, kernel, object or mesh buffers a command binds
     /// (`maxVertexBufferBindCount`, `maxFragmentBufferBindCount`, `maxKernelBufferBindCount`,
@@ -2396,9 +2395,14 @@ pub enum IndirectCommandsKind {
     /// (`set_threadgroup_memory_length`), for a kernel that takes any, and for the commands copied
     /// out
     /// ([`BlitCommandEncoder::copy_indirect_commands_to_buffer`](crate::BlitCommandEncoder::copy_indirect_commands_to_buffer)).
+    ///
+    /// Of a mesh draw a function encodes (`render_command::draw_mesh_threadgroups`), a threadgroup
+    /// size it finds as it runs, on a device whose mesh stages run fewer threads than Metal's
+    /// largest threadgroup, and such a length of the object threadgroup memory its state takes
+    /// (`set_object_threadgroup_memory_length`).
     EncodedSizes,
     /// A dispatch of a kernel that encodes or copies dispatches, or a dispatch or draw of a function
-    /// that encodes draws of another primitive type than triangles, by an encoder that declares no
+    /// that encodes mesh draws, or draws of another primitive type than triangles, by an encoder that declares no
     /// indirect command buffer of that kind with a write (`useResource:usage:`): which buffer it
     /// writes only the GPU reads, and an execution of it would leave out a size or a type the
     /// runtime was not told of. And one of a function that copies render commands

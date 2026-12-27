@@ -1162,6 +1162,8 @@ codec_enum! {
         EncodedThreadgroupMemory { index, length },
         EncodedBarrier,
         EncodedDraw { primitive_type, indexed },
+        EncodedMeshThreadgroup { stage, size },
+        EncodedObjectMemory { index, length },
     }
 }
 

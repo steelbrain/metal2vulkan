@@ -493,16 +493,20 @@ the runtime's, the command line's, the compile worker's and every validation too
   threadgroup sizes, 0 too for a command whose record holds another size than the block's
   (`RangeDispatches::SIZE_AT`).
   A buffer of mesh draws holds the records `pipeline::IndirectMeshLayout` states, which a host
-  writes: no function's `draw_mesh_threadgroups` or `draw_mesh_threads` of a `render_command` is
-  lowered. A mesh pipeline whose descriptor has `support_indirect_command_buffers` is compiled once,
+  writes, or a function of a `render_command`'s `draw_mesh_threadgroups`, `draw_mesh_threads`,
+  `set_object_buffer`, `set_mesh_buffer`, `set_fragment_buffer` and `reset`: the header's mark tells
+  a function the buffer from one of other draws, in which its mesh draws write nothing. The module
+  states each threadgroup size a function names (`RuntimeFact::EncodedMeshThreadgroup`), none where
+  it finds it as it runs, and each length it sets of the object threadgroup memory
+  (`RuntimeFact::EncodedObjectMemory`), which no record holds. A mesh pipeline whose descriptor has `support_indirect_command_buffers` is compiled once,
   each `Function` stage under `LoweringInputs::mesh_records`: it finds the buffers its command binds
   and its `PushField::DispatchRegion` in the record at `PushField::IndirectRecords`, its own command's,
   as `PushField::IndirectLayout` (`IndirectMeshLayout::push_word`) says. A caller draws a command by
   one `vkCmdDrawMeshTasksIndirectEXT` of the counts its record holds, with
   `PushField::GroupCountsAddress` its grid's there, both of which depend on whether the state has an
   object function (`IndirectMeshLayout::draw`, `IndirectMeshLayout::grid`). A direct draw of such a
-  pipeline is pushed a record of a draw alone (`IndirectMeshLayout::draw_bytes`) and a layout word
-  of 0. The range kernel above writes these counts over a range too, of any size.
+  pipeline is pushed a record of its regions alone (`IndirectMeshLayout::region_bytes`) and a layout
+  word of 0. The range kernel above writes these counts over a range too, of any size.
 - **A blit's copy between a buffer and a multisample texture's samples.** No Vulkan copy command
   takes a multisample image, so a runtime moves a colour's, a stencil's or a 16-bit depth's samples with
   modules built from no Metal function, in Metal's layout as measured (copy unit `i` of a row of

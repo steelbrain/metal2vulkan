@@ -10675,7 +10675,7 @@ fn reached_commands(
     }
     match draws.encodes.is_empty() {
         true => Ok(()),
-        false => written.encode(building, None, draws.encodes),
+        false => written.encode(building, &draws.encodes),
     }
 }
 

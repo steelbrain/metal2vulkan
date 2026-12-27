@@ -61,7 +61,7 @@
 
 use crate::arrays::BINDINGS;
 use crate::cache::{self, Key};
-use crate::command_functions::{Named, Types};
+use crate::command_functions::Stated;
 use crate::constants::Constants;
 use crate::counters::{FirstUse, Gauge, Metric, Origin, TranslatorCall, VariantMake, VariantStart};
 use crate::device::{lock, Core};
@@ -998,12 +998,9 @@ pub(crate) struct Interface {
     pub(crate) copies_commands: bool,
     /// Whether the kernel copies dispatches (`RuntimeFact::DispatchCopies`).
     pub(crate) copies_dispatches: bool,
-    /// What the kernel encodes of dispatches that no command's record holds
-    /// (`crate::command_functions`); none for one that encodes none of it.
-    pub(crate) encodes: Option<Named>,
-    /// The primitive types of the draws the kernel encodes; none of one that encodes none.
-    pub(crate) draws: Types,
-    /// Whether the kernel does any of the four, asked once where a dispatch's facts are found.
+    /// What the kernel encodes that no command's record holds (`crate::command_functions`).
+    pub(crate) encodes: Stated,
+    /// Whether the kernel does any of the three, asked once where a dispatch's facts are found.
     pub(crate) reaches_commands: bool,
     /// Whether the kernel may read, sample or gather a `float` colour texture through a handle
     /// (`PipelineInterface::handle_float_images`): while a 4:2:2 texture lives on the device, a
@@ -2187,7 +2184,7 @@ pub(crate) fn interface(
     let mut own = OwnMemory::Static(pipeline.metal_info.static_threadgroup_memory_length);
     let (mut open_cl_mode, mut copies_commands) = (false, false);
     let mut copies_dispatches = false;
-    let (mut encodes, mut encoded, mut draws) = (false, Named::default(), Types::default());
+    let mut encodes = Stated::default();
     for dependency in &pipeline.dependencies {
         match dependency.fact {
             RuntimeFact::LocalSizeConstraint { multiple } => multiples.push(multiple),
@@ -2234,11 +2231,9 @@ pub(crate) fn interface(
             // A copy of a dispatch, whose dispatch gives the buffers it may write what the buffers
             // it may read hold.
             RuntimeFact::DispatchCopies => copies_dispatches = true,
-            // What it encodes of dispatches that no record holds, which its dispatch joins to the
+            // What it encodes that no command's record holds, which its dispatch joins to the
             // buffers it may write.
-            fact if encoded.state(fact) => encodes = true,
-            // Likewise of draws.
-            fact if draws.state(fact) => {}
+            fact if encodes.state(fact) => {}
             // `RuntimeFact` is non-exhaustive: a fact this match does not name is one the encoder
             // does not supply, and the refusal names it.
             fact => {
@@ -2492,9 +2487,8 @@ pub(crate) fn interface(
         reads_unbound: translated.reads_unbound_resources || reads_records,
         copies_commands,
         copies_dispatches,
-        encodes: encodes.then_some(encoded),
-        reaches_commands: copies_commands || copies_dispatches || encodes || !draws.is_empty(),
-        draws,
+        reaches_commands: copies_commands || copies_dispatches || !encodes.is_empty(),
+        encodes,
         handle_float_images: translated.handle_float_images,
         handle_float_writes: translated.handle_float_writes,
         handle_texel_reads: translated.handle_texel_reads,

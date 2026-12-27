@@ -113,7 +113,7 @@
 //!     regions' bytes flat between the 100th and the 200th; every indirect gauge is zero once the
 //!     device is dropped.
 
-use crate::command_functions::Types;
+use crate::command_functions::Stated;
 use crate::indirect::{tokens, CommandDraw, Commands, PartCounts, Tokens, UNCHECKED_BOUNDS};
 use crate::pipeline::FieldValue;
 use crate::render::{Addresses, BindingStride, DrawBinding, DrawPlace, Draws, FRAGMENT, VERTEX};
@@ -176,7 +176,7 @@ fn draws(fields: Vec<(DrawPlace, usize, FieldValue)>) -> Draws {
         early: None,
         reads_unbound: false,
         copies_commands: false,
-        encodes: Types::default(),
+        encodes: Stated::default(),
         reaches_commands: false,
         handle_float_images: false,
         handle_float_writes: false,

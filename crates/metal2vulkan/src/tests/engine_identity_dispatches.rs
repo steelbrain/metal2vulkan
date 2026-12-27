@@ -26,7 +26,7 @@ fn records() -> (IndirectDispatchLayout, Vec<u8>) {
 
 /// The records after thread 0 of kernel `entry` of `fixture`, whose buffer 0 is `encoder` and whose
 /// others are `slots`, ran over `records`, on profile `stem`; with the kernel's facts.
-fn encoded(
+pub(super) fn encoded(
     (fixture, entry): (&str, &str),
     stem: &str,
     (encoder, slots): (&[u64], &[Vec<u8>]),
@@ -47,7 +47,7 @@ fn encoded(
 }
 
 /// `words`, in bytes.
-fn bytes(words: &[u32]) -> Vec<u8> {
+pub(super) fn bytes(words: &[u32]) -> Vec<u8> {
     words.iter().flat_map(|w| w.to_le_bytes()).collect()
 }
 

@@ -315,8 +315,8 @@ pub(crate) enum Other {
     Types(Vec<Primitives>),
     /// Dispatches.
     Dispatches(Dispatches),
-    /// Mesh draws.
-    Meshes(Meshed),
+    /// Mesh draws: what the CPU encoded of them, and what functions may have.
+    Meshes(Meshed, Option<Arc<Encoded>>),
 }
 
 /// What a run of dispatches runs.
@@ -366,10 +366,10 @@ impl Run {
         }
     }
 
-    /// What the CPU encoded of its mesh draws; none for other commands.
-    pub(crate) fn meshed(&self) -> Option<&Meshed> {
+    /// What the CPU encoded of its mesh draws, and what functions may have; none for other commands.
+    pub(crate) fn meshed(&self) -> Option<(&Meshed, Option<&Encoded>)> {
         match self.other.as_deref() {
-            Some(Other::Meshes(meshed)) => Some(meshed),
+            Some(Other::Meshes(meshed, encoded)) => Some((meshed, encoded.as_deref())),
             _ => None,
         }
     }
@@ -388,7 +388,7 @@ impl Run {
             }
             (own, _) => own.is_none(),
         };
-        let dispatched = dispatched && self.meshed() == look.meshed;
+        let dispatched = dispatched && self.meshed().map(|(meshed, _)| meshed) == look.meshed;
         let takes = state && dispatched && !look.barrier && self.primitives.alike(look.primitives);
         if takes {
             if self.primitives.indices.is_none() {
@@ -445,7 +445,8 @@ struct States {
     deferred: Vec<(Weak<Uncommitted>, Range<u32>)>,
     /// The primitive types functions may give the draws.
     types: Types,
-    /// What functions may encode of the dispatches that no record holds; none before the first.
+    /// What functions may encode of the dispatches or the mesh draws that no record holds; none
+    /// before the first.
     encoded: Option<Arc<Encoded>>,
     /// What functions may have copied to the draws; none before the first copy of anything.
     copied: Option<Box<Copied>>,
@@ -550,8 +551,8 @@ impl Look<'_> {
     /// pipeline state: one with no state of its own where each sets its own, and one no dispatch or
     /// mesh draw was encoded of.
     ///
-    /// Where functions may have `encoded` dispatches, any command may hold one, and the pipeline
-    /// state of one a kernel copied.
+    /// Where functions may have `encoded` dispatches or mesh draws, any command may hold one, and
+    /// the pipeline state of a dispatch a kernel copied.
     fn runs_nothing(&self, inherits: bool, encoded: Option<&Encoded>) -> bool {
         match self.dispatched {
             Some(dispatched) if encoded.is_some() => {
@@ -560,7 +561,7 @@ impl Look<'_> {
             Some(dispatched) => dispatched.runs_nothing(inherits),
             None => {
                 !inherits && self.state.is_none()
-                    || self.meshed.is_some_and(|meshed| meshed.sizes.is_none())
+                    || encoded.is_none() && self.meshed.is_some_and(|own| own.sizes.is_none())
             }
         }
     }
@@ -1179,8 +1180,8 @@ impl CommandStates {
         }
     }
 
-    /// `by` lets a function write the dispatches that encodes `encoded` of them, for every
-    /// execution encoded after this call.
+    /// `by` lets a function write the dispatches, or the mesh draws, that encodes `encoded` of
+    /// them, for every execution encoded after this call.
     ///
     /// Err: [`IndirectCommandsKind::EncodedSizes`] for too many sizes;
     /// [`IndirectCommandsKind::StateAfterExecution`] where it encodes what none before it did and
@@ -1228,7 +1229,7 @@ impl CommandStates {
         if let Some(gathered) = known {
             return gathered.awaits;
         }
-        let encoded = (states.encoded.as_ref()).is_some_and(|encoded| encoded.dispatches());
+        let encoded = (states.encoded.as_ref()).is_some_and(|encoded| encoded.encodes());
         !encoded
             && (states.dispatched[places(range)].iter())
                 .any(|command| command.runs_nothing(self.inherits))
@@ -1305,7 +1306,7 @@ impl CommandStates {
         let copied = states.copied.clone();
         let copied = copied.as_deref();
         let copied_state = copied.and_then(|copied| copied.states[0].as_ref());
-        let dispatches = encoded.as_deref().filter(|encoded| encoded.dispatches());
+        let encodes = encoded.as_deref().filter(|encoded| encoded.encodes());
         let (mut barrier, mut awaits) = (false, false);
         for command in range.clone() {
             if let (true, Some(run)) = (states_alone, runs.last_mut()) {
@@ -1320,10 +1321,10 @@ impl CommandStates {
             let mut look = states.look(command as usize);
             look.state = look.state.or(copied_state);
             look.barrier |= copied.is_some_and(|copied| copied.barrier);
-            if !all && look.runs_nothing(self.inherits, dispatches) {
+            if !all && look.runs_nothing(self.inherits, encodes) {
                 let mends = look.dispatched.is_some() || look.meshed.is_some();
                 barrier |= mends && look.barrier;
-                awaits |= dispatches.is_none();
+                awaits |= encodes.is_none();
                 continue;
             }
             look.barrier |= barrier;
@@ -1340,7 +1341,9 @@ impl CommandStates {
                             strides: look.strides.to_vec(),
                             encoded: encoded.clone(),
                         }))),
-                        (_, meshed) => meshed.map(|own| Box::new(Other::Meshes(own.clone()))),
+                        (_, meshed) => {
+                            meshed.map(|own| Box::new(Other::Meshes(own.clone(), encoded.clone())))
+                        }
                     },
                 });
             }

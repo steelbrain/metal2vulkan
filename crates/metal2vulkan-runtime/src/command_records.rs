@@ -320,7 +320,7 @@ impl CommandRecords {
         let encoded = dispatches.and_then(|dispatches| dispatches.encoded.as_deref());
         let mut lengths = vec![0; self.threadgroup_slots.min(BUFFER_SLOTS) as usize];
         let given = own.map(|own| match encoded {
-            Some(encoded) => encoded.lengths(own),
+            Some(encoded) => encoded.lengths(&own.lengths),
             None => own.lengths.clone(),
         });
         for (index, length) in given.into_iter().flatten() {

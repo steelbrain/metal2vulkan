@@ -34,6 +34,11 @@
 //! execution of commands of several draws each under every one, its record's word of the type its
 //! count (`IndirectDrawLayout::draws`).
 //!
+//! A mesh draw's pipeline runs any threadgroup size its device does, which its record holds. So of
+//! a function's mesh draws an execution asks no more of its state than of the CPU's, that its
+//! device runs each size the functions name, and gives each command the longest object threadgroup
+//! memory they set.
+//!
 //! [`CommandStates::drawn_alike`]: crate::command_states::CommandStates::drawn_alike
 //! [`CommandStates::join`]: crate::command_states::CommandStates::join
 //! [`CommandStates::reset`]: crate::command_states::CommandStates::reset
@@ -41,12 +46,12 @@
 use std::sync::Arc;
 
 use metal2vulkan::metal::PrimitiveType;
-use metal2vulkan::pipeline::RuntimeFact;
+use metal2vulkan::pipeline::{RuntimeFact, Stage};
 
 use crate::command::Building;
 use crate::command_states::{Dispatched, HeldDraws, Uncommitted};
 use crate::error::{Error, Gap, IndirectCommandsKind, Refusal};
-use crate::indirect::IndirectCommandBuffer;
+use crate::indirect::{IndirectCommandBuffer, Records};
 use crate::pipeline::ComputePipelineState;
 
 /// The primitive types functions may give the draws of a buffer: a bit for each
@@ -102,6 +107,75 @@ impl Types {
     }
 }
 
+/// What functions encode of an indirect command buffer's commands that no record holds, by the
+/// kind of buffer it goes to.
+#[derive(Clone, Default)]
+pub(crate) struct Stated {
+    /// Of dispatches; none where they encode none of it.
+    dispatches: Option<Named>,
+    /// Of mesh draws, likewise: the sizes of its mesh threadgroups, and its object function's
+    /// threadgroup memory.
+    meshes: Option<Named>,
+    /// The primitive types of the other draws; none where they encode none.
+    draws: Types,
+}
+
+impl Stated {
+    /// Takes `fact`, of a function. Answers whether it is one of what the function encodes.
+    pub(crate) fn state(&mut self, fact: RuntimeFact) -> bool {
+        if self.draws.state(fact) {
+            return true;
+        }
+        let of = match fact {
+            RuntimeFact::EncodedMeshThreadgroup { .. }
+            | RuntimeFact::EncodedObjectMemory { .. } => &mut self.meshes,
+            RuntimeFact::EncodedDispatch { .. }
+            | RuntimeFact::EncodedThreadgroupMemory { .. }
+            | RuntimeFact::EncodedBarrier => &mut self.dispatches,
+            _ => return false,
+        };
+        of.get_or_insert_default().state(fact)
+    }
+
+    /// Whether it holds nothing.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.dispatches.is_none() && self.meshes.is_none() && self.draws.is_empty()
+    }
+
+    /// Takes what `other` holds.
+    fn join(&mut self, other: &Stated) {
+        for (own, other) in [
+            (&mut self.dispatches, &other.dispatches),
+            (&mut self.meshes, &other.meshes),
+        ] {
+            if let Some(other) = other {
+                *own = Some(match &*own {
+                    Some(own) => own.joined(other),
+                    None => other.clone(),
+                });
+            }
+        }
+        self.draws = self.draws.joined(other.draws);
+    }
+
+    /// `commands`, which `by` lets functions write that encode these, take those of their kind.
+    fn joins(&self, by: &Arc<Uncommitted>, commands: &IndirectCommandBuffer) -> Result<(), Error> {
+        let named = match commands.layout() {
+            Records::Draws(_) => {
+                let first = commands.states().join_draws(by, self.draws)?;
+                commands.keeps(first);
+                return Ok(());
+            }
+            Records::Dispatches(_) => &self.dispatches,
+            Records::Meshes(_) => &self.meshes,
+        };
+        match named {
+            Some(named) => commands.states().join(by, &Encoded::of(named)),
+            None => Ok(()),
+        }
+    }
+}
+
 /// The indirect command buffers an encoder's functions may write, and what its functions encode of
 /// their commands that no record holds: each buffer takes all of it, whatever the order the program
 /// declared the buffers and called the functions in.
@@ -110,20 +184,18 @@ pub(crate) struct Written {
     buffers: Vec<IndirectCommandBuffer>,
     /// The buffers the encoder declares read alone.
     read: Vec<IndirectCommandBuffer>,
-    /// Of dispatches; none before the first function that encodes any.
-    dispatches: Option<Named>,
-    draws: Types,
+    stated: Stated,
     /// Whether a kernel copies dispatches.
     copies: bool,
-    /// Whether a function copies draws.
+    /// Whether a function copies render commands.
     copies_draws: bool,
 }
 
 impl Written {
     /// The encoder that records into `building` declares `commands` written (`useResource:usage:`).
     ///
-    /// Err: [`Refusal::OtherDevice`]; [`IndirectCommandsKind::EncodedMeshes`] for a buffer of mesh
-    /// draws; as [`encode`](Self::encode), of what the encoder's functions encoded before.
+    /// Err: [`Refusal::OtherDevice`]; as [`encode`](Self::encode) and
+    /// [`copies_draws`](Self::copies_draws), of what the encoder's functions encoded before.
     pub(crate) fn declare(
         &mut self,
         building: &mut Building,
@@ -132,17 +204,13 @@ impl Written {
         if !commands.is_of(building.device.core()) {
             return Err(Error::Refused(Refusal::OtherDevice));
         }
-        if commands.meshes().is_ok() {
-            return Err(Error::Unsupported(Gap::IndirectCommandBuffers {
-                kind: IndirectCommandsKind::EncodedMeshes,
-            }));
-        }
         let by = building.uncommitted();
-        joins(by, commands, self.dispatches.as_ref(), self.draws)?;
+        self.stated.joins(by, commands)?;
         if !self.buffers.iter().any(|written| written.is(commands)) {
             self.buffers.push(commands.clone());
         }
-        self.copied(by)
+        self.copied(by)?;
+        self.no_mesh_copies()
     }
 
     /// The encoder that records into `building` declares `commands` read: a function may copy its
@@ -170,8 +238,7 @@ impl Written {
     /// Err: as [`encode`](Self::encode).
     pub(crate) fn again(&self, building: &mut Building) -> Result<(), Error> {
         for commands in &self.buffers {
-            let by = building.uncommitted();
-            joins(by, commands, self.dispatches.as_ref(), self.draws)?;
+            self.stated.joins(building.uncommitted(), commands)?;
         }
         self.copied(building.uncommitted())
     }
@@ -195,17 +262,30 @@ impl Written {
     /// encoder declares to any it declares written.
     ///
     /// Err: [`IndirectCommandsKind::UndeclaredCommands`] where it declares no buffer of draws
-    /// written while one lives that holds what no record does ([`Indirect::undeclared_copies`]); as
+    /// written while one lives that holds what no record does ([`Indirect::undeclared_copies`]);
+    /// [`IndirectCommandsKind::CommandCopies`] where one declared written is of mesh draws, whose
+    /// sizes, object threadgroup memory and state the copy would leave behind; as
     /// [`CommandStates::takes_copies`](crate::command_states::CommandStates::takes_copies).
     ///
     /// [`Indirect::undeclared_copies`]: crate::indirect::Indirect::undeclared_copies
     pub(crate) fn copies_draws(&mut self, building: &mut Building) -> Result<(), Error> {
         self.copies_draws = true;
+        self.no_mesh_copies()?;
         if !(self.buffers.iter()).any(|commands| commands.check_draws().is_ok()) {
             let indirect = building.device.core().indirect.as_ref();
             return indirect.map_or(Ok(()), |indirect| indirect.undeclared_copies());
         }
         self.copied(building.uncommitted())
+    }
+
+    /// Err: as [`copies_draws`](Self::copies_draws).
+    fn no_mesh_copies(&self) -> Result<(), Error> {
+        match self.copies_draws && self.buffers.iter().any(|own| own.meshes().is_ok()) {
+            true => Err(Error::Unsupported(Gap::IndirectCommandBuffers {
+                kind: IndirectCommandsKind::CommandCopies,
+            })),
+            false => Ok(()),
+        }
     }
 
     /// Where a function copies commands, each buffer `by` lets it write takes what the commands of
@@ -238,23 +318,18 @@ impl Written {
         Ok(())
     }
 
-    /// Functions the encoder that records into `building` runs encode `dispatches` and `draws`.
+    /// Functions the encoder that records into `building` runs encode `stated`.
     ///
     /// Err: [`IndirectCommandsKind::UndeclaredCommands`] where the encoder declares no buffer of
     /// their kind written, but for draws of triangles; as
     /// [`CommandStates::join`](crate::command_states::CommandStates::join) and
     /// [`CommandStates::join_draws`](crate::command_states::CommandStates::join_draws).
-    pub(crate) fn encode(
-        &mut self,
-        building: &mut Building,
-        dispatches: Option<&Named>,
-        draws: Types,
-    ) -> Result<(), Error> {
-        let declares = |dispatches: bool| {
-            (self.buffers.iter()).any(|commands| commands.dispatches().is_ok() == dispatches)
-        };
-        if dispatches.is_some() && !declares(true)
-            || !draws.beyond_triangles().is_empty() && !declares(false)
+    pub(crate) fn encode(&mut self, building: &mut Building, stated: &Stated) -> Result<(), Error> {
+        let declares = |of: fn(&IndirectCommandBuffer) -> bool| self.buffers.iter().any(of);
+        if stated.dispatches.is_some() && !declares(|own| own.dispatches().is_ok())
+            || stated.meshes.is_some() && !declares(|own| own.meshes().is_ok())
+            || !stated.draws.beyond_triangles().is_empty()
+                && !declares(|own| own.check_draws().is_ok())
         {
             return Err(Error::Unsupported(Gap::IndirectCommandBuffers {
                 kind: IndirectCommandsKind::UndeclaredCommands,
@@ -262,47 +337,25 @@ impl Written {
         }
         let by = building.uncommitted();
         for commands in &self.buffers {
-            joins(by, commands, dispatches, draws)?;
+            stated.joins(by, commands)?;
         }
-        if let Some(dispatches) = dispatches {
-            self.dispatches = Some(match &self.dispatches {
-                Some(own) => own.joined(dispatches),
-                None => dispatches.clone(),
-            });
-        }
-        self.draws = self.draws.joined(draws);
+        self.stated.join(stated);
         Ok(())
     }
 }
 
-/// `commands`, which `by` lets functions write that encode `dispatches` and `draws`, take those of
-/// their kind.
-fn joins(
-    by: &Arc<Uncommitted>,
-    commands: &IndirectCommandBuffer,
-    dispatches: Option<&Named>,
-    draws: Types,
-) -> Result<(), Error> {
-    match (commands.dispatches().is_ok(), dispatches) {
-        (true, Some(dispatches)) => commands.states().join(by, &Encoded::of(dispatches)),
-        (true, None) => Ok(()),
-        (false, _) => {
-            let first = commands.states().join_draws(by, draws)?;
-            commands.keeps(first);
-            Ok(())
-        }
-    }
-}
-
-/// What the modules of functions name of the dispatches they encode.
+/// What the modules of functions name of the dispatches, or of the mesh draws, they encode.
 #[derive(Clone, Default, PartialEq)]
 pub(crate) struct Named {
-    /// The threadgroup sizes, in order, each with whether of a grid in threads, whose last
-    /// threadgroup may be partial.
+    /// The threadgroup sizes, of a mesh draw its mesh function's, in order, each with whether of a
+    /// grid in threads, whose last threadgroup may be partial.
     sizes: Vec<([u32; 3], bool)>,
+    /// The sizes of a mesh draw's object threadgroups.
+    objects: Vec<[u32; 3]>,
     /// A size a function found as it ran, likewise.
     read: Option<bool>,
-    /// By index, in order: the largest threadgroup memory length.
+    /// By index, in order: the largest threadgroup memory length, of a mesh draw its object
+    /// function's.
     lengths: Vec<(u32, u32)>,
     /// A threadgroup memory length, or the index of one, a function found as it ran.
     lengths_read: bool,
@@ -310,7 +363,7 @@ pub(crate) struct Named {
     barrier: bool,
 }
 
-/// What functions may encode of a buffer's dispatches that no record holds.
+/// What functions may encode of a buffer's dispatches, or of its mesh draws, that no record holds.
 #[derive(Clone, Default)]
 pub(crate) struct Encoded {
     named: Named,
@@ -343,14 +396,20 @@ impl PartialEq for Encoded {
 }
 
 impl Named {
-    /// Takes `fact`, of a kernel. Answers whether it is one of what the kernel encodes.
+    /// Takes `fact`, of a function. Answers whether it is one of what the function encodes.
     pub(crate) fn state(&mut self, fact: RuntimeFact) -> bool {
         match fact {
             RuntimeFact::EncodedDispatch { size, threads } => match size {
                 Some(size) => self.size(size, threads),
                 None => self.read = Some(self.read.unwrap_or(false) | threads),
             },
-            RuntimeFact::EncodedThreadgroupMemory { index, length } => match (index, length) {
+            RuntimeFact::EncodedMeshThreadgroup { stage, size } => match (stage, size) {
+                (Stage::Object, Some(size)) => self.object(size),
+                (_, Some(size)) => self.size(size, false),
+                (_, None) => self.read = Some(false),
+            },
+            RuntimeFact::EncodedThreadgroupMemory { index, length }
+            | RuntimeFact::EncodedObjectMemory { index, length } => match (index, length) {
                 (Some(index), Some(length)) => self.length(index, length),
                 _ => self.lengths_read = true,
             },
@@ -367,6 +426,12 @@ impl Named {
         }
     }
 
+    fn object(&mut self, size: [u32; 3]) {
+        if let Err(at) = self.objects.binary_search(&size) {
+            self.objects.insert(at, size);
+        }
+    }
+
     fn length(&mut self, index: u32, length: u32) {
         match self.lengths.binary_search_by_key(&index, |&(at, _)| at) {
             Ok(at) => self.lengths[at].1 = self.lengths[at].1.max(length),
@@ -380,6 +445,9 @@ impl Named {
         let mut joined = self.clone();
         for &(size, threads) in &other.sizes {
             joined.size(size, threads);
+        }
+        for &size in &other.objects {
+            joined.object(size);
         }
         for &(index, length) in &other.lengths {
             joined.length(index, length);
@@ -488,8 +556,9 @@ impl Encoded {
         joined
     }
 
-    /// Whether functions may dispatch a command the CPU encoded no dispatch of.
-    pub(crate) fn dispatches(&self) -> bool {
+    /// Whether functions may encode a dispatch, or a mesh draw, of a command the CPU encoded none
+    /// of.
+    pub(crate) fn encodes(&self) -> bool {
         !self.named.sizes.is_empty() || self.named.read.is_some()
     }
 
@@ -509,11 +578,29 @@ impl Encoded {
         }
     }
 
-    /// The threadgroup memory lengths a command runs with of which the CPU encoded `own`: by index,
-    /// in order, the largest that it or a function gave.
-    pub(crate) fn lengths(&self, own: &Dispatched) -> Vec<(u32, u32)> {
+    /// The sizes of mesh draws' threadgroups that functions named: the object function's and the
+    /// mesh function's.
+    ///
+    /// Err: [`IndirectCommandsKind::EncodedSizes`] for one a function found as it ran, of a pipeline
+    /// that does not run `any` Metal lets a draw name.
+    pub(crate) fn mesh_sizes(
+        &self,
+        any: bool,
+    ) -> Result<(&[[u32; 3]], impl Iterator<Item = [u32; 3]> + '_), Error> {
+        match self.named.read.is_some() && !any {
+            true => Err(sizes()),
+            false => Ok((
+                &self.named.objects,
+                self.named.sizes.iter().map(|&(size, _)| size),
+            )),
+        }
+    }
+
+    /// The threadgroup memory lengths a command runs with to which the CPU gave `own`, by index in
+    /// order: the largest that it or a function gave.
+    pub(crate) fn lengths(&self, own: &[(u32, u32)]) -> Vec<(u32, u32)> {
         let mut lengths = self.named.lengths.clone();
-        for &(index, length) in &own.lengths {
+        for &(index, length) in own {
             match lengths.binary_search_by_key(&index, |&(at, _)| at) {
                 Ok(at) => lengths[at].1 = lengths[at].1.max(length),
                 Err(at) => lengths.insert(at, (index, length)),
@@ -538,7 +625,7 @@ impl Encoded {
             self.known_lengths()?;
         }
         let mut base = Dispatched {
-            lengths: self.lengths(own),
+            lengths: self.lengths(&own.lengths),
             ..own.clone()
         };
         if tiles {

@@ -2023,10 +2023,10 @@ impl ComputeCommandEncoder {
             if interface.reaches_commands {
                 // What it encodes of commands that no record holds goes to each buffer it may
                 // write, once for the facts: a buffer declared later takes it as it is.
-                if interface.encodes.is_some() || !interface.draws.is_empty() {
+                if !interface.encodes.is_empty() {
                     let building = recording(&mut self.building);
                     let written = self.declared.commands_written();
-                    written.encode(building, interface.encodes.as_ref(), interface.draws)?;
+                    written.encode(building, &interface.encodes)?;
                 }
                 if interface.copies_dispatches {
                     let building = recording(&mut self.building);

@@ -10948,16 +10948,16 @@ of the record's address, on every device: no extension, and no kernel beside the
 
 A buffer whose `commandTypes` are `MTLIndirectCommandTypeDrawMeshThreadgroups`,
 `MTLIndirectCommandTypeDrawMeshThreads` or both holds mesh draws, which the CPU encodes through
-`IndirectCommandBuffer::indirect_render_command` and a render encoder executes, on every device with
-the mesh stages (`VK_EXT_mesh_shader`), whichever form its other draws take.
+`IndirectCommandBuffer::indirect_render_command`, or a function through `render_command`, and a
+render encoder executes, on every device with the mesh stages (`VK_EXT_mesh_shader`), whichever form its other draws take.
 
 - A command's record is `metal2vulkan::pipeline::IndirectMeshLayout`: behind the header a buffer of
-  draws has, the draw's group counts, for a state with an object function and for one without, the
-  object and the mesh function's threadgroup sizes, and a word a buffer slot of the object, the mesh
-  and the fragment function (856 bytes at most).
+  draws has, the object and the mesh function's threadgroup sizes, a word a buffer slot of the
+  object, the mesh and the fragment function, and the draw's group counts, for a state with an object
+  function and for one without (872 bytes at most, and 8 a command past the last one).
 - A mesh render pipeline state made with `supportIndirectCommandBuffers` has one set of functions,
   which read their buffers' addresses and threadgroup sizes in a record. An encoder's own draw of the
-  state writes them such a record into the command buffer's ring, 112 bytes a draw, where a state
+  state writes them such a record into the command buffer's ring, 76 bytes a draw, where a state
   made without the flag takes the counts alone there, 12 bytes, and the sizes as push bytes.
 - An execution draws each command as a draw of its own, in the commands' order: a push of its
   record's address, then one `vkCmdDrawMeshTasksIndirectEXT` of the counts in the record. So a
@@ -10967,6 +10967,12 @@ the mesh stages (`VK_EXT_mesh_shader`), whichever form its other draws take.
 - The state, the threads per threadgroup and the object threadgroup memory lengths lie beside the
   records, on the CPU, by command, as a draw's state does, and are checked at an execution, once for
   each run of neighbours alike in them (`indirect_state_runs`), as a direct draw's are.
+- A function's draw writes the record the CPU's does, whichever commands the buffer holds of the
+  CPU's: its draw, its threads per threadgroup and its object, mesh and fragment buffers. What an
+  execution asks of the state goes to each buffer of mesh draws its encoder declares written
+  (`useResource:usage:`), as a kernel's dispatches do: the threadgroup sizes the function names, each
+  checked as a direct draw's is, and its object threadgroup memory lengths, of which every command
+  takes the longest of each index.
 - Over a range a buffer holds, the range kernel of the dispatches (above) writes each command's
   counts ahead of the draws, which read those: the rendering ends once for it.
 
@@ -11313,13 +11319,17 @@ the mesh stages (`VK_EXT_mesh_shader`), whichever form its other draws take.
   ran on Metal can hold such a state.
 - A function's `set_vertex_buffer` with an attribute stride other than the pipeline's own is the
   translator's refusal.
-- A function encodes no mesh draw (`render_command::draw_mesh_threadgroups`,
-  `render_command::draw_mesh_threads`), which the translator refuses, and a buffer of mesh draws an
-  encoder declares written (`useResource:usage:`) is refused as `EncodedMeshes`.
+- An encoder whose functions copy render commands (`render_command::copy_command`) and that declares
+  a buffer of mesh draws written (`useResource:usage:`) is refused as `CommandCopies`: no record holds
+  a mesh draw's object threadgroup memory, nor its own pipeline state.
+- An execution of mesh draws a function may have encoded is refused as `EncodedSizes` where the
+  function finds a threadgroup size as it runs and the device's mesh stages run fewer threads than
+  Metal's largest, or finds a length of the object threadgroup memory its state takes.
 - A mesh draw command whose object threadgroups are more than one draw of the device launches
   (`maxTaskWorkGroupCount`, `maxTaskWorkGroupTotalCount`) is refused at its execution
   (`Limit::ObjectThreadgroups`), where an encoder's own draw runs them in pieces: its counts lie in
-  its record, which one draw reads.
+  its record, which one draw reads. A function's counts the runtime does not read: Vulkan leaves such
+  a draw of one undefined.
 - A mesh render pipeline state made with `supportIndirectCommandBuffers` of a function the consumer
   compiled draws no command (`UnflaggedState`): such a function reads no record.
 

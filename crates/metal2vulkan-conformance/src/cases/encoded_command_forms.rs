@@ -6,6 +6,7 @@
 //! | [`DRAWS`] | points, lines and 32-bit indexed triangles a kernel encodes, each command with buffers of its own |
 //! | [`WORDS`] | the sizes a kernel reads of two command buffers, dispatches copied from one to another, and buffers a vertex function binds by the addresses behind its argument buffer's fields |
 //! | [`MESHES`] | mesh draws a kernel encodes: two pipelines, a barrier between a writer and a reader, both forms of the draw, one reset; and whether Metal makes the state of a fragment function that reads what the mesh function does not write |
+//! | [`MESH_BUFFERS`] | mesh draws a kernel encodes over commands whose pipeline state the host set, each with object buffers and object threadgroup memory of its own, one of no threadgroup |
 //!
 //! A command lies in the command buffer its function wrote it in, as
 //! [`super::kernel_encoded_commands`] has it.
@@ -14,7 +15,8 @@
 //!
 //! A buffer holds at most five commands, each of at most six vertices, two instances or twelve mesh
 //! threadgroups. Every index and count a kernel reads is written here, inside its buffer, and a
-//! command buffer takes commands of the type it was made for alone. No fixture loops.
+//! command buffer takes commands of the type it was made for alone. No fixture loops but
+//! `mesh_object_lengths`, whose loops are bounded by the threadgroup memory's words.
 
 use crate::case::{
     Abort, ArgumentSlot, Case, Handle, MeshFunctions, STAGE_FRAGMENT, STAGE_MESH, STAGE_OBJECT,
@@ -38,6 +40,7 @@ use metal2vulkan::metal::{
 pub const DRAWS: &str = "kernel-commands-points-and-lines";
 pub const WORDS: &str = "shader-commands-sizes-and-copies";
 pub const MESHES: &str = "kernel-commands-mesh-draws";
+pub const MESH_BUFFERS: &str = "kernel-commands-mesh-buffers";
 
 /// The notice of a fragment function that blends a half color.
 const BLENDED: [Degradation; 1] = [Degradation::HalfOutputFastMathBlend];
@@ -49,6 +52,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         Box::new(Scene::new(DRAWS, draws).announcing(&[Degradation::DevicePointSize])),
         Box::new(Scene::new(WORDS, words).announcing(&BLENDED)),
         Box::new(Scene::new(MESHES, meshes)),
+        Box::new(Scene::new(MESH_BUFFERS, mesh_buffers)),
     ]
 }
 
@@ -555,6 +559,54 @@ fn meshes(b: &mut Bench<'_>) {
         ])?;
         let held = b.read(marks, 32)?;
         b.shows("marks", held, Element::U32, 8);
+        Ok(())
+    });
+}
+
+// ---- Mesh draws with buffers and threadgroup memory of a kernel's --------------------------------
+
+fn mesh_buffers(b: &mut Bench<'_>) {
+    /// The object threadgroups of each command.
+    const GROUPS: [u32; 4] = [2, 0, 1, 3];
+    /// The words each command's object function uses of its two threadgroup memory arguments, of
+    /// the 512 and 256 bytes the kernel gives it, its first record and the row it fills.
+    const USES: [[u32; 4]; 4] = [
+        [128, 64, 0, 0],
+        [128, 64, 2, 1],
+        [64, 32, 3, 2],
+        [16, 16, 4, 3],
+    ];
+    const RECORDS: usize = 8;
+    b.row("lengths-and-buffers", |b| {
+        let encode = b.kernel("icb_mesh_buffers", "icb_mesh_lengths")?;
+        let functions = (Some("mol_object"), "mol_mesh", "mol_fragment");
+        let state = mesh_pipeline(b, "mesh_object_lengths", functions, 1)?;
+        let uses = b.words(&USES.concat())?;
+        let out = b.zeroed(16 * RECORDS)?;
+        let grids = b.words(&GROUPS.map(|n| [n, 1, 1, 0]).concat())?;
+        let descriptor = IcbDescriptor {
+            command_types: IndirectCommandType::DRAW_MESH_THREADGROUPS,
+            max_object_buffer_bind_count: 2,
+            max_object_threadgroup_memory_bind_count: 2,
+            ..IcbDescriptor::new()
+        };
+        let stated: Vec<EncodedCommand> = GROUPS
+            .iter()
+            .map(|_| EncodedCommand::Render(vec![RenderCommandStep::Pipeline(state)]))
+            .collect();
+        let commands = b.commands(&descriptor, &stated)?;
+        let mut before: Vec<RenderStep> = using(&[uses], false, STAGE_OBJECT).collect();
+        before.extend(using(&[out], true, STAGE_OBJECT));
+        let count = GROUPS.len() as u32;
+        meshed(
+            b,
+            (encode, commands, count),
+            (&[], &[uses, out, grids]),
+            (before, 1),
+            count,
+        )?;
+        let held = b.read(out, 16 * RECORDS)?;
+        b.shows("records", held, Element::U32, 4);
         Ok(())
     });
 }
